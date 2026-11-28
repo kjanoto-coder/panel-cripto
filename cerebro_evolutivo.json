@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 342,
-  "ultima_actualizacion": "2026-11-28 18:01 ART",
+  "version_ciclo": 343,
+  "ultima_actualizacion": "2026-11-28 18:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.84,
     "min_ob_ratio": 1.28,
@@ -147,13 +147,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "PUMPUSDT",
-      "ts_unix": 1795878098,
-      "precio_veto": 0.002556,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
-    },
-    {
       "symbol": "SKYUSDT",
       "ts_unix": 1795882270,
       "precio_veto": 0.05002,
@@ -229,6 +222,20 @@
       "precio_veto": 210.1,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 1.12x < 1.28x)"
+    },
+    {
+      "symbol": "ACEUSDT",
+      "ts_unix": 1795899689,
+      "precio_veto": 0.0858,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.17x < 1.25x"
+    },
+    {
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1795878098,
+      "precio_veto": 0.002556,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
     },
     {
       "symbol": "ACEUSDT",
@@ -467,20 +474,6 @@
       "precio_veto": 645.16,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "SNDKBUSDT",
-      "ts_unix": 1795813304,
-      "precio_veto": 85.22,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "ACEUSDT",
-      "ts_unix": 1795899689,
-      "precio_veto": 0.0858,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.17x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -491,6 +484,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 90,
     "oportunidades_perdidas_20": 16,
-    "ajustes_autocritica_ciclo": 185
+    "ajustes_autocritica_ciclo": 186
   }
 }
