@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 378,
-  "ultima_actualizacion": "2026-11-29 00:41 ART",
+  "version_ciclo": 379,
+  "ultima_actualizacion": "2026-11-29 00:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.74,
     "min_ob_ratio": 1.25,
@@ -235,6 +235,13 @@
       "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
     },
     {
+      "symbol": "PORTALUSDT",
+      "ts_unix": 1795923665,
+      "precio_veto": 0.01558,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
       "symbol": "ACEUSDT",
       "ts_unix": 1795899689,
       "precio_veto": 0.0858,
@@ -415,13 +422,6 @@
       "precio_veto": 0.0582,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "PORTALUSDT",
-      "ts_unix": 1795923665,
-      "precio_veto": 0.01558,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -432,6 +432,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 92,
     "oportunidades_perdidas_20": 21,
-    "ajustes_autocritica_ciclo": 218
+    "ajustes_autocritica_ciclo": 219
   }
 }
