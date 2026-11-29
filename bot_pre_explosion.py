@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT PRE-EXPLOSIÓN (AUDITORÍA MAESTRA UNIFICADA + TRAZABILIDAD DE PATRONES + CRUCE GANADORAS + TELEGRAM TOPICS)
-Versión: 2026-11-28.2 (6 pestañas: incluye $ Mínimo, secuencia multi-día de colores, lateralización, prob. rebote y cruce con AUDITORIA_VERDE_GANADORAS.xlsx)
+BOT PRE-EXPLOSIÓN (AUDITORÍA MAESTRA UNIFICADA + 3 CATEGORÍAS VERDE/AMARILLO/ROJO + TRAZABILIDAD)
+Unificación de lógica operativa, persistencia de estado, generación de Excel (6 hojas) y envío a Telegram.
 """
 
 import os
@@ -38,6 +38,7 @@ TOPIC_ID_PRE_EXPLOSION = (
     os.getenv("TOPIC_ID_PRE_EXPLOSION", "").strip()
     or os.getenv("TELEGRAM_MESSAGE_THREAD_ID", "").strip()
 )
+TOPIC_ID_CENTRAL = os.getenv("TOPIC_ID_CENTRAL", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 ARCHIVO_EXCEL_MAESTRO = "AUDITORIA_PRE_EXPLOSION.xlsx"
@@ -110,6 +111,15 @@ def sem_emoji_corto(et) -> str:
     if "AMAR" in s:
         return "🟡"
     return "🟢"
+
+
+def rol_operativo_semaforo(sem_txt: str) -> str:
+    cd = sem_cod(sem_txt)
+    if cd == "ROJO":
+        return "EXPLOSION_INMINENTE"
+    if cd == "AMARILLO":
+        return "MADURACION_TACTICA"
+    return "COMPRA_MADURACION"
 
 
 def parse_ia(val):
@@ -242,7 +252,6 @@ def calcular_metricas_tecnicas(symbol: str, ticker: dict) -> dict:
     fib_pos = round((hi_48 - p_act) / (hi_48 - lo_48), 2) if hi_48 > lo_48 else 0.5
     fib_1618 = round(hi_48 + 0.618 * (hi_48 - lo_48), 6) if hi_48 > lo_48 else p_act
 
-    # Amplitud de lateralización en últimas 12 horas
     hi_12 = max(highs[-12:])
     lo_12 = min(lows[-12:])
     rango_12h_pct = round(((hi_12 - lo_12) / lo_12) * 100.0, 2) if lo_12 > 0 else 0.0
@@ -267,7 +276,7 @@ def calcular_metricas_tecnicas(symbol: str, ticker: dict) -> dict:
 # ==============================================================================
 class RegistroMaestro:
     def __init__(self):
-        self.eventos = {}  # clave: "YYYY-MM-DD|MONEDA"
+        self.eventos = {}
 
     def upsert(self, ev: dict):
         fecha = str(ev.get("Fecha") or "")[:10]
@@ -458,11 +467,7 @@ class RegistroMaestro:
         return activos
 
     def leer_ganadoras_otro_bot(self) -> dict:
-        """
-        Lee AUDITORIA_VERDE_GANADORAS.xlsx (del bot de Monedas Ganadoras) para cruzar
-        qué monedas de nuestro radar terminaron en el ranking de ganadoras diarias y en qué fechas.
-        """
-        ganadoras_map = {}  # mon -> {"veces": int, "fechas": sorted_list, "mejor_subida": float}
+        ganadoras_map = {}
         path = buscar_archivo_repo(ARCHIVO_EXCEL_GANADORAS)
         if not path:
             log.info(f"No se encontró {ARCHIVO_EXCEL_GANADORAS} en el repo; cruce de ganadoras omitido.")
@@ -516,10 +521,6 @@ class RegistroMaestro:
         return ganadoras_map
 
     def actualizar_precios_y_ganadoras(self, tickers: dict, fecha_hoy: str):
-        """
-        Actualiza Precio_Final, Precio_Pico y Precio_Min de señales activas y marca 🏆 GANADORA
-        cuando una moneda supera +12% desde su Precio_Entrada dentro de una ventana de 7 días.
-        """
         for r in self.eventos.values():
             mon = r["Moneda"]
             if mon not in tickers:
@@ -556,13 +557,6 @@ class RegistroMaestro:
                         r["Tiempo_Ganadora_Txt"] = "Mismo día" if d_diff == 0 else f"{d_diff}d"
 
     def construir_trazabilidad_monedas(self, tickers: dict, ganadoras_ext: dict) -> list:
-        """
-        Construye el perfil longitudinal completo de cada moneda única que pasó por el radar:
-        - Secuencia cronológica de colores (ej. 🟢 ➔ 🟡 ➔ 🔴) y si escaló hacia explosión
-        - Precio Base (1ra aparición), Precio Mínimo, Precio Máximo y Precio Actual
-        - Detección de Lateralización, Posición en Rango y Probabilidad de Nueva Subida (%)
-        - Cruce con el bot de Monedas Ganadoras y días de anticipación
-        """
         por_moneda = {}
         for ev in sorted(self.eventos.values(), key=lambda x: (x["Fecha"], x["Hora"])):
             por_moneda.setdefault(ev["Moneda"], []).append(ev)
@@ -572,7 +566,6 @@ class RegistroMaestro:
             primera = lista[0]
             ultima = lista[-1]
 
-            # Secuencia deduplicada de semáforos
             seq_emojis = []
             seq_cods = []
             fecha_verde = None
@@ -593,7 +586,6 @@ class RegistroMaestro:
             secuencia_txt = " ➔ ".join(seq_emojis)
             cambio_color = "SÍ" if len(seq_emojis) > 1 else "NO"
 
-            # Detectar si cumplió escalada ascendente (Verde->Amarillo, Amarillo->Rojo, Verde->Rojo)
             escalo_alcista = False
             for i in range(len(seq_cods) - 1):
                 if PRIORIDAD_COLOR[seq_cods[i + 1]] > PRIORIDAD_COLOR[seq_cods[i]]:
@@ -627,10 +619,8 @@ class RegistroMaestro:
             pos_rango = ((p_actual - p_min) / rango_total) if rango_total > 0 else 0.5
             pos_rango = max(0.0, min(1.0, pos_rango))
 
-            # Precio estimado de lateralización (promedio entre último cierre, última entrada y punto medio reciente)
             p_lat = round((p_actual + float(ultima.get("Precio_Entrada") or p_actual)) / 2.0, 6)
 
-            # Diagnóstico de estructura y probabilidad de nueva subida
             ba_ult = float(ultima.get("Bids_Asks") or 1.0)
             pct_24h_live = tickers[mon]["pct_24h"] if mon in tickers else 0.0
             wins_internas = sum(1 for x in lista if x["Estado"] == "🏆 GANADORA")
@@ -663,7 +653,6 @@ class RegistroMaestro:
 
             prob_rebote = round(max(0.10, min(0.96, prob_rebote)), 2)
 
-            # Cruce con bot de Monedas Ganadoras
             g_ext = ganadoras_ext.get(mon)
             if g_ext:
                 cruce_txt = f"🏆 SÍ ({g_ext['veces']}x)"
@@ -761,6 +750,7 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
         candidatas.append({
             "Moneda": mon,
             "Semaforo": sem,
+            "Rol": rol_operativo_semaforo(sem),
             "Blindaje": blindaje,
             "Precio": t["price"],
             "Low24h": t["low"],
@@ -785,15 +775,6 @@ def generar_excel_pre_explosion(
     trazabilidad: list,
     filepath: str = ARCHIVO_EXCEL_MAESTRO
 ):
-    """
-    Genera AUDITORIA_PRE_EXPLOSION.xlsx con 6 pestañas:
-    1_RESUMEN_MENSUAL_IA
-    2_RADAR_ACTIVO_IA
-    3_REGISTRO_MAESTRO
-    4_RANKING_MONEDAS
-    5_AUDITORIA_SETUPS
-    6_TRAZABILIDAD_Y_PATRONES (secuencia de colores, base, mínimo, máximo, lateralización, rebote y cruce ganadoras)
-    """
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
 
@@ -848,9 +829,6 @@ def generar_excel_pre_explosion(
     med_dias = round(sorted(dias_win_all)[len(dias_win_all) // 2], 1) if dias_win_all else 2.0
     med_horas = round(med_dias * 24.0, 1)
 
-    # --------------------------------------------------------------------------
-    # PESTAÑA 1: 1_RESUMEN_MENSUAL_IA
-    # --------------------------------------------------------------------------
     ws1 = wb.create_sheet("1_RESUMEN_MENSUAL_IA")
     ws1["A1"] = f"PRE-EXPLOSIÓN • PANEL EJECUTIVO & RESUMEN MENSUAL IA ({f_ini_fmt} AL {f_fin_fmt})"
     ws1["A1"].font, ws1["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -901,11 +879,8 @@ def generar_excel_pre_explosion(
     chart.set_categories(Reference(ws1, min_col=1, min_row=11, max_row=14))
     ws1.add_chart(chart, "J9")
 
-    # --------------------------------------------------------------------------
-    # PESTAÑA 2: 2_RADAR_ACTIVO_IA
-    # --------------------------------------------------------------------------
     ws2 = wb.create_sheet("2_RADAR_ACTIVO_IA")
-    ws2["A1"] = "ASISTENTE IA • CANDIDATAS ACTIVAS PRE-EXPLOSIÓN"
+    ws2["A1"] = "ASISTENTE IA • CANDIDATAS ACTIVAS PRE-EXPLOSIÓN (VERDE / AMARILLO / ROJO)"
     ws2["A1"].font, ws2["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
     ws2.merge_cells("A1:K1")
     ws2["A2"] = f"Universo unificado de {len(filas_ord)} señales ({N_COINS} monedas • conversión global: {tasa_tot}%). Maduración mediana: {med_dias}d ({int(med_horas)}h)."
@@ -923,8 +898,8 @@ def generar_excel_pre_explosion(
         fib_v = cand["Fib"]
         fib_txt = f"Pullback Sano Fib ({fib_v:.2f})" if fib_v <= 0.65 else f"Piso Profundo Fib ({fib_v:.2f})"
         ba_txt = f"{cand['BidsAsks']:.2f}x"
-        accion = "COMPRA_CONFIRMADA_MADURACION" if cand["Blindaje"] >= 0.85 else "OBSERVACION_ESCALADA"
-        dictamen = f"Señal {sc} (blindaje {int(cand['Blindaje']*100)}%); horizonte típico {horiz}."
+        accion = "EXPLOSION_INMINENTE_SPOT" if sc == "ROJO" else ("COMPRA_CONFIRMADA_MADURACION" if cand["Blindaje"] >= 0.85 else "OBSERVACION_ESCALADA")
+        dictamen = f"Señal {sc} ({cand['Rol']}, blindaje {int(cand['Blindaje']*100)}%); horizonte típico {horiz}."
 
         vals2 = [
             cand["Moneda"], sc, "🛡️ SÍ" if cand["Blindaje"] >= 0.80 else "⚠️ OBS",
@@ -936,9 +911,6 @@ def generar_excel_pre_explosion(
             if ci in (4, 6):
                 c.number_format = "0.0%"
 
-    # --------------------------------------------------------------------------
-    # PESTAÑA 3: 3_REGISTRO_MAESTRO
-    # --------------------------------------------------------------------------
     ws3 = wb.create_sheet("3_REGISTRO_MAESTRO")
     ws3["A1"] = f"PRE-EXPLOSIÓN • REGISTRO MAESTRO UNIFICADO ({f_ini_fmt} AL {f_fin_fmt})"
     ws3["A1"].font, ws3["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -988,9 +960,6 @@ def generar_excel_pre_explosion(
     ws3.freeze_panes = "A5"
     ws3.auto_filter.ref = f"A4:Y{END_ROW}"
 
-    # --------------------------------------------------------------------------
-    # PESTAÑA 4: 4_RANKING_MONEDAS (100% libre de #NAME?)
-    # --------------------------------------------------------------------------
     ws4 = wb.create_sheet("4_RANKING_MONEDAS")
     ws4["A1"] = f"RANKING DE MONEDAS ÚNICAS ({N_COINS} ACTIVOS • {f_ini_fmt} AL {f_fin_fmt})"
     ws4["A1"].font, ws4["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -1019,9 +988,6 @@ def generar_excel_pre_explosion(
             elif ci == 11:
                 c.number_format = "+0.0%;-0.0%;0.0%"
 
-    # --------------------------------------------------------------------------
-    # PESTAÑA 5: 5_AUDITORIA_SETUPS
-    # --------------------------------------------------------------------------
     ws5 = wb.create_sheet("5_AUDITORIA_SETUPS")
     ws5["A1"] = "AUDITORÍA POR SEMÁFORO Y CONFLUENCIA"
     ws5["A1"].font, ws5["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -1048,9 +1014,6 @@ def generar_excel_pre_explosion(
         c5 = ws5.cell(rn, 5, f"=IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$P$5:$P${END_ROW},'3_REGISTRO_MAESTRO'!${col_l}$5:${col_l}${END_ROW},\"{crit}\",'3_REGISTRO_MAESTRO'!$P$5:$P${END_ROW},\">0\"),0)")
         c5.border, c5.number_format = borde, "+0.0%;-0.0%;0.0%"
 
-    # --------------------------------------------------------------------------
-    # PESTAÑA 6: 6_TRAZABILIDAD_Y_PATRONES (1 fila por moneda: colores, precios, lateralización y cruce)
-    # --------------------------------------------------------------------------
     ws6 = wb.create_sheet("6_TRAZABILIDAD_Y_PATRONES")
     tot_escalaron = sum(1 for x in trazabilidad if "SÍ" in x["Escalo_Color"])
     tot_lat = sum(1 for x in trazabilidad if "LATERALIZANDO" in x["Estructura"] or "ACUMULANDO" in x["Estructura"])
@@ -1104,7 +1067,6 @@ def generar_excel_pre_explosion(
     ws6.freeze_panes = "C5"
     ws6.auto_filter.ref = f"A4:W{4 + max(1, len(trazabilidad))}"
 
-    # Ajuste automático de anchos de columna
     for ws in wb.worksheets:
         for col in ws.columns:
             max_len = 0
@@ -1182,9 +1144,9 @@ def enviar_telegram_excel(filepath: str, caption: str):
 def publicar_reporte_telegram(candidatas: list, reg: RegistroMaestro, trazabilidad: list, dt_art: datetime):
     fecha_txt = dt_art.strftime("%Y-%m-%d %H:%M ART")
     bloques = [
-        ("🔴 1. EXPLOSIÓN INMINENTE (ROJO)", [c for c in candidatas if "ROJO" in c["Semaforo"]]),
-        ("🟡 2. CONFIRMACIÓN TÁCTICA (AMARILLO)", [c for c in candidatas if "AMARILLO" in c["Semaforo"]]),
-        ("🟢 3. COMPRA TEMPRANA • TOP ORO (VERDE)", [c for c in candidatas if "VERDE" in c["Semaforo"] or "ORO" in c["Semaforo"]]),
+        ("🔴 1. COMPRIMIDA A EXPLOSIÓN (ROJO)", [c for c in candidatas if "ROJO" in c["Semaforo"]]),
+        ("🟡 2. MADURACIÓN TÁCTICA (AMARILLO)", [c for c in candidatas if "AMARILLO" in c["Semaforo"]]),
+        ("🟢 3. COMPRA Y MADURACIÓN • TOP ORO (VERDE)", [c for c in candidatas if "VERDE" in c["Semaforo"] or "ORO" in c["Semaforo"]]),
     ]
     for idx, (titulo, items) in enumerate(bloques, 1):
         lineas = [f"🔥 <b>PRE-EXPLOSIÓN ({idx}/3)</b>", f"<b>{titulo}</b>", f"📅 {fecha_txt}", ""]
