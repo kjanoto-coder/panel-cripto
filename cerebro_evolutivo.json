@@ -1,10 +1,10 @@
 {
-  "version_ciclo": 435,
-  "ultima_actualizacion": "2026-11-29 10:51 ART",
+  "version_ciclo": 436,
+  "ultima_actualizacion": "2026-11-29 11:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.72,
-    "min_ob_ratio": 1.29,
-    "max_concentracion_muro_pct": 36.0,
+    "min_ob_ratio": 1.26,
+    "max_concentracion_muro_pct": 37.0,
     "min_taker_buy_pct": 58.2,
     "min_whale_buy_pct": 57.2,
     "min_trades_por_min": 12.0,
@@ -127,10 +127,10 @@
       "ajuste_score": 4.0
     },
     "THEUSDT": {
-      "eventos": 4,
-      "positivos": 4,
+      "eventos": 5,
+      "positivos": 5,
       "negativos": 0,
-      "ajuste_score": 16.0
+      "ajuste_score": 20.0
     },
     "JSTUSDT": {
       "eventos": 1,
@@ -182,13 +182,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "THEUSDT",
-      "ts_unix": 1795938665,
-      "precio_veto": 0.03,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Spread alto en vivo (0.67%)"
-    },
     {
       "symbol": "NIGHTUSDT",
       "ts_unix": 1795945865,
@@ -384,6 +377,20 @@
       "precio_veto": 0.00311,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.11x < 1.25x"
+    },
+    {
+      "symbol": "CFGUSDT",
+      "ts_unix": 1795960900,
+      "precio_veto": 0.0594,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
+    },
+    {
+      "symbol": "THEUSDT",
+      "ts_unix": 1795960900,
+      "precio_veto": 0.0346,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.38x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -393,7 +400,7 @@
     "stops_prematuros": 0,
     "stops_salvadores": 1,
     "vetos_acertados": 108,
-    "oportunidades_perdidas_20": 24,
-    "ajustes_autocritica_ciclo": 268
+    "oportunidades_perdidas_20": 25,
+    "ajustes_autocritica_ciclo": 269
   }
 }
