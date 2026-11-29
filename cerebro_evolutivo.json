@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 475,
-  "ultima_actualizacion": "2026-11-29 17:41 ART",
+  "version_ciclo": 476,
+  "ultima_actualizacion": "2026-11-29 18:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -182,13 +182,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "PORTALUSDT",
-      "ts_unix": 1795963865,
-      "precio_veto": 0.01539,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
     {
       "symbol": "GRAMUSDT",
       "ts_unix": 1795965681,
@@ -531,13 +524,6 @@
       "precio_veto": 0.05264,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.28x < 1.25x"
-    },
-    {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1795899064,
-      "precio_veto": 210.1,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.12x < 1.28x)"
     }
   ],
   "metricas_globales": {
@@ -546,8 +532,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 111,
+    "vetos_acertados": 112,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 307
+    "ajustes_autocritica_ciclo": 308
   }
 }
