@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 486,
-  "ultima_actualizacion": "2026-11-29 19:51 ART",
+  "version_ciclo": 487,
+  "ultima_actualizacion": "2026-11-29 20:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -194,13 +194,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ESPUSDT",
-      "ts_unix": 1795971690,
-      "precio_veto": 0.07323,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.65x < 1.25x"
-    },
     {
       "symbol": "PENDLEUSDT",
       "ts_unix": 1795974067,
@@ -564,6 +557,13 @@
       "precio_veto": 0.05264,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.28x < 1.25x"
+    },
+    {
+      "symbol": "ESPUSDT",
+      "ts_unix": 1795993310,
+      "precio_veto": 0.07126,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -572,8 +572,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 115,
+    "vetos_acertados": 116,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 318
+    "ajustes_autocritica_ciclo": 319
   }
 }
