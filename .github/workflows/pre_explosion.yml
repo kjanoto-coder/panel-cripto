@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout Repositorio
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -44,24 +46,30 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_pre_explosion.py
 
-      - name: Guardar Historial Compartido, Excel y Reporte IA sin conflictos
+      - name: Guardar Estado, Excel y Reporte sin conflictos
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          ARCHIVOS="historial_perlas.json AUDITORIA_PRE_EXPLOSION.xlsx reporte_ia_pre_explosion.json"
+
+          ARCHIVOS="estado_pre_explosion.json AUDITORIA_PRE_EXPLOSION.xlsx"
+          for extra in historial_perlas.json reporte_ia_pre_explosion.json datos_pre_explosion_ia.json; do
+            [ -f "$extra" ] && ARCHIVOS="$ARCHIVOS $extra"
+          done
+
           git add -f $ARCHIVOS || true
-          [ -f datos_pre_explosion_ia.json ] && git add -f datos_pre_explosion_ia.json || true
+
           if ! git diff --staged --quiet; then
-            git commit -m "chore: actualizar estado Pre-Explosion IA, Excel y reporte [skip ci]"
+            git commit -m "chore: actualizar estado Pre-Explosion IA y Excel [skip ci]"
             for i in 1 2 3; do
-              if git pull --rebase -X ours origin main; then
-                if git push origin main; then
-                  break
-                fi
-              else
-                git checkout --ours $ARCHIVOS || true
+              git pull --rebase origin main || {
+                git rebase --abort || true
+                git fetch origin main
+                git reset --soft origin/main
                 git add -f $ARCHIVOS || true
-                git rebase --continue || git rebase --abort || true
+                git commit -m "chore: actualizar estado Pre-Explosion IA y Excel [skip ci]" || true
+              }
+              if git push origin main; then
+                break
               fi
               sleep 4
             done
