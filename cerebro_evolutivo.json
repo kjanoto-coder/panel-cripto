@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 487,
-  "ultima_actualizacion": "2026-11-29 20:01 ART",
+  "version_ciclo": 488,
+  "ultima_actualizacion": "2026-11-29 20:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -363,6 +363,13 @@
       "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
     },
     {
+      "symbol": "ESPUSDT",
+      "ts_unix": 1795993310,
+      "precio_veto": 0.07126,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
+    },
+    {
       "symbol": "ASTERUSDT",
       "ts_unix": 1795971062,
       "precio_veto": 0.4985,
@@ -410,13 +417,6 @@
       "precio_veto": 744.11,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "ENAUSDT",
-      "ts_unix": 1795966284,
-      "precio_veto": 0.1005,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.99x < 1.25x"
     },
     {
       "symbol": "ICPUSDT",
@@ -557,13 +557,6 @@
       "precio_veto": 0.05264,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.28x < 1.25x"
-    },
-    {
-      "symbol": "ESPUSDT",
-      "ts_unix": 1795993310,
-      "precio_veto": 0.07126,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -572,8 +565,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 116,
+    "vetos_acertados": 117,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 319
+    "ajustes_autocritica_ciclo": 320
   }
 }
