@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 467,
-  "ultima_actualizacion": "2026-11-29 16:21 ART",
+  "version_ciclo": 468,
+  "ultima_actualizacion": "2026-11-29 16:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -503,6 +503,20 @@
       "precio_veto": 210.1,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 1.12x < 1.28x)"
+    },
+    {
+      "symbol": "WLDUSDT",
+      "ts_unix": 1795980686,
+      "precio_veto": 0.2438,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.62x < 1.25x"
+    },
+    {
+      "symbol": "BCHUSDT",
+      "ts_unix": 1795980686,
+      "precio_veto": 214.3,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.97x < 1.26x)"
     }
   ],
   "metricas_globales": {
@@ -513,6 +527,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 110,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 299
+    "ajustes_autocritica_ciclo": 300
   }
 }
