@@ -61,15 +61,16 @@ jobs:
           if ! git diff --staged --quiet; then
             git commit -m "chore: actualizar estado Pre-Explosion IA y Excel [skip ci]"
             for i in 1 2 3; do
-              git pull --rebase origin main || {
+              if git pull --rebase --autostash origin main; then
+                if git push origin main; then
+                  break
+                fi
+              else
                 git rebase --abort || true
                 git fetch origin main
                 git reset --soft origin/main
                 git add -f $ARCHIVOS || true
                 git commit -m "chore: actualizar estado Pre-Explosion IA y Excel [skip ci]" || true
-              }
-              if git push origin main; then
-                break
               fi
               sleep 4
             done
