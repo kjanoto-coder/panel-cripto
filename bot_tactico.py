@@ -294,7 +294,6 @@ def cargar_historial():
                     f_det = datetime.strptime(info.get("fecha_iso", hoy), '%Y-%m-%d').date()
                     dias_activa = (ahora_art().date() - f_det).days
                     etapa = int(info.get("etapa", info.get("paso", info.get("estrellas", 1))))
-                    # Ley 5: Caducidad automática a los 20 días en Verde/Amarillo o 7 días en Rojo
                     max_dias = 7 if etapa == 3 else LEYES_CONFIG["VENTANA_VERDE_MAX_DIAS"]
                     if dias_activa <= max_dias:
                         p_ini = float(info.get("precio_inicio", info.get("precio_deteccion", 0.0)))
@@ -1945,14 +1944,31 @@ def _crear_libro_base_desde_cero():
 
 def _aplicar_formulas_leyes_excel(wb):
     """
-    Mantiene sincronizadas las columnas AB:AJ en `3_REGISTRO_MAESTRO`,
-    A:V en `4_RANKING_MONEDAS` (con MINIFS/MAXIFS, % Verdes y fechas reales)
-    y la tabla resumen de `6_FILTRO_POTENCIAL_VERDE` filtrada por universo VERDE.
+    Mantiene sincronizadas:
+    - Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas (actualizando rangos cortos previos).
+    - Columnas AB:AJ en `3_REGISTRO_MAESTRO`.
+    - Columnas A:V en `4_RANKING_MONEDAS` usando AGGREGATE(15,6,...) / AGGREGATE(14,6,...) sin errores _xludf.
+    - Tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
     """
+    ws_res = wb["1_RESUMEN_MENSUAL_IA"]
     ws_reg = wb["3_REGISTRO_MAESTRO"]
     ws_mon = wb["4_RANKING_MONEDAS"]
+    ws_aud = wb["5_AUDITORIA_SETUPS"]
     max_r_dyn = max(5000, ws_reg.max_row + 500)
     mes_actual_str = ahora_art().strftime("%Y-%m")
+
+    # 0. Actualizar cualquier referencia heredada ($2504 u otro límite < max_r_dyn) en Hoja 1 y Hoja 5
+    for ws_tmp in (ws_res, ws_aud):
+        for r in range(1, ws_tmp.max_row + 1):
+            for c in range(1, ws_tmp.max_column + 1):
+                val = ws_tmp.cell(r, c).value
+                if isinstance(val, str) and val.startswith("=") and "3_REGISTRO_MAESTRO" in val:
+                    val_upd = re.sub(
+                        r"(\$?[A-Z]+\$)(\d+)",
+                        lambda m: f"{m.group(1)}{max_r_dyn}" if int(m.group(2)) > 100 else m.group(0),
+                        val
+                    )
+                    ws_tmp.cell(r, c).value = val_upd
 
     HDR_FILL = PatternFill("solid", fgColor="1E293B")
     SUBHDR_FILL = PatternFill("solid", fgColor="334155")
@@ -2012,7 +2028,7 @@ def _aplicar_formulas_leyes_excel(wb):
             cell.border = BORDER
             cell.alignment = Alignment(horizontal="center" if c_i < 36 else "left", vertical="center")
 
-    # 2. Encabezados y fórmulas A:V en `4_RANKING_MONEDAS`
+    # 2. Encabezados y fórmulas A:V en `4_RANKING_MONEDAS` (usando AGGREGATE 100% compatible)
     headers_r_v = [
         (18, "Recurrencia >= 3 (Ley 1)"),
         (19, "Escalada Color (🟢->🟡->🔴)"),
@@ -2041,16 +2057,17 @@ def _aplicar_formulas_leyes_excel(wb):
         c_pct_v = ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",E{r}/C{r})')
         c_pct_v.number_format = "0.0%"
 
-        c_f_ini = ws_mon.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))')
+        # AGGREGATE(15,6,...) = MÍNIMO condicional | AGGREGATE(14,6,...) = MÁXIMO condicional (sin prefijos _xludf)
+        c_f_ini = ws_mon.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(15,6,\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),""))')
         c_f_ini.number_format = "dd/mm/yyyy"
 
-        c_f_ult = ws_mon.cell(r, 10, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))')
+        c_f_ult = ws_mon.cell(r, 10, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(14,6,\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),""))')
         c_f_ult.number_format = "dd/mm/yyyy"
 
-        c_max_sub = ws_mon.cell(r, 11, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))')
+        c_max_sub = ws_mon.cell(r, 11, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(14,6,\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),0))')
         c_max_sub.number_format = "+0.00%;-0.00%;0.00%"
 
-        c_min_dd = ws_mon.cell(r, 12, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))')
+        c_min_dd = ws_mon.cell(r, 12, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(15,6,\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),0))')
         c_min_dd.number_format = "+0.00%;-0.00%;0.00%"
 
         ws_mon.cell(r, 13, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))')
@@ -2369,7 +2386,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         r = 5 + idx
         ws_mon.cell(r, 2).value = ranked_coins[idx] if idx < len(ranked_coins) else None
 
-    # 4. Aplicar/refrescar fórmulas calibradas (AB:AJ, A:V con MINIFS/MAXIFS y 6_FILTRO_POTENCIAL_VERDE)
+    # 4. Aplicar/refrescar fórmulas calibradas (rangos dinámicos 5000+, AGGREGATE sin _xludf y Hoja 6)
     _aplicar_formulas_leyes_excel(wb)
 
     # 5. Actualizar Tabla 1 y subtítulos dinámicos
