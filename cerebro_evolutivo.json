@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 401,
-  "ultima_actualizacion": "2026-11-29 04:41 ART",
+  "version_ciclo": 402,
+  "ultima_actualizacion": "2026-11-29 04:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.78,
     "min_ob_ratio": 1.27,
@@ -408,6 +408,13 @@
       "precio_veto": 85.24,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "THEUSDT",
+      "ts_unix": 1795938665,
+      "precio_veto": 0.03,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Spread alto en vivo (0.67%)"
     }
   ],
   "metricas_globales": {
@@ -418,6 +425,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 95,
     "oportunidades_perdidas_20": 21,
-    "ajustes_autocritica_ciclo": 240
+    "ajustes_autocritica_ciclo": 241
   }
 }
