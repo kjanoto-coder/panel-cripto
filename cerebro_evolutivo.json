@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 457,
-  "ultima_actualizacion": "2026-11-29 14:41 ART",
+  "version_ciclo": 458,
+  "ultima_actualizacion": "2026-11-29 14:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -183,13 +183,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "OPGUSDT",
-      "ts_unix": 1795952473,
-      "precio_veto": 0.1781,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 50.6% < 58.2%"
-    },
-    {
       "symbol": "LDOUSDT",
       "ts_unix": 1795954264,
       "precio_veto": 0.248,
@@ -365,6 +358,20 @@
       "detalle": "A4 VETA: Vol 1h 0.65x < 1.25x"
     },
     {
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1795974067,
+      "precio_veto": 1.163,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.47x < 1.25x"
+    },
+    {
+      "symbol": "OPGUSDT",
+      "ts_unix": 1795952473,
+      "precio_veto": 0.1781,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 50.6% < 58.2%"
+    },
+    {
       "symbol": "PARTIUSDT",
       "ts_unix": 1795948862,
       "precio_veto": 0.0402,
@@ -449,11 +456,18 @@
       "detalle": "A4 VETA: Vol 1h 0.23x < 1.25x"
     },
     {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1795974067,
-      "precio_veto": 1.163,
+      "symbol": "WLFIUSDT",
+      "ts_unix": 1795974664,
+      "precio_veto": 0.0164,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.47x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.43x < 1.25x"
+    },
+    {
+      "symbol": "ONDOUSDT",
+      "ts_unix": 1795974664,
+      "precio_veto": 0.2815,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -464,6 +478,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 109,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 290
+    "ajustes_autocritica_ciclo": 291
   }
 }
