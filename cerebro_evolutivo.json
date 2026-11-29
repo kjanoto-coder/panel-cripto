@@ -1,14 +1,14 @@
 {
-  "version_ciclo": 410,
-  "ultima_actualizacion": "2026-11-29 06:11 ART",
+  "version_ciclo": 411,
+  "ultima_actualizacion": "2026-11-29 06:31 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.78,
+    "min_ratio_vol_1h": 1.73,
     "min_ob_ratio": 1.27,
     "max_concentracion_muro_pct": 36.0,
     "min_taker_buy_pct": 57.8,
     "min_whale_buy_pct": 56.8,
     "min_trades_por_min": 12.0,
-    "min_pista_libre_pct": 13.0,
+    "min_pista_libre_pct": 12.5,
     "max_distancia_ma7_15m_pct": 3.2,
     "stop_base_pct": -3.3,
     "tp1_pct": 6.5,
@@ -127,10 +127,10 @@
       "ajuste_score": 4.0
     },
     "THEUSDT": {
-      "eventos": 2,
-      "positivos": 2,
+      "eventos": 4,
+      "positivos": 4,
       "negativos": 0,
-      "ajuste_score": 8.0
+      "ajuste_score": 16.0
     },
     "JSTUSDT": {
       "eventos": 1,
@@ -164,13 +164,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ACEUSDT",
-      "ts_unix": 1795921864,
-      "precio_veto": 0.081,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.29x < 1.25x"
-    },
     {
       "symbol": "INITUSDT",
       "ts_unix": 1795923086,
@@ -256,18 +249,18 @@
       "detalle": "A5 VETA: Spread alto en vivo (0.67%)"
     },
     {
+      "symbol": "ACEUSDT",
+      "ts_unix": 1795921864,
+      "precio_veto": 0.081,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.29x < 1.25x"
+    },
+    {
       "symbol": "BCHUSDT",
       "ts_unix": 1795920664,
       "precio_veto": 212.1,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.88x < 1.25x"
-    },
-    {
-      "symbol": "THEUSDT",
-      "ts_unix": 1795917062,
-      "precio_veto": 0.0314,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
     },
     {
       "symbol": "LISTAUSDT",
@@ -361,13 +354,6 @@
       "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
     },
     {
-      "symbol": "THEUSDT",
-      "ts_unix": 1795864870,
-      "precio_veto": 0.0302,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
       "symbol": "NIGHTUSDT",
       "ts_unix": 1795864273,
       "precio_veto": 0.05255,
@@ -380,13 +366,6 @@
       "precio_veto": 91.19,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
-    },
-    {
-      "symbol": "SNDKBUSDT",
-      "ts_unix": 1795857672,
-      "precio_veto": 85.24,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -396,7 +375,7 @@
     "stops_prematuros": 0,
     "stops_salvadores": 1,
     "vetos_acertados": 99,
-    "oportunidades_perdidas_20": 21,
+    "oportunidades_perdidas_20": 23,
     "ajustes_autocritica_ciclo": 248
   }
 }
