@@ -1,10 +1,10 @@
 {
-  "version_ciclo": 485,
-  "ultima_actualizacion": "2026-11-29 19:41 ART",
+  "version_ciclo": 486,
+  "ultima_actualizacion": "2026-11-29 19:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
-    "min_ob_ratio": 1.3,
-    "max_concentracion_muro_pct": 37.0,
+    "min_ob_ratio": 1.27,
+    "max_concentracion_muro_pct": 38.0,
     "min_taker_buy_pct": 59.0,
     "min_whale_buy_pct": 58.0,
     "min_trades_por_min": 12.0,
@@ -157,10 +157,10 @@
       "ajuste_score": 4.0
     },
     "ROBOUSDT": {
-      "eventos": 2,
-      "positivos": 2,
+      "eventos": 3,
+      "positivos": 3,
       "negativos": 0,
-      "ajuste_score": 8.0
+      "ajuste_score": 12.0
     },
     "FETUSDT": {
       "eventos": 1,
@@ -194,27 +194,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "PARTIUSDT",
-      "ts_unix": 1795970466,
-      "precio_veto": 0.0412,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.26x)"
-    },
-    {
-      "symbol": "ASTERUSDT",
-      "ts_unix": 1795971062,
-      "precio_veto": 0.4985,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
-    },
-    {
-      "symbol": "ROBOUSDT",
-      "ts_unix": 1795971062,
-      "precio_veto": 0.00397,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($788) o slippage 0.046%"
-    },
     {
       "symbol": "ESPUSDT",
       "ts_unix": 1795971690,
@@ -389,6 +368,13 @@
       "precio_veto": 0.09179,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
+    },
+    {
+      "symbol": "ASTERUSDT",
+      "ts_unix": 1795971062,
+      "precio_veto": 0.4985,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
     },
     {
       "symbol": "MMTUSDT",
@@ -586,8 +572,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 114,
-    "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 317
+    "vetos_acertados": 115,
+    "oportunidades_perdidas_20": 27,
+    "ajustes_autocritica_ciclo": 318
   }
 }
