@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 424,
-  "ultima_actualizacion": "2026-11-29 08:51 ART",
+  "version_ciclo": 425,
+  "ultima_actualizacion": "2026-11-29 09:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.77,
     "min_ob_ratio": 1.29,
@@ -177,20 +177,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "OPUSDT",
-      "ts_unix": 1795931466,
-      "precio_veto": 0.0693,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.25x < 1.25x"
-    },
-    {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1795932095,
-      "precio_veto": 0.2421,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.84x < 1.25x"
-    },
-    {
       "symbol": "WLFIUSDT",
       "ts_unix": 1795932667,
       "precio_veto": 0.0171,
@@ -266,6 +252,13 @@
       "precio_veto": 0.1781,
       "paso_fallido": "A6-Binance",
       "detalle": "A6 VETA: Taker Buy 50.6% < 58.2%"
+    },
+    {
+      "symbol": "WLDUSDT",
+      "ts_unix": 1795932095,
+      "precio_veto": 0.2421,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.84x < 1.25x"
     },
     {
       "symbol": "OPGUSDT",
@@ -371,6 +364,13 @@
       "precio_veto": 2.712,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
+    },
+    {
+      "symbol": "LDOUSDT",
+      "ts_unix": 1795954264,
+      "precio_veto": 0.248,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 57.7% < 58.2%"
     }
   ],
   "metricas_globales": {
@@ -379,8 +379,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 103,
+    "vetos_acertados": 104,
     "oportunidades_perdidas_20": 23,
-    "ajustes_autocritica_ciclo": 259
+    "ajustes_autocritica_ciclo": 260
   }
 }
