@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 399,
-  "ultima_actualizacion": "2026-11-29 04:21 ART",
+  "version_ciclo": 400,
+  "ultima_actualizacion": "2026-11-29 04:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.78,
     "min_ob_ratio": 1.27,
@@ -165,13 +165,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "LISTAUSDT",
-      "ts_unix": 1795915265,
-      "precio_veto": 0.1007,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
-    },
-    {
       "symbol": "KAVAUSDT",
       "ts_unix": 1795917062,
       "precio_veto": 0.02736,
@@ -268,6 +261,13 @@
       "precio_veto": 0.99894,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "LISTAUSDT",
+      "ts_unix": 1795915265,
+      "precio_veto": 0.1007,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
     },
     {
       "symbol": "SENTUSDT",
@@ -401,6 +401,13 @@
       "precio_veto": 85.24,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "LISTAUSDT",
+      "ts_unix": 1795937493,
+      "precio_veto": 0.1016,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.14x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -411,6 +418,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 95,
     "oportunidades_perdidas_20": 21,
-    "ajustes_autocritica_ciclo": 238
+    "ajustes_autocritica_ciclo": 239
   }
 }
