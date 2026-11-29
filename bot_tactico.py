@@ -33,6 +33,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
 
 try:
     from google import genai
@@ -59,28 +60,41 @@ DIAS_SEGUIMIENTO = 20  # Ley 5: Ventana máxima de maduración en Verde (20 día
 MODELOS_GEMINI_TACTICO = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
 
 # ==============================================================================
+# BENCHMARKS OFICIALES DE CONVERSIÓN A GANADORA (AUDITORÍA HISTÓRICA)
+# ==============================================================================
+BENCHMARK_CONVERSION = {
+    "RECURRENCIA_3_MAS_ESCALADA": 69.8,  # Recurrencia >= 3 + Escalada de color
+    "ESCALADA_COLOR_SI": 67.2,           # Escalada de color (Verde -> Amarillo/Rojo)
+    "CONFLUENCIA_CAZADOR_PRE": 65.5,     # Presencia simultánea en Cazador + Pre-Explosión
+    "SOLO_PRE_EXPLOSION": 47.3,          # Detectada únicamente en Pre-Explosión
+    "VERDE_INICIAL_TODAS": 43.2,         # Universo bruto Verde inicial
+    "SIN_ESCALADA_NO": 20.6,             # Monedas estancadas sin escalar color
+    "APARICION_SOLA_1": 6.5,             # Señal aislada de 1 sola aparición
+}
+
+# ==============================================================================
 # PARÁMETROS OFICIALES DE LAS 6 LEYES (CALIBRADOS CON AUDITORÍA HISTÓRICA)
 # ==============================================================================
 LEYES_CONFIG = {
     # Ley 1: Filtro de Origen, Anti-Caída Libre y Anti-Falso Verde
-    "CAIDA_24H_MAX_PCT": -4.0,          # Bloquea caídas abiertas en 24h
-    "DD_MAX_VERDE_PCT": -3.5,           # Falso verde si cae primero <= -3.5%
-    "DD_INVALIDACION_PCT": -7.0,        # Caída libre / ruptura fuerte (stop calibrado)
-    "SUBIDA_MIN_LATERAL_PCT": 4.0,      # Evitar laterales muertos (< +4%)
-    "RECURRENCIA_MIN_PASE": 3,          # Ley 1 & 3: >= 3 apariciones + escalada (69.8% conv.)
-    "DIST_MIN_1D_MIN_PCT": 2.0,         # Debe tener piso confirmado (> +2% sobre mínimo 1d)
-    "POS_RANGO_1D_MAX_VERDE": 65.0,     # No entrar extendido en techo (<= 65%)
+    "CAIDA_24H_MAX_PCT": -4.0,           # Bloquea caídas abiertas en 24h
+    "DD_MAX_VERDE_PCT": -3.5,            # Falso verde si cae primero <= -3.5%
+    "DD_INVALIDACION_PCT": -7.0,         # Caída libre / ruptura fuerte (stop calibrado)
+    "SUBIDA_MIN_LATERAL_PCT": 4.0,       # Evitar laterales muertos (< +4%)
+    "RECURRENCIA_MIN_PASE": 3,           # Ley 1 & 3: >= 3 apariciones + escalada (69.8% conv.)
+    "DIST_MIN_1D_MIN_PCT": 2.0,          # Debe tener piso confirmado (> +2% sobre mínimo 1d)
+    "POS_RANGO_1D_MAX_VERDE": 65.0,      # No entrar extendido en techo (<= 65%)
 
     # Ley 2 & 3: Modos Operativos y Triple Validación Rojo
-    "POS_RANGO_MIN_ROJO": 45.0,         # Compresión avanzada lista para romper
-    "POS_RANGO_MAX_ROJO": 88.0,         # Evitar vela agotada tras pico
-    "TOP_IA_PRESELECCION": 10,          # Paso 1 Modo 1: Asistente IA -> Top 10
-    "TOP_FINAL_VERDE": 5,               # Paso 2 Modo 1: Segundo filtro -> Top 5 enfocadas
-    "CUPO_MAX_MODO2": 3,                # Cupo máximo diario en Modo 2 (Rojo comprimido)
+    "POS_RANGO_MIN_ROJO": 45.0,          # Compresión avanzada lista para romper
+    "POS_RANGO_MAX_ROJO": 88.0,          # Evitar vela agotada tras pico
+    "TOP_IA_PRESELECCION": 10,           # Paso 1 Modo 1: Asistente IA -> Top 10
+    "TOP_FINAL_VERDE": 5,                # Paso 2 Modo 1: Segundo filtro -> Top 5 enfocadas
+    "CUPO_MAX_MODO2": 3,                 # Cupo máximo diario en Modo 2 (Rojo comprimido)
 
     # Ley 4 & 5: Ventanas Temporales y Rotación
-    "VENTANA_VERDE_MAX_DIAS": 20,       # 62.7% de ganadoras verdes maduran en <= 20d
-    "VENTANA_AMARILLO_RECIENTE_DIAS": 4 # Prioridad A Semanal si escaló en <= 4d
+    "VENTANA_VERDE_MAX_DIAS": 20,        # Maduración máxima en Verde (20 días)
+    "VENTANA_AMARILLO_RECIENTE_DIAS": 4  # Prioridad A Semanal si escaló en <= 4 días
 }
 
 EXCL_RADAR = {
@@ -187,7 +201,7 @@ def cargar_historial():
                     f_det = datetime.strptime(info.get("fecha_iso", hoy), '%Y-%m-%d').date()
                     dias_activa = (ahora_art().date() - f_det).days
                     etapa = int(info.get("etapa", info.get("paso", info.get("estrellas", 1))))
-                    # Ley 5: Caducidad automática a los 20 días en Verde o 7 días en Rojo
+                    # Ley 5: Caducidad automática a los 20 días en Verde/Amarillo o 7 días en Rojo
                     max_dias = 7 if etapa == 3 else LEYES_CONFIG["VENTANA_VERDE_MAX_DIAS"]
                     if dias_activa <= max_dias:
                         p_ini = float(info.get("precio_inicio", info.get("precio_deteccion", 0.0)))
@@ -262,11 +276,10 @@ def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_p
     """
     Evalúa la trayectoria histórica de la moneda (sin duplicar el conteo del día en curso):
     - total_rep: apariciones únicas registradas
-    - escalo_color: si escaló de color (Verde -> Amarillo o Verde -> Rojo)
+    - escalo_color: si escaló de color (Verde -> Amarillo o Verde -> Rojo, 67.2% conv.)
     - escalo_roja: si completó secuencia hasta Rojo (🟢 -> 🟡 -> 🔴)
     - en_confluencia: si coincide con el radar de Pre-Explosión (65.5% conv.)
-    - veces_win: veces que alcanzó rebote exitoso (>= +8%)
-    - tiene_invalidation: si arrastró caída libre (<= -7%)
+    - prob_historica_segmento: tasa de conversión real del segmento (6.5% a 69.8%)
     """
     t_up = str(ticker).strip().upper()
     total_rep = 0
@@ -305,6 +318,17 @@ def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_p
     info_pre = (mapa_pre or {}).get(t_up, {})
     en_confluencia = bool(info_pre.get("en_pre_explosion", False))
 
+    if rep_efectiva >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] and escalo_color:
+        prob_seg = BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"]
+    elif escalo_color:
+        prob_seg = BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"]
+    elif en_confluencia:
+        prob_seg = BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"]
+    elif rep_efectiva == 1:
+        prob_seg = BENCHMARK_CONVERSION["APARICION_SOLA_1"]
+    else:
+        prob_seg = BENCHMARK_CONVERSION["SIN_ESCALADA_NO"]
+
     return {
         "total_rep": total_rep,
         "rep_efectiva": rep_efectiva,
@@ -316,6 +340,7 @@ def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_p
         "en_confluencia": en_confluencia,
         "es_oro_pre": bool(info_pre.get("es_oro", False)),
         "tiene_invalidation": tiene_invalidation,
+        "prob_historica_segmento": prob_seg,
     }
 
 
@@ -400,7 +425,7 @@ def clasificar_modo_operativo_leyes(etapa, tec, stats_rep, info_posta=None, hoy_
         cumple_ley3 = (
             (rep >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf)
             and escalo
-            and (LEYES_CONFIG["POS_RANGO_MIN_ROJO"] <= pr <= LEYES_CONFIG["POS_RANGO_MAX_ROJO"])
+            and (LEYES_CONFIG["POS_RANGO_MIN_ROJO"] <= pr <= LEYES_CONFIG["POS_RANGO_MAX_ROJO"] or en_conf)
             and info_posta.get("certificada_etapa1", False)
         )
         if cumple_ley3:
@@ -693,10 +718,10 @@ def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None):
     blindaje = min(98, int(
         tec["probabilidad_pct"]
         + (8 if ob["ratio_ba"] >= 1.1 else 0)
-        + (5 if rep_ef >= 3 else 0)
+        + (5 if rep_ef >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] else 0)
         + (4 if en_conf else 0)
     ))
-    conf_lbl = " + Confluencia Pre-Exp" if en_conf else ""
+    conf_lbl = f" + Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)" if en_conf else ""
     nota_cert = f"Certificada 6 Leyes ({tec.get('fib_tag', '')} | OB {ob['ratio_ba']}x | Rep {rep_ef}{conf_lbl})"
 
     if GEMINI_API_KEY and genai is not None:
@@ -704,6 +729,8 @@ def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None):
             client = genai.Client(api_key=GEMINI_API_KEY)
             prompt = (
                 "Eres el Gestor Certificador IA de Etapa 1 (Cazador Táctico) en Binance Spot bajo las 6 Leyes de Trading. "
+                f"Benchmark real: Rep>=3 + Escalada = {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv. | "
+                f"Confluencia = {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}% conv. "
                 "Una moneda está a punto de graduarse a ROJO (⭐⭐⭐) para habilitarse hacia Pre-Explosión / Modo 2. "
                 "Evalúa si hay compresión real y liquidez segura (rechaza caída libre, vela agotada o FOMO):\n"
                 f"Moneda: {base} | Avance secuencia: {var_seq:+.2f}% | Recurrencia: {rep_ef} | Confluencia Pre-Exp: {'SI' if en_conf else 'NO'} | "
@@ -757,7 +784,12 @@ def gemini_destacar_verdes(candidatos):
 
     top10 = sorted(
         candidatos,
-        key=lambda x: (x.get("score_ley6", 0), x.get("en_confluencia", False), x.get("rep_efectiva", 1) >= 3, x.get("probabilidad_pct", 0)),
+        key=lambda x: (
+            x.get("score_ley6", 0),
+            x.get("en_confluencia", False),
+            x.get("rep_efectiva", 1) >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"],
+            x.get("probabilidad_pct", 0)
+        ),
         reverse=True
     )[:LEYES_CONFIG["TOP_IA_PRESELECCION"]]
 
@@ -765,7 +797,10 @@ def gemini_destacar_verdes(candidatos):
         x["base"]: f"Destacada 1⭐ [Score {x.get('score_ley6', 0)}] ({x['estructura_1d']}, Rep {x.get('rep_efectiva', 1)}{', Confluencia' if x.get('en_confluencia') else ''}, RSI {x['rsi_1h']})."
         for x in top10[:2]
     }
-    dictamen = "6 Leyes + Confluencia: Rep>=3 + Escalada (69.8% conv.) | Confluencia Cazador+Pre-Exp (65.5% conv.)."
+    dictamen = (
+        f"6 Leyes + Confluencia: Rep>=3 + Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv.) | "
+        f"Confluencia Cazador+Pre-Exp ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}% conv.)."
+    )
 
     if not GEMINI_API_KEY or genai is None:
         return defecto, dictamen
@@ -823,11 +858,14 @@ def pasa_filtro_amarillo(tec, var_seq):
     )
 
 
-def pasa_filtro_rojo(tec, var_seq):
+def pasa_filtro_rojo(tec, var_seq, en_confluencia=False):
+    pr = float(tec.get("pos_rango_pct", 50.0))
+    en_rango_comprimido = (LEYES_CONFIG["POS_RANGO_MIN_ROJO"] <= pr <= LEYES_CONFIG["POS_RANGO_MAX_ROJO"]) or en_confluencia
     return (
         var_seq >= -0.8
         and tec.get("estructura_1d") != "Caída Libre 1d"
         and not tec.get("vela_agotada", False)
+        and en_rango_comprimido
         and tec["rsi_1h"] <= 73.0
         and tec["probabilidad_pct"] >= 68
         and (tec["vol_surge"] >= 1.15 or tec["vol_1d_ratio"] >= 1.15)
@@ -926,7 +964,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                         "rep": rep_tot, "en_confluencia": en_conf
                     })
         elif etapa_prev == 2:
-            if pasa_filtro_rojo(tec, var_seq):
+            if pasa_filtro_rojo(tec, var_seq, en_confluencia=en_conf):
                 aprobada_ia, blindaje_e1, nota_e1 = certificar_graduacion_ia(session, sym, sym[:-4], tec, var_seq, stats_rep)
                 if aprobada_ia:
                     etapa_nueva = 3
@@ -1061,7 +1099,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                 "alerta_a2": False,
                 "alerta_a3": False
             }
-        menc[sym] = 1
+        menc[sym] = 2
         if sym not in historial["resumen_dia"]:
             historial["resumen_dia"].append(sym)
 
@@ -1291,14 +1329,43 @@ def _cargar_filas_excel_en_historial(hist_comp):
         print(f"⚠️ Error cargando filas históricas desde Excel: {e}")
 
 
-def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre=None):
-    """Consolida todas las alertas históricas sin borrarlas jamás y audita su resultado real y confluencia."""
+def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre=None, grupos=None):
+    """
+    Consolida todas las alertas históricas sin borrarlas jamás (incluyendo el Top 5 Verde
+    emitido en cada ciclo para garantizar trazabilidad real de recurrencia >= 3).
+    """
     mapa_pre = mapa_pre or {}
+    grupos = grupos or {}
     hist_comp = historial.setdefault("historial_completo", {})
     _cargar_filas_excel_en_historial(hist_comp)
 
     hoy_iso = ahora_art().strftime('%Y-%m-%d')
     hoy_dt = ahora_art().date()
+
+    # Registrar también el Top 5 Verde del ciclo actual para trazabilidad de recurrencia real
+    for it_v in grupos.get("VERDE", []):
+        sym = it_v["symbol"]
+        key = f"{sym}_{hoy_iso}"
+        p_ini = float(it_v.get("precio_inicio") or it_v.get("precio_f") or 0.0)
+        p_act = float(it_v.get("precio_f") or p_ini)
+        if key not in hist_comp and p_ini > 0:
+            hist_comp[key] = {
+                "id": key,
+                "symbol": sym,
+                "ticker": it_v.get("base", sym[:-4]),
+                "fecha_deteccion": hoy_iso,
+                "etapa_max": 1,
+                "etiqueta_etapa": "1⭐ VERDE" if int(it_v.get("estrellas", 0)) >= 1 else "VERDE RADAR TOP 5",
+                "precio_inicio": p_ini,
+                "precio_actual": p_act,
+                "probabilidad": int(it_v.get("probabilidad_pct", 45)),
+                "estructura_1d": it_v.get("estructura_1d", "Suelo / Base 1d"),
+                "fib_tag": it_v.get("fib_tag", ""),
+                "rsi_1h": float(it_v.get("rsi_1h", 50.0)),
+                "vol_surge": float(it_v.get("vol_surge", 1.0)),
+                "motivo": it_v.get("motivo_ia") or "Top 5 Verde Limpio (Ley 1 & 2)",
+                "auditada_completa": False
+            }
 
     for sym, info in historial.get("graduadas_pre_explosion", {}).items():
         f_iso = info.get("fecha_iso", hoy_iso)
@@ -1509,6 +1576,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
             st_rep = obtener_stats_recurrencia_coin(hist_comp, it["base"], hoy_iso, mapa_pre)
             rep_ef = st_rep["rep_efectiva"]
             en_conf = st_rep["en_confluencia"]
+            prob_seg = st_rep["prob_historica_segmento"]
             stop_coin = -stop_sugerido_global if est >= 2 else -round(stop_sugerido_global + 0.8, 1)
             accion = it.get("modo_leyes") or (
                 ("APROBADA_A_PRE_EXPLOSION" if (rep_ef >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf) else "RETENER_EN_CAZADOR (REP<3)")
@@ -1521,6 +1589,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 "etapa_actual": grp_name,
                 "estrellas": est,
                 "blindaje_pct": it.get("probabilidad_pct", 50),
+                "conv_historica_segmento_pct": prob_seg,
                 "score_ley6": it.get("score_ley6", 50.0),
                 "recurrencia": rep_ef,
                 "en_confluencia": en_conf,
@@ -1534,15 +1603,21 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 "stop_sugerido_pct": stop_coin,
                 "horizonte_horas": 48 if grp_name == "ROJO" else 72,
                 "accion_matriz": accion,
-                "dictamen_ia": it.get("motivo_ia") or f"Setup {grp_name} limpio (Rep {rep_ef}{' | Confluencia' if en_conf else ''} | Score {it.get('score_ley6', 50)}) en {it.get('estructura_1d', '1d')}."
+                "dictamen_ia": it.get("motivo_ia") or (
+                    f"Setup {grp_name} limpio (Rep {rep_ef} | Conv.Hist {prob_seg}%"
+                    f"{' | Confluencia' if en_conf else ''} | Score {it.get('score_ley6', 50)}) en {it.get('estructura_1d', '1d')}."
+                )
             })
 
     diagnostico_global = (
-        f"Base histórica de {total} señales tácticas auditadas con las 6 Leyes + Confluencia (Rep>=3 + escalada = 69.8% conv.; Confluencia Pre-Exp = 65.5%). "
+        f"Base histórica de {total} señales tácticas auditadas con las 6 Leyes + Confluencia "
+        f"(Rep>=3 + escalada = {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv.; "
+        f"Escalada SÍ = {BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%; "
+        f"Confluencia Pre-Exp = {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%). "
         f"Stop óptimo calibrado en -{stop_sugerido_global}%."
     )
 
-    if GEMINI_API_KEY and (activas_eval or stats_etapas):
+    if GEMINI_API_KEY and genai is not None and (activas_eval or stats_etapas):
         try:
             client = genai.Client(api_key=GEMINI_API_KEY)
             resumen_stats = "\n".join([
@@ -1550,12 +1625,14 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 for s in (stats_etapas + stats_estructuras)
             ])
             resumen_act = "\n".join([
-                f"- {a['ticker']} ({a['etapa_actual']}, blindaje {a['blindaje_pct']}%, Rep {a['recurrencia']}, Conf={'SI' if a['en_confluencia'] else 'NO'}, {a['accion_matriz']}): var {a['var_seq_pct']:+.1f}%, {a['estructura_1d']}, {a['fib_tag']}, RSI {a['rsi_1h']}"
+                f"- {a['ticker']} ({a['etapa_actual']}, blindaje {a['blindaje_pct']}%, convHist {a['conv_historica_segmento_pct']}%, Rep {a['recurrencia']}, Conf={'SI' if a['en_confluencia'] else 'NO'}, {a['accion_matriz']}): var {a['var_seq_pct']:+.1f}%, {a['estructura_1d']}, {a['fib_tag']}, RSI {a['rsi_1h']}"
                 for a in activas_eval[:10]
             ])
             prompt = (
                 "Sos el Asistente IA de Etapa 1 (CAZADOR TÁCTICO) en Binance Spot bajo las 6 Leyes de Trading "
-                "(Modo 1 Verde maduración <=20d; Modo 2 Rojo comprimido con Rep>=3; Confluencia Pre-Explosión; Prioridad A Amarillo semanal). "
+                f"(Benchmarks reales: Rep>=3+Escalada={BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%, "
+                f"Escalada={BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%, Confluencia={BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%, "
+                f"1 Aparición={BENCHMARK_CONVERSION['APARICION_SOLA_1']}%). "
                 "Analizá el historial real y las señales activas, y devolvé SOLO JSON válido:\n"
                 '{"diagnostico_global":"2 oraciones concretas sobre qué setups funcionan mejor y qué stop usar para evitar barridas", '
                 '"dictamenes":{"TICKER":"recomendación táctica de 1 línea con gestión de riesgo"}}\n\n'
@@ -1589,6 +1666,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
         "prom_max_gain_pct": prom_max_gain,
         "dd_tipico_previo_rebote_pct": -dd_tipico_rebote,
         "stop_optimo_sugerido_pct": -stop_sugerido_global,
+        "benchmark_conversion_filtros": BENCHMARK_CONVERSION,
         "diagnostico_global": diagnostico_global,
         "auditoria_por_etapa": stats_etapas,
         "auditoria_por_estructura": stats_estructuras,
@@ -1661,11 +1739,11 @@ def _crear_libro_base_desde_cero():
         c.fill = HDR_FILL
         c.border = BORDER
     kpis1 = [
-        ("Señales Totales del Mes", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$C$5:$C$2504,B4)', "Cantidad de detecciones en el período"),
-        ("Aprobadas a Pre-Explosión (Ley 1)", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$2504,B4,\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"APROBADA_A_PRE_EXPLOSION")', "Cumplen potencial limpio + Rep>=3 + Escalada"),
-        ("Confluencia Cazador + Pre-Exp", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$2504,B4,\'3_REGISTRO_MAESTRO\'!$AI$5:$AI$2504,"SÍ*")', "Detectadas en ambos radares (65.5% conv.)"),
-        ("Rebotes Exitosos (>= +8%)", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$2504,B4,\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")', "Señales que alcanzaron +8% o más"),
-        ("Descartadas Maleza / Caída Libre", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$2504,B4,\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"DESCARTADA_MALEZA")', "Bloqueadas por Filtro Ley 1"),
+        ("Señales Totales del Mes", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4)', "Cantidad de detecciones en el período"),
+        ("Aprobadas a Pre-Explosión (Ley 1)", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$5000,"APROBADA_A_PRE_EXPLOSION")', "Cumplen potencial limpio + Rep>=3 + Escalada (69.8%)"),
+        ("Confluencia Cazador + Pre-Exp", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$AI$5:$AI$5000,"SÍ*")', "Detectadas en ambos radares (65.5% conv.)"),
+        ("Rebotes Exitosos (>= +8%)", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$O$5:$O$5000,">=0.08")', "Señales que alcanzaron +8% o más"),
+        ("Descartadas Maleza / Caída Libre", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$5000,"DESCARTADA_MALEZA")', "Bloqueadas por Filtro Ley 1"),
     ]
     for idx, (m, f_val, det) in enumerate(kpis1, 7):
         ws1.cell(idx, 1, m).border = BORDER
@@ -1707,16 +1785,6 @@ def _crear_libro_base_desde_cero():
         c.font = FONT_HDR
         c.fill = HDR_FILL
         c.border = BORDER
-    for r in range(5, 505):
-        ws4.cell(r, 1, f'=IF(B{r}="","",ROW()-4)')
-        ws4.cell(r, 3, f'=IF(B{r}="","",COUNTIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r}))')
-        ws4.cell(r, 4, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08"))')
-        ws4.cell(r, 5, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G$2504,"VERDE"))')
-        ws4.cell(r, 6, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G$2504,"AMARILLA"))')
-        ws4.cell(r, 7, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G$2504,"ROJA"))')
-        ws4.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",D{r}/C{r})')
-        ws4.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504),0))')
-        ws4.cell(r, 10, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$P$5:$P$2504),0))')
 
     # Encabezados Hoja 5 (Auditoría Setups)
     hdrs5 = ["CATEGORÍA / SETUP", "SEÑALES", "ACIERTOS >=6%", "EFECTIVIDAD %", "MÁX GAIN PROM", "DD MEDIANO", "STOP ÓPTIMO"]
@@ -1732,10 +1800,12 @@ def _crear_libro_base_desde_cero():
 def _aplicar_formulas_leyes_excel(wb):
     """
     Mantiene sincronizadas las columnas AB:AJ en `3_REGISTRO_MAESTRO`,
-    R:V en `4_RANKING_MONEDAS` y la tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
+    R:V en `4_RANKING_MONEDAS` y la tabla resumen de `6_FILTRO_POTENCIAL_VERDE`
+    con rango dinámico auto-escalable.
     """
     ws_reg = wb["3_REGISTRO_MAESTRO"]
     ws_mon = wb["4_RANKING_MONEDAS"]
+    max_r_dyn = max(5000, ws_reg.max_row + 500)
 
     HDR_FILL = PatternFill("solid", fgColor="1E293B")
     SUBHDR_FILL = PatternFill("solid", fgColor="334155")
@@ -1777,9 +1847,9 @@ def _aplicar_formulas_leyes_excel(wb):
             continue
         ws_reg.cell(r, 28, f'=IF(G{r}="","",IF(OR(ISNUMBER(SEARCH("INVALIDADA",X{r})),AND(ISNUMBER(P{r}),P{r}<=-0.07),AND(ISNUMBER(J{r}),J{r}<=-0.04,R{r}="CAYÓ PRIMERO")),"CAIDA_LIBRE","OK"))')
         ws_reg.cell(r, 29, f'=IF(G{r}="","",IF(AB{r}="CAIDA_LIBRE","FALSO_VERDE_CAIDA",IF(AND(G{r}="VERDE",R{r}="CAYÓ PRIMERO",ISNUMBER(P{r}),P{r}<=-0.035),"FALSO_VERDE_CAE_1RO",IF(AND(G{r}="VERDE",R{r}="LATERAL",AND(ISNUMBER(O{r}),O{r}<0.04)),"FALSO_VERDE_LATERAL","NO_FALSO_VERDE"))))')
-        ws_reg.cell(r, 30, f'=IF(F{r}="","",COUNTIF($F$5:$F$2504,F{r}))')
+        ws_reg.cell(r, 30, f'=IF(F{r}="","",COUNTIF($F$5:$F${max_r_dyn},F{r}))')
         ws_reg.cell(r, 31, f'=IF(F{r}="","",IF(AD{r}>=3,"SI (>=3)","NO (<3)"))')
-        ws_reg.cell(r, 32, f'=IF(F{r}="","",IF(COUNTIFS($F$5:$F$2504,F{r},$G$5:$G$2504,"ROJA")>=1,"SI (🟢->🟡->🔴)",IF(COUNTIFS($F$5:$F$2504,F{r},$G$5:$G$2504,"AMARILLA")>=1,"PARCIAL (🟢->🟡)","NO (SOLO VERDE)")))')
+        ws_reg.cell(r, 32, f'=IF(F{r}="","",IF(COUNTIFS($F$5:$F${max_r_dyn},F{r},$G$5:$G${max_r_dyn},"ROJA")>=1,"SI (🟢->🟡->🔴)",IF(COUNTIFS($F$5:$F${max_r_dyn},F{r},$G$5:$G${max_r_dyn},"AMARILLA")>=1,"PARCIAL (🟢->🟡)","NO (SOLO VERDE)")))')
         ws_reg.cell(r, 33, f'=IF(G{r}="","",IF(G{r}<>"VERDE","OTRA_ETAPA ("&G{r}&")",IF(OR(AB{r}="CAIDA_LIBRE",AC{r}<>"NO_FALSO_VERDE"),"FALSO_VERDE / DESCARTAR",IF(R{r}="SUBIÓ PRIMERO","POTENCIAL_SUBIDA (ALTA)","POTENCIAL_SUBIDA (MEDIO)"))))')
         ws_reg.cell(r, 34, f'=IF(G{r}="","",IF(G{r}<>"VERDE","NO_APLICA_ETAPA",IF(LEFT(AG{r},11)="FALSO_VERDE","DESCARTADA_MALEZA",IF(AND(AD{r}>=3,LEFT(AF{r},2)="SI"),"APROBADA_A_PRE_EXPLOSION","RETENER_EN_CAZADOR"))))')
         ws_reg.cell(r, 36, (
@@ -1795,7 +1865,7 @@ def _aplicar_formulas_leyes_excel(wb):
             cell.border = BORDER
             cell.alignment = Alignment(horizontal="center" if c_i < 36 else "left", vertical="center")
 
-    # 2. Encabezados y fórmulas R:V en `4_RANKING_MONEDAS`
+    # 2. Encabezados y fórmulas A:V en `4_RANKING_MONEDAS`
     headers_r_v = [
         (18, "Recurrencia >= 3 (Ley 1)"),
         (19, "Escalada Color (🟢->🟡->🔴)"),
@@ -1811,10 +1881,19 @@ def _aplicar_formulas_leyes_excel(wb):
         c.border = BORDER
 
     for r in range(5, 505):
+        ws_mon.cell(r, 1, f'=IF(B{r}="","",ROW()-4)')
+        ws_mon.cell(r, 3, f'=IF(B{r}="","",COUNTIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}))')
+        ws_mon.cell(r, 4, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08"))')
+        ws_mon.cell(r, 5, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE"))')
+        ws_mon.cell(r, 6, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"AMARILLA"))')
+        ws_mon.cell(r, 7, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"ROJA"))')
+        ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",D{r}/C{r})')
+        ws_mon.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn}),0))')
+        ws_mon.cell(r, 10, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn}),0))')
         ws_mon.cell(r, 18, f'=IF(B{r}="","",IF(C{r}>=3,"SI","NO"))')
         ws_mon.cell(r, 19, f'=IF(B{r}="","",IF(AND(E{r}>=1,G{r}>=1),"SI (ROJA)",IF(AND(E{r}>=1,F{r}>=1),"PARCIAL (AMAR)","NO")))')
-        ws_mon.cell(r, 20, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$AG$5:$AG$2504,"POTENCIAL_SUBIDA*"))')
-        ws_mon.cell(r, 21, f'=IF(B{r}="","",IF(COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$AI$5:$AI$2504,"SÍ*")>=1,"SÍ (65.5%)","NO"))')
+        ws_mon.cell(r, 20, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$AG$5:$AG${max_r_dyn},"POTENCIAL_SUBIDA*"))')
+        ws_mon.cell(r, 21, f'=IF(B{r}="","",IF(COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*")>=1,"SÍ (65.5%)","NO"))')
         ws_mon.cell(r, 22, f'=IF(B{r}="","",IF(AND(R{r}="SI",LEFT(S{r},2)="SI",T{r}>=1),"APROBADA_A_PRE_EXPLOSION",IF(AND(E{r}>=1,T{r}=0),"DESCARTADA_MALEZA","RETENER_EN_CAZADOR")))')
         for c_i in range(18, 23):
             cell = ws_mon.cell(r, c_i)
@@ -1828,17 +1907,20 @@ def _aplicar_formulas_leyes_excel(wb):
     else:
         ws6 = wb["6_FILTRO_POTENCIAL_VERDE"]
 
-    ws6.merge_cells("A1:G1")
-    ws6.merge_cells("A2:G2")
+    ws6.merge_cells("A1:F1")
+    ws6.merge_cells("A2:F2")
     ws6["A1"] = "CAZADOR TÁCTICO • EMBUDO 6 LEYES (RECURRENCIA >=3 + ESCALADA + CONFLUENCIA)"
-    ws6["A2"] = "Conteo dinámico en vivo vinculado a 3_REGISTRO_MAESTRO (Ref. Auditoría: Rep>=3+Escalada 69.8% | Confluencia 65.5%)"
+    ws6["A2"] = (
+        f"Conteo dinámico vinculado a 3_REGISTRO_MAESTRO (Benchmarks: Rep>=3+Escalada {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% | "
+        f"Escalada SÍ {BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}% | Confluencia {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)"
+    )
     for r_b in (1, 2):
-        for c_b in range(1, 8):
+        for c_b in range(1, 7):
             ws6.cell(r_b, c_b).fill = HDR_FILL if r_b == 1 else SUBHDR_FILL
     ws6["A1"].font = FONT_TITLE
     ws6["A2"].font = FONT_SUB
 
-    hdrs6 = ["SEGMENTO / FILTRO DE DATOS", "SEÑALES", "% DEL TOTAL", "REBOTE >= +8%", "DESTINO OPERATIVO"]
+    hdrs6 = ["SEGMENTO / FILTRO DE DATOS", "SEÑALES", "% DEL TOTAL", "REBOTE >= +8% (REAL)", "BENCHMARK AUDITORÍA", "DESTINO OPERATIVO"]
     for c_i, h_t in enumerate(hdrs6, 1):
         c = ws6.cell(4, c_i, h_t)
         c.font = FONT_HDR
@@ -1846,23 +1928,85 @@ def _aplicar_formulas_leyes_excel(wb):
         c.border = BORDER
 
     filas6 = [
-        ["1. VERDE TOTAL (Universo Bruto)", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$G$5:$G$2504,"VERDE")', '=IF(B5=0,0,B5/B5)', '=IF(B5=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G$2504,"VERDE",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B5)', "Universo bruto detectado en Verde (Ref: 43.2%)", ACCENT_FILL],
-        ["2. RECURRENCIA >= 3 + ESCALADA ROJA", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"APROBADA_A_PRE_EXPLOSION")', '=IF(B5=0,0,B6/B5)', '=IF(B6=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"APROBADA_A_PRE_EXPLOSION",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B6)', "Filtro Elite: Pasa a Pre-Explosión (Ref: 69.8% conv.)", GREEN_SOFT],
-        ["3. CONFLUENCIA CAZADOR + PRE-EXP", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AI$5:$AI$2504,"SÍ*")', '=IF(B5=0,0,B7/B5)', '=IF(B7=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AI$5:$AI$2504,"SÍ*",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B7)', "Detectada en ambos radares (Ref: 65.5% conv.)", BLUE_SOFT],
-        ["4. RETENER_EN_CAZADOR (Falta Rep/Escalada)", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"RETENER_EN_CAZADOR")', '=IF(B5=0,0,B8/B5)', '=IF(B8=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B8)', "Esperar Rep>=3 o escalada de color (Ref: 20.6% sin escalada)", AMBER_SOFT],
-        ["5. DESCARTADA_MALEZA (Caída / Falso Verde)", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"DESCARTADA_MALEZA")', '=IF(B5=0,0,B9/B5)', '=IF(B9=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"DESCARTADA_MALEZA",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B9)', "Bloqueada de raíz por Ley 1 (Ref: 6.5% aparición aislada)", RED_SOFT],
+        [
+            "1. VERDE TOTAL (Universo Bruto)",
+            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE")',
+            '=IF(B5=0,0,B5/B5)',
+            f'=IF(B5=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B5)',
+            BENCHMARK_CONVERSION["VERDE_INICIAL_TODAS"] / 100.0,
+            "Universo bruto detectado en Verde",
+            ACCENT_FILL
+        ],
+        [
+            "2. RECURRENCIA >= 3 + ESCALADA ROJA",
+            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"APROBADA_A_PRE_EXPLOSION")',
+            '=IF(B5=0,0,B6/B5)',
+            f'=IF(B6=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"APROBADA_A_PRE_EXPLOSION",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B6)',
+            BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"] / 100.0,
+            "Filtro Elite: Pasa a Pre-Explosión Verde",
+            GREEN_SOFT
+        ],
+        [
+            "3. ESCALADA DE COLOR (🟢->🟡/🔴)",
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*")',
+            '=IF(B5=0,0,B7/B5)',
+            f'=IF(B7=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B7)',
+            BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"] / 100.0,
+            "Confirmación de momentum secuencial",
+            GREEN_SOFT
+        ],
+        [
+            "4. CONFLUENCIA CAZADOR + PRE-EXP",
+            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*")',
+            '=IF(B5=0,0,B8/B5)',
+            f'=IF(B8=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B8)',
+            BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"] / 100.0,
+            "Detectada en ambos radares simultáneamente",
+            BLUE_SOFT
+        ],
+        [
+            "5. RETENER_EN_CAZADOR (Sin Escalada / Rep<3)",
+            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR")',
+            '=IF(B5=0,0,B9/B5)',
+            f'=IF(B9=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B9)',
+            BENCHMARK_CONVERSION["SIN_ESCALADA_NO"] / 100.0,
+            "Esperar Rep>=3 o escalada de color",
+            AMBER_SOFT
+        ],
+        [
+            "6. DESCARTADA_MALEZA (Caída / 1 Aparición)",
+            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"DESCARTADA_MALEZA")',
+            '=IF(B5=0,0,B10/B5)',
+            f'=IF(B10=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"DESCARTADA_MALEZA",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B10)',
+            BENCHMARK_CONVERSION["APARICION_SOLA_1"] / 100.0,
+            "Bloqueada de raíz por Ley 1",
+            RED_SOFT
+        ],
     ]
-    for idx, (lbl, f_cnt, f_pct, f_win, dest, fl) in enumerate(filas6):
+    for idx, (lbl, f_cnt, f_pct, f_win, bench_val, dest, fl) in enumerate(filas6):
         rn = 5 + idx
-        for c_i, val in enumerate([lbl, f_cnt, f_pct, f_win, dest], 1):
+        for c_i, val in enumerate([lbl, f_cnt, f_pct, f_win, bench_val, dest], 1):
             cell = ws6.cell(rn, c_i, val)
-            cell.font = FONT_BOLD if c_i in (1, 4) else FONT_BODY
+            cell.font = FONT_BOLD if c_i in (1, 4, 5) else FONT_BODY
             cell.fill = fl
             cell.border = BORDER
             if c_i == 2:
                 cell.number_format = "#,##0"
-            elif c_i in (3, 4):
+            elif c_i in (3, 4, 5):
                 cell.number_format = "0.0%"
+
+
+def _autoajustar_columnas_excel(wb):
+    for ws in wb.worksheets:
+        for col in ws.columns:
+            col_idx = col[0].column
+            col_letter = get_column_letter(col_idx)
+            max_len = 12
+            for cell in col[:80]:
+                val = str(cell.value or "")
+                if not val.startswith("="):
+                    max_len = max(max_len, min(48, len(val) + 3))
+            ws.column_dimensions[col_letter].width = max_len
 
 
 def generar_excel_tactico(hist_comp, reporte_ia):
@@ -1909,13 +2053,18 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             a = act_list[idx]
             ws_rad.cell(r, 1).value = a["ticker"]
             ws_rad.cell(r, 2).value = a["etapa_actual"]
-            ws_rad.cell(r, 3).value = round(float(a["blindaje_pct"]) / 100.0, 4)
-            ws_rad.cell(r, 4).value = float(a["precio_inicio"])
-            ws_rad.cell(r, 5).value = float(a["precio_actual"])
-            ws_rad.cell(r, 6).value = f"=IF(D{r}>0,(E{r}-D{r})/D{r},0)"
+            c_bl = ws_rad.cell(r, 3, round(float(a["blindaje_pct"]) / 100.0, 4))
+            c_bl.number_format = "0.0%"
+            c_pi = ws_rad.cell(r, 4, float(a["precio_inicio"]))
+            c_pa = ws_rad.cell(r, 5, float(a["precio_actual"]))
+            c_pi.number_format = "$#,##0.00000"
+            c_pa.number_format = "$#,##0.00000"
+            c_vr = ws_rad.cell(r, 6, f"=IF(D{r}>0,(E{r}-D{r})/D{r},0)")
+            c_vr.number_format = "+0.00%;-0.00%;0.00%"
             ws_rad.cell(r, 7).value = a["estructura_1d"]
             ws_rad.cell(r, 8).value = a["fib_tag"]
-            ws_rad.cell(r, 9).value = round(float(a["stop_sugerido_pct"]) / 100.0, 4)
+            c_st = ws_rad.cell(r, 9, round(float(a["stop_sugerido_pct"]) / 100.0, 4))
+            c_st.number_format = "0.0%"
             ws_rad.cell(r, 10).value = a["accion_matriz"]
             ws_rad.cell(r, 11).value = a["dictamen_ia"]
         else:
@@ -1958,7 +2107,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         cat = _map_etapa_a_cat(reg.get("etiqueta_etapa", ""))
         etapa_lbl = str(reg.get("etiqueta_etapa") or f"{reg.get('etapa_max', 1)}⭐")
         res_aud = str(reg.get("resultado_real") or "EN_MADURACION (<=3d)")
-        conf_txt = "SÍ (65.5%)" if reg.get("en_confluencia") else "NO"
+        conf_txt = f"SÍ ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)" if reg.get("en_confluencia") else "NO"
 
         if key in existing_by_key:
             r = existing_by_key[key]
@@ -2003,7 +2152,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             for c_style in range(1, 28):
                 src_c = ws_reg.cell(5, c_style)
                 dst_c = ws_reg.cell(r, c_style)
-                if src_c.has_style:
+                if src_c.has_style and r > 5:
                     dst_c.font = copy.copy(src_c.font)
                     dst_c.alignment = copy.copy(src_c.alignment)
                     dst_c.border = copy.copy(src_c.border)
@@ -2011,16 +2160,10 @@ def generar_excel_tactico(hist_comp, reporte_ia):
                     if c_style in (1, 3, 4, 15) and src_c.fill:
                         dst_c.fill = copy.copy(src_c.fill)
 
-            if not ws_reg.cell(r, 1).value:
-                ws_reg.cell(r, 1).value = f'=IF(F{r}="","",ROW()-4)'
-            if not ws_reg.cell(r, 3).value:
-                ws_reg.cell(r, 3).value = f'=IF(B{r}="","",IF(ISNUMBER(B{r}),TEXT(B{r},"yyyy-mm"),LEFT(B{r},7)))'
-            if not ws_reg.cell(r, 4).value:
-                ws_reg.cell(r, 4).value = f'=IF(C{r}="","",C{r}&" • "&CHOOSE(VALUE(RIGHT(C{r},2)),"Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"))'
-            if not ws_reg.cell(r, 15).value:
-                ws_reg.cell(r, 15).value = f'=IF(AND(ISNUMBER(I{r}),ISNUMBER(N{r}),I{r}>0),(N{r}-I{r})/I{r},"")'
-
+            ws_reg.cell(r, 1).value = f'=IF(F{r}="","",ROW()-4)'
             ws_reg.cell(r, 2).value = fecha
+            ws_reg.cell(r, 3).value = f'=IF(B{r}="","",IF(ISNUMBER(B{r}),TEXT(B{r},"yyyy-mm"),LEFT(B{r},7)))'
+            ws_reg.cell(r, 4).value = f'=IF(C{r}="","",C{r}&" • "&CHOOSE(VALUE(RIGHT(C{r},2)),"Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"))'
             ws_reg.cell(r, 5).value = hora_actual
             ws_reg.cell(r, 6).value = moneda
             ws_reg.cell(r, 7).value = cat
@@ -2028,9 +2171,10 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             ws_reg.cell(r, 9).value = p_ini if p_ini > 0 else None
             ws_reg.cell(r, 10).value = 0.0
             ws_reg.cell(r, 11).value = reg.get("vol_surge")
-            ws_reg.cell(r, 12).value = None
+            ws_reg.cell(r, 12).value = reg.get("probabilidad")
             ws_reg.cell(r, 13).value = "LATERAL"
             ws_reg.cell(r, 14).value = p_max if p_max > 0 else None
+            ws_reg.cell(r, 15).value = f'=IF(AND(ISNUMBER(I{r}),ISNUMBER(N{r}),I{r}>0),(N{r}-I{r})/I{r},"")'
             ws_reg.cell(r, 16).value = max_dd
             ws_reg.cell(r, 17).value = 0.0
             ws_reg.cell(r, 18).value = "SUBIÓ PRIMERO" if p_max > p_ini and max_dd > -0.01 else "LATERAL"
@@ -2045,6 +2189,8 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             ws_reg.cell(r, 27).value = "Bot Cazador Táctico"
             ws_reg.cell(r, 35).value = conf_txt
 
+    max_r_dyn = max(5000, ws_reg.max_row + 500)
+
     # 3. Reordenar `4_RANKING_MONEDAS` por recurrencia histórica y sanear fórmulas MAX/MIN
     ws_mon["A1"] = "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS (ACUMULADO HISTÓRICO)"
     counts = Counter(k[1] for k in existing_by_key.keys())
@@ -2054,11 +2200,11 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         ws_mon.cell(r, 2).value = ranked_coins[idx] if idx < len(ranked_coins) else None
         ws_mon.cell(r, 11).value = (
             f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(14,6,'
-            f"'3_REGISTRO_MAESTRO'!$O$5:$O$2504/('3_REGISTRO_MAESTRO'!$F$5:$F$2504=B{r}),1),0))"
+            f"'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn}/('3_REGISTRO_MAESTRO'!$F$5:$F${max_r_dyn}=B{r}),1),0))"
         )
         ws_mon.cell(r, 12).value = (
             f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(15,6,'
-            f"'3_REGISTRO_MAESTRO'!$P$5:$P$2504/('3_REGISTRO_MAESTRO'!$F$5:$F$2504=B{r}),1),0))"
+            f"'3_REGISTRO_MAESTRO'!$P$5:$P${max_r_dyn}/('3_REGISTRO_MAESTRO'!$F$5:$F${max_r_dyn}=B{r}),1),0))"
         )
 
     # 4. Aplicar/refrescar fórmulas de Ley 1 + Confluencia (AB:AJ, R:V y 6_FILTRO_POTENCIAL_VERDE)
@@ -2110,6 +2256,8 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         ws_aud.cell(r, 6).value = round(float(st["dd_previo_mediano_pct"]) / 100.0, 4)
         ws_aud.cell(r, 7).value = round(float(st["stop_optimo_pct"]) / 100.0, 4)
 
+    _autoajustar_columnas_excel(wb)
+
     wb.save(EXCEL_TACTICO_FILE)
     if MAESTRO_BASE_FILE and MAESTRO_BASE_FILE != EXCEL_TACTICO_FILE:
         wb.save(MAESTRO_BASE_FILE)
@@ -2121,7 +2269,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
 def generar_grafico_bloque(items, titulo_graf, subtitulo_graf, filename):
     if not items:
         return None
-    sims = [f"[{'*' * i['estrellas'] if i['estrellas']>0 else '-'}]{i['base']}" for i in items]
+    sims = [f"[{'*' * i['estrellas'] if i['estrellas'] > 0 else '-'}]{i['base']}" for i in items]
     probs = [i['probabilidad_pct'] for i in items]
     cols = [i['color_hex'] for i in items]
     ests = [i['estrellas'] for i in items]
@@ -2155,21 +2303,40 @@ def generar_grafico_bloque(items, titulo_graf, subtitulo_graf, filename):
     return filename
 
 
+def _dividir_mensaje_telegram(texto, limite=4000):
+    texto = texto.strip()
+    if len(texto) <= limite:
+        return [texto]
+    partes, bloque_act = [], ""
+    for parrafo in texto.split("\n\n"):
+        if len(bloque_act) + len(parrafo) + 2 <= limite:
+            bloque_act = f"{bloque_act}\n\n{parrafo}".strip()
+        else:
+            if bloque_act:
+                partes.append(bloque_act)
+            bloque_act = parrafo[:limite]
+    if bloque_act:
+        partes.append(bloque_act)
+    return partes
+
+
 def enviar_texto_telegram(texto):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
-    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": texto.strip(), "parse_mode": "HTML", "disable_web_page_preview": True}
-    if tid:
-        payload["message_thread_id"] = tid
-    try:
-        r = requests.post(url, json=payload, timeout=15).json()
-        if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-            payload.pop("message_thread_id", None)
-            requests.post(url, json=payload, timeout=15)
-    except Exception as e:
-        print(f"⚠️ Error Telegram: {e}")
+    for trozo in _dividir_mensaje_telegram(texto):
+        payload = {"chat_id": TELEGRAM_CHAT_ID, "text": trozo, "parse_mode": "HTML", "disable_web_page_preview": True}
+        if tid:
+            payload["message_thread_id"] = tid
+        try:
+            r = requests.post(url, json=payload, timeout=15).json()
+            if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
+                payload.pop("message_thread_id", None)
+                requests.post(url, json=payload, timeout=15)
+        except Exception as e:
+            print(f"⚠️ Error Telegram: {e}")
+        time.sleep(0.5)
 
 
 def enviar_telegram_documento(doc_path, caption_text):
@@ -2197,7 +2364,7 @@ def enviar_alerta_posta(al):
     uid = int(time.time() * 1000) + random.randint(1, 9999)
     u_ia = f"{BASE_URL_NETLIFY}/?coin={sim}&price={mkt['precio_f']}&change={mkt['cambio_f']}&high={mkt['high_f']}&low={mkt['low_f']}&v={sim}_{uid}"
     u_tr = f"https://www.binance.com/es/trade/{sim}_USDT"
-    conf_badge = " | 🔥 CONFLUENCIA PRE-EXP" if al.get("en_confluencia") else ""
+    conf_badge = f" | 🔥 CONFLUENCIA ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)" if al.get("en_confluencia") else ""
     rep_txt = f"Rep: {al.get('rep', 1)}{conf_badge}"
     if etapa == 2:
         titulo = "🚨 <b>POSTA ETAPA 1 • AVANCE A AMARILLO (⭐⭐)</b>"
@@ -2227,7 +2394,12 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
         return
 
     fname = f"posta_bloque_{num_bloque}.png"
-    generar_grafico_bloque(items, f"ETAPA 1 • CAZADOR TACTICO + 6 LEYES ({num_bloque}/3)", f"Fecha: {fecha_str} | Rep>=3 + Escalada (69.8% conv.) | Confluencia (65.5%)", fname)
+    generar_grafico_bloque(
+        items,
+        f"ETAPA 1 • CAZADOR TACTICO + 6 LEYES ({num_bloque}/3)",
+        f"Fecha: {fecha_str} | Rep>=3 + Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)",
+        fname
+    )
 
     msg = f"🔥 <b>CAZADOR TÁCTICO + 6 LEYES IA ({num_bloque}/3)</b>\n{titulo_bloque}\n📅 <code>{fecha_str}</code>\n"
     if dictamen:
@@ -2259,36 +2431,49 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
             )
 
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        if os.path.exists(fname):
+            os.remove(fname)
         return
+
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
     tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
     texto_limpio = msg.strip()
     cabe = len(texto_limpio) <= 1020
 
-    for _ in range(3):
-        try:
-            pf = {"chat_id": TELEGRAM_CHAT_ID}
-            if tid:
-                pf["message_thread_id"] = tid
-            if cabe:
-                pf.update({"caption": texto_limpio, "parse_mode": "HTML"})
-            with open(fname, 'rb') as ph:
-                res = requests.post(url, data=pf, files={"photo": ph}, timeout=25).json()
-                if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
-                    pf.pop("message_thread_id", None)
-                    ph.seek(0)
+    try:
+        for _ in range(3):
+            try:
+                pf = {"chat_id": TELEGRAM_CHAT_ID}
+                if tid:
+                    pf["message_thread_id"] = tid
+                if cabe:
+                    pf.update({"caption": texto_limpio, "parse_mode": "HTML"})
+                with open(fname, 'rb') as ph:
                     res = requests.post(url, data=pf, files={"photo": ph}, timeout=25).json()
-            if res.get("ok"):
-                if not cabe:
-                    enviar_texto_telegram(texto_limpio)
-                return
-        except Exception as e:
-            print(f"⚠️ Error bloque {num_bloque}: {e}")
-        time.sleep(3)
+                    if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
+                        pf.pop("message_thread_id", None)
+                        ph.seek(0)
+                        res = requests.post(url, data=pf, files={"photo": ph}, timeout=25).json()
+                if res.get("ok"):
+                    if not cabe:
+                        enviar_texto_telegram(texto_limpio)
+                    return
+            except Exception as e:
+                print(f"⚠️ Error bloque {num_bloque}: {e}")
+            time.sleep(3)
+    finally:
+        if os.path.exists(fname):
+            try:
+                os.remove(fname)
+            except Exception:
+                pass
 
 
+# ==============================================================================
+# EJECUCIÓN PRINCIPAL UNIFICADA
+# ==============================================================================
 if __name__ == "__main__":
-    print(f"🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO + MOTOR 6 LEYES + CONFLUENCIA + IA ({ahora_art().strftime('%H:%M:%S')} ART)...")
+    print(f"🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO UNIFICADO + 6 LEYES + CONFLUENCIA ({ahora_art().strftime('%H:%M:%S')} ART)...")
     s = crear_sesion_binance()
     activos, datos = obtener_datos_binance(s)
     if datos and activos:
@@ -2296,7 +2481,7 @@ if __name__ == "__main__":
         mapa_pre = cargar_mapa_pre_explosion()
         grupos, hist, dictamen, alertas, mapa_mkt = ejecutar_posta_colores(s, datos, activos, hist, mapa_pre)
 
-        hist_comp = actualizar_historial_completo_tactico(s, hist, mapa_mkt, mapa_pre)
+        hist_comp = actualizar_historial_completo_tactico(s, hist, mapa_mkt, mapa_pre, grupos)
         reporte_ia = ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre)
         generar_excel_tactico(hist_comp, reporte_ia)
 
