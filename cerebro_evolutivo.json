@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 447,
-  "ultima_actualizacion": "2026-11-29 12:51 ART",
+  "version_ciclo": 448,
+  "ultima_actualizacion": "2026-11-29 13:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -183,20 +183,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "NIGHTUSDT",
-      "ts_unix": 1795945865,
-      "precio_veto": 0.05484,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (54% del libro)"
-    },
-    {
-      "symbol": "ACEUSDT",
-      "ts_unix": 1795945865,
-      "precio_veto": 0.087,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($251) o slippage 0.24%"
-    },
-    {
       "symbol": "INITUSDT",
       "ts_unix": 1795948278,
       "precio_veto": 0.091,
@@ -323,6 +309,20 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
+      "symbol": "NIGHTUSDT",
+      "ts_unix": 1795967467,
+      "precio_veto": 0.05372,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.46x < 1.25x"
+    },
+    {
+      "symbol": "NIGHTUSDT",
+      "ts_unix": 1795945865,
+      "precio_veto": 0.05484,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Muro vendedor en Ask (54% del libro)"
+    },
+    {
       "symbol": "USD1USDT",
       "ts_unix": 1795935701,
       "precio_veto": 0.99894,
@@ -391,13 +391,6 @@
       "precio_veto": 0.05164,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.58x < 1.25x"
-    },
-    {
-      "symbol": "NIGHTUSDT",
-      "ts_unix": 1795967467,
-      "precio_veto": 0.05372,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.46x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -406,8 +399,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 108,
+    "vetos_acertados": 109,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 280
+    "ajustes_autocritica_ciclo": 281
   }
 }
