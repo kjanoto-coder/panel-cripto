@@ -1,12 +1,12 @@
 {
-  "version_ciclo": 381,
-  "ultima_actualizacion": "2026-11-29 01:11 ART",
+  "version_ciclo": 382,
+  "ultima_actualizacion": "2026-11-29 01:21 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.74,
-    "min_ob_ratio": 1.25,
+    "min_ratio_vol_1h": 1.78,
+    "min_ob_ratio": 1.27,
     "max_concentracion_muro_pct": 36.0,
-    "min_taker_buy_pct": 57.4,
-    "min_whale_buy_pct": 56.4,
+    "min_taker_buy_pct": 57.8,
+    "min_whale_buy_pct": 56.8,
     "min_trades_por_min": 12.0,
     "min_pista_libre_pct": 13.0,
     "max_distancia_ma7_15m_pct": 3.2,
@@ -47,10 +47,10 @@
       "bonus": 6.0
     },
     "REBOTE_EXPLOSION_CORROBORADO_ETAPA": {
-      "ops": 3,
+      "ops": 4,
       "ganadas": 0,
       "runners_20": 0,
-      "bonus": 14.0
+      "bonus": 12.0
     }
   },
   "memoria_monedas": {
@@ -145,10 +145,10 @@
       "ajuste_score": 4.0
     },
     "PARTIUSDT": {
-      "eventos": 1,
+      "eventos": 2,
       "positivos": 1,
-      "negativos": 0,
-      "ajuste_score": 4.0
+      "negativos": 1,
+      "ajuste_score": -1.0
     },
     "WCTUSDT": {
       "eventos": 1,
@@ -408,23 +408,16 @@
       "precio_veto": 91.56,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
-    },
-    {
-      "symbol": "YBUSDT",
-      "ts_unix": 1795839070,
-      "precio_veto": 0.0582,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
-    "total_operadas": 6,
+    "total_operadas": 7,
     "total_ganadas": 0,
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
     "vetos_acertados": 93,
     "oportunidades_perdidas_20": 21,
-    "ajustes_autocritica_ciclo": 221
+    "ajustes_autocritica_ciclo": 222
   }
 }
