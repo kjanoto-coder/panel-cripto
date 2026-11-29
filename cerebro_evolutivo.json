@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 427,
-  "ultima_actualizacion": "2026-11-29 09:31 ART",
+  "version_ciclo": 428,
+  "ultima_actualizacion": "2026-11-29 09:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.72,
     "min_ob_ratio": 1.29,
@@ -363,6 +363,13 @@
       "precio_veto": 2.712,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
+    },
+    {
+      "symbol": "OPUSDT",
+      "ts_unix": 1795956060,
+      "precio_veto": 0.0697,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
     }
   ],
   "metricas_globales": {
@@ -373,6 +380,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 105,
     "oportunidades_perdidas_20": 24,
-    "ajustes_autocritica_ciclo": 262
+    "ajustes_autocritica_ciclo": 263
   }
 }
