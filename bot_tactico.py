@@ -6,6 +6,7 @@ import time
 import random
 import html
 import copy
+import shutil
 import subprocess
 from collections import Counter
 from datetime import datetime, date, timezone, timedelta
@@ -1853,7 +1854,7 @@ def _crear_libro_base_desde_cero():
         (ws3, "CAZADOR TÁCTICO • REGISTRO MAESTRO CONSOLIDADO"),
         (ws4, "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS"),
         (ws5, "CAZADOR TÁCTICO • AUDITORÍA DE SETUPS Y CALIBRACIÓN"),
-        (ws6, "CAZADOR TÁCTICO • EMBUDO 6 LEYES (POTENCIAL VERDE)"),
+        (ws6, "CAZADOR TÁCTICO • EMBUDO EXCLUYENTE 6 LEYES (100%)"),
     ]:
         ws.merge_cells("A1:K1")
         ws.merge_cells("A2:K2")
@@ -1927,13 +1928,60 @@ def _crear_libro_base_desde_cero():
     return wb
 
 
+def _compilar_estadisticas_por_moneda(ws_reg):
+    """
+    Calcula directamente desde las filas consolidadas de `3_REGISTRO_MAESTRO`
+    las fechas extremas, mejor subida y peor drawdown por moneda para evitar
+    fórmulas `_xludf.AGGREGATE` con caché vacío en `4_RANKING_MONEDAS`.
+    """
+    stats = {}
+    for r in range(5, ws_reg.max_row + 1):
+        mon_val = ws_reg.cell(r, 6).value
+        if not mon_val:
+            continue
+        mon = str(mon_val).strip().upper()
+        fec_val = ws_reg.cell(r, 2).value
+        fec_dt = _parsear_fecha_excel(fec_val) if fec_val else None
+
+        p_ini = ws_reg.cell(r, 9).value
+        p_max = ws_reg.cell(r, 14).value
+        sub_raw = ws_reg.cell(r, 15).value
+        dd_raw = ws_reg.cell(r, 16).value
+
+        if isinstance(sub_raw, (int, float)):
+            sub_val = float(sub_raw)
+        elif isinstance(p_ini, (int, float)) and isinstance(p_max, (int, float)) and float(p_ini) > 0:
+            sub_val = (float(p_max) - float(p_ini)) / float(p_ini)
+        else:
+            sub_val = 0.0
+
+        dd_val = float(dd_raw) if isinstance(dd_raw, (int, float)) else 0.0
+
+        st = stats.setdefault(mon, {
+            "f_min": fec_dt,
+            "f_max": fec_dt,
+            "max_sub": sub_val,
+            "min_dd": dd_val,
+        })
+        if fec_dt:
+            if st["f_min"] is None or fec_dt < st["f_min"]:
+                st["f_min"] = fec_dt
+            if st["f_max"] is None or fec_dt > st["f_max"]:
+                st["f_max"] = fec_dt
+        if sub_val > st["max_sub"]:
+            st["max_sub"] = sub_val
+        if dd_val < st["min_dd"]:
+            st["min_dd"] = dd_val
+    return stats
+
+
 def _aplicar_formulas_leyes_excel(wb):
     """
     Mantiene sincronizadas:
     - Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas.
     - Columnas AB:AJ en `3_REGISTRO_MAESTRO`.
-    - Columnas A:V en `4_RANKING_MONEDAS` usando AGGREGATE(15,6,...) / AGGREGATE(14,6,...).
-    - Tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
+    - Columnas A:V en `4_RANKING_MONEDAS` sin `_xludf.AGGREGATE` (valores nativos en I:L).
+    - Embudo excluyente paso a paso (100,0%) en `6_FILTRO_POTENCIAL_VERDE`.
     """
     ws_res = wb["1_RESUMEN_MENSUAL_IA"]
     ws_reg = wb["3_REGISTRO_MAESTRO"]
@@ -2025,7 +2073,13 @@ def _aplicar_formulas_leyes_excel(wb):
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         c.border = BORDER
 
+    stats_mon_map = _compilar_estadisticas_por_moneda(ws_reg)
+
     for r in range(5, 505):
+        mon_cell_val = ws_mon.cell(r, 2).value
+        mon_key = str(mon_cell_val).strip().upper() if mon_cell_val else ""
+        st_m = stats_mon_map.get(mon_key)
+
         ws_mon.cell(r, 1, f'=IF(B{r}="","",ROW()-4)')
         ws_mon.cell(r, 3, f'=IF(B{r}="","",COUNTIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}))')
 
@@ -2039,16 +2093,17 @@ def _aplicar_formulas_leyes_excel(wb):
         c_pct_v = ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",E{r}/C{r})')
         c_pct_v.number_format = "0.0%"
 
-        c_f_ini = ws_mon.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(15,6,\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),""))')
+        # Columnas I:L con fechas y extremos reales (elimina _xludf.AGGREGATE con caché None/0)
+        c_f_ini = ws_mon.cell(r, 9, st_m["f_min"] if (st_m and st_m["f_min"]) else None)
         c_f_ini.number_format = "dd/mm/yyyy"
 
-        c_f_ult = ws_mon.cell(r, 10, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(14,6,\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),""))')
+        c_f_ult = ws_mon.cell(r, 10, st_m["f_max"] if (st_m and st_m["f_max"]) else None)
         c_f_ult.number_format = "dd/mm/yyyy"
 
-        c_max_sub = ws_mon.cell(r, 11, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(14,6,\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),0))')
+        c_max_sub = ws_mon.cell(r, 11, round(st_m["max_sub"], 4) if st_m else None)
         c_max_sub.number_format = "+0.00%;-0.00%;0.00%"
 
-        c_min_dd = ws_mon.cell(r, 12, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(15,6,\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),0))')
+        c_min_dd = ws_mon.cell(r, 12, round(st_m["min_dd"], 4) if st_m else None)
         c_min_dd.number_format = "+0.00%;-0.00%;0.00%"
 
         ws_mon.cell(r, 13, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))')
@@ -2073,10 +2128,11 @@ def _aplicar_formulas_leyes_excel(wb):
 
     ws6.merge_cells("A1:F1")
     ws6.merge_cells("A2:F2")
-    ws6["A1"] = "CAZADOR TÁCTICO • EMBUDO 6 LEYES (RECURRENCIA >=3 + ESCALADA + CONFLUENCIA)"
+    ws6["A1"] = "CAZADOR TÁCTICO • EMBUDO EXCLUYENTE 6 LEYES (100% PARTICIONADO)"
     ws6["A2"] = (
-        f"Conteo dinámico vinculado a 3_REGISTRO_MAESTRO (Benchmarks: Rep>=3+Escalada {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% | "
-        f"Escalada SÍ {BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}% | Confluencia {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)"
+        f"Partición mutuamente excluyente sobre VERDE TOTAL (Suma Pasos 2 a 6 = 100,0%) | "
+        f"Benchmarks: Rep>=3+Escalada {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% | "
+        f"Confluencia {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%"
     )
     for r_b in (1, 2):
         for c_b in range(1, 7):
@@ -2084,74 +2140,87 @@ def _aplicar_formulas_leyes_excel(wb):
     ws6["A1"].font = FONT_TITLE
     ws6["A2"].font = FONT_SUB
 
-    hdrs6 = ["SEGMENTO / FILTRO DE DATOS", "SEÑALES", "% DEL TOTAL", "REBOTE >= +8% (REAL)", "BENCHMARK AUDITORÍA", "DESTINO OPERATIVO"]
+    hdrs6 = ["ETAPA DEL EMBUDO EXCLUYENTE", "SEÑALES", "% DEL UNIVERSO", "REBOTE >= +8% (REAL)", "BENCHMARK AUDITORÍA", "DESTINO OPERATIVO"]
     for c_i, h_t in enumerate(hdrs6, 1):
         c = ws6.cell(4, c_i, h_t)
         c.font = FONT_HDR
         c.fill = HDR_FILL
         c.border = BORDER
 
+    # Embudo mutuamente excluyente sobre G="VERDE":
+    # B6 (DESCARTADA_MALEZA) + B7 (RETENER sin escalada ni confluencia)
+    # + B8 (RETENER con Confluencia Pre-Exp) + B9 (RETENER con Escalada en curso)
+    # + B10 (APROBADA_A_PRE_EXPLOSION) == B5 (VERDE TOTAL) -> Suma exacta = 100.0%
     filas6 = [
         [
-            "1. VERDE TOTAL (Universo Bruto)",
+            "1. VERDE TOTAL (Universo Bruto 100%)",
             f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE")',
             '=IF(B5=0,0,B5/B5)',
             f'=IF(B5=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B5)',
             BENCHMARK_CONVERSION["VERDE_INICIAL_TODAS"] / 100.0,
-            "Universo bruto detectado en Verde",
+            "Universo bruto detectado en Verde (Base 100%)",
             ACCENT_FILL
         ],
         [
-            "2. RECURRENCIA >= 3 + ESCALADA ROJA",
-            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"APROBADA_A_PRE_EXPLOSION")',
+            "2. PASO 1 • DESCARTADA_MALEZA (Caída / Falso Verde)",
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"DESCARTADA_MALEZA")',
             '=IF(B5=0,0,B6/B5)',
-            f'=IF(B6=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"APROBADA_A_PRE_EXPLOSION",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B6)',
-            BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"] / 100.0,
-            "Filtro Elite: Pasa a Pre-Explosión Verde",
-            GREEN_SOFT
+            f'=IF(B6=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"DESCARTADA_MALEZA",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B6)',
+            BENCHMARK_CONVERSION["APARICION_SOLA_1"] / 100.0,
+            "Bloqueada de raíz por Filtro Ley 1",
+            RED_SOFT
         ],
         [
-            "3. ESCALADA DE COLOR (🟢->🟡/🔴)",
-            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*")',
+            "3. PASO 2 • RETENER (Sin Escalada ni Confluencia)",
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"NO (SOLO VERDE)",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"NO")',
             '=IF(B5=0,0,B7/B5)',
-            f'=IF(B7=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B7)',
-            BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"] / 100.0,
-            "Confirmación de momentum secuencial",
-            GREEN_SOFT
-        ],
-        [
-            "4. CONFLUENCIA CAZADOR + PRE-EXP",
-            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*")',
-            '=IF(B5=0,0,B8/B5)',
-            f'=IF(B8=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B8)',
-            BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"] / 100.0,
-            "Detectada en ambos radares simultáneamente",
-            BLUE_SOFT
-        ],
-        [
-            "5. RETENER_EN_CAZADOR (Sin Escalada / Rep<3)",
-            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR")',
-            '=IF(B5=0,0,B9/B5)',
-            f'=IF(B9=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B9)',
+            f'=IF(B7=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"NO (SOLO VERDE)",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"NO",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B7)',
             BENCHMARK_CONVERSION["SIN_ESCALADA_NO"] / 100.0,
-            "Esperar Rep>=3 o escalada de color",
+            "En espera de recurrencia o confirmación",
             AMBER_SOFT
         ],
         [
-            "6. DESCARTADA_MALEZA (Caída / 1 Aparición)",
-            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"DESCARTADA_MALEZA")',
+            "4. PASO 3 • CONFLUENCIA PRE-EXP (En Maduración / Rep<3)",
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"NO (SOLO VERDE)",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*")',
+            '=IF(B5=0,0,B8/B5)',
+            f'=IF(B8=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"NO (SOLO VERDE)",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B8)',
+            BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"] / 100.0,
+            "Detectada en ambos radares; aguarda escalada",
+            BLUE_SOFT
+        ],
+        [
+            "5. PASO 4 • ESCALADA EN CURSO (🟢->🟡 o Rep<3)",
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"<>NO (SOLO VERDE)")',
+            '=IF(B5=0,0,B9/B5)',
+            f'=IF(B9=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"<>NO (SOLO VERDE)",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B9)',
+            BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"] / 100.0,
+            "Momentum iniciado; falta completar Rep>=3 + ROJO",
+            AMBER_SOFT
+        ],
+        [
+            "6. PASO 5 • APROBADA_A_PRE_EXPLOSION (Rep>=3 + ROJO)",
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"APROBADA_A_PRE_EXPLOSION")',
             '=IF(B5=0,0,B10/B5)',
-            f'=IF(B10=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"DESCARTADA_MALEZA",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B10)',
-            BENCHMARK_CONVERSION["APARICION_SOLA_1"] / 100.0,
-            "Bloqueada de raíz por Ley 1",
-            RED_SOFT
+            f'=IF(B10=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AH$5:$AH${max_r_dyn},"APROBADA_A_PRE_EXPLOSION",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B10)',
+            BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"] / 100.0,
+            "Filtro Elite Final: Pasa a Pre-Explosión Verde",
+            GREEN_SOFT
+        ],
+        [
+            "TOTAL CONTROL EMBUDO EXCLUYENTE (Pasos 2 a 6)",
+            '=SUM(B6:B10)',
+            '=SUM(C6:C10)',
+            '=IF(B11=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B11)',
+            BENCHMARK_CONVERSION["VERDE_INICIAL_TODAS"] / 100.0,
+            "Verificación matemática exacta (Suma = 100,0%)",
+            ACCENT_FILL
         ],
     ]
     for idx, (lbl, f_cnt, f_pct, f_win, bench_val, dest, fl) in enumerate(filas6):
         rn = 5 + idx
         for c_i, val in enumerate([lbl, f_cnt, f_pct, f_win, bench_val, dest], 1):
             cell = ws6.cell(rn, c_i, val)
-            cell.font = FONT_BOLD if c_i in (1, 4, 5) else FONT_BODY
+            cell.font = FONT_BOLD if (c_i in (1, 4, 5) or rn == 11) else FONT_BODY
             cell.fill = fl
             cell.border = BORDER
             if c_i == 2:
@@ -2173,10 +2242,40 @@ def _autoajustar_columnas_excel(wb):
             ws.column_dimensions[col_letter].width = max_len
 
 
+def _recalcular_cache_excel(filepath):
+    """
+    Ejecuta LibreOffice headless para evaluar y persistir el caché de todas las fórmulas
+    (COUNTIFS '>=0.08', SUM, porcentajes) de modo que nunca queden en 0 o None al leerse.
+    """
+    if not filepath or not os.path.exists(filepath):
+        return
+    soffice_bin = shutil.which("libreoffice") or shutil.which("soffice")
+    if not soffice_bin:
+        return
+    tmp_dir = f"_tmp_calc_{int(time.time())}"
+    try:
+        os.makedirs(tmp_dir, exist_ok=True)
+        subprocess.run(
+            [soffice_bin, "--headless", "--convert-to", "xlsx", "--outdir", tmp_dir, filepath],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=45,
+            check=False,
+        )
+        recalc_path = os.path.join(tmp_dir, os.path.basename(filepath))
+        if os.path.exists(recalc_path) and os.path.getsize(recalc_path) > 0:
+            shutil.move(recalc_path, filepath)
+    except Exception as e:
+        print(f"⚠️ Aviso recálculo caché Excel: {e}")
+    finally:
+        if os.path.exists(tmp_dir):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def generar_excel_tactico(hist_comp, reporte_ia):
     """
     Actualiza (o crea desde cero si es el primer arranque) el libro unificado de 6 hojas,
-    preservando todos los registros, guardando fechas reales y forzando recálculo al abrir.
+    preservando todos los registros, guardando fechas reales y recalculando caché al guardar.
     """
     base_source = None
     for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE, PRECISION_V3_FILE]:
@@ -2416,8 +2515,9 @@ def generar_excel_tactico(hist_comp, reporte_ia):
     wb.calculation.fullCalcOnLoad = True
 
     wb.save(EXCEL_TACTICO_FILE)
+    _recalcular_cache_excel(EXCEL_TACTICO_FILE)
     if MAESTRO_BASE_FILE and MAESTRO_BASE_FILE != EXCEL_TACTICO_FILE:
-        wb.save(MAESTRO_BASE_FILE)
+        shutil.copy2(EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE)
 
 
 # ==============================================================================
