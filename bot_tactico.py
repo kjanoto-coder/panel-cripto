@@ -8,7 +8,7 @@ import html
 import copy
 import subprocess
 from collections import Counter
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, date, timezone, timedelta
 
 # ==============================================================================
 # AUTO-INSTALACIÓN BLINDADA DE DEPENDENCIAS (CON FALLBACK SIN CORTE)
@@ -109,6 +109,21 @@ EXCL_RADAR = {
 
 def ahora_art():
     return datetime.now(TZ_ART)
+
+
+def _parsear_fecha_excel(val):
+    """Convierte cadenas 'YYYY-MM-DD' o datetime en objetos datetime.date reales para Excel."""
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    if isinstance(val, str):
+        s = val.strip()[:10]
+        try:
+            return datetime.strptime(s, "%Y-%m-%d").date()
+        except ValueError:
+            pass
+    return ahora_art().date()
 
 
 # ==============================================================================
@@ -1263,7 +1278,7 @@ def _cargar_filas_excel_en_historial(hist_comp):
             mon = ws.cell(r, 6).value
             if not fec or not mon:
                 continue
-            fecha = str(fec)[:10].strip()
+            fecha = fec.strftime("%Y-%m-%d") if isinstance(fec, (datetime, date)) else str(fec)[:10].strip()
             moneda = str(mon).strip().upper()
             if not fecha or not moneda:
                 continue
@@ -1762,11 +1777,11 @@ def _crear_libro_base_desde_cero():
 
     # Encabezados Hoja 3 (Registro Maestro A:AA; AB:AJ se agregan en _aplicar_formulas_leyes_excel)
     hdrs3 = [
-        "ID", "Fecha", "Mes", "Período", "Hora", "Moneda", "Categoría", "Etapa Máx",
-        "Precio Inicio", "Var Inicial %", "Vol Surge", "Score IA", "Tendencia Inicial",
-        "Precio Máx", "Máx Gain %", "Máx DD %", "Var Cierre %", "Secuencia Movimiento",
-        "Ret 24h %", "Ret 48h %", "Estructura 1D", "Fibonacci 4H", "RSI 1H",
-        "Resultado Auditado", "Pase Pre-Exp", "Operada Trader", "Origen Dato"
+        "ID", "Fecha", "Período (AAAA-MM)", "Nombre Mes", "Hora", "Moneda", "Catalogación", "Etapa / Blindaje",
+        "Precio Inicial ($)", "Var. 24h Detec. (%)", "Vol. 1h (x)", "Taker Buy (%)", "Contexto BTC",
+        "Precio Máximo ($)", "Máx. Subida (%)", "Máx. Caída DD (%)", "Tiempo al Pico (h)", "Orden Movimiento",
+        "Retorno 24h (%)", "Retorno 48h (%)", "Estructura 1D", "Fibonacci", "RSI 1h",
+        "Resultado Auditado", "Pasó Pre-Exp", "Operada Trader", "Origen Dato"
     ]
     for ci, ht in enumerate(hdrs3, 1):
         c = ws3.cell(4, ci, ht)
@@ -1776,9 +1791,9 @@ def _crear_libro_base_desde_cero():
 
     # Encabezados Hoja 4 (Ranking Monedas A:Q; R:V se agregan en _aplicar_formulas_leyes_excel)
     hdrs4 = [
-        "Rank", "Moneda", "Total Apariciones", "Rebotes >=8%", "Verdes", "Amarillas", "Rojas",
-        "Tasa Éxito %", "Gain Prom %", "DD Prom %", "Máx Gain %", "Peor DD %",
-        "Última Fecha", "Última Etapa", "Resultado Dominante", "En Pre-Exp", "Estado"
+        "N°", "Moneda", "Rep. Históricas", "Rep. Mes Actual", "Veces VERDE", "Veces AMARILLA", "Veces ROJA",
+        "% Verdes", "1ª Aparición", "Última Aparición", "Mejor Subida (%)", "Peor Caída DD (%)",
+        "Tiempo Prom. Pico (h)", "Veces Subió 1°", "Rebotes >= +8%", "Catalogación Dominante", "Diagnóstico / Prioridad"
     ]
     for ci, ht in enumerate(hdrs4, 1):
         c = ws4.cell(4, ci, ht)
@@ -1800,12 +1815,13 @@ def _crear_libro_base_desde_cero():
 def _aplicar_formulas_leyes_excel(wb):
     """
     Mantiene sincronizadas las columnas AB:AJ en `3_REGISTRO_MAESTRO`,
-    R:V en `4_RANKING_MONEDAS` y la tabla resumen de `6_FILTRO_POTENCIAL_VERDE`
-    con rango dinámico auto-escalable.
+    A:V en `4_RANKING_MONEDAS` (con MINIFS/MAXIFS, % Verdes y fechas reales)
+    y la tabla resumen de `6_FILTRO_POTENCIAL_VERDE` filtrada por universo VERDE.
     """
     ws_reg = wb["3_REGISTRO_MAESTRO"]
     ws_mon = wb["4_RANKING_MONEDAS"]
     max_r_dyn = max(5000, ws_reg.max_row + 500)
+    mes_actual_str = ahora_art().strftime("%Y-%m")
 
     HDR_FILL = PatternFill("solid", fgColor="1E293B")
     SUBHDR_FILL = PatternFill("solid", fgColor="334155")
@@ -1883,13 +1899,33 @@ def _aplicar_formulas_leyes_excel(wb):
     for r in range(5, 505):
         ws_mon.cell(r, 1, f'=IF(B{r}="","",ROW()-4)')
         ws_mon.cell(r, 3, f'=IF(B{r}="","",COUNTIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}))')
-        ws_mon.cell(r, 4, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08"))')
+
+        c_rep_mes = ws_mon.cell(r, 4, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$C$5:$C${max_r_dyn},"{mes_actual_str}"))')
+        c_rep_mes.number_format = "#,##0"
+
         ws_mon.cell(r, 5, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE"))')
         ws_mon.cell(r, 6, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"AMARILLA"))')
         ws_mon.cell(r, 7, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"ROJA"))')
-        ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",D{r}/C{r})')
-        ws_mon.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn}),0))')
-        ws_mon.cell(r, 10, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn}),0))')
+
+        c_pct_v = ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",E{r}/C{r})')
+        c_pct_v.number_format = "0.0%"
+
+        c_f_ini = ws_mon.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))')
+        c_f_ini.number_format = "dd/mm/yyyy"
+
+        c_f_ult = ws_mon.cell(r, 10, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))')
+        c_f_ult.number_format = "dd/mm/yyyy"
+
+        c_max_sub = ws_mon.cell(r, 11, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))')
+        c_max_sub.number_format = "+0.00%;-0.00%;0.00%"
+
+        c_min_dd = ws_mon.cell(r, 12, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))')
+        c_min_dd.number_format = "+0.00%;-0.00%;0.00%"
+
+        ws_mon.cell(r, 13, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))')
+        ws_mon.cell(r, 14, f'=IF(OR(B{r}="",C{r}=0),"",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$R$5:$R${max_r_dyn},"SUBIÓ PRIMERO"))')
+        ws_mon.cell(r, 15, f'=IF(OR(B{r}="",C{r}=0),"",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08"))')
+
         ws_mon.cell(r, 18, f'=IF(B{r}="","",IF(C{r}>=3,"SI","NO"))')
         ws_mon.cell(r, 19, f'=IF(B{r}="","",IF(AND(E{r}>=1,G{r}>=1),"SI (ROJA)",IF(AND(E{r}>=1,F{r}>=1),"PARCIAL (AMAR)","NO")))')
         ws_mon.cell(r, 20, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$AG$5:$AG${max_r_dyn},"POTENCIAL_SUBIDA*"))')
@@ -1901,7 +1937,7 @@ def _aplicar_formulas_leyes_excel(wb):
             cell.border = BORDER
             cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    # 3. Crear o refrescar `6_FILTRO_POTENCIAL_VERDE` con todos los filtros calibrados
+    # 3. Crear o refrescar `6_FILTRO_POTENCIAL_VERDE` filtrado por Catalogación = "VERDE"
     if "6_FILTRO_POTENCIAL_VERDE" not in wb.sheetnames:
         ws6 = wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
     else:
@@ -1948,18 +1984,18 @@ def _aplicar_formulas_leyes_excel(wb):
         ],
         [
             "3. ESCALADA DE COLOR (🟢->🟡/🔴)",
-            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*")',
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*")',
             '=IF(B5=0,0,B7/B5)',
-            f'=IF(B7=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B7)',
+            f'=IF(B7=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AF$5:$AF${max_r_dyn},"SI*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B7)',
             BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"] / 100.0,
             "Confirmación de momentum secuencial",
             GREEN_SOFT
         ],
         [
             "4. CONFLUENCIA CAZADOR + PRE-EXP",
-            f'=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*")',
+            f'=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*")',
             '=IF(B5=0,0,B8/B5)',
-            f'=IF(B8=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B8)',
+            f'=IF(B8=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE",\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*",\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08")/B8)',
             BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"] / 100.0,
             "Detectada en ambos radares simultáneamente",
             BLUE_SOFT
@@ -2012,7 +2048,7 @@ def _autoajustar_columnas_excel(wb):
 def generar_excel_tactico(hist_comp, reporte_ia):
     """
     Actualiza (o crea desde cero si es el primer arranque) el libro unificado de 6 hojas,
-    preservando todos los registros y recalculando las fórmulas de las 6 Leyes + Confluencia.
+    preservando todos los registros, guardando fechas reales y forzando recálculo al abrir.
     """
     base_source = None
     for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE]:
@@ -2071,14 +2107,17 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             for c_i in range(1, 12):
                 ws_rad.cell(r, c_i).value = None
 
-    # 2. Deduplicar e insertar/actualizar señales en `3_REGISTRO_MAESTRO` sin perder datos
+    # 2. Deduplicar e insertar/actualizar señales en `3_REGISTRO_MAESTRO` con fechas reales
     existing_by_key = {}
     last_used_row = 4
     for r in range(5, ws_reg.max_row + 1):
         fec = ws_reg.cell(r, 2).value
         mon = ws_reg.cell(r, 6).value
         if fec and mon:
-            key = (str(fec)[:10].strip(), str(mon).strip().upper())
+            fec_dt = _parsear_fecha_excel(fec)
+            ws_reg.cell(r, 2).value = fec_dt
+            ws_reg.cell(r, 2).number_format = "dd/mm/yyyy"
+            key = (fec_dt.strftime("%Y-%m-%d"), str(mon).strip().upper())
             existing_by_key[key] = r
             if r > last_used_row:
                 last_used_row = r
@@ -2097,7 +2136,8 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         if not moneda or not fecha:
             continue
 
-        key = (fecha, moneda)
+        fecha_dt = _parsear_fecha_excel(fecha)
+        key = (fecha_dt.strftime("%Y-%m-%d"), moneda)
         p_ini = float(reg.get("precio_inicio") or 0.0)
         p_act = float(reg.get("precio_actual") or p_ini)
         p_max = float(reg.get("precio_max") or max(p_ini, p_act))
@@ -2161,7 +2201,8 @@ def generar_excel_tactico(hist_comp, reporte_ia):
                         dst_c.fill = copy.copy(src_c.fill)
 
             ws_reg.cell(r, 1).value = f'=IF(F{r}="","",ROW()-4)'
-            ws_reg.cell(r, 2).value = fecha
+            c_fec = ws_reg.cell(r, 2, fecha_dt)
+            c_fec.number_format = "dd/mm/yyyy"
             ws_reg.cell(r, 3).value = f'=IF(B{r}="","",IF(ISNUMBER(B{r}),TEXT(B{r},"yyyy-mm"),LEFT(B{r},7)))'
             ws_reg.cell(r, 4).value = f'=IF(C{r}="","",C{r}&" • "&CHOOSE(VALUE(RIGHT(C{r},2)),"Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"))'
             ws_reg.cell(r, 5).value = hora_actual
@@ -2189,25 +2230,15 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             ws_reg.cell(r, 27).value = "Bot Cazador Táctico"
             ws_reg.cell(r, 35).value = conf_txt
 
-    max_r_dyn = max(5000, ws_reg.max_row + 500)
-
-    # 3. Reordenar `4_RANKING_MONEDAS` por recurrencia histórica y sanear fórmulas MAX/MIN
+    # 3. Reordenar `4_RANKING_MONEDAS` por recurrencia histórica
     ws_mon["A1"] = "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS (ACUMULADO HISTÓRICO)"
     counts = Counter(k[1] for k in existing_by_key.keys())
     ranked_coins = sorted(counts.keys(), key=lambda c: (-counts[c], c))
     for idx in range(500):
         r = 5 + idx
         ws_mon.cell(r, 2).value = ranked_coins[idx] if idx < len(ranked_coins) else None
-        ws_mon.cell(r, 11).value = (
-            f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(14,6,'
-            f"'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn}/('3_REGISTRO_MAESTRO'!$F$5:$F${max_r_dyn}=B{r}),1),0))"
-        )
-        ws_mon.cell(r, 12).value = (
-            f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(15,6,'
-            f"'3_REGISTRO_MAESTRO'!$P$5:$P${max_r_dyn}/('3_REGISTRO_MAESTRO'!$F$5:$F${max_r_dyn}=B{r}),1),0))"
-        )
 
-    # 4. Aplicar/refrescar fórmulas de Ley 1 + Confluencia (AB:AJ, R:V y 6_FILTRO_POTENCIAL_VERDE)
+    # 4. Aplicar/refrescar fórmulas calibradas (AB:AJ, A:V con MINIFS/MAXIFS y 6_FILTRO_POTENCIAL_VERDE)
     _aplicar_formulas_leyes_excel(wb)
 
     # 5. Actualizar Tabla 1 y subtítulos dinámicos
@@ -2257,6 +2288,10 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         ws_aud.cell(r, 7).value = round(float(st["stop_optimo_pct"]) / 100.0, 4)
 
     _autoajustar_columnas_excel(wb)
+
+    # Forzar recálculo automático completo al abrir en Excel / Google Sheets
+    wb.calculation.calcMode = "auto"
+    wb.calculation.fullCalcOnLoad = True
 
     wb.save(EXCEL_TACTICO_FILE)
     if MAESTRO_BASE_FILE and MAESTRO_BASE_FILE != EXCEL_TACTICO_FILE:
