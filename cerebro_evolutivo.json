@@ -1,12 +1,12 @@
 {
-  "version_ciclo": 477,
-  "ultima_actualizacion": "2026-11-29 18:11 ART",
+  "version_ciclo": 478,
+  "ultima_actualizacion": "2026-11-29 18:31 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.67,
-    "min_ob_ratio": 1.26,
+    "min_ratio_vol_1h": 1.71,
+    "min_ob_ratio": 1.28,
     "max_concentracion_muro_pct": 37.0,
-    "min_taker_buy_pct": 58.2,
-    "min_whale_buy_pct": 57.2,
+    "min_taker_buy_pct": 58.6,
+    "min_whale_buy_pct": 57.6,
     "min_trades_por_min": 12.0,
     "min_pista_libre_pct": 11.5,
     "max_distancia_ma7_15m_pct": 3.2,
@@ -47,10 +47,10 @@
       "bonus": 7.5
     },
     "REBOTE_EXPLOSION_CORROBORADO_ETAPA": {
-      "ops": 5,
+      "ops": 6,
       "ganadas": 0,
       "runners_20": 0,
-      "bonus": 10.0
+      "bonus": 8.0
     }
   },
   "memoria_monedas": {
@@ -179,16 +179,15 @@
       "positivos": 1,
       "negativos": 0,
       "ajuste_score": 4.0
+    },
+    "LDOUSDT": {
+      "eventos": 1,
+      "positivos": 0,
+      "negativos": 1,
+      "ajuste_score": -5.0
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "GRAMUSDT",
-      "ts_unix": 1795965681,
-      "precio_veto": 0.977,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
-    },
     {
       "symbol": "ENAUSDT",
       "ts_unix": 1795966284,
@@ -393,6 +392,27 @@
       "detalle": "A4 VETA: Vol 1h 0.19x < 1.25x"
     },
     {
+      "symbol": "SEIUSDT",
+      "ts_unix": 1795986665,
+      "precio_veto": 0.03778,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 31.3% < 58.2%"
+    },
+    {
+      "symbol": "SNDKBUSDT",
+      "ts_unix": 1795986665,
+      "precio_veto": 89.19,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "GRAMUSDT",
+      "ts_unix": 1795965681,
+      "precio_veto": 0.977,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
+    },
+    {
       "symbol": "CFGUSDT",
       "ts_unix": 1795960900,
       "precio_veto": 0.0594,
@@ -526,28 +546,28 @@
       "detalle": "A4 VETA: Vol 1h 0.28x < 1.25x"
     },
     {
-      "symbol": "SEIUSDT",
-      "ts_unix": 1795986665,
-      "precio_veto": 0.03778,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 31.3% < 58.2%"
+      "symbol": "GRAMUSDT",
+      "ts_unix": 1795987888,
+      "precio_veto": 0.973,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.73x < 1.25x"
     },
     {
-      "symbol": "SNDKBUSDT",
-      "ts_unix": 1795986665,
-      "precio_veto": 89.19,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+      "symbol": "ICPUSDT",
+      "ts_unix": 1795987888,
+      "precio_veto": 1.91,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.57x < 1.25x"
     }
   ],
   "metricas_globales": {
-    "total_operadas": 9,
+    "total_operadas": 10,
     "total_ganadas": 1,
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
     "vetos_acertados": 112,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 309
+    "ajustes_autocritica_ciclo": 310
   }
 }
