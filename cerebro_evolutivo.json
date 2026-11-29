@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 387,
-  "ultima_actualizacion": "2026-11-29 02:11 ART",
+  "version_ciclo": 388,
+  "ultima_actualizacion": "2026-11-29 02:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.78,
     "min_ob_ratio": 1.27,
@@ -249,6 +249,13 @@
       "detalle": "A5 VETA: Libro vendedor (OB 1.00x < 1.27x)"
     },
     {
+      "symbol": "OPGUSDT",
+      "ts_unix": 1795929065,
+      "precio_veto": 0.1779,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.61x < 1.25x"
+    },
+    {
       "symbol": "BCHUSDT",
       "ts_unix": 1795899064,
       "precio_veto": 210.1,
@@ -401,27 +408,6 @@
       "precio_veto": 0.974,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.50x < 1.25x"
-    },
-    {
-      "symbol": "NIGHTUSDT",
-      "ts_unix": 1795842668,
-      "precio_veto": 0.04985,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
-    },
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1795842668,
-      "precio_veto": 91.56,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
-    },
-    {
-      "symbol": "OPGUSDT",
-      "ts_unix": 1795929065,
-      "precio_veto": 0.1779,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.61x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -432,6 +418,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 93,
     "oportunidades_perdidas_20": 21,
-    "ajustes_autocritica_ciclo": 226
+    "ajustes_autocritica_ciclo": 227
   }
 }
