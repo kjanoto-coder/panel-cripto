@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 436,
-  "ultima_actualizacion": "2026-11-29 11:01 ART",
+  "version_ciclo": 437,
+  "ultima_actualizacion": "2026-11-29 11:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.72,
     "min_ob_ratio": 1.26,
@@ -274,6 +274,20 @@
       "detalle": "A4 VETA: Vol 1h 0.27x < 1.25x"
     },
     {
+      "symbol": "CFGUSDT",
+      "ts_unix": 1795960900,
+      "precio_veto": 0.0594,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
+    },
+    {
+      "symbol": "THEUSDT",
+      "ts_unix": 1795960900,
+      "precio_veto": 0.0346,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.38x < 1.25x"
+    },
+    {
       "symbol": "USD1USDT",
       "ts_unix": 1795935701,
       "precio_veto": 0.99894,
@@ -377,20 +391,6 @@
       "precio_veto": 0.00311,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.11x < 1.25x"
-    },
-    {
-      "symbol": "CFGUSDT",
-      "ts_unix": 1795960900,
-      "precio_veto": 0.0594,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
-    },
-    {
-      "symbol": "THEUSDT",
-      "ts_unix": 1795960900,
-      "precio_veto": 0.0346,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.38x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -401,6 +401,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 108,
     "oportunidades_perdidas_20": 25,
-    "ajustes_autocritica_ciclo": 269
+    "ajustes_autocritica_ciclo": 270
   }
 }
