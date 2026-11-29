@@ -2671,4 +2671,4 @@ if __name__ == "__main__":
                 hist["ultimo_envio_excel"] = hoy_str
                 guardar_historial(hist)
     else:
-        print("❌ ERROR: Sin datos de Binance."
+        print("❌ ERROR: Sin datos de Binance.")
