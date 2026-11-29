@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 413,
-  "ultima_actualizacion": "2026-11-29 06:51 ART",
+  "version_ciclo": 414,
+  "ultima_actualizacion": "2026-11-29 07:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.77,
     "min_ob_ratio": 1.29,
@@ -247,6 +247,20 @@
       "detalle": "A5 VETA: Spread alto en vivo (0.67%)"
     },
     {
+      "symbol": "NIGHTUSDT",
+      "ts_unix": 1795945865,
+      "precio_veto": 0.05484,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Muro vendedor en Ask (54% del libro)"
+    },
+    {
+      "symbol": "ACEUSDT",
+      "ts_unix": 1795945865,
+      "precio_veto": 0.087,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($251) o slippage 0.24%"
+    },
+    {
       "symbol": "INITUSDT",
       "ts_unix": 1795923086,
       "precio_veto": 0.08565,
@@ -371,20 +385,6 @@
       "precio_veto": 91.19,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
-    },
-    {
-      "symbol": "NIGHTUSDT",
-      "ts_unix": 1795945865,
-      "precio_veto": 0.05484,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (54% del libro)"
-    },
-    {
-      "symbol": "ACEUSDT",
-      "ts_unix": 1795945865,
-      "precio_veto": 0.087,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($251) o slippage 0.24%"
     }
   ],
   "metricas_globales": {
@@ -395,6 +395,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 100,
     "oportunidades_perdidas_20": 23,
-    "ajustes_autocritica_ciclo": 249
+    "ajustes_autocritica_ciclo": 250
   }
 }
