@@ -1,10 +1,10 @@
 {
-  "version_ciclo": 373,
-  "ultima_actualizacion": "2026-11-28 23:51 ART",
+  "version_ciclo": 374,
+  "ultima_actualizacion": "2026-11-28 23:56 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.74,
-    "min_ob_ratio": 1.28,
-    "max_concentracion_muro_pct": 35.0,
+    "min_ob_ratio": 1.25,
+    "max_concentracion_muro_pct": 36.0,
     "min_taker_buy_pct": 57.4,
     "min_whale_buy_pct": 56.4,
     "min_trades_por_min": 12.0,
@@ -149,23 +149,21 @@
       "positivos": 1,
       "negativos": 0,
       "ajuste_score": 4.0
+    },
+    "WCTUSDT": {
+      "eventos": 1,
+      "positivos": 1,
+      "negativos": 0,
+      "ajuste_score": 4.0
+    },
+    "ROBOUSDT": {
+      "eventos": 1,
+      "positivos": 1,
+      "negativos": 0,
+      "ajuste_score": 4.0
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "WCTUSDT",
-      "ts_unix": 1795899064,
-      "precio_veto": 0.03031,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($155) o slippage 0.415%"
-    },
-    {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1795899064,
-      "precio_veto": 210.1,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.12x < 1.28x)"
-    },
     {
       "symbol": "ACEUSDT",
       "ts_unix": 1795899689,
@@ -221,6 +219,20 @@
       "precio_veto": 0.0314,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
+    },
+    {
+      "symbol": "BCHUSDT",
+      "ts_unix": 1795920664,
+      "precio_veto": 212.1,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.88x < 1.25x"
+    },
+    {
+      "symbol": "BCHUSDT",
+      "ts_unix": 1795899064,
+      "precio_veto": 210.1,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.12x < 1.28x)"
     },
     {
       "symbol": "ROBOUSDT",
@@ -363,13 +375,6 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "ROBOUSDT",
-      "ts_unix": 1795845071,
-      "precio_veto": 0.0033,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
       "symbol": "GRAMUSDT",
       "ts_unix": 1795843889,
       "precio_veto": 0.974,
@@ -403,13 +408,6 @@
       "precio_veto": 85.78,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1795920664,
-      "precio_veto": 212.1,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.88x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -419,7 +417,7 @@
     "stops_prematuros": 0,
     "stops_salvadores": 1,
     "vetos_acertados": 92,
-    "oportunidades_perdidas_20": 19,
-    "ajustes_autocritica_ciclo": 213
+    "oportunidades_perdidas_20": 21,
+    "ajustes_autocritica_ciclo": 214
   }
 }
