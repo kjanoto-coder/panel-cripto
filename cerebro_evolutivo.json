@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 449,
-  "ultima_actualizacion": "2026-11-29 13:21 ART",
+  "version_ciclo": 450,
+  "ultima_actualizacion": "2026-11-29 13:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -183,13 +183,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "INITUSDT",
-      "ts_unix": 1795948278,
-      "precio_veto": 0.091,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
-    },
-    {
       "symbol": "PARTIUSDT",
       "ts_unix": 1795948862,
       "precio_veto": 0.0402,
@@ -316,6 +309,41 @@
       "detalle": "A4 VETA: Vol 1h 0.46x < 1.25x"
     },
     {
+      "symbol": "MMTUSDT",
+      "ts_unix": 1795969269,
+      "precio_veto": 0.1417,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.95x < 1.25x"
+    },
+    {
+      "symbol": "EWYBUSDT",
+      "ts_unix": 1795969269,
+      "precio_veto": 140.55,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.47x < 1.67x"
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "ts_unix": 1795969269,
+      "precio_veto": 65.19,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "MUBUSDT",
+      "ts_unix": 1795969269,
+      "precio_veto": 664.93,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1795948278,
+      "precio_veto": 0.091,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
+    },
+    {
       "symbol": "NIGHTUSDT",
       "ts_unix": 1795945865,
       "precio_veto": 0.05484,
@@ -393,32 +421,11 @@
       "detalle": "A4 VETA: Vol 1h 0.58x < 1.25x"
     },
     {
-      "symbol": "MMTUSDT",
-      "ts_unix": 1795969269,
-      "precio_veto": 0.1417,
+      "symbol": "INITUSDT",
+      "ts_unix": 1795969887,
+      "precio_veto": 0.09238,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.95x < 1.25x"
-    },
-    {
-      "symbol": "EWYBUSDT",
-      "ts_unix": 1795969269,
-      "precio_veto": 140.55,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.47x < 1.67x"
-    },
-    {
-      "symbol": "HYPEUSDT",
-      "ts_unix": 1795969269,
-      "precio_veto": 65.19,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "MUBUSDT",
-      "ts_unix": 1795969269,
-      "precio_veto": 664.93,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+      "detalle": "A4 VETA: Vol 1h 1.05x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -429,6 +436,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 109,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 282
+    "ajustes_autocritica_ciclo": 283
   }
 }
