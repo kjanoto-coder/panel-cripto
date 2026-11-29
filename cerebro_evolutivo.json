@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 383,
-  "ultima_actualizacion": "2026-11-29 01:31 ART",
+  "version_ciclo": 384,
+  "ultima_actualizacion": "2026-11-29 01:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.78,
     "min_ob_ratio": 1.27,
@@ -242,6 +242,13 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
+      "symbol": "PARTIUSDT",
+      "ts_unix": 1795926682,
+      "precio_veto": 0.0422,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.00x < 1.27x)"
+    },
+    {
       "symbol": "BCHUSDT",
       "ts_unix": 1795899064,
       "precio_veto": 210.1,
@@ -408,13 +415,6 @@
       "precio_veto": 91.56,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
-    },
-    {
-      "symbol": "PARTIUSDT",
-      "ts_unix": 1795926682,
-      "precio_veto": 0.0422,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.00x < 1.27x)"
     }
   ],
   "metricas_globales": {
