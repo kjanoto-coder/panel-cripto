@@ -359,8 +359,9 @@ class RegistroMaestro:
 
             if "GANADORA" in str(ev.get("Estado", "")).upper():
                 cur["Estado"] = "🏆 GANADORA"
-                if ev.get("Fecha_Ganadora") not in (None, "", "-"):
-                    cur["Fecha_Ganadora"] = str(ev["Fecha_Ganadora"])[:10]
+                f_win_in = str(ev.get("Fecha_Ganadora") or "").strip()[:10]
+                if f_win_in and f_win_in != "-" and cur["Fecha_Ganadora"] in ("", "-", "None", "nan"):
+                    cur["Fecha_Ganadora"] = f_win_in
                 if float(ev.get("Precio_Final") or 0) > 0:
                     cur["Precio_Final"] = float(ev["Precio_Final"])
                 if ev.get("Tiempo_Ganadora_Txt") not in (None, "", "-", "En seguimiento"):
@@ -396,7 +397,6 @@ class RegistroMaestro:
                 p_ent = float(ws.cell(r, 14).value or 0.0) if isinstance(ws.cell(r, 14).value, (int, float)) else 0.0
                 p_pico = float(ws.cell(r, 15).value or 0.0) if isinstance(ws.cell(r, 15).value, (int, float)) else 0.0
                 p_fin = float(ws.cell(r, 19).value or 0.0) if isinstance(ws.cell(r, 19).value, (int, float)) else 0.0
-                p_min_est = min([x for x in (p_ent, p_fin) if x > 0], default=p_ent)
 
                 self.upsert({
                     "Fecha": f,
@@ -409,7 +409,7 @@ class RegistroMaestro:
                     "Fib_Zona": float(ws.cell(r, 12).value) if isinstance(ws.cell(r, 12).value, (int, float)) else None,
                     "Bids_Asks": parse_ba(ws.cell(r, 13).value),
                     "Precio_Entrada": p_ent,
-                    "Precio_Min": p_min_est,
+                    "Precio_Min": p_ent,
                     "Precio_Pico": p_pico,
                     "Estado": ws.cell(r, 17).value,
                     "Fecha_Ganadora": ws.cell(r, 18).value,
@@ -602,7 +602,11 @@ class RegistroMaestro:
 
             p_base = float(primera.get("Precio_Entrada") or 0.0)
             p_max = max(float(x.get("Precio_Pico") or 0.0) for x in lista)
-            mins_validos = [float(x.get("Precio_Min") or x.get("Precio_Entrada") or 0.0) for x in lista if float(x.get("Precio_Min") or x.get("Precio_Entrada") or 0.0) > 0]
+            mins_validos = [
+                float(x.get("Precio_Min") or x.get("Precio_Entrada") or 0.0)
+                for x in lista
+                if float(x.get("Precio_Min") or x.get("Precio_Entrada") or 0.0) > 0
+            ]
             p_min = min(mins_validos) if mins_validos else p_base
 
             p_actual = tickers[mon]["price"] if mon in tickers else float(ultima.get("Precio_Final") or p_base)
@@ -712,7 +716,10 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
 
     for t in pre:
         mon = t["base"]
-        met = calcular_metricas_tecnicas(t["symbol"], t)
+        try:
+            met = calcular_metricas_tecnicas(t["symbol"], t)
+        except Exception:
+            continue
         if not met:
             continue
 
@@ -765,7 +772,9 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
             "EnCazador": en_caz,
         })
 
-    candidatas.sort(key=lambda x: (PRIORIDAD_COLOR[sem_cod(x["Semaforo"])], x["Blindaje"], x["VolRatio"]), reverse=True)
+    candidatas.sort(
+        key=lambda x: (-PRIORIDAD_COLOR[sem_cod(x["Semaforo"])], -x["Blindaje"], -x["VolRatio"], x["Moneda"])
+    )
     return candidatas[:18]
 
 
@@ -845,7 +854,7 @@ def generar_excel_pre_explosion(
     kpis = [
         ("A", "B", "SEÑALES DEL PERÍODO", f'=IF($B$4="TODOS",COUNTA(\'3_REGISTRO_MAESTRO\'!$F$5:$F${END_ROW}),COUNTIF(\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4))', "#,##0", f_sub),
         ("C", "D", "GANADORAS CONFIRMADAS", f'=IF($B$4="TODOS",COUNTIF(\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA"),COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA"))', "#,##0", f_blu),
-        ("E", "F", "CONVERSIÓN %", '=IF(A7>0,C7/A7,0)', "0.0%", f_grn),
+        ("E", "F", "CONVERSIÓN %", "=IF(A7>0,C7/A7,0)", "0.0%", f_grn),
         ("G", "H", "SUBIDA PICO PROM. %", f'=IFERROR(IF($B$4="TODOS",AVERAGEIF(\'3_REGISTRO_MAESTRO\'!$P$5:$P${END_ROW},">0"),AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$P$5:$P${END_ROW},\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$P$5:$P${END_ROW},">0")),0)', "+0.0%;-0.0%;0.0%", f_grn),
         ("I", "J", "TIEMPO MEDIO (DÍAS)", f'=IFERROR(IF($B$4="TODOS",AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$V$5:$V${END_ROW},\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA"),AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$V$5:$V${END_ROW},\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA")),0)', "0.00", f_amb),
         ("K", "L", "CONFLUENCIA CAZADOR", f'=IF($B$4="TODOS",COUNTIF(\'3_REGISTRO_MAESTRO\'!$X$5:$X${END_ROW},"SÍ*"),COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$X$5:$X${END_ROW},"SÍ*"))', "#,##0", f_sub),
@@ -865,8 +874,8 @@ def generar_excel_pre_explosion(
         ws1.cell(rn, 1, slbl).fill = sfl
         ws1.cell(rn, 2, f'=IF($B$4="TODOS",COUNTIF(\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn}),COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn}))')
         ws1.cell(rn, 3, f'=IF($B$4="TODOS",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA"),COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA"))')
-        ws1.cell(rn, 4, f'=B{rn}-C{rn}')
-        ws1.cell(rn, 5, f'=IF(B{rn}>0,C{rn}/B{rn},0)').number_format = "0.0%"
+        ws1.cell(rn, 4, f"=B{rn}-C{rn}")
+        ws1.cell(rn, 5, f"=IF(B{rn}>0,C{rn}/B{rn},0)").number_format = "0.0%"
         ws1.cell(rn, 6, f'=IFERROR(IF($B$4="TODOS",AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$P$5:$P${END_ROW},\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$P$5:$P${END_ROW},">0"),AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$P$5:$P${END_ROW},\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$P$5:$P${END_ROW},">0")),0)').number_format = "+0.0%;-0.0%;0.0%"
         ws1.cell(rn, 7, f'=IFERROR(IF($B$4="TODOS",AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$T$5:$T${END_ROW},\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA"),AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$T$5:$T${END_ROW},\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA")),0)').number_format = "+0.0%;-0.0%;0.0%"
         ws1.cell(rn, 8, f'=IFERROR(IF($B$4="TODOS",AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$V$5:$V${END_ROW},\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA"),AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$V$5:$V${END_ROW},\'3_REGISTRO_MAESTRO\'!$C$5:$C${END_ROW},$B$4,\'3_REGISTRO_MAESTRO\'!$G$5:$G${END_ROW},$A{rn},\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${END_ROW},"🏆 GANADORA")),0)').number_format = "0.00"
@@ -910,6 +919,8 @@ def generar_excel_pre_explosion(
             c.border = borde
             if ci in (4, 6):
                 c.number_format = "0.0%"
+            elif ci == 5 and isinstance(v, (int, float)):
+                c.number_format = "#,##0.0000"
 
     ws3 = wb.create_sheet("3_REGISTRO_MAESTRO")
     ws3["A1"] = f"PRE-EXPLOSIÓN • REGISTRO MAESTRO UNIFICADO ({f_ini_fmt} AL {f_fin_fmt})"
@@ -949,6 +960,8 @@ def generar_excel_pre_explosion(
             c.border = borde
             if ci == 11 and isinstance(val, float):
                 c.number_format = "0.0%"
+            elif ci in (14, 15, 19) and isinstance(val, (int, float)):
+                c.number_format = "#,##0.0000"
             elif ci in (16, 20):
                 c.number_format = "+0.00%;-0.00%;0.00%"
             if ci in (7, 8):
@@ -1048,7 +1061,9 @@ def generar_excel_pre_explosion(
         for ci, v in enumerate(vals6, 1):
             c = ws6.cell(rn, ci, v)
             c.border = borde
-            if ci in (17, 18):
+            if ci in (12, 13, 14, 15, 16) and isinstance(v, (int, float)):
+                c.number_format = "#,##0.0000"
+            elif ci in (17, 18):
                 c.number_format = "+0.0%;-0.0%;0.0%"
             elif ci in (19, 21):
                 c.number_format = "0.0%"
@@ -1087,29 +1102,32 @@ def enviar_telegram_mensaje(texto: str):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         log.warning("Faltan TELEGRAM_TOKEN o TELEGRAM_CHAT_ID.")
         return
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "text": texto,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    if TOPIC_ID_PRE_EXPLOSION:
+
+    trozos = [texto[i:i + 3900] for i in range(0, len(texto), 3900)] or [""]
+    for parte in trozos:
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": parte,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if TOPIC_ID_PRE_EXPLOSION:
+            try:
+                payload["message_thread_id"] = int(TOPIC_ID_PRE_EXPLOSION)
+            except ValueError:
+                log.warning(f"TOPIC_ID_PRE_EXPLOSION inválido: {TOPIC_ID_PRE_EXPLOSION}")
         try:
-            payload["message_thread_id"] = int(TOPIC_ID_PRE_EXPLOSION)
-        except ValueError:
-            log.warning(f"TOPIC_ID_PRE_EXPLOSION inválido: {TOPIC_ID_PRE_EXPLOSION}")
-    try:
-        r = requests.post(
-            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage",
-            json=payload,
-            timeout=15,
-        )
-        if r.status_code != 200:
-            log.error(f"Telegram rechazó sendMessage ({r.status_code}): {r.text}")
-        else:
-            log.info(f"Mensaje enviado correctamente a Telegram (topic={TOPIC_ID_PRE_EXPLOSION or 'General'}).")
-    except Exception as e:
-        log.error(f"Error enviando mensaje Telegram: {e}")
+            r = requests.post(
+                f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage",
+                json=payload,
+                timeout=15,
+            )
+            if r.status_code != 200:
+                log.error(f"Telegram rechazó sendMessage ({r.status_code}): {r.text}")
+            else:
+                log.info(f"Mensaje enviado correctamente a Telegram (topic={TOPIC_ID_PRE_EXPLOSION or 'General'}).")
+        except Exception as e:
+            log.error(f"Error enviando mensaje Telegram: {e}")
 
 
 def enviar_telegram_excel(filepath: str, caption: str):
