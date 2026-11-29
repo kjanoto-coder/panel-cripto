@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 376,
-  "ultima_actualizacion": "2026-11-29 00:21 ART",
+  "version_ciclo": 377,
+  "ultima_actualizacion": "2026-11-29 00:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.74,
     "min_ob_ratio": 1.25,
@@ -408,6 +408,13 @@
       "precio_veto": 0.0582,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1795923086,
+      "precio_veto": 0.08565,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -418,6 +425,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 92,
     "oportunidades_perdidas_20": 21,
-    "ajustes_autocritica_ciclo": 216
+    "ajustes_autocritica_ciclo": 217
   }
 }
