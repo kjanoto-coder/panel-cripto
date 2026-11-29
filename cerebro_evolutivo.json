@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 365,
-  "ultima_actualizacion": "2026-11-28 22:01 ART",
+  "version_ciclo": 366,
+  "ultima_actualizacion": "2026-11-28 22:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.28,
@@ -396,6 +396,13 @@
       "precio_veto": 37.48,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "LISTAUSDT",
+      "ts_unix": 1795915265,
+      "precio_veto": 0.1007,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -406,6 +413,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 92,
     "oportunidades_perdidas_20": 18,
-    "ajustes_autocritica_ciclo": 207
+    "ajustes_autocritica_ciclo": 208
   }
 }
