@@ -1,12 +1,12 @@
 {
-  "version_ciclo": 411,
-  "ultima_actualizacion": "2026-11-29 06:31 ART",
+  "version_ciclo": 412,
+  "ultima_actualizacion": "2026-11-29 06:41 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.73,
-    "min_ob_ratio": 1.27,
+    "min_ratio_vol_1h": 1.77,
+    "min_ob_ratio": 1.29,
     "max_concentracion_muro_pct": 36.0,
-    "min_taker_buy_pct": 57.8,
-    "min_whale_buy_pct": 56.8,
+    "min_taker_buy_pct": 58.2,
+    "min_whale_buy_pct": 57.2,
     "min_trades_por_min": 12.0,
     "min_pista_libre_pct": 12.5,
     "max_distancia_ma7_15m_pct": 3.2,
@@ -41,16 +41,16 @@
       "bonus": 14.0
     },
     "ESCALADA_GANADORAS_24H": {
-      "ops": 3,
-      "ganadas": 0,
+      "ops": 4,
+      "ganadas": 1,
       "runners_20": 0,
-      "bonus": 6.0
+      "bonus": 7.5
     },
     "REBOTE_EXPLOSION_CORROBORADO_ETAPA": {
-      "ops": 4,
+      "ops": 5,
       "ganadas": 0,
       "runners_20": 0,
-      "bonus": 12.0
+      "bonus": 10.0
     }
   },
   "memoria_monedas": {
@@ -161,16 +161,21 @@
       "positivos": 1,
       "negativos": 0,
       "ajuste_score": 4.0
+    },
+    "FETUSDT": {
+      "eventos": 1,
+      "positivos": 1,
+      "negativos": 0,
+      "ajuste_score": 2.0
+    },
+    "NIGHTUSDT": {
+      "eventos": 1,
+      "positivos": 0,
+      "negativos": 1,
+      "ajuste_score": -5.0
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1795923086,
-      "precio_veto": 0.08565,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
-    },
     {
       "symbol": "PORTALUSDT",
       "ts_unix": 1795923665,
@@ -247,6 +252,13 @@
       "precio_veto": 0.03,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Spread alto en vivo (0.67%)"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1795923086,
+      "precio_veto": 0.08565,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
     },
     {
       "symbol": "ACEUSDT",
@@ -369,13 +381,13 @@
     }
   ],
   "metricas_globales": {
-    "total_operadas": 7,
-    "total_ganadas": 0,
+    "total_operadas": 9,
+    "total_ganadas": 1,
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
     "vetos_acertados": 99,
     "oportunidades_perdidas_20": 23,
-    "ajustes_autocritica_ciclo": 248
+    "ajustes_autocritica_ciclo": 249
   }
 }
