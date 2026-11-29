@@ -208,6 +208,125 @@ def evaluar_senal_prioridad(
 
 
 # ==============================================================================
+# MOTOR DE SIMILITUD TEMPORAL AL DESPEGUE (2, 4, 6, 8, 10+ DÍAS)
+# ==============================================================================
+def _bucketizar_dias_subida(dias_est: float, etapa: int = 1) -> dict:
+    """
+    Clasifica los días estimados de despegue en ventanas accionables para trading:
+    - 0-2 días: Inminente (Rojo comprimido / disparo inmediato)
+    - 2-4 días: Corto Plazo (Rojo comprimido o Amarillo acelerado)
+    - 4-6 días: Planificación Semanal (Verde/Amarillo para programar semana)
+    - 6-8 días: Siembra Semanal+ (Verde en acumulación)
+    - 8-10+ días: Maduración Lenta (Radar pasivo hasta compresión)
+    """
+    d = max(0.5, round(float(dias_est), 1))
+    if d <= 2.2:
+        return {
+            "dias_estimados": d,
+            "ventana_dias": "0-2 días",
+            "etiqueta_tiempo": f"⚡ Inminente (0-2d • ~{d:.1f}d)",
+            "uso_operativo": "ROJO_DISPARO_INMEDIATO" if etapa >= 2 else "ACELERACION_CORTA_2D",
+        }
+    if d <= 4.2:
+        return {
+            "dias_estimados": d,
+            "ventana_dias": "2-4 días",
+            "etiqueta_tiempo": f"🎯 Corto Plazo (2-4d • ~{d:.1f}d)",
+            "uso_operativo": "ROJO_COMPRIMIDO_2_4D" if etapa == 3 else "PRIORIDAD_SEMANAL_2_4D",
+        }
+    if d <= 6.2:
+        return {
+            "dias_estimados": d,
+            "ventana_dias": "4-6 días",
+            "etiqueta_tiempo": f"📅 Semanal (4-6d • ~{d:.1f}d)",
+            "uso_operativo": "PROGRAMAR_SEMANA_VERDE_4_6D",
+        }
+    if d <= 8.2:
+        return {
+            "dias_estimados": d,
+            "ventana_dias": "6-8 días",
+            "etiqueta_tiempo": f"🗓️ Semanal+ (6-8d • ~{d:.1f}d)",
+            "uso_operativo": "PROGRAMAR_SEMANA_VERDE_6_8D",
+        }
+    return {
+        "dias_estimados": d,
+        "ventana_dias": "8-10+ días",
+        "etiqueta_tiempo": f"⏳ Maduración Lenta (8-10d+ • ~{d:.1f}d)",
+        "uso_operativo": "SIEMBRA_MADURACION_8_10D",
+    }
+
+
+def estimar_ventana_tiempo_similitud(
+    hist_comp: dict,
+    tec: dict,
+    stats_rep: dict,
+    etapa: int = 1,
+    dias_maduracion_actual: int = 0,
+) -> dict:
+    """
+    Calcula en cuántos días (2, 4, 6, 8, 10+) puede desarrollar subida una moneda
+    comparándola por similitud contra ganadoras históricas (máx subida >= +6%) que
+    comparten etapa, estructura 1D, recurrencia o confluencia.
+    Descuenta además los días que la moneda ya lleva madurando en la posta.
+    """
+    est_actual = str(tec.get("estructura_1d") or "").lower()
+    pr_actual = float(tec.get("pos_rango_pct", 50.0))
+    rep_actual = int(stats_rep.get("rep_efectiva", 1))
+    conf_actual = bool(stats_rep.get("en_confluencia", False))
+
+    muestras_dias = []
+    for reg in (hist_comp or {}).values():
+        max_g = float(reg.get("max_gain_pct") or 0.0)
+        if max_g < 6.0:
+            continue
+
+        t_horas = float(reg.get("tiempo_pico_h") or 0.0)
+        if t_horas <= 0:
+            # Estimación estructural cuando la fila histórica aún no tenía horas medidas
+            et_reg = int(reg.get("etapa_max", 1))
+            t_horas = 42.0 if et_reg == 3 else (96.0 if et_reg == 2 else 156.0)
+        dias_reg = max(0.5, min(14.0, t_horas / 24.0))
+
+        peso = 1
+        est_reg = str(reg.get("estructura_1d") or "").lower()
+        if est_actual and est_actual[:6] in est_reg:
+            peso += 2
+        if int(reg.get("etapa_max", 1)) == int(etapa):
+            peso += 2
+        if bool(reg.get("en_confluencia", False)) == conf_actual and conf_actual:
+            peso += 1
+
+        for _ in range(peso):
+            muestras_dias.append(dias_reg)
+
+    if muestras_dias:
+        muestras_ord = sorted(muestras_dias)
+        base_dias = muestras_ord[len(muestras_ord) // 2]
+    else:
+        # Fallback calibrado según etapa y posición en rango 1D
+        if etapa == 3:
+            base_dias = 2.5 if pr_actual >= 60.0 else 3.8
+        elif etapa == 2:
+            base_dias = 4.5 if rep_actual >= 3 else 5.8
+        else:
+            base_dias = 6.5 if (rep_actual >= 3 or conf_actual) else 8.8
+
+    # Ajuste fino por compresión, confluencia y tiempo ya transcurrido en la posta
+    if etapa == 3 and pr_actual >= 55.0:
+        base_dias -= 0.8
+    if conf_actual:
+        base_dias -= 0.7
+    if rep_actual >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"]:
+        base_dias -= 0.5
+    if dias_maduracion_actual > 0:
+        base_dias = max(1.0, base_dias - min(dias_maduracion_actual * 0.5, 3.5))
+
+    res_bucket = _bucketizar_dias_subida(base_dias, etapa=etapa)
+    res_bucket["muestras_similares"] = len(muestras_dias)
+    return res_bucket
+
+
+# ==============================================================================
 # CONFLUENCIA BIDIRECCIONAL CON PRE-EXPLOSIÓN (65.5% CONVERSIÓN HISTÓRICA)
 # ==============================================================================
 def cargar_mapa_pre_explosion():
@@ -341,11 +460,11 @@ def guardar_historial(historial):
 
 
 # ==============================================================================
-# MOTOR DE LAS 6 LEYES EN TIEMPO REAL (LEYES 1 A 6 + CONFLUENCIA)
+# MOTOR DE LAS 6 LEYES + FILTRO PROFUNDO DE HISTORIAL (AMARILLO)
 # ==============================================================================
 def evaluar_salud_entrada_verde(mkt, tec):
     """
-    LEY 1 (Filtro de Origen / Anti-Maleza):
+    LEY 1 (Filtro de Origen / Anti-Maleza en Verde):
     Bloquea de raíz monedas en caída libre o falsos verdes sin confirmación de piso.
     """
     chg_24h = float(mkt.get("cambio_f", 0.0))
@@ -365,6 +484,53 @@ def evaluar_salud_entrada_verde(mkt, tec):
         return False, "EXTENDIDA_TECHO_1D"
 
     return True, "POTENCIAL_SUBIDA_LIMPIO"
+
+
+def auditar_historial_profundo_amarillo(hist_comp, ticker, tec, var_seq, stats_rep):
+    """
+    FILTRO PROFUNDO EN ETAPA 🟡 AMARILLO:
+    Analiza el historial completo de la moneda para dictaminar si es realmente
+    `POTENCIAL_VERDE_CONFIRMADO` o `FALSO_VERDE_DESCARTADO` (para no quedar pegado).
+    """
+    t_up = str(ticker).strip().upper()
+    falsos_previos = 0
+    invalidaciones = 0
+    laterales_muertos = 0
+    rebotes_reales = 0
+
+    for reg in (hist_comp or {}).values():
+        if str(reg.get("ticker") or "").strip().upper() != t_up:
+            continue
+        res = str(reg.get("resultado_real") or "").upper()
+        max_dd = float(reg.get("max_dd_pct") or 0.0)
+        max_g = float(reg.get("max_gain_pct") or 0.0)
+
+        if "INVALIDADA" in res or max_dd <= LEYES_CONFIG["DD_INVALIDACION_PCT"]:
+            invalidaciones += 1
+        if max_dd <= LEYES_CONFIG["DD_MAX_VERDE_PCT"] and max_g < 4.0:
+            falsos_previos += 1
+        if "LATERAL" in res and max_g < LEYES_CONFIG["SUBIDA_MIN_LATERAL_PCT"]:
+            laterales_muertos += 1
+        if "REBOTE_EXITOSO" in res or max_g >= 8.0:
+            rebotes_reales += 1
+
+    # Criterios de descarte por Falso Verde (evitar quedar pegado)
+    if invalidaciones >= 1:
+        return False, "FALSO_VERDE_DESCARTADO", f"Historial con invalidación previa (DD <= {LEYES_CONFIG['DD_INVALIDACION_PCT']}%)"
+    if var_seq <= LEYES_CONFIG["DD_MAX_VERDE_PCT"]:
+        return False, "FALSO_VERDE_DESCARTADO", f"Cayó primero en secuencia ({var_seq:+.2f}% <= {LEYES_CONFIG['DD_MAX_VERDE_PCT']}%)"
+    if falsos_previos >= 2 and rebotes_reales == 0:
+        return False, "FALSO_VERDE_DESCARTADO", f"Reincidente en Falsos Verdes ({falsos_previos} caídas sin rebote)"
+    if laterales_muertos >= 3 and rebotes_reales == 0 and not stats_rep.get("en_confluencia"):
+        return False, "FALSO_VERDE_DESCARTADO", f"Lateral muerto histórico ({laterales_muertos} ciclos < +4%)"
+    if tec.get("estructura_1d") == "Caída Libre 1d":
+        return False, "FALSO_VERDE_DESCARTADO", "Estructura 1D en Caída Libre"
+
+    razon_ok = (
+        f"Potencial Verde Confirmado (Wins hist: {rebotes_reales} | "
+        f"Rep: {stats_rep.get('rep_efectiva', 1)} | {tec.get('estructura_1d', '1d')})"
+    )
+    return True, "POTENCIAL_VERDE_CONFIRMADO", razon_ok
 
 
 def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_pre=None, escalada_activa=False, es_verde_limpio=False):
@@ -534,9 +700,11 @@ def clasificar_modo_operativo_leyes(etapa, tec, stats_rep, info_posta=None, hoy_
     return "RADAR_VERDE_ACUMULANDO_REP", dias_mad
 
 
-def inyectar_rojo_en_auditoria_excel(sym, base, p_act, motivo, cumple_ley1=True, rep_hist=1):
+def inyectar_prioridad_en_etapa2(sym, base, p_act, motivo, rep_hist=1, ventana_tiempo="2-4 días", dias_est=3.0, score_ley6=70.0, conv_est=69.8):
     """
-    Entrega monedas certificadas en ROJO al archivo puente de Pre-Explosión Verde.
+    Puente limpio entre Etapa 1 (Cazador Táctico) y Etapa 2 (Pre-Explosión):
+    Solo recibe monedas catalogadas como RANKING DE PRIORIDAD por el Asistente IA,
+    adjuntando su ventana temporal estimada (2, 4, 6, 8, 10d) para recorrer Amarillo y Rojo en Etapa 2.
     """
     hoy_iso = ahora_art().strftime('%Y-%m-%d')
     ts_now = ahora_art().strftime('%Y-%m-%d %H:%M')
@@ -564,10 +732,15 @@ def inyectar_rojo_en_auditoria_excel(sym, base, p_act, motivo, cumple_ley1=True,
             "ts_verde": ts_now,
             "precio_verde": float(p_act),
             "es_oro": False,
-            "origen": "CAZADOR_TACTICO_ROJO",
-            "estado": "PENDIENTE" if cumple_ley1 else "RETENIDA_LEY1",
-            "cumple_ley1": bool(cumple_ley1),
+            "origen": "CAZADOR_TACTICO_PRIORIDAD_IA",
+            "estado": "PENDIENTE",
+            "cumple_ley1": True,
             "recurrencia_cazador": int(rep_hist),
+            "ventana_tiempo_est": ventana_tiempo,
+            "dias_subida_est": float(dias_est),
+            "score_ley6": float(score_ley6),
+            "conv_historica_pct": float(conv_est),
+            "motivo_pase_etapa1": motivo[:160],
             "fecha_ganadora": "",
             "precio_ganadora": 0.0,
             "subida_real_pct": 0.0,
@@ -575,9 +748,12 @@ def inyectar_rojo_en_auditoria_excel(sym, base, p_act, motivo, cumple_ley1=True,
             "dias_demora": None
         }
     else:
-        reg[sym]["cumple_ley1"] = bool(cumple_ley1)
+        reg[sym]["cumple_ley1"] = True
         reg[sym]["recurrencia_cazador"] = max(int(reg[sym].get("recurrencia_cazador") or 1), int(rep_hist))
-        if cumple_ley1 and reg[sym].get("estado") == "RETENIDA_LEY1":
+        reg[sym]["ventana_tiempo_est"] = ventana_tiempo
+        reg[sym]["dias_subida_est"] = float(dias_est)
+        reg[sym]["score_ley6"] = max(float(reg[sym].get("score_ley6") or 0.0), float(score_ley6))
+        if reg[sym].get("estado") == "RETENIDA_LEY1":
             reg[sym]["estado"] = "PENDIENTE"
 
     try:
@@ -775,14 +951,14 @@ def analizar_historia_y_tecnico(session, symbol):
 
 
 # ==============================================================================
-# CERTIFICADOR IA ETAPA 1 (LEYES 1, 2 Y 3 + CONFLUENCIA)
+# CERTIFICADOR IA ETAPA 1 (CONFIRMACIÓN REAL DE SUBIDA EN ROJO)
 # ==============================================================================
-def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None):
+def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None, info_tiempo=None):
     """
-    Triple validación antes de graduar a ROJO (⭐⭐⭐):
+    Triple validación antes de confirmar en ROJO (⭐⭐⭐):
     1) Ley 1 & 3: Sin caída libre, sin vela agotada y dentro del rango comprimido (45%-88%).
     2) Liquidez real: Order Book sano + Fibonacci no extendido.
-    3) Visto bueno cuantitativo de Gemini IA.
+    3) Visto bueno cuantitativo de Gemini IA con ventana temporal estimada.
     """
     if tec.get("estructura_1d") == "Caída Libre 1d" or var_seq < LEYES_CONFIG["DD_MAX_VERDE_PCT"]:
         return False, 30, "Bloqueada Ley 1: Caída libre / retroceso abierto sin piso"
@@ -796,6 +972,7 @@ def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None):
 
     rep_ef = (stats_rep or {}).get("rep_efectiva", 1)
     en_conf = (stats_rep or {}).get("en_confluencia", False)
+    v_tiempo = (info_tiempo or {}).get("etiqueta_tiempo", "2-4 días")
     blindaje = min(98, int(
         tec["probabilidad_pct"]
         + (8 if ob["ratio_ba"] >= 1.1 else 0)
@@ -803,7 +980,7 @@ def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None):
         + (4 if en_conf else 0)
     ))
     conf_lbl = f" + Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)" if en_conf else ""
-    nota_cert = f"Certificada 6 Leyes ({tec.get('fib_tag', '')} | OB {ob['ratio_ba']}x | Rep {rep_ef}{conf_lbl})"
+    nota_cert = f"Confirmada Rojo ({tec.get('fib_tag', '')} | OB {ob['ratio_ba']}x | Rep {rep_ef}{conf_lbl} | Ventana: {v_tiempo})"
 
     if GEMINI_API_KEY and genai is not None:
         try:
@@ -812,11 +989,12 @@ def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None):
                 "Eres el Gestor Certificador IA de Etapa 1 (Cazador Táctico) en Binance Spot bajo las 6 Leyes de Trading. "
                 f"Benchmark real: Rep>=3 + Escalada = {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv. | "
                 f"Confluencia = {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}% conv. "
-                "Una moneda está a punto de graduarse a ROJO (⭐⭐⭐) para habilitarse hacia Pre-Explosión / Modo 2. "
+                "Una moneda que ya superó el filtro profundo de historial en Amarillo busca confirmación real en ROJO (⭐⭐⭐). "
                 "Evalúa si hay compresión real y liquidez segura (rechaza caída libre, vela agotada o FOMO):\n"
                 f"Moneda: {base} | Avance secuencia: {var_seq:+.2f}% | Recurrencia: {rep_ef} | Confluencia Pre-Exp: {'SI' if en_conf else 'NO'} | "
-                f"Probabilidad: {tec['probabilidad_pct']}% | Estructura: {tec['estructura_1d']} | Rango 1d: {tec.get('pos_rango_pct', 50)}% | "
-                f"{tec.get('fib_tag', '')} | RSI 1h: {tec['rsi_1h']} | Vol 1h: x{tec['vol_surge']} | Order Book Bids/Asks: {ob['ratio_ba']}x (Spread {ob['spread_pct']}%)\n\n"
+                f"Ventana Similitud: {v_tiempo} | Probabilidad: {tec['probabilidad_pct']}% | Estructura: {tec['estructura_1d']} | "
+                f"Rango 1d: {tec.get('pos_rango_pct', 50)}% | {tec.get('fib_tag', '')} | RSI 1h: {tec['rsi_1h']} | "
+                f"Vol 1h: x{tec['vol_surge']} | Order Book Bids/Asks: {ob['ratio_ba']}x (Spread {ob['spread_pct']}%)\n\n"
                 'Responde SOLO en JSON válido: {"aprobar":true,"blindaje_pct":84,"motivo":"resumen técnico corto de 1 línea"}'
             )
             for mod in MODELOS_GEMINI_TACTICO:
@@ -857,8 +1035,8 @@ def formatear_precio(p):
 def gemini_destacar_verdes(candidatos):
     """
     LEY 2 (Doble Filtro 10 -> 5 en Verde):
-    Preselecciona por Prioridad de Conversión + Score Ley 6 y pide a Gemini IA destacar las mejores
-    acumulaciones limpias en suelo/base para iniciar la posta.
+    Preselecciona por Prioridad de Conversión + Score Ley 6 + Ventana Semanal y pide a Gemini IA
+    destacar las mejores acumulaciones limpias en suelo/base para iniciar la posta.
     """
     if not candidatos:
         return {}, "Sin monedas limpias en Verde en este ciclo."
@@ -878,13 +1056,13 @@ def gemini_destacar_verdes(candidatos):
     defecto = {
         x["base"]: (
             f"Destacada 1⭐ [{x.get('accion_prioridad', 'OBSERVAR')} {x.get('prob_historica_segmento', 43.2)}%] "
-            f"({x['estructura_1d']}, Rep {x.get('rep_efectiva', 1)}, RSI {x['rsi_1h']})."
+            f"({x['estructura_1d']}, Rep {x.get('rep_efectiva', 1)}, Ventana: {x.get('ventana_dias', '4-6 días')})."
         )
         for x in top10[:2]
     }
     dictamen = (
-        f"Filtro Conversión: Rep>=3+Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | "
-        f"Escalada ({BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%) | Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)."
+        f"Flujo 4 Fases + Similitud Temporal: Rep>=3+Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | "
+        f"Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)."
     )
 
     if not GEMINI_API_KEY or genai is None:
@@ -894,15 +1072,15 @@ def gemini_destacar_verdes(candidatos):
         client = genai.Client(api_key=GEMINI_API_KEY)
         lineas = "\n".join([
             f"- {x['base']}: accion={x.get('accion_prioridad', 'OBSERVAR')}, convHist={x.get('prob_historica_segmento', 43.2)}%, "
-            f"scoreLey6={x.get('score_ley6', 0)}, prob={x['probabilidad_pct']}%, rep={x.get('rep_efectiva', 1)}, "
-            f"confluenciaPreExp={'SI' if x.get('en_confluencia') else 'NO'}, escaloPrev={'SI' if x.get('escalo_prev') else 'NO'}, "
+            f"scoreLey6={x.get('score_ley6', 0)}, ventanaTiempo={x.get('ventana_dias', '4-6 días')}, prob={x['probabilidad_pct']}%, "
+            f"rep={x.get('rep_efectiva', 1)}, confluenciaPreExp={'SI' if x.get('en_confluencia') else 'NO'}, "
             f"1d={x['estructura_1d']} ({x.get('fib_tag', '')}), vol1d=x{x['vol_1d_ratio']}, vol1h=x{x['vol_surge']}, 1h={x['var_1h']:+.2f}%, RSI={x['rsi_1h']}"
             for x in top10
         ])
         prompt = (
             "Sos un analista cuantitativo buscando altcoins fuera del radar masivo bajo las 6 Leyes de Trading Spot. "
             "De este Top 10 ya filtrado en VERDE, marcá con 1 estrella (hasta 2 monedas) las que tengan mayor similitud "
-            "con ganadoras históricas (acumulación en base, sin caída libre, recurrencia >=3 y confluencia Pre-Explosión) para iniciar la posta.\n"
+            "con ganadoras históricas (acumulación en base, sin caída libre, recurrencia >=3, confluencia y ventana semanal clara) para iniciar la posta.\n"
             f"Top 10 Monedas Verdes Limpias:\n{lineas}\n\n"
             'Responde SOLO JSON válido: {"destacadas_verde":[{"symbol":"S1","motivo":"..."}],"dictamen":"..."}'
         )
@@ -959,7 +1137,7 @@ def pasa_filtro_rojo(tec, var_seq, en_confluencia=False):
 
 
 # ==============================================================================
-# EJECUCIÓN DE LA POSTA DE COLORES (VERDE -> AMARILLO -> ROJO)
+# EJECUCIÓN DE LA POSTA DE COLORES (VERDE -> AMARILLO FILTRO HIST -> ROJO)
 # ==============================================================================
 def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
     mapa_pre = mapa_pre or {}
@@ -993,7 +1171,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             continue
 
     posta = historial.get("posta", {})
-    grad = historial.get("graduadas_pre_explosion", {})
     verdes_hoy = set(historial.get("verdes_hoy", []))
     hoy_dt = ahora_art().date()
     hoy_iso, hoy_corta = hoy_dt.strftime('%Y-%m-%d'), ahora_art().strftime('%d/%m')
@@ -1036,18 +1213,30 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         )
         rep_tot = stats_rep["rep_efectiva"]
         en_conf = stats_rep["en_confluencia"]
+        info_tiempo = estimar_ventana_tiempo_similitud(hist_comp, tec, stats_rep, etapa=etapa_prev, dias_maduracion_actual=dias_mad)
 
+        # FASE 2: 🟢 VERDE -> 🟡 AMARILLO (Análisis profundo + Filtro 1 de Historial: Potencial vs Falso Verde)
         if etapa_prev == 1:
             if pasa_filtro_amarillo(tec, var_seq):
+                es_pot_real, dictamen_f1, razon_f1 = auditar_historial_profundo_amarillo(
+                    hist_comp, sym[:-4], tec, var_seq, stats_rep
+                )
+                if not es_pot_real:
+                    # Descarte inmediato por Falso Verde para no quedar pegado
+                    del posta[sym]
+                    continue
+
                 etapa_nueva = 2
                 info["fecha_cambio_iso"] = hoy_iso
+                info["dictamen_filtro1_amarillo"] = dictamen_f1
                 stats_rep = obtener_stats_recurrencia_coin(
                     hist_comp, sym[:-4], hoy_iso, mapa_pre,
                     escalada_activa=True, es_verde_limpio=True
                 )
+                info_tiempo = estimar_ventana_tiempo_similitud(hist_comp, tec, stats_rep, etapa=2, dias_maduracion_actual=dias_mad)
                 motivo_etapa = (
-                    f"Pasó filtro Amarillo (2⭐⭐) [{stats_rep['accion_prioridad']} {stats_rep['prob_historica_segmento']}%]: "
-                    f"{var_seq:+.1f}% vs base, Vol 1h x{tec['vol_surge']} | {tec.get('fib_tag', '')}."
+                    f"Amarillo (2⭐⭐) • {dictamen_f1} [{stats_rep['accion_prioridad']} {stats_rep['prob_historica_segmento']}%] "
+                    f"| Ventana: {info_tiempo['etiqueta_tiempo']} | {razon_f1}."
                 )
                 if not info.get("alerta_a2", False):
                     info["alerta_a2"] = True
@@ -1059,10 +1248,25 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                         "rep": rep_tot, "en_confluencia": en_conf,
                         "accion_prioridad": stats_rep["accion_prioridad"],
                         "prob_conv_est": stats_rep["prob_historica_segmento"],
+                        "ventana_tiempo": info_tiempo["etiqueta_tiempo"],
+                        "uso_operativo": info_tiempo["uso_operativo"],
                     })
+
+        # FASE 3: 🟡 AMARILLO -> 🔴 ROJO (Confirmación real de subida + compresión)
         elif etapa_prev == 2:
+            es_pot_real, dictamen_f1, razon_f1 = auditar_historial_profundo_amarillo(
+                hist_comp, sym[:-4], tec, var_seq, stats_rep
+            )
+            if not es_pot_real:
+                del posta[sym]
+                continue
+
+            info["dictamen_filtro1_amarillo"] = dictamen_f1
             if pasa_filtro_rojo(tec, var_seq, en_confluencia=en_conf):
-                aprobada_ia, blindaje_e1, nota_e1 = certificar_graduacion_ia(session, sym, sym[:-4], tec, var_seq, stats_rep)
+                info_tiempo_r = estimar_ventana_tiempo_similitud(hist_comp, tec, stats_rep, etapa=3, dias_maduracion_actual=dias_mad)
+                aprobada_ia, blindaje_e1, nota_e1 = certificar_graduacion_ia(
+                    session, sym, sym[:-4], tec, var_seq, stats_rep, info_tiempo_r
+                )
                 if aprobada_ia:
                     etapa_nueva = 3
                     info["fecha_cambio_iso"] = hoy_iso
@@ -1072,11 +1276,10 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                         hist_comp, sym[:-4], hoy_iso, mapa_pre,
                         escalada_activa=True, es_verde_limpio=True
                     )
-                    cumple_pase = (rep_tot >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf) and (not stats_rep["tiene_invalidation"])
-                    info["aprobada_pre_explosion"] = cumple_pase
-                    etiqueta_pase = "APROBADA_A_PRE_EXPLOSION" if cumple_pase else f"RETENER_EN_CAZADOR (Rep {rep_tot}/3)"
+                    info_tiempo = estimar_ventana_tiempo_similitud(hist_comp, tec, stats_rep, etapa=3, dias_maduracion_actual=dias_mad)
                     motivo_etapa = (
-                        f"🛡️ Certificada IA ({blindaje_e1}%) [{stats_rep['accion_prioridad']} {stats_rep['prob_historica_segmento']}% | {etiqueta_pase}]: {nota_e1}"
+                        f"🛡️ Confirmada Rojo (3⭐⭐⭐ • {blindaje_e1}%) [{stats_rep['accion_prioridad']} {stats_rep['prob_historica_segmento']}%] "
+                        f"| {info_tiempo['etiqueta_tiempo']}: {nota_e1}"
                     )
                     if not info.get("alerta_a3", False):
                         info["alerta_a3"] = True
@@ -1088,35 +1291,18 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                             "rep": rep_tot, "en_confluencia": en_conf,
                             "accion_prioridad": stats_rep["accion_prioridad"],
                             "prob_conv_est": stats_rep["prob_historica_segmento"],
+                            "ventana_tiempo": info_tiempo["etiqueta_tiempo"],
+                            "uso_operativo": info_tiempo["uso_operativo"],
                         })
                 else:
                     motivo_etapa = f"⏳ Retenida en Amarillo por Certificador IA: {nota_e1}"
 
         if etapa_nueva == 3:
-            cumple_pase = (rep_tot >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf) and (not stats_rep["tiene_invalidation"])
             verdes_hoy.add(sym)
-            if cumple_pase:
-                grad[sym] = {
-                    "symbol": sym,
-                    "base": sym[:-4],
-                    "estrellas": 3,
-                    "probabilidad_pct": int(info.get("blindaje_etapa1", tec["probabilidad_pct"])),
-                    "precio_ref": p_act,
-                    "fecha_iso": hoy_iso,
-                    "fecha_corta": hoy_corta,
-                    "origen": "CAZADOR_TACTICO_ROJO",
-                    "certificada_etapa1": True,
-                    "cumple_ley1": True,
-                    "en_confluencia": en_conf,
-                    "recurrencia_cazador": rep_tot,
-                    "accion_prioridad": stats_rep["accion_prioridad"],
-                    "prob_conv_est": stats_rep["prob_historica_segmento"],
-                    "blindaje_etapa1": int(info.get("blindaje_etapa1", tec["probabilidad_pct"]))
-                }
-            inyectar_rojo_en_auditoria_excel(sym, sym[:-4], p_act, motivo_etapa, cumple_ley1=cumple_pase, rep_hist=rep_tot)
 
         modo_op, dias_mad = clasificar_modo_operativo_leyes(etapa_nueva, tec, stats_rep, info, hoy_dt)
         score_l6 = calcular_score_similitud_ley6(tec, stats_rep, dias_mad, escalo_activa=(etapa_nueva >= 2))
+        info_tiempo = estimar_ventana_tiempo_similitud(hist_comp, tec, stats_rep, etapa=etapa_nueva, dias_maduracion_actual=dias_mad)
 
         info.update({
             "etapa": etapa_nueva,
@@ -1129,15 +1315,21 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             "tec": tec,
             "rep_efectiva": rep_tot,
             "en_confluencia": en_conf,
+            "tiene_invalidation": stats_rep["tiene_invalidation"],
             "modo_leyes": modo_op,
             "score_ley6": score_l6,
             "dias_maduracion": dias_mad,
             "accion_prioridad": stats_rep["accion_prioridad"],
             "prioridad_rank": stats_rep["prioridad_rank"],
             "prob_conv_est": stats_rep["prob_historica_segmento"],
+            "dias_estimados": info_tiempo["dias_estimados"],
+            "ventana_dias": info_tiempo["ventana_dias"],
+            "etiqueta_tiempo": info_tiempo["etiqueta_tiempo"],
+            "uso_operativo": info_tiempo["uso_operativo"],
         })
         posta[sym] = info
 
+    # FASE 1: 🟢 VERDE (Radar de hallazgo inicial)
     cand_verdes = []
     for it in sorted(cand, key=lambda x: x["presion"], reverse=True)[:30]:
         if it["symbol"] in posta:
@@ -1158,6 +1350,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             continue
 
         score_l6 = calcular_score_similitud_ley6(tec, st_rep, dias_activa=0, escalo_activa=False)
+        info_t_v = estimar_ventana_tiempo_similitud(hist_comp, tec, st_rep, etapa=1, dias_maduracion_actual=0)
         it.update(tec)
         it["rep_hist"] = st_rep["total_rep"]
         it["rep_efectiva"] = st_rep["rep_efectiva"]
@@ -1168,6 +1361,10 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         it["accion_prioridad"] = st_rep["accion_prioridad"]
         it["prioridad_rank"] = st_rep["prioridad_rank"]
         it["prob_historica_segmento"] = st_rep["prob_historica_segmento"]
+        it["dias_estimados"] = info_t_v["dias_estimados"]
+        it["ventana_dias"] = info_t_v["ventana_dias"]
+        it["etiqueta_tiempo"] = info_t_v["etiqueta_tiempo"]
+        it["uso_operativo"] = info_t_v["uso_operativo"]
         cand_verdes.append(it)
 
     picks_1star, dictamen = gemini_destacar_verdes(cand_verdes)
@@ -1203,6 +1400,10 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                 "accion_prioridad": it.get("accion_prioridad", "OBSERVAR_VERDE_BASE"),
                 "prioridad_rank": it.get("prioridad_rank", 2),
                 "prob_conv_est": it.get("prob_historica_segmento", 43.2),
+                "dias_estimados": it.get("dias_estimados", 6.0),
+                "ventana_dias": it.get("ventana_dias", "4-6 días"),
+                "etiqueta_tiempo": it.get("etiqueta_tiempo", "📅 Semanal (4-6d)"),
+                "uso_operativo": it.get("uso_operativo", "PROGRAMAR_SEMANA_VERDE_4_6D"),
                 "motivo": picks_1star[base],
                 "tec": {
                     "var_1h": it["var_1h"],
@@ -1247,6 +1448,10 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             "accion_prioridad": d_p.get("accion_prioridad", it.get("accion_prioridad", "OBSERVAR_VERDE_BASE")),
             "prob_conv_est": d_p.get("prob_conv_est", it.get("prob_historica_segmento", 43.2)),
             "modo_leyes": d_p.get("modo_leyes", "MODO_1_VERDE_TOP" if (it.get("rep_efectiva", 1) >= 3 or it.get("en_confluencia")) else "RADAR_VERDE"),
+            "dias_estimados": d_p.get("dias_estimados", it.get("dias_estimados", 6.0)),
+            "ventana_dias": d_p.get("ventana_dias", it.get("ventana_dias", "4-6 días")),
+            "etiqueta_tiempo": d_p.get("etiqueta_tiempo", it.get("etiqueta_tiempo", "📅 Semanal (4-6d)")),
+            "uso_operativo": d_p.get("uso_operativo", it.get("uso_operativo", "PROGRAMAR_SEMANA_VERDE_4_6D")),
             "precio_inicio": float(d_p.get("precio_inicio", it["precio_f"])),
             "precio_f": it["precio_f"],
             "base_24h_f": it["base_24h_f"],
@@ -1282,9 +1487,15 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             "score_ley6": d.get("score_ley6", 50.0),
             "rep_efectiva": d.get("rep_efectiva", 1),
             "en_confluencia": d.get("en_confluencia", False),
+            "certificada_etapa1": bool(d.get("certificada_etapa1", False)),
+            "tiene_invalidation": bool(d.get("tiene_invalidation", False)),
             "accion_prioridad": d.get("accion_prioridad", "OPERAR_ESCALADA" if etapa >= 2 else "OBSERVAR_VERDE_BASE"),
             "prob_conv_est": d.get("prob_conv_est", 67.2 if etapa >= 2 else 43.2),
             "modo_leyes": d.get("modo_leyes", ""),
+            "dias_estimados": d.get("dias_estimados", 4.0 if etapa >= 2 else 6.0),
+            "ventana_dias": d.get("ventana_dias", "2-4 días" if etapa == 3 else "4-6 días"),
+            "etiqueta_tiempo": d.get("etiqueta_tiempo", "🎯 Corto Plazo (2-4d)"),
+            "uso_operativo": d.get("uso_operativo", "ROJO_COMPRIMIDO_2_4D" if etapa == 3 else "PROGRAMAR_SEMANA_VERDE_4_6D"),
             "precio_inicio": p_ini,
             "precio_f": p_act,
             "base_24h_f": mkt["base_24h_f"],
@@ -1312,7 +1523,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
     historial.update({
         "mencionadas": menc,
         "posta": posta,
-        "graduadas_pre_explosion": grad,
         "verdes_hoy": sorted(list(verdes_hoy))
     })
     guardar_historial(historial)
@@ -1354,6 +1564,9 @@ def _evaluar_evolucion_historica_binance(session, sym, fecha_iso, p_inicio, p_ac
                 max_gain = round(((max_p - p_inicio) / p_inicio) * 100, 2)
                 max_dd = round(((min_p - p_inicio) / p_inicio) * 100, 2)
 
+                idx_pico = highs.index(max(highs)) if highs else 0
+                tiempo_pico_h = round(float(idx_pico + 1), 1)
+
                 ret_24h = round(((closes[min(23, len(closes) - 1)] - p_inicio) / p_inicio) * 100, 2) if len(closes) >= 12 else None
                 ret_48h = round(((closes[min(47, len(closes) - 1)] - p_inicio) / p_inicio) * 100, 2) if len(closes) >= 36 else None
                 ret_72h = round(((closes[min(71, len(closes) - 1)] - p_inicio) / p_inicio) * 100, 2) if len(closes) >= 60 else None
@@ -1363,6 +1576,7 @@ def _evaluar_evolucion_historica_binance(session, sym, fecha_iso, p_inicio, p_ac
                     "precio_min": round(min_p, 8),
                     "max_gain_pct": max_gain,
                     "max_dd_pct": max_dd,
+                    "tiempo_pico_h": tiempo_pico_h,
                     "ret_24h_pct": ret_24h,
                     "ret_48h_pct": ret_48h,
                     "ret_72h_pct": ret_72h
@@ -1417,6 +1631,7 @@ def _cargar_filas_excel_en_historial(hist_comp):
                 p_max = float(ws.cell(r, 14).value or 0.0)
                 max_gain_raw = ws.cell(r, 15).value
                 max_dd_raw = ws.cell(r, 16).value
+                t_pico_raw = ws.cell(r, 17).value
                 ret_24h_raw = ws.cell(r, 19).value
                 ret_48h_raw = ws.cell(r, 20).value
                 est_1d = str(ws.cell(r, 21).value or "").strip()
@@ -1445,6 +1660,7 @@ def _cargar_filas_excel_en_historial(hist_comp):
                     "precio_max": max(float(entry.get("precio_max") or 0.0), p_max, p_ini),
                     "max_gain_pct": max(float(entry.get("max_gain_pct") or 0.0), max_gain_pct),
                     "max_dd_pct": max_dd_pct,
+                    "tiempo_pico_h": float(t_pico_raw) if isinstance(t_pico_raw, (int, float)) and float(t_pico_raw) > 0 else float(entry.get("tiempo_pico_h") or 0.0),
                     "ret_24h_pct": round(float(ret_24h_raw) * 100.0, 2) if isinstance(ret_24h_raw, (int, float)) else entry.get("ret_24h_pct"),
                     "ret_48h_pct": round(float(ret_48h_raw) * 100.0, 2) if isinstance(ret_48h_raw, (int, float)) else entry.get("ret_48h_pct"),
                     "estructura_1d": est_1d or entry.get("estructura_1d") or "1d",
@@ -1493,6 +1709,7 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
                 "fib_tag": it_v.get("fib_tag", ""),
                 "rsi_1h": float(it_v.get("rsi_1h", 50.0)),
                 "vol_surge": float(it_v.get("vol_surge", 1.0)),
+                "ventana_dias": it_v.get("ventana_dias", "4-6 días"),
                 "motivo": it_v.get("motivo_ia") or "Top 5 Verde Limpio (Ley 1 & 2)",
                 "auditada_completa": False
             }
@@ -1515,6 +1732,7 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
                 "fib_tag": "Fib Auditado",
                 "rsi_1h": 55.0,
                 "vol_surge": 1.2,
+                "ventana_dias": info.get("ventana_dias", "2-4 días"),
                 "motivo": info.get("origen", "GRADUADA_HISTORICA"),
                 "auditada_completa": False
             }
@@ -1524,7 +1742,7 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
             with open(HISTORIAL_GANADORAS_FILE, 'r', encoding='utf-8') as f:
                 dg = json.load(f)
             for sym, rinfo in (dg.get("registro_verdes") or {}).items():
-                if rinfo.get("origen") == "CAZADOR_TACTICO_ROJO":
+                if str(rinfo.get("origen") or "").startswith("CAZADOR_TACTICO"):
                     f_iso = rinfo.get("fecha_verde", hoy_iso)
                     key = f"{sym}_{f_iso}"
                     p_ref = float(rinfo.get("precio_verde") or 0.0)
@@ -1543,6 +1761,7 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
                             "fib_tag": "Fib Auditado",
                             "rsi_1h": 55.0,
                             "vol_surge": 1.3,
+                            "ventana_dias": rinfo.get("ventana_tiempo_est", "2-4 días"),
                             "motivo": "Importada de Auditoría Excel",
                             "auditada_completa": False
                         }
@@ -1573,6 +1792,7 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
                 "fib_tag": tec.get("fib_tag", ""),
                 "rsi_1h": tec.get("rsi_1h", 50.0),
                 "vol_surge": tec.get("vol_surge", 1.0),
+                "ventana_dias": info.get("ventana_dias", "4-6 días"),
                 "motivo": info.get("motivo", ""),
                 "auditada_completa": False
             }
@@ -1584,6 +1804,8 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
             if p_act > 0:
                 reg["precio_actual"] = p_act
             reg["probabilidad"] = max(int(reg.get("probabilidad", 50)), int(info.get("blindaje_etapa1", info.get("prob_actual", 50))))
+            if info.get("ventana_dias"):
+                reg["ventana_dias"] = info["ventana_dias"]
             if info.get("motivo"):
                 reg["motivo"] = info["motivo"]
             if tec.get("estructura_1d"):
@@ -1644,13 +1866,20 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
 
 
 # ==============================================================================
-# ASISTENTE IA DEDICADO: CAZADOR TÁCTICO (CALIBRACIÓN DE SETUPS Y STOPS)
+# ASISTENTE IA DEDICADO: RANKING DE PRIORIDAD -> ETAPA 2 VS SEGUIMIENTO VERDE
 # ==============================================================================
-def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
+def ejecutar_asistente_ia_tactico(hist_comp, grupos, historial, mapa_pre=None):
+    """
+    Juez final de Etapa 1:
+    1) Evalúa todas las monedas analizadas (Color + Filtro Historial + Ventana Temporal 2..10d).
+    2) Separa en RANKING DE PRIORIDAD (pasan a Etapa 2: Pre-Explosión) vs SEGUIMIENTO EN VERDE/AMARILLO.
+    3) Ejecuta el pase real a `historial_ganadoras.json` únicamente para el Ranking de Prioridad.
+    """
     mapa_pre = mapa_pre or {}
     registros = list(hist_comp.values())
     total = len(registros)
     hoy_iso = ahora_art().strftime('%Y-%m-%d')
+    hoy_corta = ahora_art().strftime('%d/%m')
 
     exitosos = [r for r in registros if r.get("max_gain_pct", 0.0) >= 6.0]
     tasa_exito = round((len(exitosos) / total) * 100, 1) if total > 0 else 0.0
@@ -1712,11 +1941,19 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
             prob_seg = st_rep["prob_historica_segmento"]
             accion_prio = st_rep["accion_prioridad"]
             stop_coin = -stop_sugerido_global if est >= 2 else -round(stop_sugerido_global + 0.8, 1)
-            accion = it.get("modo_leyes") or (
-                ("APROBADA_A_PRE_EXPLOSION" if (rep_ef >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf) else "RETENER_EN_CAZADOR (REP<3)")
-                if grp_name == "ROJO"
-                else ("EN_OBSERVACION_PRE_ROJO" if grp_name == "AMARILLO" else "RADAR_VERDE_LIMPIO_LEY1")
+
+            # Criterio de Admisión al RANKING DE PRIORIDAD -> ETAPA 2 (Pre-Explosión):
+            # 1) Confirmadas en ROJO con (Rep >= 3 o Confluencia) y sin invalidación previa, O
+            # 2) Amarillas con Filtro 1 Potencial Confirmado + Confluencia + Rep >= 3 + Score Ley 6 >= 72
+            es_prioridad_etapa2 = (
+                not st_rep["tiene_invalidation"]
+                and (
+                    (grp_name == "ROJO" and (rep_ef >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf))
+                    or (grp_name == "AMARILLO" and en_conf and rep_ef >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] and float(it.get("score_ley6", 0)) >= 72.0)
+                )
             )
+            destino_ia = "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN)" if es_prioridad_etapa2 else f"SEGUIMIENTO_{grp_name} (ETAPA 1)"
+
             activas_eval.append({
                 "symbol": sym,
                 "ticker": it["base"],
@@ -1725,9 +1962,15 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 "blindaje_pct": it.get("probabilidad_pct", 50),
                 "conv_historica_segmento_pct": prob_seg,
                 "accion_prioridad": accion_prio,
+                "destino_ia": destino_ia,
+                "pasa_etapa2": es_prioridad_etapa2,
                 "score_ley6": it.get("score_ley6", 50.0),
                 "recurrencia": rep_ef,
                 "en_confluencia": en_conf,
+                "dias_estimados": it.get("dias_estimados", 4.0),
+                "ventana_dias": it.get("ventana_dias", "4-6 días"),
+                "etiqueta_tiempo": it.get("etiqueta_tiempo", "📅 Semanal (4-6d)"),
+                "uso_operativo": it.get("uso_operativo", "PROGRAMAR_SEMANA_VERDE_4_6D"),
                 "precio_inicio": it.get("precio_inicio", it.get("precio_f", 0.0)),
                 "precio_actual": it.get("precio_f", 0.0),
                 "var_seq_pct": it.get("var_seq", 0.0),
@@ -1736,20 +1979,28 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 "rsi_1h": it.get("rsi_1h", 50.0),
                 "vol_surge": it.get("vol_surge", 1.0),
                 "stop_sugerido_pct": stop_coin,
-                "horizonte_horas": 48 if grp_name == "ROJO" else 72,
-                "accion_matriz": f"{accion_prio} | {accion}",
+                "horizonte_horas": int(round(float(it.get("dias_estimados", 3.0)) * 24)),
+                "accion_matriz": f"{destino_ia} | {it.get('uso_operativo', '')}",
                 "dictamen_ia": it.get("motivo_ia") or (
-                    f"[{accion_prio}] Setup {grp_name} limpio (Rep {rep_ef} | Conv.Hist {prob_seg}%"
-                    f"{' | Confluencia' if en_conf else ''} | Score {it.get('score_ley6', 50)}) en {it.get('estructura_1d', '1d')}."
+                    f"[{destino_ia}] {it.get('etiqueta_tiempo', '')} | Rep {rep_ef} | Conv.Hist {prob_seg}% | Score {it.get('score_ley6', 50)}."
                 )
             })
 
+    # Ordenar Ranking Global: Primero las Prioridad Etapa 2, luego Seguimiento Verde/Amarillo
+    activas_eval.sort(
+        key=lambda x: (
+            x["pasa_etapa2"],
+            x["estrellas"],
+            x["conv_historica_segmento_pct"],
+            x["score_ley6"],
+            -x["dias_estimados"]
+        ),
+        reverse=True
+    )
+
     diagnostico_global = (
-        f"Base histórica de {total} señales tácticas auditadas con filtro de conversión "
-        f"(Rep>=3 + escalada = {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv.; "
-        f"Escalada SÍ = {BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%; "
-        f"Confluencia Pre-Exp = {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%). "
-        f"Stop óptimo calibrado en -{stop_sugerido_global}%."
+        f"Base histórica de {total} señales auditadas | Flujo 4 Fases (Verde -> Amarillo Filtro Hist -> Rojo -> Ranking IA) "
+        f"+ Similitud Temporal (2d/4d Rojo Comprimido vs 4d/8d Programación Semanal Verde). Stop óptimo: -{stop_sugerido_global}%."
     )
 
     if GEMINI_API_KEY and genai is not None and (activas_eval or stats_etapas):
@@ -1760,18 +2011,16 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 for s in (stats_etapas + stats_estructuras)
             ])
             resumen_act = "\n".join([
-                f"- {a['ticker']} ({a['etapa_actual']}, [{a['accion_prioridad']}], blindaje {a['blindaje_pct']}%, convHist {a['conv_historica_segmento_pct']}%, Rep {a['recurrencia']}, Conf={'SI' if a['en_confluencia'] else 'NO'}): var {a['var_seq_pct']:+.1f}%, {a['estructura_1d']}, {a['fib_tag']}, RSI {a['rsi_1h']}"
-                for a in activas_eval[:10]
+                f"- {a['ticker']} ({a['etapa_actual']}, [{a['destino_ia']}], ventana {a['ventana_dias']}, blindaje {a['blindaje_pct']}%, convHist {a['conv_historica_segmento_pct']}%, Rep {a['recurrencia']}): {a['estructura_1d']}, RSI {a['rsi_1h']}"
+                for a in activas_eval[:12]
             ])
             prompt = (
-                "Sos el Asistente IA de Etapa 1 (CAZADOR TÁCTICO) en Binance Spot bajo las 6 Leyes de Trading "
-                f"(Benchmarks reales: Rep>=3+Escalada={BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%, "
-                f"Escalada={BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%, Confluencia={BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%, "
-                f"1 Aparición={BENCHMARK_CONVERSION['APARICION_SOLA_1']}%). "
-                "Analizá el historial real y las señales activas, y devolvé SOLO JSON válido:\n"
-                '{"diagnostico_global":"2 oraciones concretas sobre qué setups funcionan mejor y qué stop usar para evitar barridas", '
-                '"dictamenes":{"TICKER":"recomendación táctica de 1 línea con gestión de riesgo"}}\n\n'
-                f"Estadísticas reales:\n{resumen_stats}\n\nSeñales activas:\n{resumen_act}"
+                "Sos el Asistente IA Juez de Etapa 1 (CAZADOR TÁCTICO) en Binance Spot. "
+                "Ya filtraste Falsos Verdes y estimaste la ventana temporal de subida (2d/4d para Rojo comprimido; 4d/8d para programar Verde semanal). "
+                "Devolvé SOLO JSON válido:\n"
+                '{"diagnostico_global":"2 oraciones concretas sobre las prioridades que pasan a Etapa 2 Pre-Explosión y la programación semanal", '
+                '"dictamenes":{"TICKER":"recomendación táctica de 1 línea con ventana temporal y gestión de riesgo"}}\n\n'
+                f"Estadísticas reales:\n{resumen_stats}\n\nSeñales evaluadas:\n{resumen_act}"
             )
             for mod in MODELOS_GEMINI_TACTICO:
                 try:
@@ -1793,6 +2042,47 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
         except Exception as e:
             print(f"⚠️ Fallback Asistente IA Táctico: {e}")
 
+    # Ejecutar pase limpio a Etapa 2 (Pre-Explosión) SOLO para las catalogadas como PRIORIDAD_ETAPA_2
+    grad = historial.get("graduadas_pre_explosion", {})
+    ranking_prioridad_etapa2 = [a for a in activas_eval if a["pasa_etapa2"]]
+    seguimiento_etapa1 = [a for a in activas_eval if not a["pasa_etapa2"]]
+
+    for p_item in ranking_prioridad_etapa2:
+        sym = p_item["symbol"]
+        grad[sym] = {
+            "symbol": sym,
+            "base": p_item["ticker"],
+            "estrellas": p_item["estrellas"],
+            "probabilidad_pct": int(p_item["blindaje_pct"]),
+            "precio_ref": float(p_item["precio_actual"]),
+            "fecha_iso": hoy_iso,
+            "fecha_corta": hoy_corta,
+            "origen": "CAZADOR_TACTICO_PRIORIDAD_IA",
+            "certificada_etapa1": True,
+            "cumple_ley1": True,
+            "en_confluencia": p_item["en_confluencia"],
+            "recurrencia_cazador": p_item["recurrencia"],
+            "ventana_tiempo_est": p_item["ventana_dias"],
+            "dias_subida_est": p_item["dias_estimados"],
+            "accion_prioridad": p_item["accion_prioridad"],
+            "prob_conv_est": p_item["conv_historica_segmento_pct"],
+            "blindaje_etapa1": int(p_item["blindaje_pct"])
+        }
+        inyectar_prioridad_en_etapa2(
+            sym=sym,
+            base=p_item["ticker"],
+            p_act=float(p_item["precio_actual"]),
+            motivo=p_item["dictamen_ia"],
+            rep_hist=p_item["recurrencia"],
+            ventana_tiempo=p_item["ventana_dias"],
+            dias_est=p_item["dias_estimados"],
+            score_ley6=p_item["score_ley6"],
+            conv_est=p_item["conv_historica_segmento_pct"],
+        )
+
+    historial["graduadas_pre_explosion"] = grad
+    guardar_historial(historial)
+
     reporte_json = {
         "etapa": "CAZADOR_TACTICO",
         "actualizado_art": ahora_art().strftime('%Y-%m-%d %H:%M:%S ART'),
@@ -1805,6 +2095,8 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
         "diagnostico_global": diagnostico_global,
         "auditoria_por_etapa": stats_etapas,
         "auditoria_por_estructura": stats_estructuras,
+        "ranking_prioridad_etapa2": ranking_prioridad_etapa2,
+        "seguimiento_verde_amarillo": seguimiento_etapa1,
         "senales_activas_evaluadas": activas_eval
     }
 
@@ -1850,19 +2142,19 @@ def _crear_libro_base_desde_cero():
 
     for ws, tit in [
         (ws1, "CAZADOR TÁCTICO • RESUMEN MENSUAL IA"),
-        (ws2, "CAZADOR TÁCTICO • RADAR ACTIVO IA EN TIEMPO REAL"),
+        (ws2, "CAZADOR TÁCTICO • RADAR ACTIVO IA & RANKING PRIORIDAD ETAPA 2"),
         (ws3, "CAZADOR TÁCTICO • REGISTRO MAESTRO CONSOLIDADO"),
         (ws4, "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS"),
         (ws5, "CAZADOR TÁCTICO • AUDITORÍA DE SETUPS Y CALIBRACIÓN"),
         (ws6, "CAZADOR TÁCTICO • EMBUDO EXCLUYENTE 6 LEYES (100%)"),
     ]:
-        ws.merge_cells("A1:K1")
-        ws.merge_cells("A2:K2")
+        ws.merge_cells("A1:L1")
+        ws.merge_cells("A2:L2")
         ws["A1"] = tit
         ws["A1"].font = FONT_TITLE
         ws["A2"].font = FONT_SUB
         for rb in (1, 2):
-            for cb in range(1, 12):
+            for cb in range(1, 13):
                 ws.cell(rb, cb).fill = HDR_FILL if rb == 1 else SUBHDR_FILL
 
     ws1["A4"] = "PERÍODO (AAAA-MM)"
@@ -1887,7 +2179,10 @@ def _crear_libro_base_desde_cero():
         c_v.number_format = "#,##0"
         ws1.cell(idx, 3, det).border = BORDER
 
-    hdrs2 = ["MONEDA", "ETAPA ACTUAL", "BLINDAJE IA", "PRECIO INICIO", "PRECIO ACTUAL", "VAR %", "ESTRUCTURA 1D", "FIBONACCI 4H", "STOP ÓPTIMO", "ACCIÓN / PRIORIDAD", "DICTAMEN IA"]
+    hdrs2 = [
+        "MONEDA", "ETAPA ACTUAL", "BLINDAJE IA", "PRECIO INICIO", "PRECIO ACTUAL", "VAR %",
+        "ESTRUCTURA 1D", "VENTANA TIEMPO", "STOP ÓPTIMO", "CLASIFICACIÓN IA (ETAPA 2 vs SEGUIMIENTO)", "DICTAMEN IA"
+    ]
     for ci, ht in enumerate(hdrs2, 1):
         c = ws2.cell(4, ci, ht)
         c.font = FONT_HDR
@@ -1979,7 +2274,7 @@ def _aplicar_formulas_leyes_excel(wb):
     """
     Mantiene sincronizadas:
     - Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas.
-    - Columnas AB:AJ en `3_REGISTRO_MAESTRO`.
+    - Columnas AB:AK en `3_REGISTRO_MAESTRO` (incluyendo Ventana Tiempo Similitud).
     - Columnas A:V en `4_RANKING_MONEDAS` sin `_xludf.AGGREGATE` (valores nativos en I:L).
     - Embudo excluyente paso a paso (100,0%) en `6_FILTRO_POTENCIAL_VERDE`.
     """
@@ -2018,7 +2313,7 @@ def _aplicar_formulas_leyes_excel(wb):
     THIN = Side(style="thin", color="CBD5E1")
     BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
-    headers_ab_aj = [
+    headers_ab_ak = [
         (28, "Filtro Caída Libre"),
         (29, "Filtro Falso Verde"),
         (30, "Recurrencia Moneda"),
@@ -2028,8 +2323,9 @@ def _aplicar_formulas_leyes_excel(wb):
         (34, "Entrega a Pre-Explosión (Ley 1)"),
         (35, "Confluencia Cazador + Pre-Exp"),
         (36, "Motivo / Diagnóstico 6 Leyes"),
+        (37, "Ventana Tiempo Subida (Similitud)"),
     ]
-    for col_idx, h_txt in headers_ab_aj:
+    for col_idx, h_txt in headers_ab_ak:
         c = ws_reg.cell(4, col_idx, h_txt)
         c.font = FONT_HDR
         c.fill = HDR_FILL
@@ -2053,11 +2349,17 @@ def _aplicar_formulas_leyes_excel(wb):
             f'IF(AH{r}="RETENER_EN_CAZADOR","Potencial limpio pero falta Recurrencia >=3 o confirmación ROJA",'
             f'"Cumple Ley 1 completa (Potencial + Rep>=3 + Escalada ROJA 69.8% conv.) -> Pasar a Pre-Explosión"))))'
         ))
-        for c_i in range(28, 37):
+        ws_reg.cell(r, 37, (
+            f'=IF(G{r}="","",'
+            f'IF(AND(ISNUMBER(Q{r}),Q{r}>0),'
+            f'IF(Q{r}<=48,"0-2 días",IF(Q{r}<=96,"2-4 días",IF(Q{r}<=144,"4-6 días",IF(Q{r}<=192,"6-8 días","8-10+ días")))),'
+            f'IF(G{r}="ROJA","2-4 días",IF(G{r}="AMARILLA","4-6 días","6-8 días"))))'
+        ))
+        for c_i in range(28, 38):
             cell = ws_reg.cell(r, c_i)
-            cell.font = FONT_BOLD if c_i in (33, 34, 35) else FONT_BODY
+            cell.font = FONT_BOLD if c_i in (33, 34, 35, 37) else FONT_BODY
             cell.border = BORDER
-            cell.alignment = Alignment(horizontal="center" if c_i < 36 else "left", vertical="center")
+            cell.alignment = Alignment(horizontal="center" if c_i != 36 else "left", vertical="center")
 
     headers_r_v = [
         (18, "Recurrencia >= 3 (Ley 1)"),
@@ -2093,7 +2395,6 @@ def _aplicar_formulas_leyes_excel(wb):
         c_pct_v = ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",E{r}/C{r})')
         c_pct_v.number_format = "0.0%"
 
-        # Columnas I:L con fechas y extremos reales (elimina _xludf.AGGREGATE con caché None/0)
         c_f_ini = ws_mon.cell(r, 9, st_m["f_min"] if (st_m and st_m["f_min"]) else None)
         c_f_ini.number_format = "dd/mm/yyyy"
 
@@ -2147,10 +2448,6 @@ def _aplicar_formulas_leyes_excel(wb):
         c.fill = HDR_FILL
         c.border = BORDER
 
-    # Embudo mutuamente excluyente sobre G="VERDE":
-    # B6 (DESCARTADA_MALEZA) + B7 (RETENER sin escalada ni confluencia)
-    # + B8 (RETENER con Confluencia Pre-Exp) + B9 (RETENER con Escalada en curso)
-    # + B10 (APROBADA_A_PRE_EXPLOSION) == B5 (VERDE TOTAL) -> Suma exacta = 100.0%
     filas6 = [
         [
             "1. VERDE TOTAL (Universo Bruto 100%)",
@@ -2324,7 +2621,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             c_vr = ws_rad.cell(r, 6, f"=IF(D{r}>0,(E{r}-D{r})/D{r},0)")
             c_vr.number_format = "+0.00%;-0.00%;0.00%"
             ws_rad.cell(r, 7).value = a["estructura_1d"]
-            ws_rad.cell(r, 8).value = a["fib_tag"]
+            ws_rad.cell(r, 8).value = a.get("etiqueta_tiempo") or a.get("ventana_dias") or a["fib_tag"]
             c_st = ws_rad.cell(r, 9, round(float(a["stop_sugerido_pct"]) / 100.0, 4))
             c_st.number_format = "0.0%"
             ws_rad.cell(r, 10).value = a["accion_matriz"]
@@ -2367,6 +2664,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         p_act = float(reg.get("precio_actual") or p_ini)
         p_max = float(reg.get("precio_max") or max(p_ini, p_act))
         max_dd = round(float(reg.get("max_dd_pct") or 0.0) / 100.0, 4)
+        t_pico = float(reg.get("tiempo_pico_h") or 0.0)
         ret_24h = round(float(reg["ret_24h_pct"]) / 100.0, 4) if reg.get("ret_24h_pct") is not None else None
         ret_48h = round(float(reg["ret_48h_pct"]) / 100.0, 4) if reg.get("ret_48h_pct") is not None else None
         cat = _map_etapa_a_cat(reg.get("etiqueta_etapa", ""))
@@ -2387,6 +2685,8 @@ def generar_excel_tactico(hist_comp, reporte_ia):
                 ws_reg.cell(r, 8).value = etapa_lbl
             if ws_reg.cell(r, 16).value is None and max_dd != 0:
                 ws_reg.cell(r, 16).value = max_dd
+            if t_pico > 0 and (ws_reg.cell(r, 17).value is None or float(ws_reg.cell(r, 17).value or 0) == 0):
+                ws_reg.cell(r, 17).value = t_pico
             if ret_24h is not None and ws_reg.cell(r, 19).value is None:
                 ws_reg.cell(r, 19).value = ret_24h
             if ret_48h is not None and ws_reg.cell(r, 20).value is None:
@@ -2442,7 +2742,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             ws_reg.cell(r, 14).value = p_max if p_max > 0 else None
             ws_reg.cell(r, 15).value = f'=IF(AND(ISNUMBER(I{r}),ISNUMBER(N{r}),I{r}>0),(N{r}-I{r})/I{r},"")'
             ws_reg.cell(r, 16).value = max_dd
-            ws_reg.cell(r, 17).value = 0.0
+            ws_reg.cell(r, 17).value = t_pico
             ws_reg.cell(r, 18).value = "SUBIÓ PRIMERO" if p_max > p_ini and max_dd > -0.01 else "LATERAL"
             ws_reg.cell(r, 19).value = ret_24h
             ws_reg.cell(r, 20).value = ret_48h
@@ -2489,7 +2789,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
     )
     ws_reg["A2"] = (
         f"Base única consolidada y deduplicada ({f_ini_fmt} al {f_fin_fmt} • "
-        f"{total_fmt} señales únicas). Incluye columnas Ley 1 + Confluencia (AB:AJ) calculadas automáticamente."
+        f"{total_fmt} señales únicas). Incluye columnas Ley 1 + Ventana Tiempo Similitud (AB:AK)."
     )
     ws_aud["A2"] = (
         f"Combina la calibración oficial del bot (Tabla 1) con el conteo dinámico en vivo sobre las "
@@ -2521,25 +2821,25 @@ def generar_excel_tactico(hist_comp, reporte_ia):
 
 
 # ==============================================================================
-# GRÁFICOS Y TELEGRAM (CON BADGES DE LAS 6 LEYES Y FILTRO DE CONVERSIÓN)
+# GRÁFICOS Y TELEGRAM (CON VENTANA TEMPORAL Y RANKING DE PRIORIDAD IA)
 # ==============================================================================
 def generar_grafico_bloque(items, titulo_graf, subtitulo_graf, filename):
     if not items:
         return None
-    sims = [f"[{'*' * i['estrellas'] if i['estrellas'] > 0 else '-'}]{i['base']}" for i in items]
+    sims = [f"[{'*' * i['estrellas'] if i['estrellas'] > 0 else '-'}]{i['base']}\n({i.get('ventana_dias', '4-6d')})" for i in items]
     probs = [i['probabilidad_pct'] for i in items]
     cols = [i['color_hex'] for i in items]
     ests = [i['estrellas'] for i in items]
 
-    fig, ax = plt.subplots(figsize=(9.0, 4.3), facecolor='#0b132b')
+    fig, ax = plt.subplots(figsize=(9.2, 4.4), facecolor='#0b132b')
     ax.set_facecolor('#0b132b')
-    bars = ax.bar(sims, probs, color=cols, width=0.48, zorder=3)
+    bars = ax.bar(sims, probs, color=cols, width=0.46, zorder=3)
     ax.grid(True, color='#1e293b', linewidth=0.8, zorder=1)
     ax.set_ylim(0, 122)
     for sp in ['top', 'right', 'left', 'bottom']:
         ax.spines[sp].set_visible(False)
     ax.tick_params(left=False, labelleft=False, bottom=False)
-    ax.tick_params(axis='x', colors='white', labelsize=9.5)
+    ax.tick_params(axis='x', colors='white', labelsize=8.8)
 
     for bar, it, pr, col, est in zip(bars, items, probs, cols, ests):
         yv, xv = bar.get_height(), bar.get_x() + bar.get_width() / 2.0
@@ -2553,7 +2853,7 @@ def generar_grafico_bloque(items, titulo_graf, subtitulo_graf, filename):
         ax.text(xv, max(yv / 2.0, 14), it['base'][:5], ha='center', va='center', color='white', fontsize=6.5, fontweight='bold', zorder=5)
 
     plt.title(titulo_graf, loc='left', color='#ffab00', fontsize=11, fontweight='bold', pad=12)
-    ax.text(0.0, 1.02, subtitulo_graf, transform=ax.transAxes, color='#94a3b8', fontsize=8.5)
+    ax.text(0.0, 1.02, subtitulo_graf, transform=ax.transAxes, color='#94a3b8', fontsize=8.3)
     plt.tight_layout()
     plt.savefig(filename, dpi=300, facecolor=fig.get_facecolor())
     plt.close()
@@ -2622,20 +2922,20 @@ def enviar_alerta_posta(al):
     u_ia = f"{BASE_URL_NETLIFY}/?coin={sim}&price={mkt['precio_f']}&change={mkt['cambio_f']}&high={mkt['high_f']}&low={mkt['low_f']}&v={sim}_{uid}"
     u_tr = f"https://www.binance.com/es/trade/{sim}_USDT"
     conf_badge = f" | 🔥 CONFLUENCIA ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)" if al.get("en_confluencia") else ""
-    prio_badge = f" | 🎯 {al.get('accion_prioridad', 'OPERAR')} ({al.get('prob_conv_est', 67.2)}%)"
-    rep_txt = f"Rep: {al.get('rep', 1)}{conf_badge}{prio_badge}"
+    tiempo_badge = f" | ⏱️ {al.get('ventana_tiempo', '2-4 días')}"
+    rep_txt = f"Rep: {al.get('rep', 1)}{conf_badge}{tiempo_badge}"
     if etapa == 2:
-        titulo = "🚨 <b>POSTA ETAPA 1 • AVANCE A AMARILLO (⭐⭐)</b>"
-        desc = f"destacada con ⭐ en Verde ({al['fecha_corta']} @ <code>{formatear_precio(al['p_ini'])}</code>) pasó el filtro Amarillo (<b>⭐⭐</b>)."
+        titulo = "🚨 <b>POSTA ETAPA 1 • AMARILLO (FILTRO HISTORIAL OK ⭐⭐)</b>"
+        desc = f"superó la auditoría de historial (<b>Potencial Verde Confirmado</b>) desde {al['fecha_corta']} @ <code>{formatear_precio(al['p_ini'])}</code>."
     else:
-        titulo = "🛡️ <b>CERTIFICADA IA ETAPA 1 ➔ 2 • CONFIRMADA ROJO (⭐⭐⭐)</b>"
-        desc = f"superó el filtro técnico + Order Book + 6 Leyes y entra blindada a <b>Pre-Explosión</b>."
+        titulo = "🛡️ <b>CONFIRMACIÓN ROJO (⭐⭐⭐) • LISTA PARA RANKING IA</b>"
+        desc = f"confirmó compresión + Order Book + liquidez real y queda evaluada por el Asistente IA."
     msg = (
         f"{titulo}\n📅 <code>{ahora_art().strftime('%Y-%m-%d %H:%M ART')}</code>\n\n"
         f"⚡ <b>{sim}</b> ({rep_txt}) {desc}\n"
         f"• <b>Actual:</b> <code>{formatear_precio(al['p_act'])}</code> (<b>{al['var_seq']:+.2f}%</b> vs inicio)\n"
         f"• <b>Técnico:</b> <code>{tec['estructura_1d']} | {tec.get('fib_tag', '')} | 1h: {tec['var_1h']:+.2f}% | RSI: {tec['rsi_1h']}</code>\n"
-        f"• <b>Certificación:</b> <i>{html.escape(al.get('motivo', ''))}</i>\n"
+        f"• <b>Dictamen:</b> <i>{html.escape(al.get('motivo', ''))}</i>\n"
         f"└ <a href=\"{html.escape(u_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(u_tr)}\">🔶 Tradear</a>"
     )
     enviar_texto_telegram(msg)
@@ -2654,8 +2954,8 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
     fname = f"posta_bloque_{num_bloque}.png"
     generar_grafico_bloque(
         items,
-        f"ETAPA 1 • CAZADOR TACTICO + 6 LEYES ({num_bloque}/3)",
-        f"Fecha: {fecha_str} | Rep>=3+Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)",
+        f"ETAPA 1 • CAZADOR TACTICO + SIMILITUD TEMPORAL ({num_bloque}/3)",
+        f"Fecha: {fecha_str} | Rojo Comprimido (2-4d) vs Programación Semanal Verde (4-8d)",
         fname
     )
 
@@ -2671,23 +2971,25 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
         u_tr = f"https://www.binance.com/es/trade/{sim}_USDT"
         mot = html.escape(it.get("motivo_ia", ""))
         rep_b = it.get("rep_efectiva", 1)
-        modo_b = it.get("modo_leyes", "")
-        accion_b = it.get("accion_prioridad", "OBSERVAR")
         conv_b = it.get("prob_conv_est", 43.2)
+        tiempo_b = it.get("etiqueta_tiempo", "📅 Semanal (4-6d)")
+        uso_b = it.get("uso_operativo", "")
         conf_b = " | 🔥 CONFLUENCIA" if it.get("en_confluencia") else ""
 
         if est > 0:
             msg += (
-                f"{'⭐'*est} <b>{sim} [Blindaje: {it['probabilidad_pct']}% | Conv.Hist: {conv_b}% ({accion_b}) | Rep: {rep_b}{conf_b}]</b> | Inicio ({it['fecha_corta']}): <code>{formatear_precio(it['precio_inicio'])}</code> ➔ Actual: <code>{formatear_precio(it['precio_f'])}</code> (<b>{it['var_seq']:+.2f}%</b>)\n"
-                f"   📐 <code>{it['estructura_1d']} | 1h: {it['var_1h']:+.2f}% | RSI: {it['rsi_1h']} | {modo_b}</code>\n"
+                f"{'⭐'*est} <b>{sim} [Blindaje: {it['probabilidad_pct']}% | Conv.Hist: {conv_b}% | Rep: {rep_b}{conf_b}]</b>\n"
+                f"   ⏱️ <b>{tiempo_b}</b> • <code>{uso_b}</code>\n"
+                f"   💰 Inicio ({it['fecha_corta']}): <code>{formatear_precio(it['precio_inicio'])}</code> ➔ Actual: <code>{formatear_precio(it['precio_f'])}</code> (<b>{it['var_seq']:+.2f}%</b>)\n"
+                f"   📐 <code>{it['estructura_1d']} | 1h: {it['var_1h']:+.2f}% | RSI: {it['rsi_1h']}</code>\n"
             )
             if mot:
                 msg += f"   💡 <i>{mot}</i>\n"
             msg += f"   └ <a href=\"{html.escape(u_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(u_tr)}\">🔶 Tradear</a>\n\n"
         else:
             msg += (
-                f"• <b>{sim}</b> (Prob: <b>{it['probabilidad_pct']}%</b> | Conv.Hist: <b>{conv_b}%</b> [{accion_b}] | Rep: {rep_b}{conf_b}) | Actual: <code>{formatear_precio(it['precio_f'])}</code> | <b>{it['cambio_f']:+.2f}%</b>\n"
-                f"  └ <a href=\"{html.escape(u_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(u_tr)}\">🔶 Tradear</a>\n\n"
+                f"• <b>{sim}</b> (Prob: <b>{it['probabilidad_pct']}%</b> | Conv.Hist: <b>{conv_b}%</b> | Rep: {rep_b}{conf_b}) | <b>{tiempo_b}</b>\n"
+                f"  💰 Actual: <code>{formatear_precio(it['precio_f'])}</code> (<b>{it['cambio_f']:+.2f}%</b>) | <a href=\"{html.escape(u_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(u_tr)}\">🔶 Tradear</a>\n\n"
             )
 
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -2729,11 +3031,53 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
                 pass
 
 
+def enviar_resumen_ranking_ia(reporte_ia):
+    """
+    Envía el dictamen final del Asistente IA separando:
+    1) RANKING DE PRIORIDAD -> Pasan a Etapa 2 (Pre-Explosión)
+    2) EN SEGUIMIENTO VERDE / AMARILLO -> Programación Semanal Etapa 1
+    """
+    prio_list = reporte_ia.get("ranking_prioridad_etapa2", [])
+    seg_list = reporte_ia.get("seguimiento_verde_amarillo", [])
+    if not prio_list and not seg_list:
+        return
+
+    fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
+    msg = (
+        f"🧠 <b>ASISTENTE IA • RANKING DE PRIORIDAD & VENTANA TEMPORAL</b>\n"
+        f"📅 <code>{fecha_str}</code>\n"
+        f"<i>{html.escape(reporte_ia.get('diagnostico_global', ''))}</i>\n\n"
+    )
+
+    msg += "🏆 <b>1. RANKING PRIORIDAD ➔ PASAN A ETAPA 2 (PRE-EXPLOSIÓN):</b>\n"
+    if prio_list:
+        for idx, p in enumerate(prio_list, 1):
+            msg += (
+                f"{idx}. <b>{p['ticker']}</b> ({p['etapa_actual']} • Blindaje {p['blindaje_pct']}% | Conv.Hist {p['conv_historica_segmento_pct']}%)\n"
+                f"   ⏱️ <b>{p['etiqueta_tiempo']}</b> | Stop: <code>{p['stop_sugerido_pct']}%</code>\n"
+                f"   💡 <i>{html.escape(p['dictamen_ia'])}</i>\n"
+            )
+    else:
+        msg += "⏳ <i>Ninguna moneda completó hoy todos los requisitos para ingresar al Ranking de Prioridad Etapa 2.</i>\n"
+
+    msg += "\n📋 <b>2. EN SEGUIMIENTO VERDE / AMARILLO (PROGRAMACIÓN SEMANAL ETAPA 1):</b>\n"
+    if seg_list:
+        for s_it in seg_list[:6]:
+            msg += (
+                f"• <b>{s_it['ticker']}</b> ({s_it['etapa_actual']} • Rep {s_it['recurrencia']}) — "
+                f"<b>{s_it['etiqueta_tiempo']}</b> (<code>{s_it['uso_operativo']}</code>)\n"
+            )
+    else:
+        msg += "<i>Sin monedas activas en seguimiento semanal.</i>\n"
+
+    enviar_texto_telegram(msg)
+
+
 # ==============================================================================
 # EJECUCIÓN PRINCIPAL UNIFICADA
 # ==============================================================================
 if __name__ == "__main__":
-    print(f"🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO UNIFICADO + 6 LEYES + CONFLUENCIA ({ahora_art().strftime('%H:%M:%S')} ART)...")
+    print(f"🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO + SIMILITUD TEMPORAL + RANKING IA ({ahora_art().strftime('%H:%M:%S')} ART)...")
     s = crear_sesion_binance()
     activos, datos = obtener_datos_binance(s)
     if datos and activos:
@@ -2742,18 +3086,20 @@ if __name__ == "__main__":
         grupos, hist, dictamen, alertas, mapa_mkt = ejecutar_posta_colores(s, datos, activos, hist, mapa_pre)
 
         hist_comp = actualizar_historial_completo_tactico(s, hist, mapa_mkt, mapa_pre, grupos)
-        reporte_ia = ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre)
+        reporte_ia = ejecutar_asistente_ia_tactico(hist_comp, grupos, hist, mapa_pre)
         generar_excel_tactico(hist_comp, reporte_ia)
 
         for al in alertas:
             enviar_alerta_posta(al)
             time.sleep(1.5)
 
-        enviar_bloque_posta(1, "🔴 <b>1. ROJO • CERTIFICADAS IA MODO 2 (⭐⭐⭐ ➔ PASA A ETAPA 2)</b>", grupos["ROJO"], "Ninguna moneda oculta completó aún la certificación Verde -> Amarillo -> Rojo con Rep>=3.", dictamen)
+        enviar_bloque_posta(1, "🔴 <b>1. ROJO • CONFIRMACIÓN REAL DE SUBIDA / COMPRIMIDAS (⭐⭐⭐)</b>", grupos["ROJO"], "Ninguna moneda completó aún la confirmación Verde -> Amarillo -> Rojo.", dictamen)
         time.sleep(2)
-        enviar_bloque_posta(2, "🟡 <b>2. AMARILLO • FILTRO DE EVOLUCIÓN / PRIORIDAD SEMANAL (⭐⭐)</b>", grupos["AMARILLO"], "Ninguna moneda destacada en Verde (⭐) pasó aún el filtro Amarillo.")
+        enviar_bloque_posta(2, "🟡 <b>2. AMARILLO • FILTRO PROFUNDO DE HISTORIAL OK (⭐⭐)</b>", grupos["AMARILLO"], "Ninguna moneda en Verde superó aún el filtro profundo de historial hacia Amarillo.")
         time.sleep(2)
-        enviar_bloque_posta(3, "🟢 <b>3. VERDE • TOP 5 MODO 1 FUERA DEL RADAR (⭐)</b>", grupos["VERDE"], "Sin monedas ocultas limpias en Verde en este ciclo.")
+        enviar_bloque_posta(3, "🟢 <b>3. VERDE • HALLAZGOS LIMPIOS PARA PROGRAMACIÓN SEMANAL (⭐)</b>", grupos["VERDE"], "Sin monedas ocultas limpias en Verde en este ciclo.")
+        time.sleep(2)
+        enviar_resumen_ranking_ia(reporte_ia)
 
         hoy = ahora_art()
         hoy_str = hoy.strftime('%Y-%m-%d')
@@ -2762,9 +3108,10 @@ if __name__ == "__main__":
         if es_cierre or es_manual:
             time.sleep(1.5)
             cap_xls = (
-                f"📊 <b>Excel Histórico Cazador Táctico + 6 Leyes ({hoy_str}):</b> "
+                f"📊 <b>Excel Histórico Cazador Táctico + Similitud Temporal ({hoy_str}):</b> "
                 f"{reporte_ia['total_senales_historicas']} señales auditadas | "
-                f"Stop óptimo calibrado: <code>{reporte_ia['stop_optimo_sugerido_pct']}%</code>."
+                f"Prioridad Etapa 2: {len(reporte_ia.get('ranking_prioridad_etapa2', []))} monedas | "
+                f"Stop óptimo: <code>{reporte_ia['stop_optimo_sugerido_pct']}%</code>."
             )
             if enviar_telegram_documento(EXCEL_TACTICO_FILE, cap_xls) and not es_manual:
                 hist["ultimo_envio_excel"] = hoy_str
