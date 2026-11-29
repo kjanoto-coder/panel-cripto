@@ -53,6 +53,7 @@ BASE_URL_NETLIFY = "https://gregarious-frangollo-0346c5.netlify.app"
 HISTORIAL_FILE = "historial_perlas.json"
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 MAESTRO_BASE_FILE = "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx"
+PRECISION_V3_FILE = "CAZADOR_TACTICO_PRECISION_V3.xlsx"
 EXCEL_TACTICO_FILE = "HISTORICO_CAZADOR_TACTICO.xlsx"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 
@@ -112,17 +113,18 @@ def ahora_art():
 
 
 def _parsear_fecha_excel(val):
-    """Convierte cadenas 'YYYY-MM-DD' o datetime en objetos datetime.date reales para Excel."""
+    """Convierte cadenas 'YYYY-MM-DD', 'DD/MM/YYYY' o datetime en objetos datetime.date reales."""
     if isinstance(val, datetime):
         return val.date()
     if isinstance(val, date):
         return val
     if isinstance(val, str):
-        s = val.strip()[:10]
-        try:
-            return datetime.strptime(s, "%Y-%m-%d").date()
-        except ValueError:
-            pass
+        s = val.strip()
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d", "%d-%m-%Y"):
+            try:
+                return datetime.strptime(s[:10], fmt).date()
+            except ValueError:
+                continue
     return ahora_art().date()
 
 
@@ -446,25 +448,20 @@ def calcular_score_similitud_ley6(tec, stats_rep, dias_activa=0, escalo_activa=F
     en_confluencia = stats_rep.get("en_confluencia", False)
     wins = stats_rep.get("veces_win", 0)
 
-    # 1. Recurrencia en radar (hasta 26 pts; salto fuerte en >= 3)
     score += min(rep, 5) * 4.0
     if rep >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"]:
         score += 6.0
 
-    # 2. Escalada de color (67.2% conv. general / 69.8% con Rep>=3)
     if escalo_roja:
         score += 24.0
     elif escalo:
         score += 16.0
 
-    # 3. Confluencia Cazador + Pre-Explosión (65.5% conv.)
     if en_confluencia:
         score += 12.0
 
-    # 4. Reincidencia previa en Ganadoras (hasta 12 pts)
     score += min(wins, 4) * 3.0
 
-    # 5. Posición sana en rango 1d (hasta 16 pts)
     pr = float(tec.get("pos_rango_pct", 50.0))
     if 15.0 <= pr <= 55.0:
         score += 16.0
@@ -473,13 +470,11 @@ def calcular_score_similitud_ley6(tec, stats_rep, dias_activa=0, escalo_activa=F
     elif pr <= 65.0:
         score += 7.0
 
-    # 6. Impulso técnico base (hasta 10 pts)
     if tec.get("vol_surge", 1.0) >= 1.25:
         score += 5.0
     if 45.0 <= tec.get("rsi_1h", 50.0) <= 66.0:
         score += 5.0
 
-    # 7. Ley 5: Penalización si supera ventana de 20 días sin explotar
     if dias_activa > LEYES_CONFIG["VENTANA_VERDE_MAX_DIAS"]:
         score -= 35.0
 
@@ -531,7 +526,6 @@ def clasificar_modo_operativo_leyes(etapa, tec, stats_rep, info_posta=None, hoy_
             return "PRIORIDAD_A_SEMANAL_LEY4", dias_mad
         return "OBSERVACION_AMARILLO", dias_mad
 
-    # Etapa 1 (Verde)
     if en_conf and rep >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"]:
         return "MODO_1_CONFLUENCIA_ELITE", dias_mad
     if rep >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf or stats_rep.get("veces_win", 0) >= 1:
@@ -710,7 +704,6 @@ def analizar_historia_y_tecnico(session, symbol):
                 else:
                     estructura_1d = "Tramo Alto 1d"
 
-                # Geometría Fibonacci 4H
                 fib_tag = "Fib N/D"
                 fib_sano = True
                 if len(k4h) >= 12:
@@ -728,7 +721,6 @@ def analizar_historia_y_tecnico(session, symbol):
                             fib_tag = f"Fib ({rat_fib:.2f})"
 
                 c1h = [float(x[4]) for x in k1h]
-                v1h = [float(x[7]) for x in k1h]
                 o1h, cl1h = float(k1h[-1][1]), c1h[-1]
                 o15, cl15 = float(k15m[-1][1]), float(k15m[-1][4])
 
@@ -737,11 +729,10 @@ def analizar_historia_y_tecnico(session, symbol):
                 rsi_1h = calcular_rsi(c1h, 14)
                 ema7, ema21 = calcular_ema(c1h[-15:], 7), calcular_ema(c1h, 21)
 
-                # Detección de vela agotada tras estirón brusco
                 vela_agotada = (var_1h >= 9.5 or pos_rango_pct > LEYES_CONFIG["POS_RANGO_MAX_ROJO"])
 
-                v_rec = sum(v1h[-2:]) / 2.0
-                v_prev = sum(v1h[-12:-2]) / 10.0 if len(v1h) >= 12 else v_rec
+                v_rec = sum(float(x[7]) for x in k1h[-2:]) / 2.0
+                v_prev = sum(float(x[7]) for x in k1h[-12:-2]) / 10.0 if len(k1h) >= 12 else v_rec
                 vol_surge = round(v_rec / v_prev, 2) if v_prev > 0 else 1.0
 
                 prob = 20.0
@@ -1020,7 +1011,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         p_ini = float(info.get("precio_inicio", p_act))
         var_seq = ((p_act - p_ini) / p_ini) * 100 if p_ini > 0 else 0.0
 
-        # Purga automática si entra en caída libre, supera stop calibrado (-7%) o caduca por Ley 5 (>20d)
         try:
             f_det = datetime.strptime(info.get("fecha_iso", hoy_iso), '%Y-%m-%d').date()
             dias_mad = max(0, (hoy_dt - f_det).days)
@@ -1147,7 +1137,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         })
         posta[sym] = info
 
-    # Selección de nuevas candidatas VERDE aplicando Ley 1 + Filtro de Conversión + Ley 6
     cand_verdes = []
     for it in sorted(cand, key=lambda x: x["presion"], reverse=True)[:30]:
         if it["symbol"] in posta:
@@ -1233,7 +1222,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
 
     verdes_fmt, amarillas_fmt, rojas_fmt = [], [], []
 
-    # Ley 2 + Filtro de Conversión: Top 5 enfocadas en Verde ordenadas por Prioridad Histórica + Score Ley 6
     cand_verdes.sort(
         key=lambda x: (
             x.get("prioridad_rank", 0),
@@ -1384,9 +1372,12 @@ def _evaluar_evolucion_historica_binance(session, sym, fecha_iso, p_inicio, p_ac
 
 
 def _cargar_filas_excel_en_historial(hist_comp):
-    """Carga todas las filas existentes de `3_REGISTRO_MAESTRO` en `hist_comp` sin perder ningún dato."""
+    """
+    Carga todas las filas existentes de `3_REGISTRO_MAESTRO` (y hojas de señales/precision
+    si el archivo subido es `CAZADOR_TACTICO_PRECISION_V3.xlsx`) en `hist_comp` sin perder datos.
+    """
     base_source = None
-    for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE]:
+    for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE, PRECISION_V3_FILE]:
         if candidate and os.path.exists(candidate):
             base_source = candidate
             break
@@ -1395,76 +1386,76 @@ def _cargar_filas_excel_en_historial(hist_comp):
 
     try:
         wb = openpyxl.load_workbook(base_source, data_only=True)
-        if "3_REGISTRO_MAESTRO" not in wb.sheetnames:
-            return
-        ws = wb["3_REGISTRO_MAESTRO"]
-        for r in range(5, ws.max_row + 1):
-            fec = ws.cell(r, 2).value
-            mon = ws.cell(r, 6).value
-            if not fec or not mon:
-                continue
-            fecha = fec.strftime("%Y-%m-%d") if isinstance(fec, (datetime, date)) else str(fec)[:10].strip()
-            moneda = str(mon).strip().upper()
-            if not fecha or not moneda:
-                continue
-            sym = f"{moneda}USDT"
-            key = f"{sym}_{fecha}"
+        if "3_REGISTRO_MAESTRO" in wb.sheetnames:
+            ws = wb["3_REGISTRO_MAESTRO"]
+            for r in range(5, ws.max_row + 1):
+                fec = ws.cell(r, 2).value
+                mon = ws.cell(r, 6).value
+                if not fec or not mon:
+                    continue
+                fecha_dt = _parsear_fecha_excel(fec)
+                fecha = fecha_dt.strftime("%Y-%m-%d")
+                moneda = str(mon).strip().upper()
+                if not fecha or not moneda:
+                    continue
+                sym = f"{moneda}USDT"
+                key = f"{sym}_{fecha}"
 
-            cat = str(ws.cell(r, 7).value or "VERDE").strip().upper()
-            etapa_lbl = str(ws.cell(r, 8).value or "").strip()
-            if "ROJ" in cat or "3⭐⭐⭐" in etapa_lbl:
-                etapa_max = 3
-                etiqueta_etapa = etapa_lbl or "3⭐⭐⭐ ROJO CERTIFICADO"
-            elif "AMAR" in cat or "2⭐⭐" in etapa_lbl:
-                etapa_max = 2
-                etiqueta_etapa = etapa_lbl or "2⭐⭐ AMARILLO"
-            else:
-                etapa_max = 1
-                etiqueta_etapa = etapa_lbl or "1⭐ VERDE"
+                cat = str(ws.cell(r, 7).value or "VERDE").strip().upper()
+                etapa_lbl = str(ws.cell(r, 8).value or "").strip()
+                if "ROJ" in cat or "3⭐⭐⭐" in etapa_lbl:
+                    etapa_max = 3
+                    etiqueta_etapa = etapa_lbl or "3⭐⭐⭐ ROJO CERTIFICADO"
+                elif "AMAR" in cat or "2⭐⭐" in etapa_lbl:
+                    etapa_max = 2
+                    etiqueta_etapa = etapa_lbl or "2⭐⭐ AMARILLO"
+                else:
+                    etapa_max = 1
+                    etiqueta_etapa = etapa_lbl or "1⭐ VERDE"
 
-            p_ini = float(ws.cell(r, 9).value or 0.0)
-            p_max = float(ws.cell(r, 14).value or 0.0)
-            max_gain_raw = ws.cell(r, 15).value
-            max_dd_raw = ws.cell(r, 16).value
-            ret_24h_raw = ws.cell(r, 19).value
-            ret_48h_raw = ws.cell(r, 20).value
-            est_1d = str(ws.cell(r, 21).value or "").strip()
-            fib_tag = str(ws.cell(r, 22).value or "").strip()
-            rsi_1h = ws.cell(r, 23).value
-            res_aud = str(ws.cell(r, 24).value or "").strip()
-            paso_pre = str(ws.cell(r, 25).value or "").strip()
-            operada = str(ws.cell(r, 26).value or "").strip()
-            origen = str(ws.cell(r, 27).value or "").strip()
+                p_ini = float(ws.cell(r, 9).value or 0.0)
+                p_max = float(ws.cell(r, 14).value or 0.0)
+                max_gain_raw = ws.cell(r, 15).value
+                max_dd_raw = ws.cell(r, 16).value
+                ret_24h_raw = ws.cell(r, 19).value
+                ret_48h_raw = ws.cell(r, 20).value
+                est_1d = str(ws.cell(r, 21).value or "").strip()
+                fib_tag = str(ws.cell(r, 22).value or "").strip()
+                rsi_1h = ws.cell(r, 23).value
+                res_aud = str(ws.cell(r, 24).value or "").strip()
+                paso_pre = str(ws.cell(r, 25).value or "").strip()
+                operada = str(ws.cell(r, 26).value or "").strip()
+                origen = str(ws.cell(r, 27).value or "").strip()
 
-            max_gain_pct = round(float(max_gain_raw) * 100.0, 2) if isinstance(max_gain_raw, (int, float)) else (
-                round(((p_max - p_ini) / p_ini) * 100.0, 2) if (p_ini > 0 and p_max > 0) else 0.0
-            )
-            max_dd_pct = round(float(max_dd_raw) * 100.0, 2) if isinstance(max_dd_raw, (int, float)) else 0.0
+                max_gain_pct = round(float(max_gain_raw) * 100.0, 2) if isinstance(max_gain_raw, (int, float)) else (
+                    round(((p_max - p_ini) / p_ini) * 100.0, 2) if (p_ini > 0 and p_max > 0) else 0.0
+                )
+                max_dd_pct = round(float(max_dd_raw) * 100.0, 2) if isinstance(max_dd_raw, (int, float)) else 0.0
 
-            entry = hist_comp.get(key, {})
-            entry.update({
-                "id": key,
-                "symbol": sym,
-                "ticker": moneda,
-                "fecha_deteccion": fecha,
-                "etapa_max": max(int(entry.get("etapa_max", 1)), etapa_max),
-                "etiqueta_etapa": etiqueta_etapa,
-                "precio_inicio": p_ini if p_ini > 0 else float(entry.get("precio_inicio") or 0.0),
-                "precio_actual": float(entry.get("precio_actual") or p_max or p_ini or 0.0),
-                "precio_max": max(float(entry.get("precio_max") or 0.0), p_max, p_ini),
-                "max_gain_pct": max(float(entry.get("max_gain_pct") or 0.0), max_gain_pct),
-                "max_dd_pct": max_dd_pct,
-                "ret_24h_pct": round(float(ret_24h_raw) * 100.0, 2) if isinstance(ret_24h_raw, (int, float)) else entry.get("ret_24h_pct"),
-                "ret_48h_pct": round(float(ret_48h_raw) * 100.0, 2) if isinstance(ret_48h_raw, (int, float)) else entry.get("ret_48h_pct"),
-                "estructura_1d": est_1d or entry.get("estructura_1d") or "1d",
-                "fib_tag": fib_tag or entry.get("fib_tag") or "",
-                "rsi_1h": float(rsi_1h) if isinstance(rsi_1h, (int, float)) else entry.get("rsi_1h", 50.0),
-                "resultado_real": res_aud or entry.get("resultado_real") or "EN_MADURACION (<=3d)",
-                "paso_pre_exp": paso_pre or entry.get("paso_pre_exp") or ("SÍ (Pre-Exp)" if etapa_max == 3 else "NO"),
-                "operada_trader": operada or entry.get("operada_trader") or "NO",
-                "origen_dato": origen or entry.get("origen_dato") or "Bot Cazador Táctico",
-            })
-            hist_comp[key] = entry
+                entry = hist_comp.get(key, {})
+                entry.update({
+                    "id": key,
+                    "symbol": sym,
+                    "ticker": moneda,
+                    "fecha_deteccion": fecha,
+                    "etapa_max": max(int(entry.get("etapa_max", 1)), etapa_max),
+                    "etiqueta_etapa": etiqueta_etapa,
+                    "precio_inicio": p_ini if p_ini > 0 else float(entry.get("precio_inicio") or 0.0),
+                    "precio_actual": float(entry.get("precio_actual") or p_max or p_ini or 0.0),
+                    "precio_max": max(float(entry.get("precio_max") or 0.0), p_max, p_ini),
+                    "max_gain_pct": max(float(entry.get("max_gain_pct") or 0.0), max_gain_pct),
+                    "max_dd_pct": max_dd_pct,
+                    "ret_24h_pct": round(float(ret_24h_raw) * 100.0, 2) if isinstance(ret_24h_raw, (int, float)) else entry.get("ret_24h_pct"),
+                    "ret_48h_pct": round(float(ret_48h_raw) * 100.0, 2) if isinstance(ret_48h_raw, (int, float)) else entry.get("ret_48h_pct"),
+                    "estructura_1d": est_1d or entry.get("estructura_1d") or "1d",
+                    "fib_tag": fib_tag or entry.get("fib_tag") or "",
+                    "rsi_1h": float(rsi_1h) if isinstance(rsi_1h, (int, float)) else entry.get("rsi_1h", 50.0),
+                    "resultado_real": res_aud or entry.get("resultado_real") or "EN_MADURACION (<=3d)",
+                    "paso_pre_exp": paso_pre or entry.get("paso_pre_exp") or ("SÍ (Pre-Exp)" if etapa_max == 3 else "NO"),
+                    "operada_trader": operada or entry.get("operada_trader") or "NO",
+                    "origen_dato": origen or entry.get("origen_dato") or "Bot Cazador Táctico",
+                })
+                hist_comp[key] = entry
     except Exception as e:
         print(f"⚠️ Error cargando filas históricas desde Excel: {e}")
 
@@ -1482,7 +1473,6 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
     hoy_iso = ahora_art().strftime('%Y-%m-%d')
     hoy_dt = ahora_art().date()
 
-    # Registrar también el Top 5 Verde del ciclo actual para trazabilidad de recurrencia real
     for it_v in grupos.get("VERDE", []):
         sym = it_v["symbol"]
         key = f"{sym}_{hoy_iso}"
@@ -1874,7 +1864,6 @@ def _crear_libro_base_desde_cero():
             for cb in range(1, 12):
                 ws.cell(rb, cb).fill = HDR_FILL if rb == 1 else SUBHDR_FILL
 
-    # Encabezados Hoja 1 (Resumen Mensual)
     ws1["A4"] = "PERÍODO (AAAA-MM)"
     ws1["B4"] = ahora_art().strftime("%Y-%m")
     hdrs1 = ["MÉTRICA", "VALOR", "DETALLE"]
@@ -1897,7 +1886,6 @@ def _crear_libro_base_desde_cero():
         c_v.number_format = "#,##0"
         ws1.cell(idx, 3, det).border = BORDER
 
-    # Encabezados Hoja 2 (Radar Activo)
     hdrs2 = ["MONEDA", "ETAPA ACTUAL", "BLINDAJE IA", "PRECIO INICIO", "PRECIO ACTUAL", "VAR %", "ESTRUCTURA 1D", "FIBONACCI 4H", "STOP ÓPTIMO", "ACCIÓN / PRIORIDAD", "DICTAMEN IA"]
     for ci, ht in enumerate(hdrs2, 1):
         c = ws2.cell(4, ci, ht)
@@ -1905,7 +1893,6 @@ def _crear_libro_base_desde_cero():
         c.fill = HDR_FILL
         c.border = BORDER
 
-    # Encabezados Hoja 3 (Registro Maestro A:AA; AB:AJ se agregan en _aplicar_formulas_leyes_excel)
     hdrs3 = [
         "ID", "Fecha", "Período (AAAA-MM)", "Nombre Mes", "Hora", "Moneda", "Catalogación", "Etapa / Blindaje",
         "Precio Inicial ($)", "Var. 24h Detec. (%)", "Vol. 1h (x)", "Taker Buy (%)", "Contexto BTC",
@@ -1919,7 +1906,6 @@ def _crear_libro_base_desde_cero():
         c.fill = HDR_FILL
         c.border = BORDER
 
-    # Encabezados Hoja 4 (Ranking Monedas A:Q; R:V se agregan en _aplicar_formulas_leyes_excel)
     hdrs4 = [
         "N°", "Moneda", "Rep. Históricas", "Rep. Mes Actual", "Veces VERDE", "Veces AMARILLA", "Veces ROJA",
         "% Verdes", "1ª Aparición", "Última Aparición", "Mejor Subida (%)", "Peor Caída DD (%)",
@@ -1931,7 +1917,6 @@ def _crear_libro_base_desde_cero():
         c.fill = HDR_FILL
         c.border = BORDER
 
-    # Encabezados Hoja 5 (Auditoría Setups)
     hdrs5 = ["CATEGORÍA / SETUP", "SEÑALES", "ACIERTOS >=6%", "EFECTIVIDAD %", "MÁX GAIN PROM", "DD MEDIANO", "STOP ÓPTIMO"]
     for ci, ht in enumerate(hdrs5, 1):
         c = ws5.cell(5, ci, ht)
@@ -1945,7 +1930,7 @@ def _crear_libro_base_desde_cero():
 def _aplicar_formulas_leyes_excel(wb):
     """
     Mantiene sincronizadas:
-    - Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas (actualizando rangos cortos previos).
+    - Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas.
     - Columnas AB:AJ en `3_REGISTRO_MAESTRO`.
     - Columnas A:V en `4_RANKING_MONEDAS` usando AGGREGATE(15,6,...) / AGGREGATE(14,6,...) sin errores _xludf.
     - Tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
@@ -1957,7 +1942,6 @@ def _aplicar_formulas_leyes_excel(wb):
     max_r_dyn = max(5000, ws_reg.max_row + 500)
     mes_actual_str = ahora_art().strftime("%Y-%m")
 
-    # 0. Actualizar cualquier referencia heredada ($2504 u otro límite < max_r_dyn) en Hoja 1 y Hoja 5
     for ws_tmp in (ws_res, ws_aud):
         for r in range(1, ws_tmp.max_row + 1):
             for c in range(1, ws_tmp.max_column + 1):
@@ -1986,7 +1970,6 @@ def _aplicar_formulas_leyes_excel(wb):
     THIN = Side(style="thin", color="CBD5E1")
     BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
-    # 1. Encabezados y fórmulas dinámicas AB:AJ en `3_REGISTRO_MAESTRO`
     headers_ab_aj = [
         (28, "Filtro Caída Libre"),
         (29, "Filtro Falso Verde"),
@@ -2028,7 +2011,6 @@ def _aplicar_formulas_leyes_excel(wb):
             cell.border = BORDER
             cell.alignment = Alignment(horizontal="center" if c_i < 36 else "left", vertical="center")
 
-    # 2. Encabezados y fórmulas A:V en `4_RANKING_MONEDAS` (usando AGGREGATE 100% compatible)
     headers_r_v = [
         (18, "Recurrencia >= 3 (Ley 1)"),
         (19, "Escalada Color (🟢->🟡->🔴)"),
@@ -2057,7 +2039,6 @@ def _aplicar_formulas_leyes_excel(wb):
         c_pct_v = ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",E{r}/C{r})')
         c_pct_v.number_format = "0.0%"
 
-        # AGGREGATE(15,6,...) = MÍNIMO condicional | AGGREGATE(14,6,...) = MÁXIMO condicional (sin prefijos _xludf)
         c_f_ini = ws_mon.cell(r, 9, f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AGGREGATE(15,6,\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn}/(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn}=B{r}),1),""))')
         c_f_ini.number_format = "dd/mm/yyyy"
 
@@ -2085,7 +2066,6 @@ def _aplicar_formulas_leyes_excel(wb):
             cell.border = BORDER
             cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    # 3. Crear o refrescar `6_FILTRO_POTENCIAL_VERDE` filtrado por Catalogación = "VERDE"
     if "6_FILTRO_POTENCIAL_VERDE" not in wb.sheetnames:
         ws6 = wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
     else:
@@ -2196,10 +2176,11 @@ def _autoajustar_columnas_excel(wb):
 def generar_excel_tactico(hist_comp, reporte_ia):
     """
     Actualiza (o crea desde cero si es el primer arranque) el libro unificado de 6 hojas,
+    priorizando `CAZADOR_TACTICO_PRECISION_V3.xlsx` si está presente junto con los demás archivos base,
     preservando todos los registros, guardando fechas reales y forzando recálculo al abrir.
     """
     base_source = None
-    for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE]:
+    for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE, PRECISION_V3_FILE]:
         if candidate and os.path.exists(candidate):
             base_source = candidate
             break
@@ -2214,7 +2195,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             "5_AUDITORIA_SETUPS",
         }
         if not required_sheets.issubset(set(wb.sheetnames)):
-            wb = openpyxl.load_workbook(MAESTRO_BASE_FILE) if os.path.exists(MAESTRO_BASE_FILE) else _crear_libro_base_desde_cero()
+            wb = _crear_libro_base_desde_cero()
     else:
         wb = _crear_libro_base_desde_cero()
 
@@ -2224,7 +2205,6 @@ def generar_excel_tactico(hist_comp, reporte_ia):
     ws_mon = wb["4_RANKING_MONEDAS"]
     ws_aud = wb["5_AUDITORIA_SETUPS"]
 
-    # 1. Refrescar `2_RADAR_ACTIVO_IA`
     act_list = reporte_ia.get("senales_activas_evaluadas", [])
     ws_rad["A2"] = (
         f"Diagnóstico Global IA ({reporte_ia.get('actualizado_art', '')}): "
@@ -2255,7 +2235,6 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             for c_i in range(1, 12):
                 ws_rad.cell(r, c_i).value = None
 
-    # 2. Deduplicar e insertar/actualizar señales en `3_REGISTRO_MAESTRO` con fechas reales
     existing_by_key = {}
     last_used_row = 4
     for r in range(5, ws_reg.max_row + 1):
@@ -2378,7 +2357,6 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             ws_reg.cell(r, 27).value = "Bot Cazador Táctico"
             ws_reg.cell(r, 35).value = conf_txt
 
-    # 3. Reordenar `4_RANKING_MONEDAS` por recurrencia histórica
     ws_mon["A1"] = "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS (ACUMULADO HISTÓRICO)"
     counts = Counter(k[1] for k in existing_by_key.keys())
     ranked_coins = sorted(counts.keys(), key=lambda c: (-counts[c], c))
@@ -2386,10 +2364,8 @@ def generar_excel_tactico(hist_comp, reporte_ia):
         r = 5 + idx
         ws_mon.cell(r, 2).value = ranked_coins[idx] if idx < len(ranked_coins) else None
 
-    # 4. Aplicar/refrescar fórmulas calibradas (rangos dinámicos 5000+, AGGREGATE sin _xludf y Hoja 6)
     _aplicar_formulas_leyes_excel(wb)
 
-    # 5. Actualizar Tabla 1 y subtítulos dinámicos
     total_unif = len(existing_by_key)
     total_fmt = f"{total_unif:,}".replace(",", ".")
     total_radar = sum(int(st.get("cantidad", 0)) for st in reporte_ia.get("auditoria_por_etapa", []) if int(st.get("cantidad", 0)) < total_unif)
@@ -2437,7 +2413,6 @@ def generar_excel_tactico(hist_comp, reporte_ia):
 
     _autoajustar_columnas_excel(wb)
 
-    # Forzar recálculo automático completo al abrir en Excel / Google Sheets
     wb.calculation.calcMode = "auto"
     wb.calculation.fullCalcOnLoad = True
 
@@ -2696,4 +2671,4 @@ if __name__ == "__main__":
                 hist["ultimo_envio_excel"] = hoy_str
                 guardar_historial(hist)
     else:
-        print("❌ ERROR: Sin datos de Binance.")
+        print("❌ ERROR: Sin datos de Binance."
