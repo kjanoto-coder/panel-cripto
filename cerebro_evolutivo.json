@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 433,
-  "ultima_actualizacion": "2026-11-29 10:31 ART",
+  "version_ciclo": 434,
+  "ultima_actualizacion": "2026-11-29 10:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.72,
     "min_ob_ratio": 1.29,
@@ -183,13 +183,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "LISTAUSDT",
-      "ts_unix": 1795937493,
-      "precio_veto": 0.1016,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.14x < 1.25x"
-    },
-    {
       "symbol": "THEUSDT",
       "ts_unix": 1795938665,
       "precio_veto": 0.03,
@@ -244,6 +237,27 @@
       "precio_veto": 0.0697,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
+    },
+    {
+      "symbol": "WLDUSDT",
+      "ts_unix": 1795959081,
+      "precio_veto": 0.2432,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
+    },
+    {
+      "symbol": "BCHUSDT",
+      "ts_unix": 1795959081,
+      "precio_veto": 208.8,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.10x < 1.25x"
+    },
+    {
+      "symbol": "INJUSDT",
+      "ts_unix": 1795959081,
+      "precio_veto": 6.26,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.22x < 1.29x)"
     },
     {
       "symbol": "USD1USDT",
@@ -351,25 +365,25 @@
       "detalle": "A4 VETA: Vol 1h 0.11x < 1.25x"
     },
     {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1795959081,
-      "precio_veto": 0.2432,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
+      "symbol": "UNIUSDT",
+      "ts_unix": 1795959668,
+      "precio_veto": 4.702,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 27.8% < 58.2%"
     },
     {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1795959081,
-      "precio_veto": 208.8,
+      "symbol": "FILUSDT",
+      "ts_unix": 1795959668,
+      "precio_veto": 0.5116,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.10x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.93x < 1.25x"
     },
     {
-      "symbol": "INJUSDT",
-      "ts_unix": 1795959081,
-      "precio_veto": 6.26,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.22x < 1.29x)"
+      "symbol": "LISTAUSDT",
+      "ts_unix": 1795959668,
+      "precio_veto": 0.0953,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.27x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -378,8 +392,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 107,
+    "vetos_acertados": 108,
     "oportunidades_perdidas_20": 24,
-    "ajustes_autocritica_ciclo": 266
+    "ajustes_autocritica_ciclo": 267
   }
 }
