@@ -1373,8 +1373,7 @@ def _evaluar_evolucion_historica_binance(session, sym, fecha_iso, p_inicio, p_ac
 
 def _cargar_filas_excel_en_historial(hist_comp):
     """
-    Carga todas las filas existentes de `3_REGISTRO_MAESTRO` (y hojas de señales/precision
-    si el archivo subido es `CAZADOR_TACTICO_PRECISION_V3.xlsx`) en `hist_comp` sin perder datos.
+    Carga todas las filas existentes de `3_REGISTRO_MAESTRO` en `hist_comp` sin perder datos.
     """
     base_source = None
     for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE, PRECISION_V3_FILE]:
@@ -1854,6 +1853,7 @@ def _crear_libro_base_desde_cero():
         (ws3, "CAZADOR TÁCTICO • REGISTRO MAESTRO CONSOLIDADO"),
         (ws4, "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS"),
         (ws5, "CAZADOR TÁCTICO • AUDITORÍA DE SETUPS Y CALIBRACIÓN"),
+        (ws6, "CAZADOR TÁCTICO • EMBUDO 6 LEYES (POTENCIAL VERDE)"),
     ]:
         ws.merge_cells("A1:K1")
         ws.merge_cells("A2:K2")
@@ -1932,7 +1932,7 @@ def _aplicar_formulas_leyes_excel(wb):
     Mantiene sincronizadas:
     - Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas.
     - Columnas AB:AJ en `3_REGISTRO_MAESTRO`.
-    - Columnas A:V en `4_RANKING_MONEDAS` usando AGGREGATE(15,6,...) / AGGREGATE(14,6,...) sin errores _xludf.
+    - Columnas A:V en `4_RANKING_MONEDAS` usando AGGREGATE(15,6,...) / AGGREGATE(14,6,...).
     - Tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
     """
     ws_res = wb["1_RESUMEN_MENSUAL_IA"]
@@ -2176,7 +2176,6 @@ def _autoajustar_columnas_excel(wb):
 def generar_excel_tactico(hist_comp, reporte_ia):
     """
     Actualiza (o crea desde cero si es el primer arranque) el libro unificado de 6 hojas,
-    priorizando `CAZADOR_TACTICO_PRECISION_V3.xlsx` si está presente junto con los demás archivos base,
     preservando todos los registros, guardando fechas reales y forzando recálculo al abrir.
     """
     base_source = None
