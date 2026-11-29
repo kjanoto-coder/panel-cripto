@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 361,
-  "ultima_actualizacion": "2026-11-28 21:11 ART",
+  "version_ciclo": 362,
+  "ultima_actualizacion": "2026-11-28 21:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.84,
     "min_ob_ratio": 1.28,
@@ -153,20 +153,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "SENTUSDT",
-      "ts_unix": 1795889467,
-      "precio_veto": 0.02381,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.23x < 1.25x"
-    },
-    {
-      "symbol": "CFGUSDT",
-      "ts_unix": 1795890079,
-      "precio_veto": 0.0574,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
-    },
-    {
       "symbol": "INITUSDT",
       "ts_unix": 1795891267,
       "precio_veto": 0.09328,
@@ -214,6 +200,27 @@
       "precio_veto": 0.05264,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.28x < 1.25x"
+    },
+    {
+      "symbol": "ONDOUSDT",
+      "ts_unix": 1795911065,
+      "precio_veto": 0.2935,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 45.9% < 57.4%"
+    },
+    {
+      "symbol": "SENTUSDT",
+      "ts_unix": 1795889467,
+      "precio_veto": 0.02381,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.23x < 1.25x"
+    },
+    {
+      "symbol": "CFGUSDT",
+      "ts_unix": 1795890079,
+      "precio_veto": 0.0574,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
     },
     {
       "symbol": "NIGHTUSDT",
@@ -398,18 +405,18 @@
       "detalle": "A4 VETA: Vol 1h 0.25x < 1.25x"
     },
     {
-      "symbol": "BIGTIMEUSDT",
-      "ts_unix": 1795825263,
-      "precio_veto": 0.00579,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (35% del libro)"
+      "symbol": "SENTUSDT",
+      "ts_unix": 1795912280,
+      "precio_veto": 0.02518,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
     },
     {
-      "symbol": "ONDOUSDT",
-      "ts_unix": 1795911065,
-      "precio_veto": 0.2935,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 45.9% < 57.4%"
+      "symbol": "CFGUSDT",
+      "ts_unix": 1795912280,
+      "precio_veto": 0.0613,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Muro vendedor en Ask (37% del libro)"
     }
   ],
   "metricas_globales": {
@@ -420,6 +427,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 91,
     "oportunidades_perdidas_20": 17,
-    "ajustes_autocritica_ciclo": 204
+    "ajustes_autocritica_ciclo": 205
   }
 }
