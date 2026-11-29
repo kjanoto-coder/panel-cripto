@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 423,
-  "ultima_actualizacion": "2026-11-29 08:41 ART",
+  "version_ciclo": 424,
+  "ultima_actualizacion": "2026-11-29 08:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.77,
     "min_ob_ratio": 1.29,
@@ -262,6 +262,13 @@
     },
     {
       "symbol": "OPGUSDT",
+      "ts_unix": 1795952473,
+      "precio_veto": 0.1781,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 50.6% < 58.2%"
+    },
+    {
+      "symbol": "OPGUSDT",
       "ts_unix": 1795929065,
       "precio_veto": 0.1779,
       "paso_fallido": "A4-Empresa",
@@ -364,13 +371,6 @@
       "precio_veto": 2.712,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
-    },
-    {
-      "symbol": "OPGUSDT",
-      "ts_unix": 1795952473,
-      "precio_veto": 0.1781,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 50.6% < 58.2%"
     }
   ],
   "metricas_globales": {
@@ -381,6 +381,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 103,
     "oportunidades_perdidas_20": 23,
-    "ajustes_autocritica_ciclo": 258
+    "ajustes_autocritica_ciclo": 259
   }
 }
