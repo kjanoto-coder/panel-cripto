@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 394,
-  "ultima_actualizacion": "2026-11-29 03:21 ART",
+  "version_ciclo": 395,
+  "ultima_actualizacion": "2026-11-29 03:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.78,
     "min_ob_ratio": 1.27,
@@ -165,20 +165,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "SENTUSDT",
-      "ts_unix": 1795912280,
-      "precio_veto": 0.02518,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
-    },
-    {
-      "symbol": "CFGUSDT",
-      "ts_unix": 1795912280,
-      "precio_veto": 0.0613,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (37% del libro)"
-    },
-    {
       "symbol": "LISTAUSDT",
       "ts_unix": 1795915265,
       "precio_veto": 0.1007,
@@ -261,6 +247,20 @@
       "precio_veto": 0.0171,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+    },
+    {
+      "symbol": "SENTUSDT",
+      "ts_unix": 1795912280,
+      "precio_veto": 0.02518,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
+    },
+    {
+      "symbol": "CFGUSDT",
+      "ts_unix": 1795912280,
+      "precio_veto": 0.0613,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Muro vendedor en Ask (37% del libro)"
     },
     {
       "symbol": "NIGHTUSDT",
@@ -408,6 +408,13 @@
       "precio_veto": 2.596,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.91x < 1.25x"
+    },
+    {
+      "symbol": "SENTUSDT",
+      "ts_unix": 1795934468,
+      "precio_veto": 0.02531,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.61x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -418,6 +425,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 94,
     "oportunidades_perdidas_20": 21,
-    "ajustes_autocritica_ciclo": 233
+    "ajustes_autocritica_ciclo": 234
   }
 }
