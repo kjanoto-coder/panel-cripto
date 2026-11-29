@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 453,
-  "ultima_actualizacion": "2026-11-29 14:01 ART",
+  "version_ciclo": 454,
+  "ultima_actualizacion": "2026-11-29 14:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -358,6 +358,13 @@
       "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($788) o slippage 0.046%"
     },
     {
+      "symbol": "ESPUSDT",
+      "ts_unix": 1795971690,
+      "precio_veto": 0.07323,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.65x < 1.25x"
+    },
+    {
       "symbol": "PARTIUSDT",
       "ts_unix": 1795948862,
       "precio_veto": 0.0402,
@@ -447,13 +454,6 @@
       "precio_veto": 0.05164,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.58x < 1.25x"
-    },
-    {
-      "symbol": "ESPUSDT",
-      "ts_unix": 1795971690,
-      "precio_veto": 0.07323,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.65x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -464,6 +464,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 109,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 286
+    "ajustes_autocritica_ciclo": 287
   }
 }
