@@ -709,10 +709,10 @@ class RegistroMaestro:
 def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
     candidatas = []
     pre = sorted(
-        [t for t in tickers.values() if -6.0 <= t["pct_24h"] <= 18.0],
+        [t for t in tickers.values() if -8.0 <= t["pct_24h"] <= 20.0],
         key=lambda x: x["quote_vol"],
         reverse=True,
-    )[:50]
+    )[:60]
 
     for t in pre:
         mon = t["base"]
@@ -730,27 +730,38 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
         ba = met["ba_ratio"] or 1.0
         en_caz = mon in cazador_set
 
-        score = 0.55
+        score = 0.54
         if vol_r >= 2.0:
             score += 0.12
-        elif vol_r >= 1.4:
+        elif vol_r >= 1.35:
             score += 0.06
+
         if 0.30 <= fib <= 0.85:
             score += 0.08
-        if ba >= 1.5:
-            score += 0.08
-        if v1 > 0.5:
-            score += 0.05
-        if en_caz:
+
+        if ba >= 1.8:
             score += 0.10
+        elif ba >= 1.3:
+            score += 0.06
+
+        if v1 >= 0.8:
+            score += 0.06
+        elif v1 > 0.2:
+            score += 0.03
+
+        if en_caz:
+            score += 0.11
+
         blindaje = round(min(0.99, score), 2)
 
-        if (vol_r >= 2.2 and v1 >= 1.5 and ba >= 1.4) or (en_caz and v1 >= 1.2 and blindaje >= 0.85):
+        if (vol_r >= 2.1 and v1 >= 1.3 and ba >= 1.35) or (en_caz and v1 >= 1.0 and blindaje >= 0.84):
             sem = "🔴 ROJO"
-        elif (vol_r >= 1.5 and v4 >= 0.5) or (en_caz and blindaje >= 0.80):
+        elif blindaje >= 0.88 and ba >= 1.5 and (en_caz or vol_r >= 1.5):
+            sem = "🏆 TOP ORO"
+        elif (vol_r >= 1.45 and v4 >= 0.3) or (en_caz and blindaje >= 0.78):
             sem = "🟡 AMARILLO"
-        elif vol_r >= 1.25 and 0.35 <= fib <= 0.85 and blindaje >= 0.76:
-            sem = "🏆 TOP ORO" if blindaje >= 0.88 else "🟢 VERDE"
+        elif vol_r >= 1.20 and 0.30 <= fib <= 0.88 and blindaje >= 0.74:
+            sem = "🟢 VERDE"
         else:
             continue
 
@@ -773,7 +784,13 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
         })
 
     candidatas.sort(
-        key=lambda x: (-PRIORIDAD_COLOR[sem_cod(x["Semaforo"])], -x["Blindaje"], -x["VolRatio"], x["Moneda"])
+        key=lambda x: (
+            -PRIORIDAD_COLOR[sem_cod(x["Semaforo"])],
+            -1 if "ORO" in x["Semaforo"] else 0,
+            -x["Blindaje"],
+            -x["VolRatio"],
+            x["Moneda"],
+        )
     )
     return candidatas[:18]
 
@@ -889,7 +906,7 @@ def generar_excel_pre_explosion(
     ws1.add_chart(chart, "J9")
 
     ws2 = wb.create_sheet("2_RADAR_ACTIVO_IA")
-    ws2["A1"] = "ASISTENTE IA • CANDIDATAS ACTIVAS PRE-EXPLOSIÓN (VERDE / AMARILLO / ROJO)"
+    ws2["A1"] = "ASISTENTE IA • CANDIDATAS ACTIVAS PRE-EXPLOSIÓN (VERDE / AMARILLO / ROJO / TOP ORO)"
     ws2["A1"].font, ws2["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
     ws2.merge_cells("A1:K1")
     ws2["A2"] = f"Universo unificado de {len(filas_ord)} señales ({N_COINS} monedas • conversión global: {tasa_tot}%). Maduración mediana: {med_dias}d ({int(med_horas)}h)."
@@ -907,11 +924,16 @@ def generar_excel_pre_explosion(
         fib_v = cand["Fib"]
         fib_txt = f"Pullback Sano Fib ({fib_v:.2f})" if fib_v <= 0.65 else f"Piso Profundo Fib ({fib_v:.2f})"
         ba_txt = f"{cand['BidsAsks']:.2f}x"
-        accion = "EXPLOSION_INMINENTE_SPOT" if sc == "ROJO" else ("COMPRA_CONFIRMADA_MADURACION" if cand["Blindaje"] >= 0.85 else "OBSERVACION_ESCALADA")
-        dictamen = f"Señal {sc} ({cand['Rol']}, blindaje {int(cand['Blindaje']*100)}%); horizonte típico {horiz}."
+        if sc == "ROJO":
+            accion = "EXPLOSION_INMINENTE_SPOT"
+        elif cand["Blindaje"] >= 0.85 or (cand["Blindaje"] >= 0.80 and (cand["BidsAsks"] >= 1.8 or cand["EnCazador"])):
+            accion = "COMPRA_CONFIRMADA_MADURACION"
+        else:
+            accion = "OBSERVACION_ESCALADA"
+        dictamen = f"Señal {cand['Semaforo']} ({cand['Rol']}, blindaje {int(cand['Blindaje']*100)}%); horizonte típico {horiz}."
 
         vals2 = [
-            cand["Moneda"], sc, "🛡️ SÍ" if cand["Blindaje"] >= 0.80 else "⚠️ OBS",
+            cand["Moneda"], cand["Semaforo"], "🛡️ SÍ" if cand["Blindaje"] >= 0.80 else "⚠️ OBS",
             cand["Blindaje"], cand["Precio"], ef_hist, horiz, fib_txt, ba_txt, accion, dictamen
         ]
         for ci, v in enumerate(vals2, 1):
