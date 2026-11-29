@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 417,
-  "ultima_actualizacion": "2026-11-29 07:31 ART",
+  "version_ciclo": 418,
+  "ultima_actualizacion": "2026-11-29 07:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.77,
     "min_ob_ratio": 1.29,
@@ -177,13 +177,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "PARTIUSDT",
-      "ts_unix": 1795926682,
-      "precio_veto": 0.0422,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.00x < 1.27x)"
-    },
-    {
       "symbol": "OPGUSDT",
       "ts_unix": 1795929065,
       "precio_veto": 0.1779,
@@ -259,6 +252,13 @@
       "precio_veto": 0.087,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($251) o slippage 0.24%"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1795948278,
+      "precio_veto": 0.091,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
     },
     {
       "symbol": "INITUSDT",
@@ -380,11 +380,11 @@
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     },
     {
-      "symbol": "INITUSDT",
-      "ts_unix": 1795948278,
-      "precio_veto": 0.091,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
+      "symbol": "PARTIUSDT",
+      "ts_unix": 1795948862,
+      "precio_veto": 0.0402,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.32x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -393,8 +393,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 101,
+    "vetos_acertados": 102,
     "oportunidades_perdidas_20": 23,
-    "ajustes_autocritica_ciclo": 253
+    "ajustes_autocritica_ciclo": 254
   }
 }
