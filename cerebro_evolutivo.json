@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 452,
-  "ultima_actualizacion": "2026-11-29 13:51 ART",
+  "version_ciclo": 453,
+  "ultima_actualizacion": "2026-11-29 14:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -344,6 +344,20 @@
       "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.26x)"
     },
     {
+      "symbol": "ASTERUSDT",
+      "ts_unix": 1795971062,
+      "precio_veto": 0.4985,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
+    },
+    {
+      "symbol": "ROBOUSDT",
+      "ts_unix": 1795971062,
+      "precio_veto": 0.00397,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($788) o slippage 0.046%"
+    },
+    {
       "symbol": "PARTIUSDT",
       "ts_unix": 1795948862,
       "precio_veto": 0.0402,
@@ -435,18 +449,11 @@
       "detalle": "A4 VETA: Vol 1h 0.58x < 1.25x"
     },
     {
-      "symbol": "ASTERUSDT",
-      "ts_unix": 1795971062,
-      "precio_veto": 0.4985,
+      "symbol": "ESPUSDT",
+      "ts_unix": 1795971690,
+      "precio_veto": 0.07323,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
-    },
-    {
-      "symbol": "ROBOUSDT",
-      "ts_unix": 1795971062,
-      "precio_veto": 0.00397,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($788) o slippage 0.046%"
+      "detalle": "A4 VETA: Vol 1h 0.65x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -457,6 +464,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 109,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 285
+    "ajustes_autocritica_ciclo": 286
   }
 }
