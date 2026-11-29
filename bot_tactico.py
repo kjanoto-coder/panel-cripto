@@ -27,6 +27,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from google import genai
 
 TZ_ART = timezone(timedelta(hours=-3))
@@ -44,6 +45,19 @@ REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 
 DIAS_SEGUIMIENTO = 12
 MODELOS_GEMINI_TACTICO = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+
+# ==============================================================================
+# PARÁMETROS LEY 1 (FILTRO DE ORIGEN, ANTI-CAÍDA LIBRE Y ANTI-FALSO VERDE)
+# ==============================================================================
+LEY1_CONFIG = {
+    "CAIDA_24H_MAX_PCT": -4.0,          # Bloquea caídas abiertas en 24h (ej. WLFI)
+    "DD_MAX_VERDE_PCT": -3.5,           # Falso verde si cae primero <= -3.5%
+    "DD_INVALIDACION_PCT": -7.0,        # Caída libre / ruptura fuerte
+    "SUBIDA_MIN_LATERAL_PCT": 4.0,      # Evitar laterales muertos (< +4%)
+    "RECURRENCIA_MIN_PASE": 3,          # Ley 1: mínimo 3 apariciones en radar
+    "DIST_MIN_1D_MIN_PCT": 2.0,         # Debe tener piso confirmado (> +2% sobre mínimo 1d)
+    "POS_RANGO_1D_MAX_VERDE": 65.0,     # No entrar extendido en techo
+}
 
 EXCL_RADAR = {
     'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDP', 'EUR', 'BUSD', 'USD1', 'AEUR', 'EURI', 'USDE',
@@ -134,7 +148,75 @@ def guardar_historial(historial):
         print(f"⚠️ Error guardando historial: {e}")
 
 
-def inyectar_rojo_en_auditoria_excel(sym, base, p_act, motivo):
+# ==============================================================================
+# FILTROS DE LAS 6 LEYES EN TIEMPO REAL (CAÍDA LIBRE, FALSO VERDE Y RECURRENCIA)
+# ==============================================================================
+def evaluar_salud_entrada_verde(mkt, tec):
+    """
+    Bloquea de raíz monedas en caída libre (estilo WLFI) o falsos verdes sin piso
+    antes de dejarlas entrar siquiera al radar Verde de Cazador Táctico.
+    """
+    chg_24h = float(mkt.get("cambio_f", 0.0))
+    if chg_24h <= LEY1_CONFIG["CAIDA_24H_MAX_PCT"]:
+        return False, "CAIDA_LIBRE_24H"
+
+    if tec.get("var_1h", 0.0) <= -2.5 and tec.get("var_15m", 0.0) < 0:
+        return False, "RETROCESO_ABIERTO_1H"
+
+    if "Acumulando Base" in str(tec.get("ema_estado", "")) and tec.get("var_1h", 0.0) <= -1.2:
+        return False, "DEBAJO_EMA7_SIN_PISO"
+
+    if tec.get("dist_min_pct", 0.0) < LEY1_CONFIG["DIST_MIN_1D_MIN_PCT"]:
+        return False, "PEGADA_A_MINIMO_SIN_REBOTE"
+
+    if tec.get("pos_rango_pct", 50.0) > LEY1_CONFIG["POS_RANGO_1D_MAX_VERDE"]:
+        return False, "EXTENDIDA_TECHO_1D"
+
+    return True, "POTENCIAL_SUBIDA_LIMPIO"
+
+
+def obtener_stats_recurrencia_coin(hist_comp, ticker):
+    """
+    Consulta en historial_completo cuántas apariciones tiene la moneda, si ya tuvo
+    etapa ROJA interna y si arrastró señales de caída/falso verde.
+    """
+    t_up = str(ticker).strip().upper()
+    total_rep = 0
+    veces_roja = 0
+    veces_verde_limpia = 0
+    tiene_invalidation = False
+
+    for reg in (hist_comp or {}).values():
+        tk = str(reg.get("ticker") or "").strip().upper()
+        if tk != t_up:
+            continue
+        total_rep += 1
+        et = int(reg.get("etapa_max", 1))
+        if et == 3 or "ROJ" in str(reg.get("etiqueta_etapa", "")).upper():
+            veces_roja += 1
+        res = str(reg.get("resultado_real") or "").upper()
+        max_dd = float(reg.get("max_dd_pct") or 0.0)
+        max_g = float(reg.get("max_gain_pct") or 0.0)
+        if "INVALIDADA" in res or max_dd <= LEY1_CONFIG["DD_INVALIDACION_PCT"]:
+            tiene_invalidation = True
+        elif et == 1 and max_dd > LEY1_CONFIG["DD_MAX_VERDE_PCT"] and max_g >= 0:
+            veces_verde_limpia += 1
+
+    return {
+        "total_rep": total_rep,
+        "veces_roja": veces_roja,
+        "veces_verde_limpia": veces_verde_limpia,
+        "tiene_invalidation": tiene_invalidation,
+    }
+
+
+def inyectar_rojo_en_auditoria_excel(sym, base, p_act, motivo, cumple_ley1=True, rep_hist=1):
+    """
+    Solo entrega monedas a Pre-Explosión / Auditoría Ganadoras si cumplen Ley 1:
+    - Completaron embudo interno Cazador (🟢 -> 🟡 -> 🔴)
+    - Sin invalidación por caída libre
+    - Recurrencia >= 3 (o marca explicitamente RETENIDA_LEY1 si aún no llega a 3)
+    """
     hoy_iso = ahora_art().strftime('%Y-%m-%d')
     ts_now = ahora_art().strftime('%Y-%m-%d %H:%M')
     data_g = {
@@ -162,7 +244,9 @@ def inyectar_rojo_en_auditoria_excel(sym, base, p_act, motivo):
             "precio_verde": float(p_act),
             "es_oro": False,
             "origen": "CAZADOR_TACTICO_ROJO",
-            "estado": "PENDIENTE",
+            "estado": "PENDIENTE" if cumple_ley1 else "RETENIDA_LEY1",
+            "cumple_ley1": bool(cumple_ley1),
+            "recurrencia_cazador": int(rep_hist),
             "fecha_ganadora": "",
             "precio_ganadora": 0.0,
             "subida_real_pct": 0.0,
@@ -276,11 +360,15 @@ def analizar_historia_y_tecnico(session, symbol):
                 rango_hist = max_hist - min_hist
                 pos_rango_pct = round(((p_act - min_hist) / rango_hist) * 100, 1) if rango_hist > 0 else 50.0
 
+                caida_3d_pct = round(((c1d[-1] - c1d[-4]) / c1d[-4]) * 100, 2) if len(c1d) >= 4 and c1d[-4] > 0 else 0.0
+
                 vol_1d_rec = sum(v1d[-3:]) / 3.0
                 vol_1d_base = sum(v1d[-23:-3]) / 20.0 if len(v1d) >= 23 else vol_1d_rec
                 vol_1d_ratio = round(vol_1d_rec / vol_1d_base, 2) if vol_1d_base > 0 else 1.0
 
-                if pos_rango_pct <= 35:
+                if caida_3d_pct <= -12.0:
+                    estructura_1d = "Caída Libre 1d"
+                elif pos_rango_pct <= 35:
                     estructura_1d = "Suelo / Base 1d"
                 elif pos_rango_pct <= 60:
                     estructura_1d = "Recuperación 1d"
@@ -331,12 +419,15 @@ def analizar_historia_y_tecnico(session, symbol):
                 prob += 10 if (var_1h > 0.0 and var_15m >= 0.0) else (4 if var_1h >= -0.3 else 0)
                 if not fib_sano:
                     prob -= 10
+                if estructura_1d == "Caída Libre 1d":
+                    prob -= 25
 
                 return {
                     "ok": True,
                     "probabilidad_pct": min(98, max(10, int(round(prob)))),
                     "var_1h": var_1h,
                     "var_15m": var_15m,
+                    "caida_3d_pct": caida_3d_pct,
                     "rsi_1h": rsi_1h,
                     "ema_estado": ema_est,
                     "vol_surge": vol_surge,
@@ -352,27 +443,31 @@ def analizar_historia_y_tecnico(session, symbol):
     return {"ok": False, "probabilidad_pct": 0}
 
 
-def certificar_graduacion_ia(session, sym, base, tec, var_seq):
+def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None):
     """
-    GESTOR CERTIFICADOR IA ETAPA 1:
-    Verifica Order Book + Fibonacci + Gemini antes de graduar una moneda a Rojo (⭐⭐⭐)
-    y enviarla hacia Pre-Explosión y Cartera Semanal.
+    GESTOR CERTIFICADOR IA ETAPA 1 (LEY 1):
+    Verifica Order Book + Fibonacci + Caída Libre + Recurrencia + Gemini antes de
+    graduar una moneda a Rojo (⭐⭐⭐) y enviarla hacia Pre-Explosión Verde.
     """
+    if tec.get("estructura_1d") == "Caída Libre 1d" or var_seq < LEY1_CONFIG["DD_MAX_VERDE_PCT"]:
+        return False, 30, "Bloqueada Ley 1: Caída libre / retroceso abierto sin piso"
+
     ob = auditar_order_book_tactico(session, sym)
     if not ob.get("sano", True) or not tec.get("fib_sano", True):
         return False, 45, f"Bloqueada por blindaje (OB ratio {ob['ratio_ba']}x, {tec.get('fib_tag', '')})"
 
-    blindaje = min(98, int(tec["probabilidad_pct"] + (8 if ob["ratio_ba"] >= 1.1 else 0)))
-    nota_cert = f"Certificada Etapa 1 ({tec.get('fib_tag', '')} | OB {ob['ratio_ba']}x)"
+    rep_total = (stats_rep or {}).get("total_rep", 1)
+    blindaje = min(98, int(tec["probabilidad_pct"] + (8 if ob["ratio_ba"] >= 1.1 else 0) + (4 if rep_total >= 3 else 0)))
+    nota_cert = f"Certificada Etapa 1 ({tec.get('fib_tag', '')} | OB {ob['ratio_ba']}x | Rep {rep_total})"
 
     if GEMINI_API_KEY:
         try:
             client = genai.Client(api_key=GEMINI_API_KEY)
             prompt = (
                 "Eres el Gestor Certificador IA de Etapa 1 (Cazador Táctico) en Binance Spot. "
-                "Una moneda está a punto de graduarse a ROJO (⭐⭐⭐) para pasar a Pre-Explosión y Cartera Semanal. "
-                "Evalúa si los datos coinciden y son seguros (sin FOMO ni falta de liquidez):\n"
-                f"Moneda: {base} | Avance secuencia: {var_seq:+.2f}% | Probabilidad: {tec['probabilidad_pct']}% | "
+                "Una moneda está a punto de graduarse a ROJO (⭐⭐⭐) para pasar a Pre-Explosión Verde. "
+                "Evalúa si los datos coinciden y son seguros (sin caída libre, sin FOMO ni falta de liquidez):\n"
+                f"Moneda: {base} | Avance secuencia: {var_seq:+.2f}% | Recurrencia histórica: {rep_total} | Probabilidad: {tec['probabilidad_pct']}% | "
                 f"Estructura: {tec['estructura_1d']} | {tec.get('fib_tag', '')} | RSI 1h: {tec['rsi_1h']} | "
                 f"Vol 1h: x{tec['vol_surge']} | Order Book Bids/Asks: {ob['ratio_ba']}x (Spread {ob['spread_pct']}%)\n\n"
                 'Responde SOLO en JSON válido: {"aprobar":true,"blindaje_pct":84,"motivo":"resumen técnico corto de 1 línea"}'
@@ -414,14 +509,18 @@ def formatear_precio(p):
 
 def gemini_destacar_verdes(candidatos):
     if not candidatos:
-        return {}, "Sin monedas ocultas en Verde en este ciclo."
+        return {}, "Sin monedas limpias en Verde en este ciclo."
 
-    ordenados = sorted(candidatos, key=lambda x: (x.get("probabilidad_pct", 0), x.get("vol_1d_ratio", 1.0)), reverse=True)
+    ordenados = sorted(
+        candidatos,
+        key=lambda x: (x.get("rep_hist", 1) >= 3, x.get("probabilidad_pct", 0), x.get("vol_1d_ratio", 1.0)),
+        reverse=True
+    )
     defecto = {
-        x["base"]: f"Destacada 1⭐ ({x['estructura_1d']}, +{x['dist_min_pct']}% vs suelo 1d, RSI {x['rsi_1h']})."
+        x["base"]: f"Destacada 1⭐ ({x['estructura_1d']}, +{x['dist_min_pct']}% vs suelo 1d, Rep {x.get('rep_hist', 1)}, RSI {x['rsi_1h']})."
         for x in ordenados[:2]
     }
-    dictamen = "Etapa 1 + Certificador IA: 1⭐ Verde -> 2⭐⭐ Amarillo -> 3⭐⭐⭐ Rojo Blindado (pasa a Etapa 2)."
+    dictamen = "Ley 1 Activa: 1⭐ Verde Limpio (sin caída libre) -> 2⭐⭐ Amarillo -> 3⭐⭐⭐ Rojo + Rep>=3 (pasa a Pre-Explosión)."
 
     if not GEMINI_API_KEY:
         return defecto, dictamen
@@ -429,19 +528,20 @@ def gemini_destacar_verdes(candidatos):
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         lineas = "\n".join([
-            f"- {x['base']}: prob={x['probabilidad_pct']}%, 1d={x['estructura_1d']} ({x.get('fib_tag', '')}), vol1d=x{x['vol_1d_ratio']}, vol1h=x{x['vol_surge']}, 1h={x['var_1h']:+.2f}%, RSI={x['rsi_1h']}"
+            f"- {x['base']}: prob={x['probabilidad_pct']}%, rep_hist={x.get('rep_hist', 1)}, 1d={x['estructura_1d']} ({x.get('fib_tag', '')}), vol1d=x{x['vol_1d_ratio']}, vol1h=x{x['vol_surge']}, 1h={x['var_1h']:+.2f}%, RSI={x['rsi_1h']}"
             for x in ordenados[:10]
         ])
         prompt = (
-            "Sos un analista cuantitativo buscando altcoins fuera del radar masivo. De estas monedas en VERDE, marcá con 1 estrella (hasta 2 monedas) "
-            "las que tengan mejor acumulación silenciosa en suelo/base para iniciar la posta (Verde -> Amarillo -> Rojo -> Pre-Explosión).\n"
-            f"Monedas verdes:\n{lineas}\n\n"
+            "Sos un analista cuantitativo buscando altcoins fuera del radar masivo bajo la Ley 1 (cero falsos verdes ni monedas en caída libre). "
+            "De estas monedas ya filtradas en VERDE, marcá con 1 estrella (hasta 2 monedas) las que tengan mejor acumulación silenciosa en suelo/base "
+            "y recurrencia histórica para iniciar la posta (Verde -> Amarillo -> Rojo -> Pre-Explosión).\n"
+            f"Monedas verdes limpias:\n{lineas}\n\n"
             'Responde SOLO JSON válido: {"destacadas_verde":[{"symbol":"S1","motivo":"..."}],"dictamen":"..."}'
         )
         for mod in MODELOS_GEMINI_TACTICO:
             try:
                 res = client.models.generate_content(model=mod, contents=prompt)
-                if res and res.text:
+                if res and getattr(res, "text", None):
                     raw = res.text.strip()
                     if "{" in raw and "}" in raw:
                         raw = raw[raw.find("{"):raw.rfind("}") + 1]
@@ -464,7 +564,8 @@ def gemini_destacar_verdes(candidatos):
 
 def pasa_filtro_amarillo(tec, var_seq):
     return (
-        var_seq >= -3.0
+        var_seq >= -2.5
+        and tec.get("estructura_1d") != "Caída Libre 1d"
         and tec["rsi_1h"] <= 70.0
         and (
             tec["probabilidad_pct"] >= 52
@@ -477,7 +578,8 @@ def pasa_filtro_amarillo(tec, var_seq):
 
 def pasa_filtro_rojo(tec, var_seq):
     return (
-        var_seq >= -1.0
+        var_seq >= -0.8
+        and tec.get("estructura_1d") != "Caída Libre 1d"
         and tec["rsi_1h"] <= 73.0
         and tec["probabilidad_pct"] >= 68
         and (tec["vol_surge"] >= 1.15 or tec["vol_1d_ratio"] >= 1.15)
@@ -491,6 +593,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial):
         if menc[sym] <= 0:
             del menc[sym]
 
+    hist_comp = historial.get("historial_completo", {})
     mapa = {}
     cand = []
     for t in tickers:
@@ -532,13 +635,15 @@ def ejecutar_posta_colores(session, tickers, activos, historial):
         p_ini = float(info.get("precio_inicio", p_act))
         var_seq = ((p_act - p_ini) / p_ini) * 100 if p_ini > 0 else 0.0
 
-        if var_seq < -8.0 or (int(info.get("etapa", 1)) == 3 and var_seq >= 16.0):
+        # Purga automática si entra en caída libre o supera stop calibrado (-7%)
+        if var_seq <= LEY1_CONFIG["DD_INVALIDACION_PCT"] or tec.get("estructura_1d") == "Caída Libre 1d" or (int(info.get("etapa", 1)) == 3 and var_seq >= 16.0):
             del posta[sym]
             continue
 
         etapa_prev = int(info.get("etapa", 1))
         etapa_nueva = etapa_prev
         motivo_etapa = info.get("motivo", "")
+        stats_rep = obtener_stats_recurrencia_coin(hist_comp, sym[:-4])
 
         if etapa_prev == 1:
             if pasa_filtro_amarillo(tec, var_seq):
@@ -554,12 +659,16 @@ def ejecutar_posta_colores(session, tickers, activos, historial):
                     })
         elif etapa_prev == 2:
             if pasa_filtro_rojo(tec, var_seq):
-                aprobada_ia, blindaje_e1, nota_e1 = certificar_graduacion_ia(session, sym, sym[:-4], tec, var_seq)
+                aprobada_ia, blindaje_e1, nota_e1 = certificar_graduacion_ia(session, sym, sym[:-4], tec, var_seq, stats_rep)
                 if aprobada_ia:
                     etapa_nueva = 3
                     info["certificada_etapa1"] = True
                     info["blindaje_etapa1"] = blindaje_e1
-                    motivo_etapa = f"🛡️ Certificada IA ({blindaje_e1}%): {nota_e1}"
+                    rep_tot = stats_rep["total_rep"] + 1
+                    cumple_pase = (rep_tot >= LEY1_CONFIG["RECURRENCIA_MIN_PASE"]) and (not stats_rep["tiene_invalidation"])
+                    info["aprobada_pre_explosion"] = cumple_pase
+                    etiqueta_pase = "APROBADA_A_PRE_EXPLOSION" if cumple_pase else f"RETENER_EN_CAZADOR (Rep {rep_tot}/3)"
+                    motivo_etapa = f"🛡️ Certificada IA ({blindaje_e1}%) [{etiqueta_pase}]: {nota_e1}"
                     if not info.get("alerta_a3", False):
                         info["alerta_a3"] = True
                         alertas.append({
@@ -572,20 +681,25 @@ def ejecutar_posta_colores(session, tickers, activos, historial):
                     motivo_etapa = f"⏳ Retenida en Amarillo por Certificador IA: {nota_e1}"
 
         if etapa_nueva == 3:
+            rep_tot = stats_rep["total_rep"] + 1
+            cumple_pase = (rep_tot >= LEY1_CONFIG["RECURRENCIA_MIN_PASE"]) and (not stats_rep["tiene_invalidation"])
             verdes_hoy.add(sym)
-            grad[sym] = {
-                "symbol": sym,
-                "base": sym[:-4],
-                "estrellas": 3,
-                "probabilidad_pct": int(info.get("blindaje_etapa1", tec["probabilidad_pct"])),
-                "precio_ref": p_act,
-                "fecha_iso": hoy_iso,
-                "fecha_corta": hoy_corta,
-                "origen": "CAZADOR_TACTICO_ROJO",
-                "certificada_etapa1": True,
-                "blindaje_etapa1": int(info.get("blindaje_etapa1", tec["probabilidad_pct"]))
-            }
-            inyectar_rojo_en_auditoria_excel(sym, sym[:-4], p_act, motivo_etapa)
+            if cumple_pase:
+                grad[sym] = {
+                    "symbol": sym,
+                    "base": sym[:-4],
+                    "estrellas": 3,
+                    "probabilidad_pct": int(info.get("blindaje_etapa1", tec["probabilidad_pct"])),
+                    "precio_ref": p_act,
+                    "fecha_iso": hoy_iso,
+                    "fecha_corta": hoy_corta,
+                    "origen": "CAZADOR_TACTICO_ROJO",
+                    "certificada_etapa1": True,
+                    "cumple_ley1": True,
+                    "recurrencia_cazador": rep_tot,
+                    "blindaje_etapa1": int(info.get("blindaje_etapa1", tec["probabilidad_pct"]))
+                }
+            inyectar_rojo_en_auditoria_excel(sym, sym[:-4], p_act, motivo_etapa, cumple_ley1=cumple_pase, rep_hist=rep_tot)
 
         info.update({
             "etapa": etapa_nueva,
@@ -599,14 +713,27 @@ def ejecutar_posta_colores(session, tickers, activos, historial):
         })
         posta[sym] = info
 
+    # Selección de nuevas candidatas VERDE aplicando el filtro anti-maleza / anti-falso verde de Ley 1
     cand_verdes = []
-    for it in sorted(cand, key=lambda x: x["presion"], reverse=True)[:24]:
+    for it in sorted(cand, key=lambda x: x["presion"], reverse=True)[:28]:
         if it["symbol"] in posta:
             continue
         tec = analizar_historia_y_tecnico(session, it["symbol"])
-        if tec["ok"] and 35 <= tec["probabilidad_pct"] <= 55:
-            it.update(tec)
-            cand_verdes.append(it)
+        if not tec["ok"] or not (35 <= tec["probabilidad_pct"] <= 58):
+            continue
+
+        sana, motivo_salud = evaluar_salud_entrada_verde(it, tec)
+        if not sana:
+            continue
+
+        st_rep = obtener_stats_recurrencia_coin(hist_comp, it["base"])
+        if st_rep["tiene_invalidation"]:
+            continue
+
+        it.update(tec)
+        it["rep_hist"] = st_rep["total_rep"]
+        it["motivo_filtro_ley1"] = motivo_salud
+        cand_verdes.append(it)
 
     picks_1star, dictamen = gemini_destacar_verdes(cand_verdes)
 
@@ -1064,10 +1191,12 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
                 continue
             vistas.add(sym)
             est = int(it.get("estrellas", 0))
+            st_rep = obtener_stats_recurrencia_coin(hist_comp, it["base"])
             stop_coin = -stop_sugerido_global if est >= 2 else -round(stop_sugerido_global + 0.8, 1)
             accion = (
-                "APTA_ENTRADA_ESCALONADA" if grp_name == "ROJO"
-                else ("EN_OBSERVACION_PRE_ROJO" if grp_name == "AMARILLO" else "RADAR_TEMPRANO_NO_FORZAR")
+                ("APROBADA_A_PRE_EXPLOSION" if st_rep["total_rep"] >= LEY1_CONFIG["RECURRENCIA_MIN_PASE"] else "RETENER_EN_CAZADOR (REP<3)")
+                if grp_name == "ROJO"
+                else ("EN_OBSERVACION_PRE_ROJO" if grp_name == "AMARILLO" else "RADAR_VERDE_LIMPIO_LEY1")
             )
             activas_eval.append({
                 "symbol": sym,
@@ -1085,12 +1214,12 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
                 "stop_sugerido_pct": stop_coin,
                 "horizonte_horas": 48 if grp_name == "ROJO" else 72,
                 "accion_matriz": accion,
-                "dictamen_ia": it.get("motivo_ia") or f"Setup {grp_name} en {it.get('estructura_1d', '1d')} con stop calibrado en {stop_coin}%."
+                "dictamen_ia": it.get("motivo_ia") or f"Setup {grp_name} limpio (Rep {st_rep['total_rep']}) en {it.get('estructura_1d', '1d')}."
             })
 
     diagnostico_global = (
-        f"Base histórica de {total} señales tácticas auditadas (efectividad rebote >=6%: {tasa_exito}%). "
-        f"Las operaciones ganadoras retroceden en mediana -{dd_tipico_rebote}% antes de despegar, por lo que el stop óptimo calibrado es -{stop_sugerido_global}%."
+        f"Base histórica de {total} señales tácticas auditadas con Filtro Ley 1 activo (anti-caída libre, anti-falso verde y Rep>=3). "
+        f"Stop óptimo calibrado en -{stop_sugerido_global}%."
     )
 
     if GEMINI_API_KEY and (activas_eval or stats_etapas):
@@ -1105,7 +1234,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
                 for a in activas_eval[:10]
             ])
             prompt = (
-                "Sos el Asistente IA de Etapa 1 (CAZADOR TÁCTICO) en Binance Spot. "
+                "Sos el Asistente IA de Etapa 1 (CAZADOR TÁCTICO) en Binance Spot bajo la Ley 1 (solo señales verdes limpias con Rep>=3 pasan a Pre-Explosión). "
                 "Analizá el historial real y las señales activas, y devolvé SOLO JSON válido:\n"
                 '{"diagnostico_global":"2 oraciones concretas sobre qué setups funcionan mejor y qué stop usar para evitar barridas", '
                 '"dictamenes":{"TICKER":"recomendación táctica de 1 línea con gestión de riesgo"}}\n\n'
@@ -1155,7 +1284,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
 
 
 # ==============================================================================
-# ACTUALIZACIÓN INCREMENTAL DEL EXCEL MAESTRO UNIFICADO (5 HOJAS)
+# ACTUALIZACIÓN INCREMENTAL DEL EXCEL MAESTRO + COLUMNAS Y HOJA LEY 1
 # ==============================================================================
 def _map_etapa_a_cat(etiqueta_etapa: str) -> str:
     up = str(etiqueta_etapa or "").upper()
@@ -1166,11 +1295,138 @@ def _map_etapa_a_cat(etiqueta_etapa: str) -> str:
     return "VERDE"
 
 
+def _aplicar_formulas_leyes_excel(wb):
+    """
+    Mantiene sincronizadas las columnas AB:AI en `3_REGISTRO_MAESTRO`,
+    R:U en `4_RANKING_MONEDAS` y la tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
+    """
+    ws_reg = wb["3_REGISTRO_MAESTRO"]
+    ws_mon = wb["4_RANKING_MONEDAS"]
+
+    HDR_FILL = PatternFill("solid", fgColor="1E293B")
+    SUBHDR_FILL = PatternFill("solid", fgColor="334155")
+    GREEN_SOFT = PatternFill("solid", fgColor="DCFCE7")
+    AMBER_SOFT = PatternFill("solid", fgColor="FEF3C7")
+    RED_SOFT = PatternFill("solid", fgColor="FEE2E2")
+    ACCENT_FILL = PatternFill("solid", fgColor="E2E8F0")
+
+    FONT_TITLE = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
+    FONT_SUB = Font(name="Calibri", size=10, italic=True, color="E2E8F0")
+    FONT_HDR = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    FONT_BODY = Font(name="Calibri", size=10, color="0F172A")
+    FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    THIN = Side(style="thin", color="CBD5E1")
+    BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+
+    # 1. Encabezados y fórmulas dinámicas AB:AI en `3_REGISTRO_MAESTRO`
+    headers_ab_ai = [
+        (28, "Filtro Caída Libre"),
+        (29, "Filtro Falso Verde"),
+        (30, "Recurrencia Moneda"),
+        (31, "Recurrencia >= 3 (Ley 1)"),
+        (32, "Embudo Interno (ROJA)"),
+        (33, "Clasificación Potencial Verde"),
+        (34, "Entrega a Pre-Explosión (Ley 1)"),
+        (35, "Motivo / Diagnóstico Leyes"),
+    ]
+    for col_idx, h_txt in headers_ab_ai:
+        c = ws_reg.cell(4, col_idx, h_txt)
+        c.font = FONT_HDR
+        c.fill = HDR_FILL
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = BORDER
+
+    for r in range(5, ws_reg.max_row + 1):
+        if not ws_reg.cell(r, 6).value:
+            continue
+        ws_reg.cell(r, 28, f'=IF(G{r}="","",IF(OR(ISNUMBER(SEARCH("INVALIDADA",X{r})),AND(ISNUMBER(P{r}),P{r}<=-0.07),AND(ISNUMBER(J{r}),J{r}<=-0.04,R{r}="CAYÓ PRIMERO")),"CAIDA_LIBRE","OK"))')
+        ws_reg.cell(r, 29, f'=IF(G{r}="","",IF(AB{r}="CAIDA_LIBRE","FALSO_VERDE_CAIDA",IF(AND(G{r}="VERDE",R{r}="CAYÓ PRIMERO",ISNUMBER(P{r}),P{r}<=-0.035),"FALSO_VERDE_CAE_1RO",IF(AND(G{r}="VERDE",R{r}="LATERAL",AND(ISNUMBER(O{r}),O{r}<0.04)),"FALSO_VERDE_LATERAL","NO_FALSO_VERDE"))))')
+        ws_reg.cell(r, 30, f'=IF(F{r}="","",COUNTIF($F$5:$F$2504,F{r}))')
+        ws_reg.cell(r, 31, f'=IF(F{r}="","",IF(AD{r}>=3,"SI (>=3)","NO (<3)"))')
+        ws_reg.cell(r, 32, f'=IF(F{r}="","",IF(COUNTIFS($F$5:$F$2504,F{r},$G$5:$G$2504,"ROJA")>=1,"SI (🟢->🟡->🔴)","NO (SIN ROJA)"))')
+        ws_reg.cell(r, 33, f'=IF(G{r}="","",IF(G{r}<>"VERDE","OTRA_ETAPA ("&G{r}&")",IF(OR(AB{r}="CAIDA_LIBRE",AC{r}<>"NO_FALSO_VERDE"),"FALSO_VERDE / DESCARTAR",IF(R{r}="SUBIÓ PRIMERO","POTENCIAL_SUBIDA (ALTA)","POTENCIAL_SUBIDA (MEDIO)"))))')
+        ws_reg.cell(r, 34, f'=IF(G{r}="","",IF(G{r}<>"VERDE","NO_APLICA_ETAPA",IF(LEFT(AG{r},11)="FALSO_VERDE","DESCARTADA_MALEZA",IF(AND(AD{r}>=3,LEFT(AF{r},2)="SI"),"APROBADA_A_PRE_EXPLOSION","RETENER_EN_CAZADOR"))))')
+        ws_reg.cell(r, 35, (
+            f'=IF(G{r}="","",'
+            f'IF(G{r}<>"VERDE","Etapa "&G{r}&" en embudo interno Cazador",'
+            f'IF(AH{r}="DESCARTADA_MALEZA","Bloqueada: "&AC{r},'
+            f'IF(AH{r}="RETENER_EN_CAZADOR","Potencial limpio pero falta Recurrencia >=3 o confirmación ROJA",'
+            f'"Cumple Ley 1 completa (Potencial + Rep>=3 + Embudo ROJA) -> Pasar a Pre-Explosión Verde"))))'
+        ))
+        for c_i in range(28, 36):
+            cell = ws_reg.cell(r, c_i)
+            cell.font = FONT_BOLD if c_i in (33, 34) else FONT_BODY
+            cell.border = BORDER
+            cell.alignment = Alignment(horizontal="center" if c_i < 35 else "left", vertical="center")
+
+    # 2. Encabezados y fórmulas R:U en `4_RANKING_MONEDAS`
+    headers_r_u = [
+        (18, "Recurrencia >= 3 (Ley 1)"),
+        (19, "Embudo Interno (🟢->🟡->🔴)"),
+        (20, "Señales Verde Limpias"),
+        (21, "Pase a Pre-Explosión Verde"),
+    ]
+    for col_idx, h_txt in headers_r_u:
+        c = ws_mon.cell(4, col_idx, h_txt)
+        c.font = FONT_HDR
+        c.fill = HDR_FILL
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = BORDER
+
+    for r in range(5, 505):
+        ws_mon.cell(r, 18, f'=IF(B{r}="","",IF(C{r}>=3,"SI","NO"))')
+        ws_mon.cell(r, 19, f'=IF(B{r}="","",IF(AND(E{r}>=1,G{r}>=1),"SI","NO"))')
+        ws_mon.cell(r, 20, f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F$2504,B{r},\'3_REGISTRO_MAESTRO\'!$AG$5:$AG$2504,"POTENCIAL_SUBIDA*"))')
+        ws_mon.cell(r, 21, f'=IF(B{r}="","",IF(AND(R{r}="SI",S{r}="SI",T{r}>=1),"APROBADA_A_PRE_EXPLOSION",IF(AND(E{r}>=1,T{r}=0),"DESCARTADA_MALEZA","RETENER_EN_CAZADOR")))')
+        for c_i in range(18, 22):
+            cell = ws_mon.cell(r, c_i)
+            cell.font = FONT_BOLD if c_i == 21 else FONT_BODY
+            cell.border = BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    # 3. Asegurar pestaña resumen dinámica `6_FILTRO_POTENCIAL_VERDE`
+    if "6_FILTRO_POTENCIAL_VERDE" not in wb.sheetnames:
+        ws6 = wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
+        ws6.merge_cells("A1:G1")
+        ws6.merge_cells("A2:G2")
+        ws6["A1"] = "CAZADOR TÁCTICO • EMBUDO LEY 1 (POTENCIAL DE SUBIDA VS. FALSO VERDE)"
+        ws6["A2"] = "Conteo dinámico en vivo vinculado a 3_REGISTRO_MAESTRO"
+        for r_b in (1, 2):
+            for c_b in range(1, 8):
+                ws6.cell(r_b, c_b).fill = HDR_FILL if r_b == 1 else SUBHDR_FILL
+        ws6["A1"].font = FONT_TITLE
+        ws6["A2"].font = FONT_SUB
+
+        hdrs6 = ["SEGMENTO VERDE (LEY 1)", "SEÑALES", "% DEL TOTAL VERDE", "REBOTE >= +8%", "DESTINO OPERATIVO"]
+        for c_i, h_t in enumerate(hdrs6, 1):
+            c = ws6.cell(4, c_i, h_t)
+            c.font = FONT_HDR
+            c.fill = HDR_FILL
+            c.border = BORDER
+
+        filas6 = [
+            ["1. VERDE TOTAL", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$G$5:$G$2504,"VERDE")', '=IF(B5=0,0,B5/B5)', '=IF(B5=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$G$5:$G$2504,"VERDE",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B5)', "Universo bruto detectado", ACCENT_FILL],
+            ["2. APROBADA_A_PRE_EXPLOSION", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"APROBADA_A_PRE_EXPLOSION")', '=IF(B5=0,0,B6/B5)', '=IF(B6=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"APROBADA_A_PRE_EXPLOSION",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B6)', "Pasa a Pre-Explosión Verde (Modo 1)", GREEN_SOFT],
+            ["3. RETENER_EN_CAZADOR", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"RETENER_EN_CAZADOR")', '=IF(B5=0,0,B7/B5)', '=IF(B7=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"RETENER_EN_CAZADOR",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B7)', "Esperar Rep>=3 o confirmación ROJA", AMBER_SOFT],
+            ["4. DESCARTADA_MALEZA", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"DESCARTADA_MALEZA")', '=IF(B5=0,0,B8/B5)', '=IF(B8=0,0,COUNTIFS(\'3_REGISTRO_MAESTRO\'!$AH$5:$AH$2504,"DESCARTADA_MALEZA",\'3_REGISTRO_MAESTRO\'!$O$5:$O$2504,">=0.08")/B8)', "Bloqueada de raíz (Falso Verde / Caída)", RED_SOFT],
+        ]
+        for idx, (lbl, f_cnt, f_pct, f_win, dest, fl) in enumerate(filas6):
+            rn = 5 + idx
+            for c_i, val in enumerate([lbl, f_cnt, f_pct, f_win, dest], 1):
+                cell = ws6.cell(rn, c_i, val)
+                cell.font = FONT_BOLD if c_i in (1, 4) else FONT_BODY
+                cell.fill = fl
+                cell.border = BORDER
+                if c_i == 2:
+                    cell.number_format = "#,##0"
+                elif c_i in (3, 4):
+                    cell.number_format = "0.0%"
+
+
 def generar_excel_tactico(hist_comp, reporte_ia):
     """
-    Actualiza el libro unificado de 5 hojas (`1_RESUMEN_MENSUAL_IA`, `2_RADAR_ACTIVO_IA`,
-    `3_REGISTRO_MAESTRO`, `4_RANKING_MONEDAS`, `5_AUDITORIA_SETUPS`) preservando todos
-    los datos existentes sin borrar ni pisar valores no nulos.
+    Actualiza el libro unificado de 6 hojas preservando todos los datos existentes
+    y recalculando las columnas de Ley 1 (AB:AI, R:U y 6_FILTRO_POTENCIAL_VERDE).
     """
     base_source = None
     for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE]:
@@ -1334,7 +1590,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             ws_reg.cell(r, 14).value = p_max if p_max > 0 else None
             ws_reg.cell(r, 16).value = max_dd
             ws_reg.cell(r, 17).value = 0.0
-            ws_reg.cell(r, 18).value = "LATERAL"
+            ws_reg.cell(r, 18).value = "SUBIÓ PRIMERO" if p_max > p_ini and max_dd > -0.01 else "LATERAL"
             ws_reg.cell(r, 19).value = ret_24h
             ws_reg.cell(r, 20).value = ret_48h
             ws_reg.cell(r, 21).value = reg.get("estructura_1d")
@@ -1361,7 +1617,10 @@ def generar_excel_tactico(hist_comp, reporte_ia):
             f"'3_REGISTRO_MAESTRO'!$P$5:$P$2504/('3_REGISTRO_MAESTRO'!$F$5:$F$2504=B{r}),1),0))"
         )
 
-    # 4. Actualizar Tabla 1 y subtítulos dinámicos (incluyendo rango de fechas y conteo real en 3_REGISTRO_MAESTRO)
+    # 4. Aplicar/refrescar fórmulas de Ley 1 (AB:AI, R:U y 6_FILTRO_POTENCIAL_VERDE)
+    _aplicar_formulas_leyes_excel(wb)
+
+    # 5. Actualizar Tabla 1 y subtítulos dinámicos
     total_unif = len(existing_by_key)
     total_fmt = f"{total_unif:,}".replace(",", ".")
     total_radar = sum(int(st.get("cantidad", 0)) for st in reporte_ia.get("auditoria_por_etapa", []) if int(st.get("cantidad", 0)) < total_unif)
@@ -1387,8 +1646,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
     )
     ws_reg["A2"] = (
         f"Base única consolidada y deduplicada ({f_ini_fmt} al {f_fin_fmt} • "
-        f"{total_fmt} señales únicas). Las columnas con fórmula se calculan "
-        "automáticamente al agregar nuevas filas."
+        f"{total_fmt} señales únicas). Incluye columnas Ley 1 (AB:AI) calculadas automáticamente."
     )
     ws_aud["A2"] = (
         f"Combina la calibración oficial del bot (Tabla 1) con el conteo dinámico en vivo sobre las "
@@ -1500,7 +1758,7 @@ def enviar_alerta_posta(al):
         desc = f"destacada con ⭐ en Verde ({al['fecha_corta']} @ <code>{formatear_precio(al['p_ini'])}</code>) pasó el filtro Amarillo (<b>⭐⭐</b>)."
     else:
         titulo = "🛡️ <b>CERTIFICADA IA ETAPA 1 ➔ 2 • CONFIRMADA ROJO (⭐⭐⭐)</b>"
-        desc = f"superó el filtro técnico + Order Book + Certificador IA y entra blindada a <b>Pre-Explosión</b>."
+        desc = f"superó el filtro técnico + Order Book + Ley 1 y entra blindada a <b>Pre-Explosión</b>."
     msg = (
         f"{titulo}\n📅 <code>{ahora_art().strftime('%Y-%m-%d %H:%M ART')}</code>\n\n"
         f"⚡ <b>{sim}</b> {desc}\n"
@@ -1581,7 +1839,7 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
 
 
 if __name__ == "__main__":
-    print(f"🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO + HISTORIAL COMPLETO + ASISTENTE IA ({ahora_art().strftime('%H:%M:%S')} ART)...")
+    print(f"🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO + LEY 1 + HISTORIAL COMPLETO + ASISTENTE IA ({ahora_art().strftime('%H:%M:%S')} ART)...")
     s = crear_sesion_binance()
     activos, datos = obtener_datos_binance(s)
     if datos and activos:
