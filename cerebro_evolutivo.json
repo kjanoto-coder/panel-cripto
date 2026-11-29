@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 462,
-  "ultima_actualizacion": "2026-11-29 15:31 ART",
+  "version_ciclo": 463,
+  "ultima_actualizacion": "2026-11-29 15:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.67,
     "min_ob_ratio": 1.26,
@@ -182,13 +182,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "OPUSDT",
-      "ts_unix": 1795956060,
-      "precio_veto": 0.0697,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
-    },
     {
       "symbol": "WLDUSDT",
       "ts_unix": 1795959081,
@@ -386,6 +379,20 @@
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
+      "symbol": "XLMUSDT",
+      "ts_unix": 1795977093,
+      "precio_veto": 0.1239,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
+    },
+    {
+      "symbol": "OPUSDT",
+      "ts_unix": 1795956060,
+      "precio_veto": 0.0697,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
+    },
+    {
       "symbol": "OPGUSDT",
       "ts_unix": 1795952473,
       "precio_veto": 0.1781,
@@ -470,11 +477,11 @@
       "detalle": "A5 VETA: Libro vendedor (OB 1.12x < 1.28x)"
     },
     {
-      "symbol": "XLMUSDT",
-      "ts_unix": 1795977093,
-      "precio_veto": 0.1239,
+      "symbol": "OPUSDT",
+      "ts_unix": 1795977668,
+      "precio_veto": 0.0712,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.36x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -485,6 +492,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 110,
     "oportunidades_perdidas_20": 26,
-    "ajustes_autocritica_ciclo": 295
+    "ajustes_autocritica_ciclo": 296
   }
 }
