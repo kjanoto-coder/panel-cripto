@@ -127,6 +127,84 @@ def _parsear_fecha_excel(val):
 
 
 # ==============================================================================
+# MOTOR DE CLASIFICACIÓN POR CONVERSIÓN HISTÓRICA (FILTRO DE PRIORIDAD)
+# ==============================================================================
+def evaluar_senal_prioridad(
+    apariciones: int,
+    escalada_color: bool,
+    confluencia_cazador: bool,
+    solo_pre_explosion: bool = False,
+    es_verde_limpio: bool = False,
+) -> dict:
+    """
+    Evalúa la calidad operativa de una señal según las tasas históricas de conversión a ganadora:
+    - Recurrencia >= 3 + Escalada: 69.8% (PRIORIDAD_MAXIMA)
+    - Escalada Color (SÍ):         67.2% (OPERAR_ESCALADA)
+    - Confluencia Cazador+Pre:     65.5% (OPERAR_CONFLUENCIA)
+    - Solo Pre-Explosión:          47.3% (OBSERVAR_PRE_EXPLOSION)
+    - Verde Inicial Limpio:        43.2% (OBSERVAR_VERDE_BASE)
+    - Sin Escalada (NO):           20.6% (DESCARTAR_BAJA_CONV)
+    - 1 Aparición Sola:             6.5% (DESCARTAR_BAJA_CONV)
+    """
+    rep = max(1, int(apariciones or 1))
+
+    if rep >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] and escalada_color:
+        return {
+            "accion": "PRIORIDAD_MAXIMA",
+            "prioridad_rank": 6,
+            "probabilidad_est": BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"],
+            "motivo": f"Recurrencia >=3 + Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%)",
+        }
+
+    if escalada_color:
+        return {
+            "accion": "OPERAR_ESCALADA",
+            "prioridad_rank": 5,
+            "probabilidad_est": BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"],
+            "motivo": f"Escalada Color SÍ ({BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%)",
+        }
+
+    if confluencia_cazador:
+        return {
+            "accion": "OPERAR_CONFLUENCIA",
+            "prioridad_rank": 4,
+            "probabilidad_est": BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"],
+            "motivo": f"Confluencia Cazador+Pre ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)",
+        }
+
+    if solo_pre_explosion and rep > 1:
+        return {
+            "accion": "OBSERVAR_PRE_EXPLOSION",
+            "prioridad_rank": 3,
+            "probabilidad_est": BENCHMARK_CONVERSION["SOLO_PRE_EXPLOSION"],
+            "motivo": f"Solo Pre-Explosión ({BENCHMARK_CONVERSION['SOLO_PRE_EXPLOSION']}%)",
+        }
+
+    if es_verde_limpio and rep >= 2:
+        return {
+            "accion": "OBSERVAR_VERDE_BASE",
+            "prioridad_rank": 2,
+            "probabilidad_est": BENCHMARK_CONVERSION["VERDE_INICIAL_TODAS"],
+            "motivo": f"Verde Limpio Rep {rep} ({BENCHMARK_CONVERSION['VERDE_INICIAL_TODAS']}%)",
+        }
+
+    if rep == 1:
+        return {
+            "accion": "DESCARTAR_BAJA_CONV",
+            "prioridad_rank": 0,
+            "probabilidad_est": BENCHMARK_CONVERSION["APARICION_SOLA_1"],
+            "motivo": f"1 Aparición Sola ({BENCHMARK_CONVERSION['APARICION_SOLA_1']}%)",
+        }
+
+    return {
+        "accion": "DESCARTAR_BAJA_CONV",
+        "prioridad_rank": 1,
+        "probabilidad_est": BENCHMARK_CONVERSION["SIN_ESCALADA_NO"],
+        "motivo": f"Sin Escalada NO ({BENCHMARK_CONVERSION['SIN_ESCALADA_NO']}%)",
+    }
+
+
+# ==============================================================================
 # CONFLUENCIA BIDIRECCIONAL CON PRE-EXPLOSIÓN (65.5% CONVERSIÓN HISTÓRICA)
 # ==============================================================================
 def cargar_mapa_pre_explosion():
@@ -287,14 +365,10 @@ def evaluar_salud_entrada_verde(mkt, tec):
     return True, "POTENCIAL_SUBIDA_LIMPIO"
 
 
-def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_pre=None):
+def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_pre=None, escalada_activa=False, es_verde_limpio=False):
     """
-    Evalúa la trayectoria histórica de la moneda (sin duplicar el conteo del día en curso):
-    - total_rep: apariciones únicas registradas
-    - escalo_color: si escaló de color (Verde -> Amarillo o Verde -> Rojo, 67.2% conv.)
-    - escalo_roja: si completó secuencia hasta Rojo (🟢 -> 🟡 -> 🔴)
-    - en_confluencia: si coincide con el radar de Pre-Explosión (65.5% conv.)
-    - prob_historica_segmento: tasa de conversión real del segmento (6.5% a 69.8%)
+    Evalúa la trayectoria histórica de la moneda (sin duplicar el conteo del día en curso)
+    y calcula la prioridad operativa exacta mediante `evaluar_senal_prioridad`.
     """
     t_up = str(ticker).strip().upper()
     total_rep = 0
@@ -328,21 +402,19 @@ def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_p
             veces_win += 1
 
     rep_efectiva = total_rep if ya_contada_hoy else (total_rep + 1)
-    escalo_color = (veces_amarilla >= 1 or veces_roja >= 1)
+    escalo_color = bool(escalada_activa or veces_amarilla >= 1 or veces_roja >= 1)
     escalo_roja = (veces_roja >= 1)
     info_pre = (mapa_pre or {}).get(t_up, {})
     en_confluencia = bool(info_pre.get("en_pre_explosion", False))
+    solo_pre = bool(en_confluencia and total_rep == 0)
 
-    if rep_efectiva >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] and escalo_color:
-        prob_seg = BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"]
-    elif escalo_color:
-        prob_seg = BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"]
-    elif en_confluencia:
-        prob_seg = BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"]
-    elif rep_efectiva == 1:
-        prob_seg = BENCHMARK_CONVERSION["APARICION_SOLA_1"]
-    else:
-        prob_seg = BENCHMARK_CONVERSION["SIN_ESCALADA_NO"]
+    eval_prio = evaluar_senal_prioridad(
+        apariciones=rep_efectiva,
+        escalada_color=escalo_color,
+        confluencia_cazador=en_confluencia,
+        solo_pre_explosion=solo_pre,
+        es_verde_limpio=es_verde_limpio,
+    )
 
     return {
         "total_rep": total_rep,
@@ -355,7 +427,10 @@ def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_p
         "en_confluencia": en_confluencia,
         "es_oro_pre": bool(info_pre.get("es_oro", False)),
         "tiene_invalidation": tiene_invalidation,
-        "prob_historica_segmento": prob_seg,
+        "prob_historica_segmento": eval_prio["probabilidad_est"],
+        "accion_prioridad": eval_prio["accion"],
+        "prioridad_rank": eval_prio["prioridad_rank"],
+        "motivo_prioridad": eval_prio["motivo"],
     }
 
 
@@ -791,7 +866,7 @@ def formatear_precio(p):
 def gemini_destacar_verdes(candidatos):
     """
     LEY 2 (Doble Filtro 10 -> 5 en Verde):
-    Preselecciona por Score de Similitud (Ley 6 + Confluencia) y pide a Gemini IA destacar las mejores
+    Preselecciona por Prioridad de Conversión + Score Ley 6 y pide a Gemini IA destacar las mejores
     acumulaciones limpias en suelo/base para iniciar la posta.
     """
     if not candidatos:
@@ -800,6 +875,7 @@ def gemini_destacar_verdes(candidatos):
     top10 = sorted(
         candidatos,
         key=lambda x: (
+            x.get("prioridad_rank", 0),
             x.get("score_ley6", 0),
             x.get("en_confluencia", False),
             x.get("rep_efectiva", 1) >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"],
@@ -809,12 +885,15 @@ def gemini_destacar_verdes(candidatos):
     )[:LEYES_CONFIG["TOP_IA_PRESELECCION"]]
 
     defecto = {
-        x["base"]: f"Destacada 1⭐ [Score {x.get('score_ley6', 0)}] ({x['estructura_1d']}, Rep {x.get('rep_efectiva', 1)}{', Confluencia' if x.get('en_confluencia') else ''}, RSI {x['rsi_1h']})."
+        x["base"]: (
+            f"Destacada 1⭐ [{x.get('accion_prioridad', 'OBSERVAR')} {x.get('prob_historica_segmento', 43.2)}%] "
+            f"({x['estructura_1d']}, Rep {x.get('rep_efectiva', 1)}, RSI {x['rsi_1h']})."
+        )
         for x in top10[:2]
     }
     dictamen = (
-        f"6 Leyes + Confluencia: Rep>=3 + Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv.) | "
-        f"Confluencia Cazador+Pre-Exp ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}% conv.)."
+        f"Filtro Conversión: Rep>=3+Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | "
+        f"Escalada ({BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%) | Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)."
     )
 
     if not GEMINI_API_KEY or genai is None:
@@ -823,7 +902,8 @@ def gemini_destacar_verdes(candidatos):
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         lineas = "\n".join([
-            f"- {x['base']}: scoreLey6={x.get('score_ley6', 0)}, prob={x['probabilidad_pct']}%, rep={x.get('rep_efectiva', 1)}, "
+            f"- {x['base']}: accion={x.get('accion_prioridad', 'OBSERVAR')}, convHist={x.get('prob_historica_segmento', 43.2)}%, "
+            f"scoreLey6={x.get('score_ley6', 0)}, prob={x['probabilidad_pct']}%, rep={x.get('rep_efectiva', 1)}, "
             f"confluenciaPreExp={'SI' if x.get('en_confluencia') else 'NO'}, escaloPrev={'SI' if x.get('escalo_prev') else 'NO'}, "
             f"1d={x['estructura_1d']} ({x.get('fib_tag', '')}), vol1d=x{x['vol_1d_ratio']}, vol1h=x{x['vol_surge']}, 1h={x['var_1h']:+.2f}%, RSI={x['rsi_1h']}"
             for x in top10
@@ -960,7 +1040,10 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
 
         etapa_nueva = etapa_prev
         motivo_etapa = info.get("motivo", "")
-        stats_rep = obtener_stats_recurrencia_coin(hist_comp, sym[:-4], hoy_iso, mapa_pre)
+        stats_rep = obtener_stats_recurrencia_coin(
+            hist_comp, sym[:-4], hoy_iso, mapa_pre,
+            escalada_activa=(etapa_prev >= 2), es_verde_limpio=True
+        )
         rep_tot = stats_rep["rep_efectiva"]
         en_conf = stats_rep["en_confluencia"]
 
@@ -968,7 +1051,14 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             if pasa_filtro_amarillo(tec, var_seq):
                 etapa_nueva = 2
                 info["fecha_cambio_iso"] = hoy_iso
-                motivo_etapa = f"Pasó filtro Amarillo (2⭐⭐): {var_seq:+.1f}% vs base, Vol 1h x{tec['vol_surge']} | {tec.get('fib_tag', '')}."
+                stats_rep = obtener_stats_recurrencia_coin(
+                    hist_comp, sym[:-4], hoy_iso, mapa_pre,
+                    escalada_activa=True, es_verde_limpio=True
+                )
+                motivo_etapa = (
+                    f"Pasó filtro Amarillo (2⭐⭐) [{stats_rep['accion_prioridad']} {stats_rep['prob_historica_segmento']}%]: "
+                    f"{var_seq:+.1f}% vs base, Vol 1h x{tec['vol_surge']} | {tec.get('fib_tag', '')}."
+                )
                 if not info.get("alerta_a2", False):
                     info["alerta_a2"] = True
                     alertas.append({
@@ -976,7 +1066,9 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                         "fecha_corta": info.get("fecha_corta", hoy_corta),
                         "p_ini": p_ini, "p_act": p_act, "var_seq": var_seq,
                         "mkt": mkt, "tec": tec, "motivo": motivo_etapa,
-                        "rep": rep_tot, "en_confluencia": en_conf
+                        "rep": rep_tot, "en_confluencia": en_conf,
+                        "accion_prioridad": stats_rep["accion_prioridad"],
+                        "prob_conv_est": stats_rep["prob_historica_segmento"],
                     })
         elif etapa_prev == 2:
             if pasa_filtro_rojo(tec, var_seq, en_confluencia=en_conf):
@@ -986,10 +1078,16 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                     info["fecha_cambio_iso"] = hoy_iso
                     info["certificada_etapa1"] = True
                     info["blindaje_etapa1"] = blindaje_e1
+                    stats_rep = obtener_stats_recurrencia_coin(
+                        hist_comp, sym[:-4], hoy_iso, mapa_pre,
+                        escalada_activa=True, es_verde_limpio=True
+                    )
                     cumple_pase = (rep_tot >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf) and (not stats_rep["tiene_invalidation"])
                     info["aprobada_pre_explosion"] = cumple_pase
                     etiqueta_pase = "APROBADA_A_PRE_EXPLOSION" if cumple_pase else f"RETENER_EN_CAZADOR (Rep {rep_tot}/3)"
-                    motivo_etapa = f"🛡️ Certificada IA ({blindaje_e1}%) [{etiqueta_pase}]: {nota_e1}"
+                    motivo_etapa = (
+                        f"🛡️ Certificada IA ({blindaje_e1}%) [{stats_rep['accion_prioridad']} {stats_rep['prob_historica_segmento']}% | {etiqueta_pase}]: {nota_e1}"
+                    )
                     if not info.get("alerta_a3", False):
                         info["alerta_a3"] = True
                         alertas.append({
@@ -997,7 +1095,9 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                             "fecha_corta": info.get("fecha_corta", hoy_corta),
                             "p_ini": p_ini, "p_act": p_act, "var_seq": var_seq,
                             "mkt": mkt, "tec": tec, "motivo": motivo_etapa,
-                            "rep": rep_tot, "en_confluencia": en_conf
+                            "rep": rep_tot, "en_confluencia": en_conf,
+                            "accion_prioridad": stats_rep["accion_prioridad"],
+                            "prob_conv_est": stats_rep["prob_historica_segmento"],
                         })
                 else:
                     motivo_etapa = f"⏳ Retenida en Amarillo por Certificador IA: {nota_e1}"
@@ -1019,6 +1119,8 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                     "cumple_ley1": True,
                     "en_confluencia": en_conf,
                     "recurrencia_cazador": rep_tot,
+                    "accion_prioridad": stats_rep["accion_prioridad"],
+                    "prob_conv_est": stats_rep["prob_historica_segmento"],
                     "blindaje_etapa1": int(info.get("blindaje_etapa1", tec["probabilidad_pct"]))
                 }
             inyectar_rojo_en_auditoria_excel(sym, sym[:-4], p_act, motivo_etapa, cumple_ley1=cumple_pase, rep_hist=rep_tot)
@@ -1039,11 +1141,14 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             "en_confluencia": en_conf,
             "modo_leyes": modo_op,
             "score_ley6": score_l6,
-            "dias_maduracion": dias_mad
+            "dias_maduracion": dias_mad,
+            "accion_prioridad": stats_rep["accion_prioridad"],
+            "prioridad_rank": stats_rep["prioridad_rank"],
+            "prob_conv_est": stats_rep["prob_historica_segmento"],
         })
         posta[sym] = info
 
-    # Selección de nuevas candidatas VERDE aplicando Ley 1 + Ley 6 + Confluencia
+    # Selección de nuevas candidatas VERDE aplicando Ley 1 + Filtro de Conversión + Ley 6
     cand_verdes = []
     for it in sorted(cand, key=lambda x: x["presion"], reverse=True)[:30]:
         if it["symbol"] in posta:
@@ -1056,7 +1161,10 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         if not sana:
             continue
 
-        st_rep = obtener_stats_recurrencia_coin(hist_comp, it["base"], hoy_iso, mapa_pre)
+        st_rep = obtener_stats_recurrencia_coin(
+            hist_comp, it["base"], hoy_iso, mapa_pre,
+            escalada_activa=False, es_verde_limpio=True
+        )
         if st_rep["tiene_invalidation"]:
             continue
 
@@ -1068,6 +1176,9 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         it["en_confluencia"] = st_rep["en_confluencia"]
         it["score_ley6"] = score_l6
         it["motivo_filtro_ley1"] = motivo_salud
+        it["accion_prioridad"] = st_rep["accion_prioridad"]
+        it["prioridad_rank"] = st_rep["prioridad_rank"]
+        it["prob_historica_segmento"] = st_rep["prob_historica_segmento"]
         cand_verdes.append(it)
 
     picks_1star, dictamen = gemini_destacar_verdes(cand_verdes)
@@ -1100,6 +1211,9 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                 "en_confluencia": it.get("en_confluencia", False),
                 "score_ley6": it["score_ley6"],
                 "modo_leyes": modo_ini,
+                "accion_prioridad": it.get("accion_prioridad", "OBSERVAR_VERDE_BASE"),
+                "prioridad_rank": it.get("prioridad_rank", 2),
+                "prob_conv_est": it.get("prob_historica_segmento", 43.2),
                 "motivo": picks_1star[base],
                 "tec": {
                     "var_1h": it["var_1h"],
@@ -1120,8 +1234,16 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
 
     verdes_fmt, amarillas_fmt, rojas_fmt = [], [], []
 
-    # Ley 2: Top 5 enfocadas en Verde ordenadas por Score Ley 6 + Confluencia
-    cand_verdes.sort(key=lambda x: (x.get("score_ley6", 0), x.get("en_confluencia", False), x.get("probabilidad_pct", 0)), reverse=True)
+    # Ley 2 + Filtro de Conversión: Top 5 enfocadas en Verde ordenadas por Prioridad Histórica + Score Ley 6
+    cand_verdes.sort(
+        key=lambda x: (
+            x.get("prioridad_rank", 0),
+            x.get("score_ley6", 0),
+            x.get("en_confluencia", False),
+            x.get("probabilidad_pct", 0)
+        ),
+        reverse=True
+    )
     for it in cand_verdes[:LEYES_CONFIG["TOP_FINAL_VERDE"]]:
         sym, base = it["symbol"], it["base"]
         en_p1 = sym in posta and int(posta[sym].get("etapa", 1)) == 1
@@ -1134,6 +1256,8 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             "score_ley6": it.get("score_ley6", 0),
             "rep_efectiva": it.get("rep_efectiva", 1),
             "en_confluencia": it.get("en_confluencia", False),
+            "accion_prioridad": d_p.get("accion_prioridad", it.get("accion_prioridad", "OBSERVAR_VERDE_BASE")),
+            "prob_conv_est": d_p.get("prob_conv_est", it.get("prob_historica_segmento", 43.2)),
             "modo_leyes": d_p.get("modo_leyes", "MODO_1_VERDE_TOP" if (it.get("rep_efectiva", 1) >= 3 or it.get("en_confluencia")) else "RADAR_VERDE"),
             "precio_inicio": float(d_p.get("precio_inicio", it["precio_f"])),
             "precio_f": it["precio_f"],
@@ -1170,6 +1294,8 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
             "score_ley6": d.get("score_ley6", 50.0),
             "rep_efectiva": d.get("rep_efectiva", 1),
             "en_confluencia": d.get("en_confluencia", False),
+            "accion_prioridad": d.get("accion_prioridad", "OPERAR_ESCALADA" if etapa >= 2 else "OBSERVAR_VERDE_BASE"),
+            "prob_conv_est": d.get("prob_conv_est", 67.2 if etapa >= 2 else 43.2),
             "modo_leyes": d.get("modo_leyes", ""),
             "precio_inicio": p_ini,
             "precio_f": p_act,
@@ -1192,8 +1318,8 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         elif etapa == 3:
             rojas_fmt.append(item_posta)
 
-    rojas_fmt.sort(key=lambda x: (x["modo_leyes"].startswith("MODO_2_ROJO"), x.get("en_confluencia", False), x["probabilidad_pct"]), reverse=True)
-    amarillas_fmt.sort(key=lambda x: (x["modo_leyes"] == "PRIORIDAD_A_SEMANAL_LEY4", x.get("en_confluencia", False), x["probabilidad_pct"]), reverse=True)
+    rojas_fmt.sort(key=lambda x: (x["modo_leyes"].startswith("MODO_2_ROJO"), x.get("prob_conv_est", 0), x["probabilidad_pct"]), reverse=True)
+    amarillas_fmt.sort(key=lambda x: (x["modo_leyes"] == "PRIORIDAD_A_SEMANAL_LEY4", x.get("prob_conv_est", 0), x["probabilidad_pct"]), reverse=True)
 
     historial.update({
         "mencionadas": menc,
@@ -1588,10 +1714,14 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 continue
             vistas.add(sym)
             est = int(it.get("estrellas", 0))
-            st_rep = obtener_stats_recurrencia_coin(hist_comp, it["base"], hoy_iso, mapa_pre)
+            st_rep = obtener_stats_recurrencia_coin(
+                hist_comp, it["base"], hoy_iso, mapa_pre,
+                escalada_activa=(grp_name in ("ROJO", "AMARILLO")), es_verde_limpio=True
+            )
             rep_ef = st_rep["rep_efectiva"]
             en_conf = st_rep["en_confluencia"]
             prob_seg = st_rep["prob_historica_segmento"]
+            accion_prio = st_rep["accion_prioridad"]
             stop_coin = -stop_sugerido_global if est >= 2 else -round(stop_sugerido_global + 0.8, 1)
             accion = it.get("modo_leyes") or (
                 ("APROBADA_A_PRE_EXPLOSION" if (rep_ef >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] or en_conf) else "RETENER_EN_CAZADOR (REP<3)")
@@ -1605,6 +1735,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 "estrellas": est,
                 "blindaje_pct": it.get("probabilidad_pct", 50),
                 "conv_historica_segmento_pct": prob_seg,
+                "accion_prioridad": accion_prio,
                 "score_ley6": it.get("score_ley6", 50.0),
                 "recurrencia": rep_ef,
                 "en_confluencia": en_conf,
@@ -1617,15 +1748,15 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 "vol_surge": it.get("vol_surge", 1.0),
                 "stop_sugerido_pct": stop_coin,
                 "horizonte_horas": 48 if grp_name == "ROJO" else 72,
-                "accion_matriz": accion,
+                "accion_matriz": f"{accion_prio} | {accion}",
                 "dictamen_ia": it.get("motivo_ia") or (
-                    f"Setup {grp_name} limpio (Rep {rep_ef} | Conv.Hist {prob_seg}%"
+                    f"[{accion_prio}] Setup {grp_name} limpio (Rep {rep_ef} | Conv.Hist {prob_seg}%"
                     f"{' | Confluencia' if en_conf else ''} | Score {it.get('score_ley6', 50)}) en {it.get('estructura_1d', '1d')}."
                 )
             })
 
     diagnostico_global = (
-        f"Base histórica de {total} señales tácticas auditadas con las 6 Leyes + Confluencia "
+        f"Base histórica de {total} señales tácticas auditadas con filtro de conversión "
         f"(Rep>=3 + escalada = {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv.; "
         f"Escalada SÍ = {BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%; "
         f"Confluencia Pre-Exp = {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%). "
@@ -1640,7 +1771,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
                 for s in (stats_etapas + stats_estructuras)
             ])
             resumen_act = "\n".join([
-                f"- {a['ticker']} ({a['etapa_actual']}, blindaje {a['blindaje_pct']}%, convHist {a['conv_historica_segmento_pct']}%, Rep {a['recurrencia']}, Conf={'SI' if a['en_confluencia'] else 'NO'}, {a['accion_matriz']}): var {a['var_seq_pct']:+.1f}%, {a['estructura_1d']}, {a['fib_tag']}, RSI {a['rsi_1h']}"
+                f"- {a['ticker']} ({a['etapa_actual']}, [{a['accion_prioridad']}], blindaje {a['blindaje_pct']}%, convHist {a['conv_historica_segmento_pct']}%, Rep {a['recurrencia']}, Conf={'SI' if a['en_confluencia'] else 'NO'}): var {a['var_seq_pct']:+.1f}%, {a['estructura_1d']}, {a['fib_tag']}, RSI {a['rsi_1h']}"
                 for a in activas_eval[:10]
             ])
             prompt = (
@@ -1768,7 +1899,7 @@ def _crear_libro_base_desde_cero():
         ws1.cell(idx, 3, det).border = BORDER
 
     # Encabezados Hoja 2 (Radar Activo)
-    hdrs2 = ["MONEDA", "ETAPA ACTUAL", "BLINDAJE IA", "PRECIO INICIO", "PRECIO ACTUAL", "VAR %", "ESTRUCTURA 1D", "FIBONACCI 4H", "STOP ÓPTIMO", "ACCIÓN 6 LEYES", "DICTAMEN IA"]
+    hdrs2 = ["MONEDA", "ETAPA ACTUAL", "BLINDAJE IA", "PRECIO INICIO", "PRECIO ACTUAL", "VAR %", "ESTRUCTURA 1D", "FIBONACCI 4H", "STOP ÓPTIMO", "ACCIÓN / PRIORIDAD", "DICTAMEN IA"]
     for ci, ht in enumerate(hdrs2, 1):
         c = ws2.cell(4, ci, ht)
         c.font = FONT_HDR
@@ -2299,7 +2430,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
 
 
 # ==============================================================================
-# GRÁFICOS Y TELEGRAM (CON BADGES DE LAS 6 LEYES Y CONFLUENCIA)
+# GRÁFICOS Y TELEGRAM (CON BADGES DE LAS 6 LEYES Y FILTRO DE CONVERSIÓN)
 # ==============================================================================
 def generar_grafico_bloque(items, titulo_graf, subtitulo_graf, filename):
     if not items:
@@ -2400,7 +2531,8 @@ def enviar_alerta_posta(al):
     u_ia = f"{BASE_URL_NETLIFY}/?coin={sim}&price={mkt['precio_f']}&change={mkt['cambio_f']}&high={mkt['high_f']}&low={mkt['low_f']}&v={sim}_{uid}"
     u_tr = f"https://www.binance.com/es/trade/{sim}_USDT"
     conf_badge = f" | 🔥 CONFLUENCIA ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)" if al.get("en_confluencia") else ""
-    rep_txt = f"Rep: {al.get('rep', 1)}{conf_badge}"
+    prio_badge = f" | 🎯 {al.get('accion_prioridad', 'OPERAR')} ({al.get('prob_conv_est', 67.2)}%)"
+    rep_txt = f"Rep: {al.get('rep', 1)}{conf_badge}{prio_badge}"
     if etapa == 2:
         titulo = "🚨 <b>POSTA ETAPA 1 • AVANCE A AMARILLO (⭐⭐)</b>"
         desc = f"destacada con ⭐ en Verde ({al['fecha_corta']} @ <code>{formatear_precio(al['p_ini'])}</code>) pasó el filtro Amarillo (<b>⭐⭐</b>)."
@@ -2432,7 +2564,7 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
     generar_grafico_bloque(
         items,
         f"ETAPA 1 • CAZADOR TACTICO + 6 LEYES ({num_bloque}/3)",
-        f"Fecha: {fecha_str} | Rep>=3 + Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)",
+        f"Fecha: {fecha_str} | Rep>=3+Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)",
         fname
     )
 
@@ -2449,11 +2581,13 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
         mot = html.escape(it.get("motivo_ia", ""))
         rep_b = it.get("rep_efectiva", 1)
         modo_b = it.get("modo_leyes", "")
+        accion_b = it.get("accion_prioridad", "OBSERVAR")
+        conv_b = it.get("prob_conv_est", 43.2)
         conf_b = " | 🔥 CONFLUENCIA" if it.get("en_confluencia") else ""
 
         if est > 0:
             msg += (
-                f"{'⭐'*est} <b>{sim} [Blindaje: {it['probabilidad_pct']}% | Rep: {rep_b}{conf_b}]</b> | Inicio ({it['fecha_corta']}): <code>{formatear_precio(it['precio_inicio'])}</code> ➔ Actual: <code>{formatear_precio(it['precio_f'])}</code> (<b>{it['var_seq']:+.2f}%</b>)\n"
+                f"{'⭐'*est} <b>{sim} [Blindaje: {it['probabilidad_pct']}% | Conv.Hist: {conv_b}% ({accion_b}) | Rep: {rep_b}{conf_b}]</b> | Inicio ({it['fecha_corta']}): <code>{formatear_precio(it['precio_inicio'])}</code> ➔ Actual: <code>{formatear_precio(it['precio_f'])}</code> (<b>{it['var_seq']:+.2f}%</b>)\n"
                 f"   📐 <code>{it['estructura_1d']} | 1h: {it['var_1h']:+.2f}% | RSI: {it['rsi_1h']} | {modo_b}</code>\n"
             )
             if mot:
@@ -2461,7 +2595,7 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
             msg += f"   └ <a href=\"{html.escape(u_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(u_tr)}\">🔶 Tradear</a>\n\n"
         else:
             msg += (
-                f"• <b>{sim}</b> (Prob: <b>{it['probabilidad_pct']}%</b> | Rep: {rep_b}{conf_b} | Score L6: {it.get('score_ley6', 0)}) | Actual: <code>{formatear_precio(it['precio_f'])}</code> | <b>{it['cambio_f']:+.2f}%</b>\n"
+                f"• <b>{sim}</b> (Prob: <b>{it['probabilidad_pct']}%</b> | Conv.Hist: <b>{conv_b}%</b> [{accion_b}] | Rep: {rep_b}{conf_b}) | Actual: <code>{formatear_precio(it['precio_f'])}</code> | <b>{it['cambio_f']:+.2f}%</b>\n"
                 f"  └ <a href=\"{html.escape(u_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(u_tr)}\">🔶 Tradear</a>\n\n"
             )
 
