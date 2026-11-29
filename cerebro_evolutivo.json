@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 420,
-  "ultima_actualizacion": "2026-11-29 08:11 ART",
+  "version_ciclo": 421,
+  "ultima_actualizacion": "2026-11-29 08:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.77,
     "min_ob_ratio": 1.29,
@@ -177,13 +177,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "OPGUSDT",
-      "ts_unix": 1795929065,
-      "precio_veto": 0.1779,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.61x < 1.25x"
-    },
-    {
       "symbol": "OPUSDT",
       "ts_unix": 1795931466,
       "precio_veto": 0.0693,
@@ -266,6 +259,13 @@
       "precio_veto": 0.0402,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.32x < 1.25x"
+    },
+    {
+      "symbol": "OPGUSDT",
+      "ts_unix": 1795929065,
+      "precio_veto": 0.1779,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.61x < 1.25x"
     },
     {
       "symbol": "INITUSDT",
@@ -364,20 +364,6 @@
       "precio_veto": 2.712,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
-    },
-    {
-      "symbol": "NIGHTUSDT",
-      "ts_unix": 1795864273,
-      "precio_veto": 0.05255,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 37.9% < 57.0%"
-    },
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1795864273,
-      "precio_veto": 91.19,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     }
   ],
   "metricas_globales": {
@@ -388,6 +374,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 103,
     "oportunidades_perdidas_20": 23,
-    "ajustes_autocritica_ciclo": 256
+    "ajustes_autocritica_ciclo": 257
   }
 }
