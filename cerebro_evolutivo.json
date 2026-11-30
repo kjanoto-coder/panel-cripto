@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 546,
-  "ultima_actualizacion": "2026-11-30 07:01 ART",
+  "version_ciclo": 547,
+  "ultima_actualizacion": "2026-11-30 07:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -405,6 +405,13 @@
     },
     {
       "symbol": "GRAMUSDT",
+      "ts_unix": 1796032904,
+      "precio_veto": 0.967,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.49x < 1.25x"
+    },
+    {
+      "symbol": "GRAMUSDT",
       "ts_unix": 1796010673,
       "precio_veto": 0.975,
       "paso_fallido": "A4-Empresa",
@@ -556,13 +563,6 @@
       "precio_veto": 1.91,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.57x < 1.25x"
-    },
-    {
-      "symbol": "SEIUSDT",
-      "ts_unix": 1795986665,
-      "precio_veto": 0.03778,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 31.3% < 58.2%"
     },
     {
       "symbol": "SNDKBUSDT",
@@ -733,11 +733,25 @@
       "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
     },
     {
-      "symbol": "GRAMUSDT",
-      "ts_unix": 1796032904,
-      "precio_veto": 0.967,
+      "symbol": "ATOMUSDT",
+      "ts_unix": 1796033475,
+      "precio_veto": 1.171,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.49x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 1.13x < 1.25x"
+    },
+    {
+      "symbol": "SHIBUSDT",
+      "ts_unix": 1796033475,
+      "precio_veto": 3.64e-06,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "DOGEUSDT",
+      "ts_unix": 1796033475,
+      "precio_veto": 0.05802,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -746,8 +760,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 137,
+    "vetos_acertados": 138,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 377
+    "ajustes_autocritica_ciclo": 378
   }
 }
