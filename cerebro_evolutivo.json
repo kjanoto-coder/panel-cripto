@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 518,
-  "ultima_actualizacion": "2026-11-30 02:01 ART",
+  "version_ciclo": 519,
+  "ultima_actualizacion": "2026-11-30 02:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -195,13 +195,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "ESPUSDT",
-      "ts_unix": 1795993310,
-      "precio_veto": 0.07126,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
-    },
-    {
       "symbol": "ASTERUSDT",
       "ts_unix": 1795995672,
       "precio_veto": 0.4947,
@@ -361,6 +354,27 @@
       "precio_veto": 0.09133,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.78x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796014898,
+      "precio_veto": 4.694,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
+    },
+    {
+      "symbol": "EWYBUSDT",
+      "ts_unix": 1796014898,
+      "precio_veto": 142.16,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.75x"
+    },
+    {
+      "symbol": "ESPUSDT",
+      "ts_unix": 1795993310,
+      "precio_veto": 0.07126,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
     },
     {
       "symbol": "INITUSDT",
@@ -592,20 +606,6 @@
       "precio_veto": 0.2421,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.84x < 1.25x"
-    },
-    {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1796014898,
-      "precio_veto": 4.694,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
-    },
-    {
-      "symbol": "EWYBUSDT",
-      "ts_unix": 1796014898,
-      "precio_veto": 142.16,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.15x < 1.75x"
     }
   ],
   "metricas_globales": {
@@ -616,6 +616,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 131,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 349
+    "ajustes_autocritica_ciclo": 350
   }
 }
