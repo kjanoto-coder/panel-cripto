@@ -1,10 +1,10 @@
 {
-  "version_ciclo": 570,
-  "ultima_actualizacion": "2026-11-30 11:31 ART",
+  "version_ciclo": 571,
+  "ultima_actualizacion": "2026-11-30 11:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
-    "min_ob_ratio": 1.29,
-    "max_concentracion_muro_pct": 38.0,
+    "min_ob_ratio": 1.26,
+    "max_concentracion_muro_pct": 39.0,
     "min_taker_buy_pct": 59.4,
     "min_whale_buy_pct": 58.4,
     "min_trades_por_min": 12.0,
@@ -203,16 +203,15 @@
       "positivos": 0,
       "negativos": 1,
       "ajuste_score": -5.0
+    },
+    "REUSDT": {
+      "eventos": 1,
+      "positivos": 1,
+      "negativos": 0,
+      "ajuste_score": 4.0
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "REUSDT",
-      "ts_unix": 1796028068,
-      "precio_veto": 0.2196,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (48% del libro)"
-    },
     {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796029307,
@@ -408,6 +407,20 @@
       "precio_veto": 0.692,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($292) o slippage 0.316%"
+    },
+    {
+      "symbol": "SKYUSDT",
+      "ts_unix": 1796049092,
+      "precio_veto": 0.05228,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($747) o slippage 0.117%"
+    },
+    {
+      "symbol": "BEAMXUSDT",
+      "ts_unix": 1796049092,
+      "precio_veto": 0.003211,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.94x < 1.29x)"
     },
     {
       "symbol": "HBARUSDT",
@@ -774,18 +787,18 @@
       "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
     },
     {
-      "symbol": "SKYUSDT",
-      "ts_unix": 1796049092,
-      "precio_veto": 0.05228,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($747) o slippage 0.117%"
+      "symbol": "REUSDT",
+      "ts_unix": 1796050269,
+      "precio_veto": 0.2188,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.57x < 1.25x"
     },
     {
-      "symbol": "BEAMXUSDT",
-      "ts_unix": 1796049092,
-      "precio_veto": 0.003211,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.94x < 1.29x)"
+      "symbol": "MUBUSDT",
+      "ts_unix": 1796050269,
+      "precio_veto": 691.99,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     }
   ],
   "metricas_globales": {
@@ -795,7 +808,7 @@
     "stops_prematuros": 1,
     "stops_salvadores": 2,
     "vetos_acertados": 145,
-    "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 401
+    "oportunidades_perdidas_20": 29,
+    "ajustes_autocritica_ciclo": 402
   }
 }
