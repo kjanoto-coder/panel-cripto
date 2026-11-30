@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 552,
-  "ultima_actualizacion": "2026-11-30 08:01 ART",
+  "version_ciclo": 553,
+  "ultima_actualizacion": "2026-11-30 08:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -200,20 +200,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1796014898,
-      "precio_veto": 4.694,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
-    },
-    {
-      "symbol": "EWYBUSDT",
-      "ts_unix": 1796014898,
-      "precio_veto": 142.16,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.15x < 1.75x"
-    },
     {
       "symbol": "HYPEUSDT",
       "ts_unix": 1796017272,
@@ -444,6 +430,27 @@
       "precio_veto": 0.15902,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.97x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796036504,
+      "precio_veto": 4.672,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.59x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796014898,
+      "precio_veto": 4.694,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
+    },
+    {
+      "symbol": "EWYBUSDT",
+      "ts_unix": 1796014898,
+      "precio_veto": 142.16,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.75x"
     },
     {
       "symbol": "INITUSDT",
@@ -761,11 +768,11 @@
       "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
     },
     {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1796036504,
-      "precio_veto": 4.672,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.59x < 1.25x"
+      "symbol": "牛来USDT",
+      "ts_unix": 1796037077,
+      "precio_veto": 0.04625,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -776,6 +783,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 138,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 383
+    "ajustes_autocritica_ciclo": 384
   }
 }
