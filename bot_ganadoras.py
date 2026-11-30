@@ -1,3 +1,9 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+BOT MONEDAS GANADORAS V6 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
+"""
+
 import os
 import re
 import sys
@@ -278,21 +284,30 @@ def cargar_referencia_pre_explosion():
                 mon = str(ws3.cell(r, 6).value or "").strip().upper()
                 sem_ini = str(ws3.cell(r, 7).value or "").strip()
                 p_ent = ws3.cell(r, 14).value
+                p_val = float(p_ent) if isinstance(p_ent, (int, float)) else 0.0
                 if not mon or not f_str:
                     continue
                 entry = ref.setdefault(mon, {
                     "primera_fecha": f_str,
+                    "ultima_fecha": f_str,
                     "sem_ini": sem_ini,
-                    "precio_radar": float(p_ent) if isinstance(p_ent, (int, float)) else 0.0,
+                    "precio_radar": p_val,
+                    "precio_radar_reciente": p_val,
+                    "veces_radar": 0,
                     "secuencia": "-",
                     "estructura": "-",
                     "prob_rebote": 0.0
                 })
+                entry["veces_radar"] += 1
                 if f_str < entry["primera_fecha"]:
                     entry["primera_fecha"] = f_str
                     entry["sem_ini"] = sem_ini
-                    if isinstance(p_ent, (int, float)) and p_ent > 0:
-                        entry["precio_radar"] = float(p_ent)
+                    if p_val > 0:
+                        entry["precio_radar"] = p_val
+                if f_str >= entry["ultima_fecha"]:
+                    entry["ultima_fecha"] = f_str
+                    if p_val > 0:
+                        entry["precio_radar_reciente"] = p_val
 
         if "6_TRAZABILIDAD_Y_PATRONES" in wb.sheetnames:
             ws6 = wb["6_TRAZABILIDAD_Y_PATRONES"]
@@ -423,31 +438,45 @@ def construir_tabla_cruce_y_patrones(historial, mapa_actual, ref_pre_exp):
         pos_rango = max(0.0, min(1.0, pos_rango))
         pct_24h = float(actual_live.get("cambio_24h", 0.0))
 
-        if pos_rango <= 0.30 and abs(pct_24h) <= 4.5:
+        if pos_rango <= 0.30 and abs(pct_24h) <= 6.0:
             estado_lat = "🔄 LATERALIZANDO EN PISO"
-        elif 0.30 < pos_rango <= 0.58 and abs(pct_24h) <= 5.0:
+        elif 0.30 < pos_rango <= 0.60 and abs(pct_24h) <= 6.0:
             estado_lat = "🧱 LATERALIZANDO / ACUMULANDO"
-        elif pos_rango >= 0.80 and pct_24h > 3.0:
+        elif pct_24h >= 15.0 or (pos_rango >= 0.70 and pct_24h > 5.0):
             estado_lat = "🚀 IMPULSO / EXPANSIÓN"
+        elif pos_rango >= 0.70 and pct_24h <= 5.0:
+            estado_lat = "⚠️ ZONA ALTA / CONSOLIDANDO"
         else:
             estado_lat = "📉 EN RETROCESO"
 
         pre = ref_pre_exp.get(mon)
         if pre:
             f_rad = pre.get("primera_fecha", "-")
+            f_rad_ult = pre.get("ultima_fecha", f_rad)
             try:
                 d_ant = (datetime.strptime(r["primera_fecha"], "%Y-%m-%d").date() - datetime.strptime(f_rad, "%Y-%m-%d").date()).days
-                ant_txt = f"{d_ant}d antes" if d_ant >= 0 else "Post-radar"
+                if d_ant > 0:
+                    ant_txt = f"{d_ant}d antes"
+                elif d_ant == 0:
+                    ant_txt = "0d (Mismo día)"
+                else:
+                    ant_txt = "Post-radar"
             except Exception:
                 ant_txt = "-"
             en_radar_txt = "✅ SÍ"
-            sec_txt = pre.get("secuencia", "-")
+            sec_raw = str(pre.get("secuencia", "-") or "-")
+            if sec_raw == "-" and f_rad != "-":
+                sec_txt = pre.get("sem_ini") or "Radar sin secuencia"
+            elif sec_raw.strip() in ("🔴", "🔴 ROJO") and ant_txt in ("0d (Mismo día)", "Post-radar", "-"):
+                sec_txt = f"{sec_raw} (Ruptura directa)"
+            else:
+                sec_txt = sec_raw if f_rad_ult == f_rad else f"{sec_raw} (Últ: {f_rad_ult[5:]})"
             prob_txt = f"{pre.get('prob_rebote', 0.0)*100:.0f}%" if pre.get("prob_rebote") else "-"
         else:
             f_rad = "-"
             ant_txt = "-"
             en_radar_txt = "➖ NO"
-            sec_txt = "-"
+            sec_txt = "Fuera de radar previo"
             prob_txt = "-"
 
         filas.append({
@@ -865,7 +894,7 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
 
     reporte_json = {
         "etapa": "MONEDAS_GANADORAS",
-        "version": "V5",
+        "version": "V6",
         "actualizado_art": ahora_dt.strftime('%Y-%m-%d %H:%M:%S ART'),
         "dias_mes_auditados": dias_mes_count,
         "diagnostico_global": diagnostico_global,
@@ -946,7 +975,14 @@ def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, s
     subidas = [a["subida_24h_dia_pct"] for a in aciertos if a.get("subida_24h_dia_pct")]
 
     demora_prom_aciertos = round(sum(demoras_aciertos) / len(demoras_aciertos), 1) if demoras_aciertos else None
-    demora_mediana_aciertos = sorted(demoras_aciertos)[len(demoras_aciertos) // 2] if demoras_aciertos else None
+    demoras_ordenadas = sorted(demoras_aciertos)
+    n_dem = len(demoras_ordenadas)
+    if n_dem == 0:
+        demora_mediana_aciertos = None
+    elif n_dem % 2 == 1:
+        demora_mediana_aciertos = demoras_ordenadas[n_dem // 2]
+    else:
+        demora_mediana_aciertos = round((demoras_ordenadas[n_dem // 2 - 1] + demoras_ordenadas[n_dem // 2]) / 2, 1)
     subida_prom = round(sum(subidas) / len(subidas), 1) if subidas else 0.0
 
     stats = {
@@ -1662,7 +1698,7 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
 
 
 if __name__ == "__main__":
-    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V5 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
     session = crear_sesion_binance()
     simbolos_activos = obtener_simbolos_spot_activos(session)
     datos = obtener_datos_binance(session)
