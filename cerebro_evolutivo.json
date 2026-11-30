@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 582,
-  "ultima_actualizacion": "2026-11-30 14:11 ART",
+  "version_ciclo": 583,
+  "ultima_actualizacion": "2026-11-30 14:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -213,13 +213,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "牛来USDT",
-      "ts_unix": 1796037077,
-      "precio_veto": 0.04625,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
       "symbol": "MARSCOINUSDT",
       "ts_unix": 1796038288,
       "precio_veto": 0.0335,
@@ -365,6 +358,13 @@
       "precio_veto": 0.684,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
+    },
+    {
+      "symbol": "TRUMPUSDT",
+      "ts_unix": 1796058669,
+      "precio_veto": 0.737,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.26x)"
     },
     {
       "symbol": "UNIUSDT",
@@ -752,11 +752,11 @@
       "detalle": "A4 VETA: Vol 1h 0.47x < 1.25x"
     },
     {
-      "symbol": "TRUMPUSDT",
-      "ts_unix": 1796058669,
-      "precio_veto": 0.737,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.26x)"
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796059273,
+      "precio_veto": 0.002677,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -765,8 +765,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 151,
+    "vetos_acertados": 152,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 412
+    "ajustes_autocritica_ciclo": 413
   }
 }
