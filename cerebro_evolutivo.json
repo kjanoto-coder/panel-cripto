@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 597,
-  "ultima_actualizacion": "2026-11-30 17:01 ART",
+  "version_ciclo": 598,
+  "ultima_actualizacion": "2026-11-30 17:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -213,20 +213,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796047303,
-      "precio_veto": 0.374,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($2,002) o slippage 0.0%"
-    },
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1796047303,
-      "precio_veto": 0.0987,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.22x < 1.25x"
-    },
-    {
       "symbol": "QTUMUSDT",
       "ts_unix": 1796048463,
       "precio_veto": 0.692,
@@ -344,6 +330,13 @@
       "precio_veto": 100.64,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796047303,
+      "precio_veto": 0.374,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($2,002) o slippage 0.0%"
     },
     {
       "symbol": "ZROUSDT",
@@ -736,6 +729,20 @@
       "precio_veto": 89.19,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796069468,
+      "precio_veto": 0.357,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.06x < 1.25x"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1796069468,
+      "precio_veto": 0.0977,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.20x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -744,8 +751,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 155,
+    "vetos_acertados": 156,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 426
+    "ajustes_autocritica_ciclo": 427
   }
 }
