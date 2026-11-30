@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 560,
-  "ultima_actualizacion": "2026-11-30 09:11 ART",
+  "version_ciclo": 561,
+  "ultima_actualizacion": "2026-11-30 09:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.29,
@@ -446,6 +446,20 @@
     },
     {
       "symbol": "PENDLEUSDT",
+      "ts_unix": 1796040669,
+      "precio_veto": 1.172,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.51x < 1.25x"
+    },
+    {
+      "symbol": "ZECUSDT",
+      "ts_unix": 1796040669,
+      "precio_veto": 761.25,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "PENDLEUSDT",
       "ts_unix": 1796019067,
       "precio_veto": 1.18,
       "paso_fallido": "A4-Empresa",
@@ -772,20 +786,6 @@
       "precio_veto": 0.0697,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
-    },
-    {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1796040669,
-      "precio_veto": 1.172,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.51x < 1.25x"
-    },
-    {
-      "symbol": "ZECUSDT",
-      "ts_unix": 1796040669,
-      "precio_veto": 761.25,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -796,6 +796,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 142,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 391
+    "ajustes_autocritica_ciclo": 392
   }
 }
