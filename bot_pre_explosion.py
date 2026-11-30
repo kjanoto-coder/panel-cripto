@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-BOT PRE-EXPLOSIÓN (AUDITORÍA MAESTRA UNIFICADA + 3 CATEGORÍAS VERDE/AMARILLO/ROJO + TRAZABILIDAD)
-Unificación de lógica operativa, persistencia de estado, generación de Excel (6 hojas) y envío a Telegram.
-"""
-
 import os
 import re
 import glob
@@ -64,6 +57,8 @@ BINANCE_BASES = [
     "https://data-api.binance.vision"
 ]
 
+MAX_PARES_ANALISIS_PROFUNDO = 110
+
 
 # ==============================================================================
 # 2. UTILIDADES DE PARSEO Y NORMALIZACIÓN
@@ -90,6 +85,8 @@ def norm_sem(val) -> str:
         return "🔴 ROJO"
     if "AMAR" in s:
         return "🟡 AMARILLO"
+    if "BASE" in s or "COMP" in s:
+        return "🟢 VERDE"
     return "🟢 VERDE"
 
 
@@ -119,6 +116,8 @@ def rol_operativo_semaforo(sem_txt: str) -> str:
         return "EXPLOSION_INMINENTE"
     if cd == "AMARILLO":
         return "MADURACION_TACTICA"
+    if "BASE" in str(sem_txt).upper() or "COMP" in str(sem_txt).upper():
+        return "ACUMULACION_PRE_RUPTURA"
     return "COMPRA_MADURACION"
 
 
@@ -195,6 +194,8 @@ def obtener_tickers_24h() -> dict:
             pct = float(t.get("priceChangePercent", 0))
             qvol = float(t.get("quoteVolume", 0))
             if price > 0 and qvol >= 100_000:
+                rango_24h = ((high - low) / low * 100.0) if low > 0 and high >= low else 0.0
+                pos_24h = ((price - low) / (high - low)) if high > low else 0.5
                 out[base] = {
                     "symbol": sym,
                     "base": base,
@@ -203,6 +204,8 @@ def obtener_tickers_24h() -> dict:
                     "low": low,
                     "pct_24h": pct,
                     "quote_vol": qvol,
+                    "rango_24h": round(rango_24h, 2),
+                    "pos_24h": round(max(0.0, min(1.0, pos_24h)), 3),
                 }
         except Exception:
             continue
@@ -455,12 +458,11 @@ class RegistroMaestro:
             if "3_REGISTRO_MAESTRO" not in wb.sheetnames:
                 return activos
             ws = wb["3_REGISTRO_MAESTRO"]
-            hoy_str = ahora_art().strftime("%Y-%m-%d")
-            ayer_str = (ahora_art() - timedelta(days=1)).strftime("%Y-%m-%d")
+            limite_fecha = (ahora_art() - timedelta(days=3)).strftime("%Y-%m-%d")
             for r in range(5, ws.max_row + 1):
                 f_c = str(ws.cell(r, 2).value or "")[:10]
                 m_c = str(ws.cell(r, 6).value or "").strip().upper()
-                if m_c and f_c in (hoy_str, ayer_str):
+                if m_c and f_c >= limite_fecha:
                     activos.add(m_c)
         except Exception:
             pass
@@ -704,17 +706,34 @@ class RegistroMaestro:
 
 
 # ==============================================================================
-# 5. ESCÁNER PRE-EXPLOSIÓN Y GENERADOR DE EXCEL MAESTRO (6 PESTAÑAS)
+# 5. ESCÁNER PRE-EXPLOSIÓN (EXPANSIÓN + COMPRESIÓN) Y EXCEL MAESTRO (6 HOJAS)
 # ==============================================================================
+def score_prioridad_ticker(t: dict, cazador_set: set) -> float:
+    sc = 0.0
+    if t["base"] in cazador_set:
+        sc += 4.0
+    if t["quote_vol"] >= 2_000_000:
+        sc += 2.0
+    elif t["quote_vol"] >= 500_000:
+        sc += 1.0
+    # Favorece bases planas o compresiones en rango bajo/medio con potencial de salida
+    if -4.0 <= t["pct_24h"] <= 8.0 and t["pos_24h"] <= 0.65:
+        sc += 2.2
+    elif 0.5 <= t["pct_24h"] <= 18.0:
+        sc += 1.5
+    return sc
+
+
 def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
     candidatas = []
-    pre = sorted(
-        [t for t in tickers.values() if -8.0 <= t["pct_24h"] <= 20.0],
-        key=lambda x: x["quote_vol"],
+    universo = [t for t in tickers.values() if -12.0 <= t["pct_24h"] <= 25.0]
+    universo_ordenado = sorted(
+        universo,
+        key=lambda x: (score_prioridad_ticker(x, cazador_set), x["quote_vol"]),
         reverse=True,
-    )[:60]
+    )[:MAX_PARES_ANALISIS_PROFUNDO]
 
-    for t in pre:
+    for t in universo_ordenado:
         mon = t["base"]
         try:
             met = calcular_metricas_tecnicas(t["symbol"], t)
@@ -728,6 +747,7 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
         v4 = met["var_4h"]
         fib = met["fib_pos"]
         ba = met["ba_ratio"] or 1.0
+        r12 = met["rango_12h_pct"]
         en_caz = mon in cazador_set
 
         score = 0.54
@@ -735,24 +755,38 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
             score += 0.12
         elif vol_r >= 1.35:
             score += 0.06
+        elif vol_r >= 1.15:
+            score += 0.03
 
-        if 0.30 <= fib <= 0.85:
+        if 0.30 <= fib <= 0.88:
             score += 0.08
+        elif fib > 0.88:
+            score += 0.05  # Piso profundo / base baja
 
         if ba >= 1.8:
             score += 0.10
-        elif ba >= 1.3:
+        elif ba >= 1.25:
             score += 0.06
 
         if v1 >= 0.8:
             score += 0.06
         elif v1 > 0.2:
             score += 0.03
+        elif abs(v1) <= 1.2 and r12 <= 6.5 and ba >= 1.25:
+            score += 0.05  # Compresión con soporte de libro
 
         if en_caz:
             score += 0.11
 
         blindaje = round(min(0.99, score), 2)
+
+        es_compresion_base = (
+            abs(v1) <= 1.6
+            and -7.0 <= t["pct_24h"] <= 8.0
+            and (r12 <= 7.0 or fib >= 0.65)
+            and (ba >= 1.25 or vol_r >= 1.15 or en_caz)
+            and blindaje >= 0.68
+        )
 
         if (vol_r >= 2.1 and v1 >= 1.3 and ba >= 1.35) or (en_caz and v1 >= 1.0 and blindaje >= 0.84):
             sem = "🔴 ROJO"
@@ -762,6 +796,8 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
             sem = "🟡 AMARILLO"
         elif vol_r >= 1.20 and 0.30 <= fib <= 0.88 and blindaje >= 0.74:
             sem = "🟢 VERDE"
+        elif es_compresion_base:
+            sem = "🧱 BASE / COMPRESIÓN"
         else:
             continue
 
@@ -780,6 +816,7 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
             "Fib": fib,
             "Fib1618": met["fib_1618"],
             "BidsAsks": ba,
+            "Rango12h": r12,
             "EnCazador": en_caz,
         })
 
@@ -787,12 +824,13 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
         key=lambda x: (
             -PRIORIDAD_COLOR[sem_cod(x["Semaforo"])],
             -1 if "ORO" in x["Semaforo"] else 0,
+            -1 if "BASE" in x["Semaforo"] else 0,
             -x["Blindaje"],
             -x["VolRatio"],
             x["Moneda"],
         )
     )
-    return candidatas[:18]
+    return candidatas[:20]
 
 
 def generar_excel_pre_explosion(
@@ -816,7 +854,13 @@ def generar_excel_pre_explosion(
 
     side = Side(style="thin", color="CBD5E1")
     borde = Border(left=side, right=side, top=side, bottom=side)
-    sem_fills = {"🔴 ROJO": f_red, "🟡 AMARILLO": f_amb, "🟢 VERDE": f_grn, "🏆 TOP ORO": f_gld}
+    sem_fills = {
+        "🔴 ROJO": f_red,
+        "🟡 AMARILLO": f_amb,
+        "🟢 VERDE": f_grn,
+        "🧱 BASE / COMPRESIÓN": f_grn,
+        "🏆 TOP ORO": f_gld,
+    }
 
     filas_ord = sorted(reg.eventos.values(), key=lambda x: (x["Fecha"], x["Hora"], x["Moneda"]))
     END_ROW = 4 + max(1, len(filas_ord))
@@ -906,7 +950,7 @@ def generar_excel_pre_explosion(
     ws1.add_chart(chart, "J9")
 
     ws2 = wb.create_sheet("2_RADAR_ACTIVO_IA")
-    ws2["A1"] = "ASISTENTE IA • CANDIDATAS ACTIVAS PRE-EXPLOSIÓN (VERDE / AMARILLO / ROJO / TOP ORO)"
+    ws2["A1"] = "ASISTENTE IA • CANDIDATAS ACTIVAS PRE-EXPLOSIÓN (VERDE / AMARILLO / ROJO / BASE / TOP ORO)"
     ws2["A1"].font, ws2["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
     ws2.merge_cells("A1:K1")
     ws2["A2"] = f"Universo unificado de {len(filas_ord)} señales ({N_COINS} monedas • conversión global: {tasa_tot}%). Maduración mediana: {med_dias}d ({int(med_horas)}h)."
@@ -915,17 +959,19 @@ def generar_excel_pre_explosion(
         c = ws2.cell(4, ci, h)
         c.font, c.fill, c.border = Font(name="Arial", size=9, bold=True, color="FFFFFF"), f_slate, borde
 
-    for idx_c, cand in enumerate(candidatas[:12]):
+    for idx_c, cand in enumerate(candidatas[:14]):
         rn = 5 + idx_c
         sc = sem_cod(cand["Semaforo"])
         tot_s, win_s = sem_wins[sc]
         ef_hist = round(win_s / max(1, tot_s), 3)
         horiz = "0.5d" if sc == "ROJO" else ("2.0d" if sc == "AMARILLO" else "3.0d")
         fib_v = cand["Fib"]
-        fib_txt = f"Pullback Sano Fib ({fib_v:.2f})" if fib_v <= 0.65 else f"Piso Profundo Fib ({fib_v:.2f})"
+        fib_txt = f"Pullback Sano Fib ({fib_v:.2f})" if fib_v <= 0.65 else f"Base / Piso Fib ({fib_v:.2f})"
         ba_txt = f"{cand['BidsAsks']:.2f}x"
         if sc == "ROJO":
             accion = "EXPLOSION_INMINENTE_SPOT"
+        elif "BASE" in cand["Semaforo"]:
+            accion = "VIGILANCIA_BASE_PRE_RUPTURA"
         elif cand["Blindaje"] >= 0.85 or (cand["Blindaje"] >= 0.80 and (cand["BidsAsks"] >= 1.8 or cand["EnCazador"])):
             accion = "COMPRA_CONFIRMADA_MADURACION"
         else:
@@ -1186,20 +1232,23 @@ def publicar_reporte_telegram(candidatas: list, reg: RegistroMaestro, trazabilid
     bloques = [
         ("🔴 1. COMPRIMIDA A EXPLOSIÓN (ROJO)", [c for c in candidatas if "ROJO" in c["Semaforo"]]),
         ("🟡 2. MADURACIÓN TÁCTICA (AMARILLO)", [c for c in candidatas if "AMARILLO" in c["Semaforo"]]),
-        ("🟢 3. COMPRA Y MADURACIÓN • TOP ORO (VERDE)", [c for c in candidatas if "VERDE" in c["Semaforo"] or "ORO" in c["Semaforo"]]),
+        (
+            "🟢 3. COMPRA / BASE Y COMPRESIÓN / TOP ORO",
+            [c for c in candidatas if "VERDE" in c["Semaforo"] or "ORO" in c["Semaforo"] or "BASE" in c["Semaforo"]],
+        ),
     ]
     for idx, (titulo, items) in enumerate(bloques, 1):
         lineas = [f"🔥 <b>PRE-EXPLOSIÓN ({idx}/3)</b>", f"<b>{titulo}</b>", f"📅 {fecha_txt}", ""]
         if not items:
             lineas.append("⏳ Sin monedas en este bloque en este ciclo.")
         else:
-            for it in items[:6]:
+            for it in items[:7]:
                 tag_caz = " ⭐⭐⭐ [Cazador]" if it["EnCazador"] else ""
-                tag_oro = " 🏆 ORO" if "ORO" in it["Semaforo"] else ""
+                tag_oro = " 🏆 ORO" if "ORO" in it["Semaforo"] else (" 🧱 BASE" if "BASE" in it["Semaforo"] else "")
                 lineas.append(
                     f"• <b>{it['Moneda']}</b>{tag_oro}{tag_caz} | {fmt_precio(it['Precio'])} "
-                    f"(1h: {it['Var1h']:+.1f}% | 4h: {it['Var4h']:+.1f}% | Vol: {it['VolRatio']:.1f}x) "
-                    f"| CERTIFICADA IA ({int(it['Blindaje']*100)}%)"
+                    f"(1h: {it['Var1h']:+.1f}% | 4h: {it['Var4h']:+.1f}% | Vol: {it['VolRatio']:.1f}x | B/A: {it['BidsAsks']:.2f}x) "
+                    f"| IA ({int(it['Blindaje']*100)}%)"
                 )
         enviar_telegram_mensaje("\n".join(lineas))
         time.sleep(0.8)
