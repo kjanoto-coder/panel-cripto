@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 614,
-  "ultima_actualizacion": "2026-11-30 20:11 ART",
+  "version_ciclo": 615,
+  "ultima_actualizacion": "2026-11-30 20:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -212,13 +212,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "TRUMPUSDT",
-      "ts_unix": 1796058669,
-      "precio_veto": 0.737,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.26x)"
-    },
     {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796059273,
@@ -470,6 +463,48 @@
       "precio_veto": 211.8,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.30x < 1.25x"
+    },
+    {
+      "symbol": "GRAMUSDT",
+      "ts_unix": 1796080270,
+      "precio_veto": 0.978,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Cinta lenta (9.6 ops/min)"
+    },
+    {
+      "symbol": "ZROUSDT",
+      "ts_unix": 1796080270,
+      "precio_veto": 1.129,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.73x < 1.25x"
+    },
+    {
+      "symbol": "TRUMPUSDT",
+      "ts_unix": 1796080270,
+      "precio_veto": 0.757,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.39x < 1.25x"
+    },
+    {
+      "symbol": "HBARUSDT",
+      "ts_unix": 1796080270,
+      "precio_veto": 0.05182,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
+    },
+    {
+      "symbol": "AVAXUSDT",
+      "ts_unix": 1796080270,
+      "precio_veto": 6.577,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "MSTRBUSDT",
+      "ts_unix": 1796080270,
+      "precio_veto": 83.72,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
       "symbol": "VANAUSDT",
@@ -892,46 +927,11 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "GRAMUSDT",
-      "ts_unix": 1796080270,
-      "precio_veto": 0.978,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Cinta lenta (9.6 ops/min)"
-    },
-    {
-      "symbol": "ZROUSDT",
-      "ts_unix": 1796080270,
-      "precio_veto": 1.129,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.73x < 1.25x"
-    },
-    {
-      "symbol": "TRUMPUSDT",
-      "ts_unix": 1796080270,
-      "precio_veto": 0.757,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.39x < 1.25x"
-    },
-    {
-      "symbol": "HBARUSDT",
-      "ts_unix": 1796080270,
-      "precio_veto": 0.05182,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
-    },
-    {
-      "symbol": "AVAXUSDT",
-      "ts_unix": 1796080270,
-      "precio_veto": 6.577,
+      "symbol": "ADAUSDT",
+      "ts_unix": 1796080871,
+      "precio_veto": 0.1475,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "MSTRBUSDT",
-      "ts_unix": 1796080270,
-      "precio_veto": 83.72,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -940,8 +940,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 158,
+    "vetos_acertados": 159,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 442
+    "ajustes_autocritica_ciclo": 443
   }
 }
