@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 529,
-  "ultima_actualizacion": "2026-11-30 03:51 ART",
+  "version_ciclo": 530,
+  "ultima_actualizacion": "2026-11-30 04:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -391,13 +391,6 @@
       "detalle": "A4 VETA: Vol 1h 0.79x < 1.25x"
     },
     {
-      "symbol": "ROBOUSDT",
-      "ts_unix": 1795997466,
-      "precio_veto": 0.00394,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.23x < 1.25x"
-    },
-    {
       "symbol": "ASTERUSDT",
       "ts_unix": 1795995672,
       "precio_veto": 0.4947,
@@ -629,11 +622,39 @@
       "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
     },
     {
-      "symbol": "USD1USDT",
-      "ts_unix": 1795935701,
-      "precio_veto": 0.99894,
+      "symbol": "ZROUSDT",
+      "ts_unix": 1796022110,
+      "precio_veto": 1.117,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.72x < 1.25x"
+    },
+    {
+      "symbol": "ENAUSDT",
+      "ts_unix": 1796022110,
+      "precio_veto": 0.1012,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.18x < 1.25x"
+    },
+    {
+      "symbol": "ONDOUSDT",
+      "ts_unix": 1796022110,
+      "precio_veto": 0.2782,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
+    },
+    {
+      "symbol": "BCHUSDT",
+      "ts_unix": 1796022110,
+      "precio_veto": 211.1,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.07x < 1.25x"
+    },
+    {
+      "symbol": "ANTBUSDT",
+      "ts_unix": 1796022110,
+      "precio_veto": 96.13,
       "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     }
   ],
   "metricas_globales": {
@@ -642,8 +663,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 1,
-    "vetos_acertados": 133,
+    "vetos_acertados": 134,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 360
+    "ajustes_autocritica_ciclo": 361
   }
 }
