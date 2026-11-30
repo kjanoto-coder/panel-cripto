@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 565,
-  "ultima_actualizacion": "2026-11-30 10:11 ART",
+  "version_ciclo": 566,
+  "ultima_actualizacion": "2026-11-30 10:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.29,
@@ -207,20 +207,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "LDOUSDT",
-      "ts_unix": 1796022676,
-      "precio_veto": 0.2364,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.39x < 1.25x"
-    },
-    {
-      "symbol": "PEPEUSDT",
-      "ts_unix": 1796022676,
-      "precio_veto": 3.55e-06,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
       "symbol": "WLDUSDT",
       "ts_unix": 1796024476,
       "precio_veto": 0.2429,
@@ -401,6 +387,48 @@
       "precio_veto": 761.25,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "ZROUSDT",
+      "ts_unix": 1796044269,
+      "precio_veto": 1.098,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.14x < 1.25x"
+    },
+    {
+      "symbol": "ENAUSDT",
+      "ts_unix": 1796044269,
+      "precio_veto": 0.1,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.52x < 1.25x"
+    },
+    {
+      "symbol": "BCHUSDT",
+      "ts_unix": 1796044269,
+      "precio_veto": 209.5,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.82x < 1.29x)"
+    },
+    {
+      "symbol": "ANTBUSDT",
+      "ts_unix": 1796044269,
+      "precio_veto": 97.31,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "LDOUSDT",
+      "ts_unix": 1796022676,
+      "precio_veto": 0.2364,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.39x < 1.25x"
+    },
+    {
+      "symbol": "PEPEUSDT",
+      "ts_unix": 1796022676,
+      "precio_veto": 3.55e-06,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
       "symbol": "ZROUSDT",
@@ -779,34 +807,6 @@
       "precio_veto": 208.8,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.10x < 1.25x"
-    },
-    {
-      "symbol": "ZROUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 1.098,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.14x < 1.25x"
-    },
-    {
-      "symbol": "ENAUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 0.1,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.52x < 1.25x"
-    },
-    {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 209.5,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.82x < 1.29x)"
-    },
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 97.31,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     }
   ],
   "metricas_globales": {
@@ -817,6 +817,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 142,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 396
+    "ajustes_autocritica_ciclo": 397
   }
 }
