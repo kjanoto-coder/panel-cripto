@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 600,
-  "ultima_actualizacion": "2026-11-30 17:31 ART",
+  "version_ciclo": 601,
+  "ultima_actualizacion": "2026-11-30 17:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -213,20 +213,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "SKYUSDT",
-      "ts_unix": 1796049092,
-      "precio_veto": 0.05228,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($747) o slippage 0.117%"
-    },
-    {
-      "symbol": "BEAMXUSDT",
-      "ts_unix": 1796049092,
-      "precio_veto": 0.003211,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.94x < 1.29x)"
-    },
-    {
       "symbol": "REUSDT",
       "ts_unix": 1796050269,
       "precio_veto": 0.2188,
@@ -344,6 +330,13 @@
       "precio_veto": 0.677,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.19x < 1.79x"
+    },
+    {
+      "symbol": "BEAMXUSDT",
+      "ts_unix": 1796049092,
+      "precio_veto": 0.003211,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.94x < 1.29x)"
     },
     {
       "symbol": "QTUMUSDT",
@@ -750,6 +743,20 @@
       "precio_veto": 89.19,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "SKYUSDT",
+      "ts_unix": 1796071270,
+      "precio_veto": 0.04979,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.14x < 1.25x"
+    },
+    {
+      "symbol": "BEAMXUSDT",
+      "ts_unix": 1796071270,
+      "precio_veto": 0.003301,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -758,8 +765,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 156,
+    "vetos_acertados": 157,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 429
+    "ajustes_autocritica_ciclo": 430
   }
 }
