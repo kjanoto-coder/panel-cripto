@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 503,
-  "ultima_actualizacion": "2026-11-29 23:01 ART",
+  "version_ciclo": 504,
+  "ultima_actualizacion": "2026-11-29 23:08 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -364,6 +364,13 @@
     },
     {
       "symbol": "FILUSDT",
+      "ts_unix": 1796004107,
+      "precio_veto": 0.514,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.36x < 1.25x"
+    },
+    {
+      "symbol": "FILUSDT",
       "ts_unix": 1795981868,
       "precio_veto": 0.5209,
       "paso_fallido": "A4-Empresa",
@@ -557,13 +564,6 @@
       "precio_veto": 0.081,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.29x < 1.25x"
-    },
-    {
-      "symbol": "FILUSDT",
-      "ts_unix": 1796004107,
-      "precio_veto": 0.514,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.36x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -574,6 +574,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 127,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 335
+    "ajustes_autocritica_ciclo": 336
   }
 }
