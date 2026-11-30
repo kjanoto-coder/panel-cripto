@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 543,
-  "ultima_actualizacion": "2026-11-30 06:31 ART",
+  "version_ciclo": 544,
+  "ultima_actualizacion": "2026-11-30 06:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -412,6 +412,13 @@
     },
     {
       "symbol": "SNDKBUSDT",
+      "ts_unix": 1796031086,
+      "precio_veto": 90.67,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "SNDKBUSDT",
       "ts_unix": 1796008873,
       "precio_veto": 90.32,
       "paso_fallido": "A3-Empresa",
@@ -724,13 +731,6 @@
       "precio_veto": 0.091,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
-    },
-    {
-      "symbol": "SNDKBUSDT",
-      "ts_unix": 1796031086,
-      "precio_veto": 90.67,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     }
   ],
   "metricas_globales": {
@@ -741,6 +741,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 136,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 374
+    "ajustes_autocritica_ciclo": 375
   }
 }
