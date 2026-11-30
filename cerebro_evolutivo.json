@@ -1,12 +1,12 @@
 {
-  "version_ciclo": 553,
-  "ultima_actualizacion": "2026-11-30 08:11 ART",
+  "version_ciclo": 554,
+  "ultima_actualizacion": "2026-11-30 08:21 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.75,
-    "min_ob_ratio": 1.27,
+    "min_ratio_vol_1h": 1.79,
+    "min_ob_ratio": 1.29,
     "max_concentracion_muro_pct": 38.0,
-    "min_taker_buy_pct": 59.0,
-    "min_whale_buy_pct": 58.0,
+    "min_taker_buy_pct": 59.4,
+    "min_whale_buy_pct": 58.4,
     "min_trades_por_min": 12.0,
     "min_pista_libre_pct": 11.5,
     "max_distancia_ma7_15m_pct": 3.2,
@@ -47,10 +47,10 @@
       "bonus": 7.5
     },
     "REBOTE_EXPLOSION_CORROBORADO_ETAPA": {
-      "ops": 7,
+      "ops": 8,
       "ganadas": 0,
       "runners_20": 0,
-      "bonus": 6.0
+      "bonus": 4.0
     }
   },
   "memoria_monedas": {
@@ -197,6 +197,12 @@
       "positivos": 1,
       "negativos": 0,
       "ajuste_score": 4.0
+    },
+    "MARSCOINUSDT": {
+      "eventos": 1,
+      "positivos": 0,
+      "negativos": 1,
+      "ajuste_score": -5.0
     }
   },
   "pendientes_sombra_24h": [
@@ -437,6 +443,13 @@
       "precio_veto": 4.672,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.59x < 1.25x"
+    },
+    {
+      "symbol": "牛来USDT",
+      "ts_unix": 1796037077,
+      "precio_veto": 0.04625,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
       "symbol": "UNIUSDT",
@@ -766,23 +779,16 @@
       "precio_veto": 0.0697,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
-    },
-    {
-      "symbol": "牛来USDT",
-      "ts_unix": 1796037077,
-      "precio_veto": 0.04625,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
-    "total_operadas": 11,
+    "total_operadas": 12,
     "total_ganadas": 1,
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
     "vetos_acertados": 138,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 384
+    "ajustes_autocritica_ciclo": 385
   }
 }
