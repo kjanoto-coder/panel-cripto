@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 496,
-  "ultima_actualizacion": "2026-11-29 21:51 ART",
+  "version_ciclo": 497,
+  "ultima_actualizacion": "2026-11-29 22:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -195,27 +195,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "MARSCOINUSDT",
-      "ts_unix": 1795978272,
-      "precio_veto": 0.0324,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Cinta lenta (10.1 ops/min)"
-    },
-    {
-      "symbol": "PEPEUSDT",
-      "ts_unix": 1795978272,
-      "precio_veto": 3.54e-06,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "ZROUSDT",
-      "ts_unix": 1795978896,
-      "precio_veto": 1.143,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.97x < 1.25x"
-    },
-    {
       "symbol": "WLDUSDT",
       "ts_unix": 1795980686,
       "precio_veto": 0.2438,
@@ -370,6 +349,13 @@
       "detalle": "A4 VETA: Vol 1h 0.49x < 1.25x"
     },
     {
+      "symbol": "ZROUSDT",
+      "ts_unix": 1795978896,
+      "precio_veto": 1.143,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.97x < 1.25x"
+    },
+    {
       "symbol": "XLMUSDT",
       "ts_unix": 1795977093,
       "precio_veto": 0.1239,
@@ -468,13 +454,6 @@
       "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
     },
     {
-      "symbol": "CFGUSDT",
-      "ts_unix": 1795960900,
-      "precio_veto": 0.0594,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.15x < 1.25x"
-    },
-    {
       "symbol": "UNIUSDT",
       "ts_unix": 1795959668,
       "precio_veto": 4.702,
@@ -564,6 +543,20 @@
       "precio_veto": 0.1007,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+    },
+    {
+      "symbol": "ZROUSDT",
+      "ts_unix": 1796000505,
+      "precio_veto": 1.139,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.46x < 1.25x"
+    },
+    {
+      "symbol": "MARSCOINUSDT",
+      "ts_unix": 1796000505,
+      "precio_veto": 0.0311,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.22x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -572,8 +565,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 121,
+    "vetos_acertados": 124,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 328
+    "ajustes_autocritica_ciclo": 329
   }
 }
