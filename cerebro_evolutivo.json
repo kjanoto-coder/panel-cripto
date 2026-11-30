@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 569,
-  "ultima_actualizacion": "2026-11-30 11:21 ART",
+  "version_ciclo": 570,
+  "ultima_actualizacion": "2026-11-30 11:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.29,
@@ -207,13 +207,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "HBARUSDT",
-      "ts_unix": 1796027488,
-      "precio_veto": 0.05187,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
-    },
-    {
       "symbol": "REUSDT",
       "ts_unix": 1796028068,
       "precio_veto": 0.2196,
@@ -408,6 +401,20 @@
       "precio_veto": 0.0987,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.22x < 1.25x"
+    },
+    {
+      "symbol": "QTUMUSDT",
+      "ts_unix": 1796048463,
+      "precio_veto": 0.692,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($292) o slippage 0.316%"
+    },
+    {
+      "symbol": "HBARUSDT",
+      "ts_unix": 1796027488,
+      "precio_veto": 0.05187,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
     },
     {
       "symbol": "FILUSDT",
@@ -767,11 +774,18 @@
       "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
     },
     {
-      "symbol": "QTUMUSDT",
-      "ts_unix": 1796048463,
-      "precio_veto": 0.692,
+      "symbol": "SKYUSDT",
+      "ts_unix": 1796049092,
+      "precio_veto": 0.05228,
       "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($292) o slippage 0.316%"
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($747) o slippage 0.117%"
+    },
+    {
+      "symbol": "BEAMXUSDT",
+      "ts_unix": 1796049092,
+      "precio_veto": 0.003211,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.94x < 1.29x)"
     }
   ],
   "metricas_globales": {
@@ -782,6 +796,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 145,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 400
+    "ajustes_autocritica_ciclo": 401
   }
 }
