@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 616,
-  "ultima_actualizacion": "2026-11-30 20:31 ART",
+  "version_ciclo": 617,
+  "ultima_actualizacion": "2026-11-30 20:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -212,20 +212,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "MARSCOINUSDT",
-      "ts_unix": 1796060464,
-      "precio_veto": 0.0334,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.23x < 1.25x"
-    },
-    {
-      "symbol": "2ZUSDT",
-      "ts_unix": 1796060464,
-      "precio_veto": 0.01752,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($592) o slippage 0.129%"
-    },
     {
       "symbol": "YBUSDT",
       "ts_unix": 1796062863,
@@ -505,6 +491,13 @@
       "precio_veto": 0.1475,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796081489,
+      "precio_veto": 0.002781,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.13x < 1.26x)"
     },
     {
       "symbol": "PUMPUSDT",
@@ -934,11 +927,25 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "PUMPUSDT",
-      "ts_unix": 1796081489,
-      "precio_veto": 0.002781,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.13x < 1.26x)"
+      "symbol": "MARSCOINUSDT",
+      "ts_unix": 1796082073,
+      "precio_veto": 0.0331,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.33x < 1.25x"
+    },
+    {
+      "symbol": "FILUSDT",
+      "ts_unix": 1796082073,
+      "precio_veto": 0.529,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 36.9% < 59.4%"
+    },
+    {
+      "symbol": "2ZUSDT",
+      "ts_unix": 1796082073,
+      "precio_veto": 0.01697,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.12x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -947,7 +954,7 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 159,
+    "vetos_acertados": 161,
     "oportunidades_perdidas_20": 29,
     "ajustes_autocritica_ciclo": 444
   }
