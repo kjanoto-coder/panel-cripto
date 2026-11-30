@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 615,
-  "ultima_actualizacion": "2026-11-30 20:21 ART",
+  "version_ciclo": 616,
+  "ultima_actualizacion": "2026-11-30 20:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -212,13 +212,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "PUMPUSDT",
-      "ts_unix": 1796059273,
-      "precio_veto": 0.002677,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
-    },
     {
       "symbol": "MARSCOINUSDT",
       "ts_unix": 1796060464,
@@ -505,6 +498,20 @@
       "precio_veto": 83.72,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "ADAUSDT",
+      "ts_unix": 1796080871,
+      "precio_veto": 0.1475,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796059273,
+      "precio_veto": 0.002677,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
     },
     {
       "symbol": "VANAUSDT",
@@ -927,11 +934,11 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "ADAUSDT",
-      "ts_unix": 1796080871,
-      "precio_veto": 0.1475,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796081489,
+      "precio_veto": 0.002781,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.13x < 1.26x)"
     }
   ],
   "metricas_globales": {
@@ -942,6 +949,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 159,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 443
+    "ajustes_autocritica_ciclo": 444
   }
 }
