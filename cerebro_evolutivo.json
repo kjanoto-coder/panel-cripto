@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 598,
-  "ultima_actualizacion": "2026-11-30 17:11 ART",
+  "version_ciclo": 599,
+  "ultima_actualizacion": "2026-11-30 17:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -213,13 +213,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "QTUMUSDT",
-      "ts_unix": 1796048463,
-      "precio_veto": 0.692,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($292) o slippage 0.316%"
-    },
-    {
       "symbol": "SKYUSDT",
       "ts_unix": 1796049092,
       "precio_veto": 0.05228,
@@ -330,6 +323,27 @@
       "precio_veto": 100.64,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796069468,
+      "precio_veto": 0.357,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.06x < 1.25x"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1796069468,
+      "precio_veto": 0.0977,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.20x < 1.25x"
+    },
+    {
+      "symbol": "QTUMUSDT",
+      "ts_unix": 1796048463,
+      "precio_veto": 0.692,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($292) o slippage 0.316%"
     },
     {
       "symbol": "ENSOUSDT",
@@ -731,18 +745,11 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796069468,
-      "precio_veto": 0.357,
+      "symbol": "QTUMUSDT",
+      "ts_unix": 1796070080,
+      "precio_veto": 0.677,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.06x < 1.25x"
-    },
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1796069468,
-      "precio_veto": 0.0977,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.20x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.19x < 1.79x"
     }
   ],
   "metricas_globales": {
@@ -753,6 +760,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 156,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 427
+    "ajustes_autocritica_ciclo": 428
   }
 }
