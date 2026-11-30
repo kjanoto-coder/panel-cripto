@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 502,
-  "ultima_actualizacion": "2026-11-29 22:51 ART",
+  "version_ciclo": 503,
+  "ultima_actualizacion": "2026-11-29 23:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -195,20 +195,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1795981868,
-      "precio_veto": 4.724,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.41x < 1.25x"
-    },
-    {
-      "symbol": "FILUSDT",
-      "ts_unix": 1795981868,
-      "precio_veto": 0.5209,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
-    },
-    {
       "symbol": "CFGUSDT",
       "ts_unix": 1795983063,
       "precio_veto": 0.0599,
@@ -368,6 +354,20 @@
       "precio_veto": 0.849,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "SENTUSDT",
+      "ts_unix": 1796003464,
+      "precio_veto": 0.02488,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.04x < 1.25x"
+    },
+    {
+      "symbol": "FILUSDT",
+      "ts_unix": 1795981868,
+      "precio_veto": 0.5209,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
     },
     {
       "symbol": "WLDUSDT",
@@ -559,11 +559,11 @@
       "detalle": "A4 VETA: Vol 1h 0.29x < 1.25x"
     },
     {
-      "symbol": "SENTUSDT",
-      "ts_unix": 1796003464,
-      "precio_veto": 0.02488,
+      "symbol": "FILUSDT",
+      "ts_unix": 1796004107,
+      "precio_veto": 0.514,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.04x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.36x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -572,8 +572,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 126,
+    "vetos_acertados": 127,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 334
+    "ajustes_autocritica_ciclo": 335
   }
 }
