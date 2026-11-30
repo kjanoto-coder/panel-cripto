@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 588,
-  "ultima_actualizacion": "2026-11-30 15:21 ART",
+  "version_ciclo": 589,
+  "ultima_actualizacion": "2026-11-30 15:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -351,6 +351,20 @@
       "precio_veto": 0.01752,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($592) o slippage 0.129%"
+    },
+    {
+      "symbol": "YBUSDT",
+      "ts_unix": 1796062863,
+      "precio_veto": 0.0645,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "ZECUSDT",
+      "ts_unix": 1796062863,
+      "precio_veto": 778.3,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
       "symbol": "PENDLEUSDT",
@@ -750,20 +764,6 @@
       "precio_veto": 0.1239,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
-    },
-    {
-      "symbol": "YBUSDT",
-      "ts_unix": 1796062863,
-      "precio_veto": 0.0645,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "ZECUSDT",
-      "ts_unix": 1796062863,
-      "precio_veto": 778.3,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     }
   ],
   "metricas_globales": {
@@ -774,6 +774,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 154,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 417
+    "ajustes_autocritica_ciclo": 418
   }
 }
