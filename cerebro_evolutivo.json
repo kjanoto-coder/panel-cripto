@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 556,
-  "ultima_actualizacion": "2026-11-30 08:41 ART",
+  "version_ciclo": 557,
+  "ultima_actualizacion": "2026-11-30 08:43 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.29,
@@ -206,13 +206,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "HYPEUSDT",
-      "ts_unix": 1796017272,
-      "precio_veto": 67.08,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
     {
       "symbol": "PENDLEUSDT",
       "ts_unix": 1796019067,
@@ -457,6 +450,20 @@
       "precio_veto": 0.0335,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.47x < 1.25x"
+    },
+    {
+      "symbol": "FOGOUSDT",
+      "ts_unix": 1796038867,
+      "precio_veto": 0.00161,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "ts_unix": 1796017272,
+      "precio_veto": 67.08,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
       "symbol": "UNIUSDT",
@@ -788,11 +795,11 @@
       "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
     },
     {
-      "symbol": "FOGOUSDT",
-      "ts_unix": 1796038867,
-      "precio_veto": 0.00161,
+      "symbol": "HYPEUSDT",
+      "ts_unix": 1796039003,
+      "precio_veto": 65.52,
       "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -803,6 +810,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 138,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 387
+    "ajustes_autocritica_ciclo": 388
   }
 }
