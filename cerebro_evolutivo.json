@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 567,
-  "ultima_actualizacion": "2026-11-30 10:31 ART",
+  "version_ciclo": 568,
+  "ultima_actualizacion": "2026-11-30 11:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.29,
@@ -207,20 +207,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1796024476,
-      "precio_veto": 0.2429,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
-    },
-    {
-      "symbol": "THEUSDT",
-      "ts_unix": 1796025064,
-      "precio_veto": 0.0304,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.95x < 1.25x"
-    },
-    {
       "symbol": "FILUSDT",
       "ts_unix": 1796026269,
       "precio_veto": 0.5216,
@@ -417,6 +403,13 @@
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     },
     {
+      "symbol": "WLDUSDT",
+      "ts_unix": 1796024476,
+      "precio_veto": 0.2429,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
+    },
+    {
       "symbol": "LDOUSDT",
       "ts_unix": 1796022676,
       "precio_veto": 0.2364,
@@ -501,13 +494,6 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "HYPEUSDT",
-      "ts_unix": 1796017272,
-      "precio_veto": 67.08,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
       "symbol": "UNIUSDT",
       "ts_unix": 1796014898,
       "precio_veto": 4.694,
@@ -576,13 +562,6 @@
       "precio_veto": 0.002688,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
-    },
-    {
-      "symbol": "FETUSDT",
-      "ts_unix": 1796007701,
-      "precio_veto": 0.1253,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.29x < 1.25x"
     },
     {
       "symbol": "FILUSDT",
@@ -774,39 +753,18 @@
       "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
     },
     {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1795959668,
-      "precio_veto": 4.702,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 27.8% < 58.2%"
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796047303,
+      "precio_veto": 0.374,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($2,002) o slippage 0.0%"
     },
     {
-      "symbol": "FILUSDT",
-      "ts_unix": 1795959668,
-      "precio_veto": 0.5116,
+      "symbol": "INITUSDT",
+      "ts_unix": 1796047303,
+      "precio_veto": 0.0987,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.93x < 1.25x"
-    },
-    {
-      "symbol": "LISTAUSDT",
-      "ts_unix": 1795959668,
-      "precio_veto": 0.0953,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.27x < 1.25x"
-    },
-    {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1795959081,
-      "precio_veto": 0.2432,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
-    },
-    {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1795959081,
-      "precio_veto": 208.8,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.10x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 1.22x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -815,8 +773,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 142,
+    "vetos_acertados": 145,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 398
+    "ajustes_autocritica_ciclo": 399
   }
 }
