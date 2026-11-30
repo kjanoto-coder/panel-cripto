@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 603,
-  "ultima_actualizacion": "2026-11-30 18:01 ART",
+  "version_ciclo": 604,
+  "ultima_actualizacion": "2026-11-30 18:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -213,13 +213,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "DRAMBUSDT",
-      "ts_unix": 1796050901,
-      "precio_veto": 40.5,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.64x < 1.26x)"
-    },
-    {
       "symbol": "ATOMUSDT",
       "ts_unix": 1796055671,
       "precio_veto": 1.189,
@@ -344,6 +337,13 @@
       "precio_veto": 698.47,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "DRAMBUSDT",
+      "ts_unix": 1796050901,
+      "precio_veto": 40.5,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.64x < 1.26x)"
     },
     {
       "symbol": "REUSDT",
@@ -759,9 +759,9 @@
       "detalle": "A4 VETA: Vol 1h 0.57x < 1.25x"
     },
     {
-      "symbol": "SNDKBUSDT",
-      "ts_unix": 1795986665,
-      "precio_veto": 89.19,
+      "symbol": "DRAMBUSDT",
+      "ts_unix": 1796073071,
+      "precio_veto": 40.7,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
@@ -774,6 +774,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 158,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 432
+    "ajustes_autocritica_ciclo": 433
   }
 }
