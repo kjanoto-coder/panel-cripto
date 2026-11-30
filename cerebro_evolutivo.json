@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 534,
-  "ultima_actualizacion": "2026-11-30 04:41 ART",
+  "version_ciclo": 535,
+  "ultima_actualizacion": "2026-11-30 04:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -391,6 +391,13 @@
     },
     {
       "symbol": "WLDUSDT",
+      "ts_unix": 1796024476,
+      "precio_veto": 0.2429,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
+    },
+    {
+      "symbol": "WLDUSDT",
       "ts_unix": 1796002866,
       "precio_veto": 0.2409,
       "paso_fallido": "A4-Empresa",
@@ -670,11 +677,11 @@
       "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
     },
     {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1796024476,
-      "precio_veto": 0.2429,
+      "symbol": "THEUSDT",
+      "ts_unix": 1796025064,
+      "precio_veto": 0.0304,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.95x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -685,6 +692,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 134,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 365
+    "ajustes_autocritica_ciclo": 366
   }
 }
