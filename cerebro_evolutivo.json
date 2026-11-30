@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 491,
-  "ultima_actualizacion": "2026-11-29 20:41 ART",
+  "version_ciclo": 492,
+  "ultima_actualizacion": "2026-11-29 21:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -195,27 +195,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1795974067,
-      "precio_veto": 1.163,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.47x < 1.25x"
-    },
-    {
-      "symbol": "WLFIUSDT",
-      "ts_unix": 1795974664,
-      "precio_veto": 0.0164,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.43x < 1.25x"
-    },
-    {
-      "symbol": "ONDOUSDT",
-      "ts_unix": 1795974664,
-      "precio_veto": 0.2815,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
-    },
-    {
       "symbol": "HBARUSDT",
       "ts_unix": 1795976465,
       "precio_veto": 0.05276,
@@ -371,6 +350,34 @@
     },
     {
       "symbol": "ASTERUSDT",
+      "ts_unix": 1795995672,
+      "precio_veto": 0.4947,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.07x < 1.25x"
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "ts_unix": 1795995672,
+      "precio_veto": 64.89,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1795974067,
+      "precio_veto": 1.163,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.47x < 1.25x"
+    },
+    {
+      "symbol": "ONDOUSDT",
+      "ts_unix": 1795974664,
+      "precio_veto": 0.2815,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
+    },
+    {
+      "symbol": "ASTERUSDT",
       "ts_unix": 1795971062,
       "precio_veto": 0.4985,
       "paso_fallido": "A4-Empresa",
@@ -482,13 +489,6 @@
       "detalle": "A5 VETA: Libro vendedor (OB 1.26x < 1.29x)"
     },
     {
-      "symbol": "OPGUSDT",
-      "ts_unix": 1795952473,
-      "precio_veto": 0.1781,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 50.6% < 58.2%"
-    },
-    {
       "symbol": "PARTIUSDT",
       "ts_unix": 1795948862,
       "precio_veto": 0.0402,
@@ -552,16 +552,16 @@
       "detalle": "A5 VETA: Muro vendedor en Ask (37% del libro)"
     },
     {
-      "symbol": "ASTERUSDT",
-      "ts_unix": 1795995672,
-      "precio_veto": 0.4947,
+      "symbol": "PEOPLEUSDT",
+      "ts_unix": 1795996902,
+      "precio_veto": 0.00477,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.07x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.33x < 1.25x"
     },
     {
-      "symbol": "HYPEUSDT",
-      "ts_unix": 1795995672,
-      "precio_veto": 64.89,
+      "symbol": "ZECUSDT",
+      "ts_unix": 1795996902,
+      "precio_veto": 749.97,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
@@ -572,8 +572,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 117,
+    "vetos_acertados": 119,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 323
+    "ajustes_autocritica_ciclo": 324
   }
 }
