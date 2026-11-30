@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 492,
-  "ultima_actualizacion": "2026-11-29 21:11 ART",
+  "version_ciclo": 493,
+  "ultima_actualizacion": "2026-11-29 21:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -364,6 +364,27 @@
     },
     {
       "symbol": "PENDLEUSDT",
+      "ts_unix": 1795997466,
+      "precio_veto": 1.179,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.79x < 1.25x"
+    },
+    {
+      "symbol": "ROBOUSDT",
+      "ts_unix": 1795997466,
+      "precio_veto": 0.00394,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.23x < 1.25x"
+    },
+    {
+      "symbol": "ZECUSDT",
+      "ts_unix": 1795997466,
+      "precio_veto": 755.52,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "PENDLEUSDT",
       "ts_unix": 1795974067,
       "precio_veto": 1.163,
       "paso_fallido": "A4-Empresa",
@@ -524,13 +545,6 @@
       "detalle": "A4 VETA: Vol 1h 0.84x < 1.25x"
     },
     {
-      "symbol": "OPGUSDT",
-      "ts_unix": 1795929065,
-      "precio_veto": 0.1779,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.61x < 1.25x"
-    },
-    {
       "symbol": "ACEUSDT",
       "ts_unix": 1795921864,
       "precio_veto": 0.081,
@@ -552,23 +566,9 @@
       "detalle": "A5 VETA: Muro vendedor en Ask (37% del libro)"
     },
     {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1795997466,
-      "precio_veto": 1.179,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.79x < 1.25x"
-    },
-    {
-      "symbol": "ROBOUSDT",
-      "ts_unix": 1795997466,
-      "precio_veto": 0.00394,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.23x < 1.25x"
-    },
-    {
-      "symbol": "ZECUSDT",
-      "ts_unix": 1795997466,
-      "precio_veto": 755.52,
+      "symbol": "MUBUSDT",
+      "ts_unix": 1795998067,
+      "precio_veto": 670.72,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
@@ -579,8 +579,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 0,
     "stops_salvadores": 1,
-    "vetos_acertados": 119,
+    "vetos_acertados": 120,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 324
+    "ajustes_autocritica_ciclo": 325
   }
 }
