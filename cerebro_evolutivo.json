@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 548,
-  "ultima_actualizacion": "2026-11-30 07:21 ART",
+  "version_ciclo": 549,
+  "ultima_actualizacion": "2026-11-30 07:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -432,6 +432,20 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
+      "symbol": "AAVEUSDT",
+      "ts_unix": 1796034070,
+      "precio_veto": 92.71,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "NBISBUSDT",
+      "ts_unix": 1796034070,
+      "precio_veto": 92.52,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
       "symbol": "GRAMUSDT",
       "ts_unix": 1796010673,
       "precio_veto": 0.975,
@@ -745,27 +759,6 @@
       "precio_veto": 0.0402,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.32x < 1.25x"
-    },
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1795948278,
-      "precio_veto": 0.091,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
-    },
-    {
-      "symbol": "AAVEUSDT",
-      "ts_unix": 1796034070,
-      "precio_veto": 92.71,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "NBISBUSDT",
-      "ts_unix": 1796034070,
-      "precio_veto": 92.52,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -776,6 +769,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 138,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 379
+    "ajustes_autocritica_ciclo": 380
   }
 }
