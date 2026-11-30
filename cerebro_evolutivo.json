@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 544,
-  "ultima_actualizacion": "2026-11-30 06:41 ART",
+  "version_ciclo": 545,
+  "ultima_actualizacion": "2026-11-30 06:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -731,6 +731,13 @@
       "precio_veto": 0.091,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Muro vendedor en Ask (40% del libro)"
+    },
+    {
+      "symbol": "NEARUSDT",
+      "ts_unix": 1796032269,
+      "precio_veto": 2.997,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -741,6 +748,6 @@
     "stops_salvadores": 2,
     "vetos_acertados": 136,
     "oportunidades_perdidas_20": 28,
-    "ajustes_autocritica_ciclo": 375
+    "ajustes_autocritica_ciclo": 376
   }
 }
