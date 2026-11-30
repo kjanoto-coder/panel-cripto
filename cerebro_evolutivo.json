@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 572,
-  "ultima_actualizacion": "2026-11-30 12:01 ART",
+  "version_ciclo": 573,
+  "ultima_actualizacion": "2026-11-30 12:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -213,27 +213,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "PUMPUSDT",
-      "ts_unix": 1796029307,
-      "precio_veto": 0.002647,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.72x < 1.25x"
-    },
-    {
-      "symbol": "FETUSDT",
-      "ts_unix": 1796029307,
-      "precio_veto": 0.1241,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
-    },
-    {
-      "symbol": "YBUSDT",
-      "ts_unix": 1796029307,
-      "precio_veto": 0.0766,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.01x < 1.75x"
-    },
-    {
       "symbol": "XLMUSDT",
       "ts_unix": 1796029871,
       "precio_veto": 0.1226,
@@ -435,6 +414,27 @@
       "precio_veto": 691.99,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "DRAMBUSDT",
+      "ts_unix": 1796050901,
+      "precio_veto": 40.5,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.64x < 1.26x)"
+    },
+    {
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796029307,
+      "precio_veto": 0.002647,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.72x < 1.25x"
+    },
+    {
+      "symbol": "YBUSDT",
+      "ts_unix": 1796029307,
+      "precio_veto": 0.0766,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.01x < 1.75x"
     },
     {
       "symbol": "HBARUSDT",
@@ -799,13 +799,6 @@
       "precio_veto": 0.977,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
-    },
-    {
-      "symbol": "DRAMBUSDT",
-      "ts_unix": 1796050901,
-      "precio_veto": 40.5,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.64x < 1.26x)"
     }
   ],
   "metricas_globales": {
@@ -814,8 +807,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 145,
+    "vetos_acertados": 146,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 402
+    "ajustes_autocritica_ciclo": 403
   }
 }
