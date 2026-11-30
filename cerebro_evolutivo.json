@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 517,
-  "ultima_actualizacion": "2026-11-30 01:51 ART",
+  "version_ciclo": 518,
+  "ultima_actualizacion": "2026-11-30 02:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.75,
     "min_ob_ratio": 1.27,
@@ -592,6 +592,20 @@
       "precio_veto": 0.2421,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.84x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796014898,
+      "precio_veto": 4.694,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
+    },
+    {
+      "symbol": "EWYBUSDT",
+      "ts_unix": 1796014898,
+      "precio_veto": 142.16,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.15x < 1.75x"
     }
   ],
   "metricas_globales": {
@@ -602,6 +616,6 @@
     "stops_salvadores": 1,
     "vetos_acertados": 131,
     "oportunidades_perdidas_20": 27,
-    "ajustes_autocritica_ciclo": 348
+    "ajustes_autocritica_ciclo": 349
   }
 }
