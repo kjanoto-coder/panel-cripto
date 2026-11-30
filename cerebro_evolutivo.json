@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 602,
-  "ultima_actualizacion": "2026-11-30 17:51 ART",
+  "version_ciclo": 603,
+  "ultima_actualizacion": "2026-11-30 18:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -213,20 +213,6 @@
   },
   "pendientes_sombra_24h": [
     {
-      "symbol": "REUSDT",
-      "ts_unix": 1796050269,
-      "precio_veto": 0.2188,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.57x < 1.25x"
-    },
-    {
-      "symbol": "MUBUSDT",
-      "ts_unix": 1796050269,
-      "precio_veto": 691.99,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
       "symbol": "DRAMBUSDT",
       "ts_unix": 1796050901,
       "precio_veto": 40.5,
@@ -346,6 +332,34 @@
       "detalle": "A4 VETA: Vol 1h 0.09x < 1.25x"
     },
     {
+      "symbol": "REUSDT",
+      "ts_unix": 1796071873,
+      "precio_veto": 0.2234,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.14x < 1.25x"
+    },
+    {
+      "symbol": "MUBUSDT",
+      "ts_unix": 1796071873,
+      "precio_veto": 698.47,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "REUSDT",
+      "ts_unix": 1796050269,
+      "precio_veto": 0.2188,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.57x < 1.25x"
+    },
+    {
+      "symbol": "MUBUSDT",
+      "ts_unix": 1796050269,
+      "precio_veto": 691.99,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
       "symbol": "BEAMXUSDT",
       "ts_unix": 1796049092,
       "precio_veto": 0.003211,
@@ -358,13 +372,6 @@
       "precio_veto": 0.692,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($292) o slippage 0.316%"
-    },
-    {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796047303,
-      "precio_veto": 0.374,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($2,002) o slippage 0.0%"
     },
     {
       "symbol": "ZROUSDT",
@@ -757,20 +764,6 @@
       "precio_veto": 89.19,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "REUSDT",
-      "ts_unix": 1796071873,
-      "precio_veto": 0.2234,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.14x < 1.25x"
-    },
-    {
-      "symbol": "MUBUSDT",
-      "ts_unix": 1796071873,
-      "precio_veto": 698.47,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
     }
   ],
   "metricas_globales": {
@@ -779,8 +772,8 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 157,
+    "vetos_acertados": 158,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 431
+    "ajustes_autocritica_ciclo": 432
   }
 }
