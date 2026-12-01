@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-GESTOR OPERATIVO + AUDITORÍA SEMANAL (EXCEL 7 PESTAÑAS + ENTREGA 3 BLOQUES)
+GESTOR OPERATIVO + AUDITORÍA SEMANAL CON MEMORIA ACUMULATIVA DE APRENDIZAJE
 - Mantiene: catalogación Top 10 por carril (1..5 PRIORIDAD/VERDE, 6..10 SEGUIMIENTO),
   filtros Spot válidos, TP1/TP2/Runner/Stop con fees 0.20%, lectura en vivo Binance.
-- Restaura: generación de AUDITORIA_SEMANAL_PRUEBA.xlsx (7 pestañas) y entrega en
-  Bloques 1/3, 2/3 (con gráfico) y 3/3 (adjunto Excel por Telegram).
+- Conserva todo el historial de operaciones, cierres, autopsias y auditorías 24h
+  (fusionando registros previos del Excel/JSON para no perder información de aprendizaje).
+- Entrega en 3 bloques (Bloque 1/3 Carriles, Bloque 2/3 Traders + gráfico, Bloque 3/3 Excel).
 """
 
 import os
@@ -40,6 +41,7 @@ REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
 PLAN_2_TRADERS_FILE = "plan_2_traders.json"
+HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
 EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
 GRAFICO_SEMANAL_FILE = "resumen_cuota_semanal.png"
 
@@ -191,7 +193,7 @@ def obtener_mercado_binance(session: requests.Session) -> dict:
 
 
 # ==============================================================================
-# 1. CARGA DE ETAPAS DEL SISTEMA (E1 CAZADOR, E2 PRE-EXPLOSIÓN, E3 GANADORAS)
+# 1. CARGA DE ETAPAS DEL SISTEMA + MEMORIA HISTÓRICA DE APRENDIZAJE
 # ==============================================================================
 
 def _extraer_mapa_ia(ruta_json: str) -> dict:
@@ -243,6 +245,65 @@ def recolectar_etapas_sistema() -> dict:
         "ia_e2": _extraer_mapa_ia(REPORTE_IA_PRE_EXPLOSION_FILE),
         "ia_e3": _extraer_mapa_ia(REPORTE_IA_GANADORAS_FILE),
     }
+
+
+def cargar_memoria_aprendizaje() -> dict:
+    mem = cargar_json(HISTORIAL_APRENDIZAJE_FILE)
+    if not isinstance(mem, dict):
+        mem = {}
+    mem.setdefault("operaciones_historicas", [])
+    mem.setdefault("cierres_historicos", [])
+    mem.setdefault("auditorias_historicas", [])
+    return mem
+
+
+def registrar_en_memoria(mem: dict, pos: dict, semana_id: str, es_cierre: bool = False):
+    op_id = f"{pos.get('trader')}|{pos.get('symbol')}|{pos.get('fecha_entrada')}"
+    existente = next((x for x in mem["operaciones_historicas"] if x.get("op_id") == op_id), None)
+    registro = {
+        "op_id": op_id,
+        "semana": semana_id,
+        "trader": pos.get("trader"),
+        "fecha_entrada": pos.get("fecha_entrada"),
+        "moneda": pos.get("base"),
+        "patron_origen": pos.get("carril"),
+        "dictamen": pos.get("motivo_entrada", ""),
+        "capital_usd": safe_float(pos.get("capital_usd")),
+        "precio_entrada": safe_float(pos.get("precio_entrada")),
+        "precio_objetivo": safe_float(pos.get("precio_objetivo")),
+        "precio_actual": safe_float(pos.get("precio_actual")),
+        "max_precio": safe_float(pos.get("max_precio")),
+        "max_drawdown_pct": safe_float(pos.get("max_drawdown_pct")),
+        "rend_neto_pct": safe_float(pos.get("rend_neto_pct")),
+        "pnl_neto_usd": safe_float(pos.get("pnl_neto_usd")),
+        "fecha_cierre": pos.get("fecha_cierre", ""),
+        "estado": pos.get("estado", "ABIERTA")
+    }
+    if existente:
+        existente.update(registro)
+    else:
+        mem["operaciones_historicas"].append(registro)
+
+    if es_cierre and pos.get("fecha_cierre"):
+        cierre_id = f"{op_id}|{pos.get('fecha_cierre')}"
+        if not any(x.get("cierre_id") == cierre_id for x in mem["cierres_historicos"]):
+            p_cer = safe_float(pos.get("precio_actual"))
+            p_max = safe_float(pos.get("max_cierre", pos.get("max_precio")), p_cer)
+            p_min = safe_float(pos.get("min_cierre"), p_cer)
+            var_m = round(((p_max - p_cer) / p_cer) * 100.0, 2) if p_cer > 0 else 0.0
+            mem["cierres_historicos"].append({
+                "cierre_id": cierre_id,
+                "semana": semana_id,
+                "trader": pos.get("trader"),
+                "moneda": pos.get("base"),
+                "fecha_cierre": pos.get("fecha_cierre"),
+                "pnl_cierre_usd": safe_float(pos.get("pnl_neto_usd")),
+                "precio_cierre": p_cer,
+                "max_registrado": p_max,
+                "min_registrado": p_min,
+                "var_max_pct": var_m,
+                "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA" if var_m >= 5.0 else "✅ CIERRE CONTENIDO"
+            })
 
 
 # ==============================================================================
@@ -359,7 +420,7 @@ def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, 
     }
 
 
-def jefe_armar_top10_y_asignar_traders(plan: dict, candidatas_verde: list, candidatas_rojo: list) -> dict:
+def jefe_armar_top10_y_asignar_traders(plan: dict, mem: dict, candidatas_verde: list, candidatas_rojo: list) -> dict:
     def _etiquetar_top10(lista: list, es_verde: bool) -> list:
         top10 = lista[:TOP_CATALOGACION]
         out = []
@@ -405,6 +466,7 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, candidatas_verde: list, candi
                 "precio_objetivo": round(p_ent * (1.0 + RUNNER_OBJETIVO_PCT / 100.0), 8),
                 "precio_actual": p_ent,
                 "max_precio": p_ent,
+                "min_cierre": p_ent,
                 "max_drawdown_pct": 0.0,
                 "rend_neto_pct": round(-COMISION_SPOT_PCT, 2),
                 "pnl_neto_usd": round(-cap_por_trader * (COMISION_SPOT_PCT / 100.0), 2),
@@ -419,6 +481,7 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, candidatas_verde: list, candi
             posiciones.append(pos_v)
             simbolos_activos.add(elegida_v["symbol"])
             nuevas_entradas.append(pos_v)
+            registrar_en_memoria(mem, pos_v, plan["semana_id"], es_cierre=False)
 
     if "TRADER_ROJO" not in traders_ocupados:
         elegida_r = next(
@@ -437,6 +500,7 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, candidatas_verde: list, candi
                 "precio_objetivo": round(p_ent * (1.0 + RUNNER_OBJETIVO_PCT / 100.0), 8),
                 "precio_actual": p_ent,
                 "max_precio": p_ent,
+                "min_cierre": p_ent,
                 "max_drawdown_pct": 0.0,
                 "rend_neto_pct": round(-COMISION_SPOT_PCT, 2),
                 "pnl_neto_usd": round(-cap_por_trader * (COMISION_SPOT_PCT / 100.0), 2),
@@ -451,6 +515,7 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, candidatas_verde: list, candi
             posiciones.append(pos_r)
             simbolos_activos.add(elegida_r["symbol"])
             nuevas_entradas.append(pos_r)
+            registrar_en_memoria(mem, pos_r, plan["semana_id"], es_cierre=False)
 
     plan["posiciones"] = posiciones
     return {
@@ -464,7 +529,7 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, candidatas_verde: list, candi
 # 3. GESTIÓN DE TRADERS EN VIVO + HISTORIAL AUDITORÍA 24H
 # ==============================================================================
 
-def gestionar_posiciones_2_traders(plan: dict, mapa_mkt: dict) -> list:
+def gestionar_posiciones_2_traders(plan: dict, mem: dict, mapa_mkt: dict) -> list:
     eventos = []
     abiertas = []
     for p in plan.get("posiciones", []):
@@ -479,8 +544,10 @@ def gestionar_posiciones_2_traders(plan: dict, mapa_mkt: dict) -> list:
         p_act = safe_float(mkt["precio"], p["precio_entrada"])
         p_ent = safe_float(p["precio_entrada"], p_act)
         p_max = max(safe_float(p.get("max_precio"), p_act), p_act)
+        p_min = min(safe_float(p.get("min_cierre"), p_act), p_act)
         p["precio_actual"] = p_act
         p["max_precio"] = p_max
+        p["min_cierre"] = p_min
         p.setdefault("precio_objetivo", round(p_ent * (1.0 + RUNNER_OBJETIVO_PCT / 100.0), 8))
 
         rend_bruto_pct = ((p_act - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
@@ -508,17 +575,18 @@ def gestionar_posiciones_2_traders(plan: dict, mapa_mkt: dict) -> list:
             p["estado"] = "CERRADA"
             p["fecha_cierre"] = ahora_art().strftime("%Y-%m-%d %H:%M ART")
             p["max_cierre"] = p_max
-            p["min_cierre"] = min(safe_float(p.get("min_cierre"), p_act), p_act)
             plan.setdefault("cierres", []).append(p)
+            registrar_en_memoria(mem, p, plan["semana_id"], es_cierre=True)
             eventos.append(f"{p['trader']} ({p['base']}): Cerrada en stop ({rend_neto_pct:+.2f}% | ${pnl_neto_usd:+.2f}).")
         else:
             abiertas.append(p)
+            registrar_en_memoria(mem, p, plan["semana_id"], es_cierre=False)
 
     plan["posiciones"] = abiertas
     return eventos
 
 
-def registrar_auditoria_24h(plan: dict, top10_verde: list, top10_rojo: list, eventos: list):
+def registrar_auditoria_24h(plan: dict, mem: dict, top10_verde: list, top10_rojo: list, eventos: list):
     abiertas = [p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"]
     pnl_cerrado = round(sum(safe_float(c.get("pnl_neto_usd")) for c in plan.get("cierres", [])), 2)
     pnl_flotante = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
@@ -541,8 +609,7 @@ def registrar_auditoria_24h(plan: dict, top10_verde: list, top10_rojo: list, eve
     autocritica = " | ".join(eventos[:3]) if eventos else "Sin alertas ni cierres en el ciclo actual."
     veredicto = "Meta semanal alcanzada." if pnl_total >= META_SEMANAL_USD else "En seguimiento activo..."
 
-    log = plan.setdefault("auditoria_24h", [])
-    log.insert(0, {
+    registro_aud = {
         "fecha": ahora_art().strftime("%Y-%m-%d %H:%M ART"),
         "semana": plan["semana_id"],
         "semaforo": semaforo,
@@ -550,20 +617,58 @@ def registrar_auditoria_24h(plan: dict, top10_verde: list, top10_rojo: list, eve
         "diagnostico": diagnostico,
         "autocritica": autocritica,
         "veredicto": veredicto
-    })
-    plan["auditoria_24h"] = log[:240]
+    }
+
+    log = plan.setdefault("auditoria_24h", [])
+    log.insert(0, registro_aud)
+    plan["auditoria_24h"] = log[:300]
+
+    hist_aud = mem.setdefault("auditorias_historicas", [])
+    if not any(x.get("fecha") == registro_aud["fecha"] and x.get("semana") == registro_aud["semana"] for x in hist_aud):
+        hist_aud.insert(0, registro_aud)
+    mem["auditorias_historicas"] = hist_aud[:1000]
 
 
 # ==============================================================================
-# 4. GENERACIÓN DE EXCEL (7 PESTAÑAS) + GRÁFICO
+# 4. GENERACIÓN DE EXCEL (7 PESTAÑAS) PRESERVANDO HISTORIAL DE APRENDIZAJE
 # ==============================================================================
 
-def generar_excel_auditoria_semanal(plan: dict, mapa_mkt: dict, etapas: dict, top10_verde: list, top10_rojo: list) -> str:
+def _cargar_filas_excel_previas(ruta_excel: str) -> dict:
+    previas = {"cartera": [], "auditoria": [], "autopsia": []}
+    if not ruta_excel or not os.path.exists(ruta_excel):
+        return previas
+    try:
+        wb_old = openpyxl.load_workbook(ruta_excel, data_only=True)
+        if "1_CARTERA_3_TRADERS" in wb_old.sheetnames:
+            ws = wb_old["1_CARTERA_3_TRADERS"]
+            for r in range(2, ws.max_row + 1):
+                vals = [ws.cell(r, c).value for c in range(1, 20)]
+                if any(v is not None for v in vals):
+                    previas["cartera"].append(vals)
+        if "3_AUDITORIA_IA_24H" in wb_old.sheetnames:
+            ws = wb_old["3_AUDITORIA_IA_24H"]
+            for r in range(2, ws.max_row + 1):
+                vals = [ws.cell(r, c).value for c in range(1, 8)]
+                if any(v is not None for v in vals):
+                    previas["auditoria"].append(vals)
+        if "5_AUTOPSIA_POST_CIERRE" in wb_old.sheetnames:
+            ws = wb_old["5_AUTOPSIA_POST_CIERRE"]
+            for r in range(2, ws.max_row + 1):
+                vals = [ws.cell(r, c).value for c in range(1, 11)]
+                if any(v is not None for v in vals):
+                    previas["autopsia"].append(vals)
+    except Exception:
+        pass
+    return previas
+
+
+def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapas: dict, top10_verde: list, top10_rojo: list) -> str:
+    previas = _cargar_filas_excel_previas(EXCEL_AUDITORIA_SEMANAL_FILE)
+
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
 
     fill_hdr = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
-    fill_sub = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
     fill_ok = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
     fill_warn = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
     fill_stop = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
@@ -629,7 +734,7 @@ def generar_excel_auditoria_semanal(plan: dict, mapa_mkt: dict, etapas: dict, to
                 cell.fill = fill_ok
         r0 += 1
 
-    # 1_CARTERA_3_TRADERS
+    # 1_CARTERA_3_TRADERS (acumulada con memoria)
     ws1 = wb.create_sheet("1_CARTERA_3_TRADERS")
     h1 = [
         "Semana", "Trader Asignado", "Fecha Entrada", "Moneda", "Patrón Origen",
@@ -639,30 +744,72 @@ def generar_excel_auditoria_semanal(plan: dict, mapa_mkt: dict, etapas: dict, to
         "Operativa Trader Dedicado", "Veredicto Jefe Supervisor", "Estado"
     ]
     _estilar_encabezado(ws1, h1)
-    r1 = 2
-    for p in list(plan.get("posiciones", [])) + list(plan.get("cierres", [])):
-        p_ent = safe_float(p.get("precio_entrada"))
-        p_obj = safe_float(p.get("precio_objetivo"), p_ent * 1.20)
+
+    filas_cartera_map = {}
+    for row_prev in previas["cartera"]:
+        clave = f"{row_prev[1]}|{row_prev[3]}|{row_prev[2]}"
+        filas_cartera_map[clave] = row_prev
+
+    fuente_ops = mem.get("operaciones_historicas") or [
+        {
+            "semana": plan["semana_id"],
+            "trader": p.get("trader"),
+            "fecha_entrada": p.get("fecha_entrada"),
+            "moneda": p.get("base"),
+            "patron_origen": p.get("carril"),
+            "dictamen": p.get("motivo_entrada", ""),
+            "capital_usd": safe_float(p.get("capital_usd")),
+            "precio_entrada": safe_float(p.get("precio_entrada")),
+            "precio_objetivo": safe_float(p.get("precio_objetivo")),
+            "precio_actual": safe_float(p.get("precio_actual")),
+            "max_precio": safe_float(p.get("max_precio")),
+            "max_drawdown_pct": safe_float(p.get("max_drawdown_pct")),
+            "rend_neto_pct": safe_float(p.get("rend_neto_pct")),
+            "pnl_neto_usd": safe_float(p.get("pnl_neto_usd")),
+            "estado": p.get("estado", "ABIERTA")
+        }
+        for p in list(plan.get("posiciones", [])) + list(plan.get("cierres", []))
+    ]
+
+    for op in fuente_ops:
+        p_ent = safe_float(op.get("precio_entrada"))
+        p_obj = safe_float(op.get("precio_objetivo"), p_ent * 1.20)
         sub_esp = round(((p_obj - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else RUNNER_OBJETIVO_PCT
-        vals = [
-            plan["semana_id"], p.get("trader"), p.get("fecha_entrada"), p.get("base"),
-            p.get("carril"), p.get("motivo_entrada", ""), safe_float(p.get("capital_usd")),
-            p_ent, p_obj, sub_esp, safe_float(p.get("precio_actual")),
-            safe_float(p.get("max_precio")), safe_float(p.get("max_drawdown_pct")),
-            safe_float(p.get("rend_neto_pct")), safe_float(p.get("pnl_neto_usd")),
+        row_vals = [
+            op.get("semana", plan["semana_id"]),
+            op.get("trader"),
+            op.get("fecha_entrada"),
+            op.get("moneda"),
+            op.get("patron_origen"),
+            op.get("dictamen", ""),
+            safe_float(op.get("capital_usd")),
+            p_ent,
+            p_obj,
+            sub_esp,
+            safe_float(op.get("precio_actual")),
+            safe_float(op.get("max_precio")),
+            safe_float(op.get("max_drawdown_pct")),
+            safe_float(op.get("rend_neto_pct")),
+            safe_float(op.get("pnl_neto_usd")),
             "Soporte / Fib 0.618 activo",
-            f"Stop {safe_float(p.get('stop_pct'))}% | TP1 +{TP1_PCT}% / TP2 +{TP2_PCT}%",
-            "APROBADA JEFE", p.get("estado", "ABIERTA")
+            f"Stop {STOP_TRADER_VERDE_PCT if op.get('trader') == 'TRADER_VERDE' else STOP_TRADER_ROJO_PCT}% | TP1 +{TP1_PCT}% / TP2 +{TP2_PCT}%",
+            "APROBADA JEFE",
+            op.get("estado", "ABIERTA")
         ]
-        for ci, v in enumerate(vals, start=1):
+        clave = f"{row_vals[1]}|{row_vals[3]}|{row_vals[2]}"
+        filas_cartera_map[clave] = row_vals
+
+    for r1, row_vals in enumerate(filas_cartera_map.values(), start=2):
+        estado_op = str(row_vals[-1] or "")
+        pnl_op = safe_float(row_vals[14])
+        for ci, v in enumerate(row_vals, start=1):
             cell = ws1.cell(r1, ci, v)
             cell.border = borde
-            cell.font = Font(name="Arial", size=9)
-            if p.get("estado") == "ABIERTA":
+            cell.font = Font(name="Arial", size=9, bold=(estado_op == "ABIERTA"))
+            if estado_op == "ABIERTA":
                 cell.fill = fill_ok
-            elif safe_float(p.get("pnl_neto_usd")) < 0:
+            elif pnl_op < 0:
                 cell.fill = fill_stop
-        r1 += 1
 
     # 2_MESA_6_ASISTENTES
     ws2 = wb.create_sheet("2_MESA_6_ASISTENTES")
@@ -690,18 +837,26 @@ def generar_excel_auditoria_semanal(plan: dict, mapa_mkt: dict, etapas: dict, to
                     cell.fill = fill_ok
             r2 += 1
 
-    # 3_AUDITORIA_IA_24H
+    # 3_AUDITORIA_IA_24H (acumulada)
     ws3 = wb.create_sheet("3_AUDITORIA_IA_24H")
     h3 = [
         "Fecha Auditoría", "Semana", "Semáforo Meta", "Factibilidad (%)",
         "Diagnóstico Mesa + Traders", "Autocrítica Embudo Ciclo", "Veredicto Final Semana"
     ]
     _estilar_encabezado(ws3, h3)
-    for idx_a, a in enumerate(plan.get("auditoria_24h", []), start=2):
-        vals = [
+
+    aud_map = {}
+    for a in mem.get("auditorias_historicas", []):
+        clave_a = f"{a.get('fecha')}|{a.get('semana')}"
+        aud_map[clave_a] = [
             a.get("fecha"), a.get("semana"), a.get("semaforo"),
             a.get("factibilidad"), a.get("diagnostico"), a.get("autocritica"), a.get("veredicto")
         ]
+    for row_p in previas["auditoria"]:
+        clave_a = f"{row_p[0]}|{row_p[1]}"
+        aud_map.setdefault(clave_a, row_p)
+
+    for idx_a, vals in enumerate(sorted(aud_map.values(), key=lambda x: str(x[0]), reverse=True)[:400], start=2):
         for ci, v in enumerate(vals, start=1):
             cell = ws3.cell(idx_a, ci, v)
             cell.border = borde
@@ -730,37 +885,48 @@ def generar_excel_auditoria_semanal(plan: dict, mapa_mkt: dict, etapas: dict, to
         cell.font = Font(name="Arial", size=9.5, bold=True)
         cell.fill = fill_ok if pnl_tot >= 0 else fill_warn
 
-    # 5_AUTOPSIA_POST_CIERRE
+    # 5_AUTOPSIA_POST_CIERRE (acumulada)
     ws5 = wb.create_sheet("5_AUTOPSIA_POST_CIERRE")
     h5 = [
         "Semana", "Trader", "Moneda", "Fecha Cierre", "PnL Cierre ($)",
         "Precio Cierre", "Máx Registrado", "Mín Registrado", "Var Máx (%)", "Dictamen Autopsia"
     ]
     _estilar_encabezado(ws5, h5)
-    for idx_c, c in enumerate(plan.get("cierres", []), start=2):
-        p_cer = safe_float(c.get("precio_actual"))
-        p_max = safe_float(c.get("max_cierre", c.get("max_precio")), p_cer)
-        p_min = safe_float(c.get("min_cierre"), p_cer)
-        var_m = round(((p_max - p_cer) / p_cer) * 100.0, 2) if p_cer > 0 else 0.0
-        dict_a = "⚠️ POSIBLE SALIDA TEMPRANA" if var_m >= 5.0 else "✅ CIERRE CONTENIDO"
-        vals5 = [
-            plan["semana_id"], c.get("trader"), c.get("base"), c.get("fecha_cierre"),
-            safe_float(c.get("pnl_neto_usd")), p_cer, p_max, p_min, var_m, dict_a
+
+    aut_map = {}
+    for c_item in mem.get("cierres_historicos", []):
+        clave_c = f"{c_item.get('trader')}|{c_item.get('moneda')}|{c_item.get('fecha_cierre')}"
+        aut_map[clave_c] = [
+            c_item.get("semana"), c_item.get("trader"), c_item.get("moneda"),
+            c_item.get("fecha_cierre"), c_item.get("pnl_cierre_usd"),
+            c_item.get("precio_cierre"), c_item.get("max_registrado"),
+            c_item.get("min_registrado"), c_item.get("var_max_pct"), c_item.get("dictamen_autopsia")
         ]
+    for row_c in previas["autopsia"]:
+        clave_c = f"{row_c[1]}|{row_c[2]}|{row_c[3]}"
+        aut_map.setdefault(clave_c, row_c)
+
+    for idx_c, vals5 in enumerate(sorted(aut_map.values(), key=lambda x: str(x[3]), reverse=True), start=2):
         for ci, v in enumerate(vals5, start=1):
             cell = ws5.cell(idx_c, ci, v)
             cell.border = borde
             cell.font = Font(name="Arial", size=9)
 
-    # 6_EVOLUCION_CEREBRO_IA
+    # 6_EVOLUCION_CEREBRO_IA (parámetros + métricas aprendidas acumuladas)
     ws6 = wb.create_sheet("6_EVOLUCION_CEREBRO_IA")
     h6 = [
         "Bloque Evolutivo", "Parámetro / Patrón", "Valor Calibrado / Bonus",
         "Operaciones / Eventos", "Ganadas / Aciertos", "Runners +20%"
     ]
     _estilar_encabezado(ws6, h6)
+
+    total_ops_hist = len(filas_cartera_map)
+    total_cierres_hist = len(aut_map)
+    cierres_ganados = sum(1 for r in aut_map.values() if safe_float(r[4]) > 0)
+    salidas_tempranas = sum(1 for r in aut_map.values() if "TEMPRANA" in str(r[9] or ""))
+
     parametros = [
-        ("PARAMETRO_OPERATIVO", "capital_base_usd", CAPITAL_BASE_USD, "-", "-", "-"),
+        ("PARAMETRO_OPERATIVO", "capital_base_usd", CAPITAL_BASE_USD, total_ops_hist, "-", "-"),
         ("PARAMETRO_OPERATIVO", "meta_semanal_usd", META_SEMANAL_USD, "-", "-", "-"),
         ("PARAMETRO_OPERATIVO", "comision_spot_pct", COMISION_SPOT_PCT, "-", "-", "-"),
         ("PARAMETRO_OPERATIVO", "stop_trader_verde_pct", STOP_TRADER_VERDE_PCT, "-", "-", "-"),
@@ -769,6 +935,8 @@ def generar_excel_auditoria_semanal(plan: dict, mapa_mkt: dict, etapas: dict, to
         ("PARAMETRO_OPERATIVO", "tp2_pct", TP2_PCT, "-", "-", "-"),
         ("PARAMETRO_OPERATIVO", "runner_objetivo_pct", RUNNER_OBJETIVO_PCT, "-", "-", "-"),
         ("PARAMETRO_OPERATIVO", "score_minimo_jefe", SCORE_MINIMO_JEFE, "-", "-", "-"),
+        ("APRENDIZAJE_ACUMULADO", "cierres_auditados", total_cierres_hist, total_cierres_hist, cierres_ganados, 0),
+        ("APRENDIZAJE_ACUMULADO", "salidas_tempranas_detectadas", salidas_tempranas, total_cierres_hist, "-", 0),
     ]
     for idx_p, row_p in enumerate(parametros, start=2):
         for ci, v in enumerate(row_p, start=1):
@@ -909,7 +1077,7 @@ def _enviar_documento_telegram(ruta_doc: str, caption: str):
 def construir_bloque_1_mesa(plan: dict, top10_verde: list, top10_rojo: list) -> str:
     ts = ahora_art().strftime("%Y-%m-%d %H:%M ART")
     lineas = [
-        f"<b>MESA ASISTENTES + CARRILES VERDE/ROJO • BLOQUE 1/3</b>",
+        "<b>MESA ASISTENTES + CARRILES VERDE/ROJO • BLOQUE 1/3</b>",
         f"<code>{ts}</code> | Semana <code>{html.escape(plan['semana_id'])}</code> | Fees: <b>{COMISION_SPOT_PCT:.2f}%</b>",
         "",
         "<b>TOP 10 CARRIL VERDE (Maduración días)</b>"
@@ -944,7 +1112,7 @@ def construir_bloque_2_traders(plan: dict, eventos: list) -> str:
     avance_pct = round((pnl_total / META_SEMANAL_USD) * 100.0, 1) if META_SEMANAL_USD > 0 else 0.0
 
     lineas = [
-        f"<b>2 TRADERS DEDICADOS • BLOQUE 2/3</b>",
+        "<b>2 TRADERS DEDICADOS • BLOQUE 2/3</b>",
         f"Semana <code>{html.escape(plan['semana_id'])}</code> | Neto: <b>${pnl_total:+.2f}</b> ({avance_pct:+.1f}% de ${META_SEMANAL_USD:.0f}) [Cerrado ${pnl_cerrado:+.2f} | Flotante ${pnl_flotante:+.2f}]",
         ""
     ]
@@ -988,15 +1156,24 @@ def entregar_reporte_completo_3_bloques(plan: dict, top10_verde: list, top10_roj
 
 def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
     sem_id = id_semana_actual()
+    mem = cargar_memoria_aprendizaje()
     plan = cargar_json(PLAN_2_TRADERS_FILE)
-    if not plan or plan.get("semana_id") != sem_id:
+
+    if not plan:
         plan = {
             "semana_id": sem_id,
             "capital_total_usd": CAPITAL_BASE_USD,
             "posiciones": [],
-            "cierres": [],
-            "auditoria_24h": []
+            "cierres": list(mem.get("cierres_historicos", [])),
+            "auditoria_24h": list(mem.get("auditorias_historicas", []))[:300]
         }
+    elif plan.get("semana_id") != sem_id:
+        # Al cambiar de semana, archiva cierres/auditorías previos en memoria sin borrarlos
+        for c_prev in plan.get("cierres", []):
+            registrar_en_memoria(mem, c_prev, plan.get("semana_id", sem_id), es_cierre=True)
+        plan["semana_id"] = sem_id
+        plan["capital_total_usd"] = CAPITAL_BASE_USD
+        plan["cierres"] = []
 
     session = crear_sesion_binance()
     mapa_mkt = obtener_mercado_binance(session)
@@ -1026,18 +1203,19 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
     verdes_raw.sort(key=lambda x: (x["gatillo_ok"], x["score"]), reverse=True)
     rojos_raw.sort(key=lambda x: (x["gatillo_ok"], x["score"]), reverse=True)
 
-    eventos_pos = gestionar_posiciones_2_traders(plan, mapa_mkt)
-    asignacion = jefe_armar_top10_y_asignar_traders(plan, verdes_raw, rojos_raw)
+    eventos_pos = gestionar_posiciones_2_traders(plan, mem, mapa_mkt)
+    asignacion = jefe_armar_top10_y_asignar_traders(plan, mem, verdes_raw, rojos_raw)
     eventos_totales = [
         f"Nueva entrada {n['trader']}: {n['base']} @ {formatear_precio(n['precio_entrada'])}"
         for n in asignacion["nuevas_entradas"]
     ] + eventos_pos
 
-    registrar_auditoria_24h(plan, asignacion["top10_verde"], asignacion["top10_rojo"], eventos_totales)
+    registrar_auditoria_24h(plan, mem, asignacion["top10_verde"], asignacion["top10_rojo"], eventos_totales)
     guardar_json(PLAN_2_TRADERS_FILE, plan)
+    guardar_json(HISTORIAL_APRENDIZAJE_FILE, mem)
 
     ruta_excel = generar_excel_auditoria_semanal(
-        plan, mapa_mkt, etapas, asignacion["top10_verde"], asignacion["top10_rojo"]
+        plan, mem, mapa_mkt, etapas, asignacion["top10_verde"], asignacion["top10_rojo"]
     )
 
     if enviar_a_telegram:
@@ -1047,6 +1225,7 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
 
     return {
         "plan": plan,
+        "memoria": mem,
         "top10_verde": asignacion["top10_verde"],
         "top10_rojo": asignacion["top10_rojo"],
         "excel": ruta_excel
