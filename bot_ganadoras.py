@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MONEDAS GANADORAS V6.2 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
+BOT MONEDAS GANADORAS V6.3 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
 - Alineación horaria ART (UTC-3) en backfill mensual
 - Respaldo múltiple para cruce con Pre-Explosión (Excel + JSONs del sistema)
+- Validación de anticipación real ('Sin fecha previa' si el radar disponible es posterior a 1ª WIN)
 - Distinción entre subida desde radar vs. rebote tras caída en DETALLE_OPERACIONES
 - Salida estructurada Top 10 ('✅ PRIORIDAD' / '🟢 VERDE' / '👁️ SEGUIMIENTO') para contraste con 2 Traders
 - Envío seguro en Telegram con fragmentación automática (<4096 chars)
@@ -324,7 +325,6 @@ def cargar_referencia_pre_explosion():
     """Carga referencia de Pre-Explosión desde Excel y/o JSONs locales del sistema."""
     ref = {}
 
-    # 1) Respaldo desde historial_perlas.json y datos_pre_explosion_ia.json
     perlas = cargar_json_dict(HISTORIAL_PERLAS_FILE)
     pre_ia = cargar_json_dict(DATOS_PRE_EXPLOSION_FILE)
     fecha_base_perlas = (parsear_fecha_segura(perlas.get("fecha", "")) or ahora_art().date()).strftime('%Y-%m-%d')
@@ -351,6 +351,9 @@ def cargar_referencia_pre_explosion():
             ).strftime('%Y-%m-%d')
             p_val = float(val.get("precio_ref") or val.get("precio") or 0.0)
             sem_ini = str(val.get("semaforo") or sem_def).strip()
+            prob_raw = float(val.get("probabilidad_pct") or 0.0)
+            prob_norm = prob_raw / 100.0 if prob_raw > 1.0 else prob_raw
+
             entry = ref.setdefault(base, {
                 "primera_fecha": f_str,
                 "ultima_fecha": f_str,
@@ -360,7 +363,7 @@ def cargar_referencia_pre_explosion():
                 "veces_radar": 0,
                 "secuencia": sem_ini,
                 "estructura": str(val.get("estado") or "Radar E1/E2"),
-                "prob_rebote": float(val.get("probabilidad_pct") or 0.0) / 100.0 if float(val.get("probabilidad_pct") or 0.0) > 1 else float(val.get("probabilidad_pct") or 0.0)
+                "prob_rebote": prob_norm
             })
             entry["veces_radar"] += 1
             if f_str < entry["primera_fecha"]:
@@ -372,7 +375,6 @@ def cargar_referencia_pre_explosion():
                 if p_val > 0:
                     entry["precio_radar_reciente"] = p_val
 
-    # 2) Enriquecer / priorizar con AUDITORIA_PRE_EXPLOSION.xlsx si está disponible
     path = buscar_archivo_repo(EXCEL_PRE_EXPLOSION_FILE)
     if path:
         try:
@@ -549,26 +551,40 @@ def construir_tabla_cruce_y_patrones(historial, mapa_actual, ref_pre_exp):
 
         pre = ref_pre_exp.get(mon)
         if pre:
-            f_rad = pre.get("primera_fecha", "-")
-            f_rad_ult = pre.get("ultima_fecha", f_rad)
+            f_rad_raw = pre.get("primera_fecha", "-")
+            f_rad_ult = pre.get("ultima_fecha", f_rad_raw)
+            d_ant = None
             try:
-                d_ant = (datetime.strptime(r["primera_fecha"], "%Y-%m-%d").date() - datetime.strptime(f_rad, "%Y-%m-%d").date()).days
-                if d_ant > 0:
-                    ant_txt = f"{d_ant}d antes"
-                elif d_ant == 0:
-                    ant_txt = "0d (Mismo día)"
-                else:
-                    ant_txt = "Post-radar"
+                d_ant = (
+                    datetime.strptime(r["primera_fecha"], "%Y-%m-%d").date()
+                    - datetime.strptime(f_rad_raw, "%Y-%m-%d").date()
+                ).days
             except Exception:
+                d_ant = None
+
+            if d_ant is not None and d_ant < 0:
+                f_rad = "-"
+                ant_txt = "Sin fecha previa"
+            elif d_ant is not None and d_ant > 0:
+                f_rad = f_rad_raw
+                ant_txt = f"{d_ant}d antes"
+            elif d_ant == 0:
+                f_rad = f_rad_raw
+                ant_txt = "0d (Mismo día)"
+            else:
+                f_rad = f_rad_raw
                 ant_txt = "-"
+
             en_radar_txt = "✅ SÍ"
             sec_raw = str(pre.get("secuencia", "-") or "-")
             if sec_raw == "-" and f_rad != "-":
                 sec_txt = pre.get("sem_ini") or "Radar sin secuencia"
-            elif sec_raw.strip() in ("🔴", "🔴 ROJO") and ant_txt in ("0d (Mismo día)", "Post-radar", "-"):
+            elif sec_raw.strip() in ("🔴", "🔴 ROJO") and ant_txt in ("0d (Mismo día)", "Sin fecha previa", "-"):
                 sec_txt = f"{sec_raw} (Ruptura directa)"
-            else:
+            elif f_rad != "-":
                 sec_txt = sec_raw if f_rad_ult == f_rad else f"{sec_raw} (Últ: {f_rad_ult[5:]})"
+            else:
+                sec_txt = sec_raw
             prob_txt = f"{pre.get('prob_rebote', 0.0)*100:.0f}%" if pre.get("prob_rebote") else "-"
         else:
             f_rad = "-"
@@ -1008,7 +1024,7 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
 
     reporte_json = {
         "etapa": "MONEDAS_GANADORAS",
-        "version": "V6.2",
+        "version": "V6.3",
         "actualizado_art": ahora_dt.strftime('%Y-%m-%d %H:%M:%S ART'),
         "dias_mes_auditados": dias_mes_count,
         "diagnostico_global": diagnostico_global,
@@ -1870,7 +1886,7 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
 
 
 if __name__ == "__main__":
-    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.2 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.3 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
     session = crear_sesion_binance()
     simbolos_activos = obtener_simbolos_spot_activos(session)
     datos = obtener_datos_binance(session)
