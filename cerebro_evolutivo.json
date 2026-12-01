@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 626,
-  "ultima_actualizacion": "2026-11-30 22:01 ART",
+  "version_ciclo": 627,
+  "ultima_actualizacion": "2026-11-30 22:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -521,6 +521,13 @@
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
+      "symbol": "EULUSDT",
+      "ts_unix": 1796086906,
+      "precio_veto": 1.138,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
       "symbol": "ZECUSDT",
       "ts_unix": 1796062863,
       "precio_veto": 778.3,
@@ -911,27 +918,6 @@
       "precio_veto": 0.2409,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.80x < 1.25x"
-    },
-    {
-      "symbol": "MARSCOINUSDT",
-      "ts_unix": 1796000505,
-      "precio_veto": 0.0311,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.22x < 1.25x"
-    },
-    {
-      "symbol": "PEPEUSDT",
-      "ts_unix": 1796001066,
-      "precio_veto": 3.53e-06,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "EULUSDT",
-      "ts_unix": 1796086906,
-      "precio_veto": 1.138,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -942,7 +928,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 162,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 452
+    "ajustes_autocritica_ciclo": 453
   },
   "auditoria_base": {}
 }
