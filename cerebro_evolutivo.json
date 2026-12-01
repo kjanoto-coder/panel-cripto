@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 658,
-  "ultima_actualizacion": "2026-12-01 04:01 ART",
+  "version_ciclo": 659,
+  "ultima_actualizacion": "2026-12-01 04:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -193,10 +193,10 @@
       "ajuste_score": -5.0
     },
     "EULUSDT": {
-      "eventos": 1,
-      "positivos": 1,
+      "eventos": 2,
+      "positivos": 2,
       "negativos": 0,
-      "ajuste_score": 4.0
+      "ajuste_score": 8.0
     },
     "MARSCOINUSDT": {
       "eventos": 1,
@@ -218,13 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "EULUSDT",
-      "ts_unix": 1796086906,
-      "precio_veto": 1.138,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
     {
       "symbol": "ANTBUSDT",
       "ts_unix": 1796088076,
@@ -1108,25 +1101,11 @@
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
-      "symbol": "ONDOUSDT",
-      "ts_unix": 1796022110,
-      "precio_veto": 0.2782,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
-    },
-    {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1796022110,
-      "precio_veto": 211.1,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.07x < 1.25x"
-    },
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1796022110,
-      "precio_veto": 96.13,
+      "symbol": "EULUSDT",
+      "ts_unix": 1796109074,
+      "precio_veto": 1.415,
       "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1136,8 +1115,8 @@
     "stops_prematuros": 1,
     "stops_salvadores": 2,
     "vetos_acertados": 164,
-    "oportunidades_perdidas_20": 30,
-    "ajustes_autocritica_ciclo": 476
+    "oportunidades_perdidas_20": 31,
+    "ajustes_autocritica_ciclo": 477
   },
   "auditoria_base": {}
 }
