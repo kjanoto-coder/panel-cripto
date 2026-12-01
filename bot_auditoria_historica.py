@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-auditoria_pre_explosion_global.py
-Módulo de Auditoría Histórica y Backtesting de Pre-Explosión:
-- Lee 'datos_pre_explosion_ia.json' (y sincroniza con 'historial_ganadoras.json').
-- Evalúa cada candidata contra precios en vivo de Binance Spot (y 24h high/low).
-- Unifica criterios con el engranaje: Ganadora >= +8.0% (y marca Super-Ganadoras >= +15.0%),
-  Invalidada / Caída Libre <= -7.0% o caída 24h <= -10.0%.
-- Exporta 'reporte_auditoria_pre_explosion.json' para consumo del panel web / central.
-- Envía un reporte claro en HTML seguro a Telegram con fallback si el topic no existe.
+bot_auditoria_historica.py (auditoria_pre_explosion_global.py sincronizado)
+Módulo de Auditoría Histórica y Backtesting de Pre-Explosión conectado al engranaje:
+- Lee 'datos_pre_explosion_ia.json' (y respalda con 'historial_ganadoras.json').
+- Filtra pares Spot USDT válidos (sin stablecoins, fiat ni apalancados).
+- Evalúa contra precios en vivo de Binance Spot (lastPrice, highPrice, priceChangePercent).
+- Unifica criterios: Ganadora >= +8.0%, Super-Ganadora >= +15.0%,
+  Invalidada <= -7.0% o caída 24h <= -10.0%.
+- Exporta 'reporte_auditoria_pre_explosion.json' y acumula 'historial_auditoria_pre_explosion.json'.
+- Envía reporte claro en HTML seguro a Telegram con fragmentación automática y fallback de topic.
 """
 
 import os
@@ -39,10 +40,18 @@ TOPIC_ID_AUDITORIA = (
 HISTORIAL_FILE = "datos_pre_explosion_ia.json"
 FALLBACK_GANADORAS_FILE = "historial_ganadoras.json"
 SALIDA_AUDITORIA_JSON = "reporte_auditoria_pre_explosion.json"
+HISTORIAL_AUDITORIA_JSON = "historial_auditoria_pre_explosion.json"
 
-UMBRAL_GANADORA_PCT = 8.0          # Criterio unificado Etapa 2 (Pre-Explosión)
-UMBRAL_SUPER_GANADORA_PCT = 15.0   # Explosión fuerte (>15%)
-UMBRAL_INVALIDADA_PCT = -7.0       # Stop de invalidación estructural
+UMBRAL_GANADORA_PCT = 8.0
+UMBRAL_SUPER_GANADORA_PCT = 15.0
+UMBRAL_INVALIDADA_PCT = -7.0
+
+TOKENS_EXCLUIDOS = {
+    "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI",
+    "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "AEUR", "EURI",
+    "PAXG", "XAUT", "WBTC", "WBETH"
+}
+SUFIJOS_APALANCADOS = ("UP", "DOWN", "BULL", "BEAR")
 
 
 # ==============================================================================
@@ -50,6 +59,25 @@ UMBRAL_INVALIDADA_PCT = -7.0       # Stop de invalidación estructural
 # ==============================================================================
 def ahora_art() -> datetime:
     return datetime.now(TZ_ART)
+
+
+def normalizar_symbol(raw) -> str:
+    s = str(raw or "").upper().strip().replace("/", "").replace("-", "").replace("_", "")
+    if not s:
+        return ""
+    if not s.endswith("USDT"):
+        s = f"{s}USDT"
+    return s
+
+
+def es_spot_valida(sym: str) -> bool:
+    s = normalizar_symbol(sym)
+    if not s.endswith("USDT"):
+        return False
+    base = s[:-4]
+    if not base or base in TOKENS_EXCLUIDOS or base.endswith(SUFIJOS_APALANCADOS):
+        return False
+    return True
 
 
 def formatear_precio(precio: float) -> str:
@@ -67,7 +95,7 @@ def formatear_precio(precio: float) -> str:
 
 
 def obtener_mercado_binance() -> dict:
-    """Descarga precio actual, máximo 24h y variación 24h de todos los pares USDT en Spot."""
+    """Descarga precio actual, máximo 24h y variación 24h de pares Spot USDT válidos."""
     urls = [
         "https://api.binance.com/api/v3/ticker/24hr",
         "https://data-api.binance.vision/api/v3/ticker/24hr",
@@ -81,20 +109,21 @@ def obtener_mercado_binance() -> dict:
             if res.status_code == 200 and isinstance(res.json(), list):
                 mercado = {}
                 for t in res.json():
-                    sym = t.get("symbol", "")
-                    if sym.endswith("USDT"):
-                        try:
-                            lp = float(t.get("lastPrice", 0))
-                            hp = float(t.get("highPrice", lp))
-                            pct24 = float(t.get("priceChangePercent", 0))
-                            if lp > 0:
-                                mercado[sym] = {
-                                    "last": lp,
-                                    "high_24h": hp,
-                                    "pct_24h": pct24,
-                                }
-                        except (TypeError, ValueError):
-                            continue
+                    sym = str(t.get("symbol", "")).upper().strip()
+                    if not es_spot_valida(sym):
+                        continue
+                    try:
+                        lp = float(t.get("lastPrice", 0))
+                        hp = float(t.get("highPrice", lp))
+                        pct24 = float(t.get("priceChangePercent", 0))
+                        if lp > 0:
+                            mercado[sym] = {
+                                "last": lp,
+                                "high_24h": hp,
+                                "pct_24h": pct24,
+                            }
+                    except (TypeError, ValueError):
+                        continue
                 if mercado:
                     return mercado
         except Exception as e:
@@ -102,36 +131,55 @@ def obtener_mercado_binance() -> dict:
     return {}
 
 
+def _dividir_mensaje_html(mensaje: str, max_len: int = 3800) -> list[str]:
+    mensaje = (mensaje or "").strip()
+    if len(mensaje) <= max_len:
+        return [mensaje] if mensaje else []
+    partes, actual = [], ""
+    for linea in mensaje.splitlines():
+        cand = f"{actual}\n{linea}".strip() if actual else linea
+        if len(cand) <= max_len:
+            actual = cand
+        else:
+            if actual:
+                partes.append(actual)
+            actual = linea[:max_len]
+    if actual:
+        partes.append(actual)
+    return partes
+
+
 def enviar_telegram_html(mensaje: str) -> None:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not mensaje:
         log.warning("Faltan credenciales de Telegram (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID).")
         return
 
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "text": mensaje[:4000],
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    if TOPIC_ID_AUDITORIA.isdigit():
-        payload["message_thread_id"] = int(TOPIC_ID_AUDITORIA)
+    for parte in _dividir_mensaje_html(mensaje, max_len=3800):
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": parte,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if TOPIC_ID_AUDITORIA.isdigit():
+            payload["message_thread_id"] = int(TOPIC_ID_AUDITORIA)
 
-    try:
-        r = requests.post(url, json=payload, timeout=15).json()
-        if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-            payload.pop("message_thread_id", None)
-            requests.post(url, json=payload, timeout=15)
-        log.info("Auditoría histórica enviada a Telegram correctamente.")
-    except Exception as e:
-        log.error(f"Error enviando a Telegram: {e}")
+        try:
+            r = requests.post(url, json=payload, timeout=15).json()
+            if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
+                payload.pop("message_thread_id", None)
+                requests.post(url, json=payload, timeout=15)
+        except Exception as e:
+            log.error(f"Error enviando a Telegram: {e}")
+    log.info("Auditoría histórica enviada a Telegram correctamente.")
 
 
 # ==============================================================================
 # 3. CARGA Y NORMALIZACIÓN DE DATOS
 # ==============================================================================
 def cargar_registros():
-    """Lee datos_pre_explosion_ia.json y, si no existe o está vacío, intenta respaldo desde historial_ganadoras.json."""
+    """Lee datos_pre_explosion_ia.json y, si no existe o está vacío, respalda con historial_ganadoras.json."""
     if os.path.exists(HISTORIAL_FILE) and os.path.getsize(HISTORIAL_FILE) > 0:
         try:
             with open(HISTORIAL_FILE, "r", encoding="utf-8") as f:
@@ -146,7 +194,6 @@ def cargar_registros():
         except Exception as e:
             log.error(f"Error leyendo {HISTORIAL_FILE}: {e}")
 
-    # Respaldo automático con el registro en cadena de bot_pre_explosion.py
     if os.path.exists(FALLBACK_GANADORAS_FILE) and os.path.getsize(FALLBACK_GANADORAS_FILE) > 0:
         try:
             with open(FALLBACK_GANADORAS_FILE, "r", encoding="utf-8") as f:
@@ -154,10 +201,12 @@ def cargar_registros():
             reg_v = hg.get("registro_verdes", {}) if isinstance(hg, dict) else {}
             regs = []
             for sym, info in reg_v.items():
+                if not es_spot_valida(sym):
+                    continue
                 fase = "ROJO" if info.get("estado") == "GANADORA" else ("AMARILLO" if info.get("es_oro") else "VERDE")
                 regs.append({
-                    "ticker": info.get("ticker", sym.replace("USDT", "")),
-                    "symbol": sym,
+                    "ticker": info.get("ticker", normalizar_symbol(sym)[:-4]),
+                    "symbol": normalizar_symbol(sym),
                     "price": info.get("precio_verde", 0),
                     "fase": fase,
                     "fecha_origen": info.get("fecha_verde", ""),
@@ -168,6 +217,50 @@ def cargar_registros():
             log.error(f"Error leyendo respaldo {FALLBACK_GANADORAS_FILE}: {e}")
 
     return [], "", HISTORIAL_FILE
+
+
+def guardar_historial_auditoria(resumen_actual: dict, evaluaciones_por_sym: dict):
+    """Conserva histórico de corridas y el mejor estado observado por símbolo para el engranaje."""
+    hist = {"corridas": [], "por_moneda": {}}
+    if os.path.exists(HISTORIAL_AUDITORIA_JSON) and os.path.getsize(HISTORIAL_AUDITORIA_JSON) > 0:
+        try:
+            with open(HISTORIAL_AUDITORIA_JSON, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    hist["corridas"] = loaded.get("corridas") if isinstance(loaded.get("corridas"), list) else []
+                    hist["por_moneda"] = loaded.get("por_moneda") if isinstance(loaded.get("por_moneda"), dict) else {}
+        except Exception as e:
+            log.warning(f"No se pudo leer {HISTORIAL_AUDITORIA_JSON}: {e}")
+
+    hist["corridas"].insert(0, {
+        "actualizado_art": resumen_actual["actualizado_art"],
+        "fuente_datos": resumen_actual["fuente_datos"],
+        "total_evaluadas": resumen_actual["total_evaluadas"],
+        "por_fase": resumen_actual["por_fase"],
+    })
+    hist["corridas"] = hist["corridas"][:150]
+
+    for sym, ev in evaluaciones_por_sym.items():
+        prev = hist["por_moneda"].get(sym, {})
+        mejor_prev = float(prev.get("mejor_rendimiento_pct", -999.0))
+        mejor_act = max(mejor_prev, float(ev.get("rendimiento_pico", 0.0)))
+        hist["por_moneda"][sym] = {
+            "ticker": ev["ticker"],
+            "symbol": sym,
+            "ultima_fase": ev["fase"],
+            "ultimo_rendimiento_pct": ev["rendimiento_actual"],
+            "mejor_rendimiento_pct": round(mejor_act, 2),
+            "ganadora_8": bool(prev.get("ganadora_8") or ev["ganadora_8"]),
+            "super_15": bool(prev.get("super_15") or ev["super_15"]),
+            "invalidada": bool(ev["invalidada"]),
+            "actualizado_art": resumen_actual["actualizado_art"],
+        }
+
+    try:
+        with open(HISTORIAL_AUDITORIA_JSON, "w", encoding="utf-8") as f:
+            json.dump(hist, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        log.warning(f"No se pudo guardar {HISTORIAL_AUDITORIA_JSON}: {e}")
 
 
 # ==============================================================================
@@ -215,12 +308,13 @@ def main():
 
     sin_cotizacion = 0
     total_evaluadas = 0
+    evaluaciones_por_sym = {}
 
     for item in registros:
-        ticker = str(item.get("ticker") or "").upper().strip()
-        sym = str(item.get("symbol") or f"{ticker}USDT").upper().strip()
-        if not ticker and sym.endswith("USDT"):
-            ticker = sym[:-4]
+        sym = normalizar_symbol(item.get("symbol") or item.get("ticker") or "")
+        if not es_spot_valida(sym):
+            continue
+        ticker = str(item.get("ticker") or sym[:-4]).upper().strip()
 
         try:
             precio_orig = float(item.get("price") or item.get("precio_verde") or 0.0)
@@ -275,9 +369,9 @@ def main():
         if es_invalidada:
             bucket["invalidadas"] += 1
         bucket["items"].append(info_eval)
+        evaluaciones_por_sym[sym] = info_eval
         total_evaluadas += 1
 
-    # Guardar salida estructurada JSON para el panel web / central_cripto
     resumen_json = {
         "actualizado_art": dt_now.strftime("%Y-%m-%d %H:%M:%S ART"),
         "fuente_datos": fuente_usada,
@@ -303,7 +397,8 @@ def main():
     except Exception as e:
         log.warning(f"No se pudo guardar {SALIDA_AUDITORIA_JSON}: {e}")
 
-    # Construir mensaje HTML limpio y seguro para Telegram
+    guardar_historial_auditoria(resumen_json, evaluaciones_por_sym)
+
     lineas = [
         "📈 <b>AUDITORÍA DE PRE-EXPLOSIÓN (BACKTESTING)</b>",
         f"📂 Fuente: <code>{html.escape(fuente_usada)}</code>",
