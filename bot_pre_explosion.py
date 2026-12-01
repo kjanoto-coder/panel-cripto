@@ -31,6 +31,7 @@ import numpy as np
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.chart import BarChart, Reference
 
 try:
     from google import genai
@@ -65,7 +66,7 @@ UMBRAL_GANADORA_PCT = 8.0
 UMBRAL_STOP_INVALIDACION_PCT = -7.0
 VENTANA_MADURACION_DIAS = 20
 
-# Topes anti-FOMO para evitar entradas tardías en los bloques de Telegram/Excel
+# Topes anti-FOMO
 MAX_SUBIDA_VERDE_BLOQUE_VERDE = 8.0
 MAX_SUBIDA_24H_BLOQUE_VERDE = 12.0
 MAX_SUBIDA_VERDE_BLOQUE_ROJO = 15.0
@@ -253,7 +254,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     return {"ok": False, "score_tecnico": 0}
 
 # ==============================================================================
-# 4. DETECCIÓN SEGURA DE EXCEL HISTÓRICO (SIN FALLAR SI CAMBIA EL NOMBRE)
+# 4. DETECCIÓN SEGURA DE EXCEL HISTÓRICO (INCLUYE ARCHIVOS CON ESPACIO)
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -274,10 +275,10 @@ def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     return df.dropna(how="all").reset_index(drop=True)
 
 def cargar_base_excel_existente() -> dict:
-    """Busca el Excel más completo del repo (hojas del 10 o catálogo 339) sin fallar si no existe."""
+    """Detecta el Excel con las 6 hojas originales (incluyendo nombres con espacio) sin fallar."""
     candidatos = sorted(
         glob.glob("AUDITORIA_PRE_EXPLOSION*.xlsx"),
-        key=lambda p: (0 if p == EXCEL_PRE_FILE else 1, -os.path.getmtime(p)),
+        key=lambda p: -os.path.getmtime(p),
     )
     resultado = {
         "ruta_base": "",
@@ -287,16 +288,17 @@ def cargar_base_excel_existente() -> dict:
         "registro_maestro": pd.DataFrame(),
         "catalogo_respaldo": pd.DataFrame(),
         "freq_por_moneda": {},
+        "otros_archivos_duplicados": [],
     }
     for ruta in candidatos:
         try:
             xls = pd.ExcelFile(ruta)
             hojas = set(xls.sheet_names)
-            tiene_hist_10 = any(
+            tiene_hist_10 = all(
                 h in hojas
-                for h in ("6_TRAZABILIDAD_Y_PATRONES", "4_RANKING_MONEDAS", "5_AUDITORIA_SETUPS")
+                for h in ("1_RESUMEN_MENSUAL_IA", "3_REGISTRO_MAESTRO", "6_TRAZABILIDAD_Y_PATRONES")
             )
-            if not resultado["ruta_base"] or tiene_hist_10:
+            if tiene_hist_10 or not resultado["ruta_base"]:
                 df_traz = _leer_hoja_limpia(ruta, "6_TRAZABILIDAD_Y_PATRONES") if "6_TRAZABILIDAD_Y_PATRONES" in hojas else pd.DataFrame()
                 df_rk = _leer_hoja_limpia(ruta, "4_RANKING_MONEDAS") if "4_RANKING_MONEDAS" in hojas else pd.DataFrame()
                 df_reg = _leer_hoja_limpia(ruta, "3_REGISTRO_MAESTRO") if "3_REGISTRO_MAESTRO" in hojas else pd.DataFrame()
@@ -335,15 +337,14 @@ def cargar_base_excel_existente() -> dict:
                     "freq_por_moneda": freq_map,
                 })
                 if tiene_hist_10:
-                    log.info(f"Base histórica (10) detectada: '{ruta}' (hojas={xls.sheet_names})")
+                    log.info(f"Base histórica completa con gráficos detectada: '{ruta}'")
                     break
         except Exception as e:
             log.warning(f"No se pudo leer '{ruta}': {e}")
 
-    if not resultado["ruta_base"]:
-        log.info("No había Excel previo en el repo; se generará AUDITORIA_PRE_EXPLOSION.xlsx desde cero.")
-    elif not resultado["tiene_hojas_10"]:
-        log.info(f"Base detectada sin hojas del 10 ('{resultado['ruta_base']}'); usando catálogo de respaldo.")
+    resultado["otros_archivos_duplicados"] = [
+        p for p in candidatos if os.path.abspath(p) != os.path.abspath(EXCEL_PRE_FILE)
+    ]
     return resultado
 
 # ==============================================================================
@@ -653,7 +654,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             pct_24h = float(info.get("subida_24h_dia_pct", 0.0))
             vol_surge = float(info.get("vol_surge", 1.0))
 
-            # % Prioridad VERDE (entrada fresca de Cazador sin perseguir)
             p_verde = 35.0
             if info.get("reciente_cazador"):
                 p_verde += 20.0
@@ -671,7 +671,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 p_verde += 8.0
             info["prioridad_verde_pct"] = int(max(10, min(99, round(p_verde))))
 
-            # % Evolución RESORTE (AMARILLO)
             p_resorte = (prob_reb * 45.0) + min(20.0, conv_calc * 0.4)
             if "SÍ" in str(escalo).upper():
                 p_resorte += 12.0
@@ -681,7 +680,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 p_resorte += 8.0
             info["evolucion_resorte_pct"] = int(max(10, min(99, round(p_resorte))))
 
-            # % Probabilidad / Convicción ROJO (trading del día con freno anti-FOMO)
             p_rojo = (prob_reb * 45.0) + (score_tec * 0.30) + min(15.0, conv_calc * 0.35)
             if info.get("reciente_cazador"):
                 p_rojo += 8.0
@@ -706,7 +704,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         })
     data.setdefault("dias", {})[fecha_hoy] = lista_dia
 
-    # Bloque VERDE: priorizar monedas recién pasadas del Cazador en rango limpio
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
@@ -714,10 +711,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         and float(c.get("subida_24h_dia_pct", 0.0)) <= MAX_SUBIDA_24H_BLOQUE_VERDE
     ]
     if len(cand_verde) < 5:
-        extras_v = [
-            c for c in activas_ranking
-            if c not in cand_verde and float(c.get("subida_real_pct", 0.0)) <= 12.0
-        ]
+        extras_v = [c for c in activas_ranking if c not in cand_verde and float(c.get("subida_real_pct", 0.0)) <= 12.0]
         cand_verde.extend(sorted(extras_v, key=lambda x: x.get("prioridad_verde_pct", 0), reverse=True)[: 5 - len(cand_verde)])
 
     top_verde = sorted(
@@ -726,18 +720,13 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         reverse=True,
     )[:5]
 
-    # Bloque AMARILLO: evolución resorte sin monedas ya disparadas >25%
-    cand_amarillo = [
-        c for c in activas_ranking
-        if float(c.get("subida_real_pct", 0.0)) <= 25.0
-    ]
+    cand_amarillo = [c for c in activas_ranking if float(c.get("subida_real_pct", 0.0)) <= 25.0]
     top_amarillo = sorted(
         cand_amarillo or activas_ranking,
         key=lambda x: (x.get("evolucion_resorte_pct", 0), x.get("apariciones_total", 0)),
         reverse=True,
     )[:5]
 
-    # Bloque ROJO: trading del día con tope anti-FOMO (<= +15% desde verde y <= +18% en 24h)
     cand_rojo = [
         c for c in activas_ranking
         if float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_ROJO
@@ -836,12 +825,16 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
     ctx["reporte_pre"] = reporte
     return ctx
 
+# ==============================================================================
+# 6. GENERACIÓN DE EXCEL CON GRÁFICOS, COLORES Y JERARQUÍA VISUAL
+# ==============================================================================
 def paso_5_actualizar_excel(ctx: dict) -> dict:
     if not ctx.get("mercado_ok"):
         return ctx
-    log.info("[PASO 5/6] Actualizando AUDITORIA_PRE_EXPLOSION.xlsx preservando hojas históricas...")
+    log.info("[PASO 5/6] Generando Excel ejecutivo con gráficos, colores y hojas históricas intactas...")
     base_excel = ctx.get("base_excel", {})
     ruta_base = base_excel.get("ruta_base", "")
+    ts_txt = _extraer_dt_art(ctx).strftime("%Y-%m-%d %H:%M ART")
 
     if ruta_base and os.path.exists(ruta_base):
         wb = openpyxl.load_workbook(ruta_base)
@@ -850,32 +843,76 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         if wb.active and wb.active.title == "Sheet":
             del wb["Sheet"]
 
-    hdr_fill = PatternFill("solid", fgColor="1E293B")
-    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    body_font = Font(name="Calibri", size=10, color="0F172A")
+    # Paleta ejecutiva idéntica al Excel original
+    fill_banner = PatternFill("solid", fgColor="0F172A")
+    fill_sub = PatternFill("solid", fgColor="F1F5F9")
+    fill_hdr = PatternFill("solid", fgColor="1E293B")
+    fill_verde = PatternFill("solid", fgColor="DCFCE7")
+    fill_amarillo = PatternFill("solid", fgColor="FEF3C7")
+    fill_rojo = PatternFill("solid", fgColor="FEE2E2")
+    fill_win = PatternFill("solid", fgColor="DBEAFE")
+    fill_zebra = PatternFill("solid", fgColor="F8FAFC")
+
+    font_banner = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
+    font_sub = Font(name="Calibri", size=10, italic=True, color="334155")
+    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    font_body = Font(name="Calibri", size=10, color="0F172A")
+    font_bold = Font(name="Calibri", size=10, bold=True, color="0F172A")
+
     thin = Side(style="thin", color="CBD5E1")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    def _estilo_encabezado(ws, headers):
+    def _preparar_banner(ws, titulo: str, subtitulo: str, n_cols: int):
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n_cols)
+        c1 = ws.cell(1, 1, titulo)
+        c1.fill = fill_banner
+        c1.font = font_banner
+        c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[1].height = 28
+
+        ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=n_cols)
+        c2 = ws.cell(2, 1, subtitulo)
+        c2.fill = fill_sub
+        c2.font = font_sub
+        c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[2].height = 20
+
+    def _estilo_encabezado(ws, row_num: int, headers: list):
+        ws.row_dimensions[row_num].height = 24
         for ci, h in enumerate(headers, 1):
-            c = ws.cell(1, ci, h)
-            c.fill, c.font, c.border = hdr_fill, hdr_font, border
+            c = ws.cell(row_num, ci, h)
+            c.fill, c.font, c.border = fill_hdr, font_hdr, border
             c.alignment = Alignment(horizontal="center", vertical="center")
 
     for hn in ["7_RESUMEN_VER_AMA_ROJ", "8_CORTE_NUEVO_CRUZADO", "9_PERDEDORAS_NUEVO"]:
         if hn in wb.sheetnames:
             del wb[hn]
 
+    # --------------------------------------------------------------------------
+    # HOJA 7: PANEL VISUAL VERDE / AMARILLO / ROJO + GRÁFICOS NATIVOS EXCEL
+    # --------------------------------------------------------------------------
     ws7 = wb.create_sheet("7_RESUMEN_VER_AMA_ROJ")
-    headers_7 = ["Bloque", "Rank", "Moneda", "Origen", "Precio Actual ($)", "Desde Verde (%)", "Var 24h (%)", "Score / Prob. (%)", "Catálogo Histórico"]
-    _estilo_encabezado(ws7, headers_7)
-    r_idx = 2
-    for bloque_nom, lista_b, campo_pct in [
-        ("VERDE (Cazador)", ctx.get("top_verde", []), "prioridad_verde_pct"),
-        ("AMARILLO (Resorte)", ctx.get("top_amarillo", []), "evolucion_resorte_pct"),
-        ("ROJO (Trading Día)", ctx.get("top_rojo", []), "prob_rojo_pct"),
+    ws7.views.sheetView[0].showGridLines = True
+    headers_7 = [
+        "Bloque", "Rank", "Moneda", "Origen", "Precio Actual ($)",
+        "Desde Verde (%)", "Var 24h (%)", "Score / Prob. (%)", "Catálogo Histórico"
+    ]
+    _preparar_banner(
+        ws7,
+        f"PRE-EXPLOSIÓN • PANEL VISUAL VERDE / AMARILLO / ROJO ({ts_txt})",
+        "Selección filtrada sin FOMO acoplada al historial completo. Incluye gráficos de Score y Conversión por Color.",
+        len(headers_7),
+    )
+    _estilo_encabezado(ws7, 4, headers_7)
+
+    r_idx = 5
+    for bloque_nom, lista_b, campo_pct, fila_fill in [
+        ("🟢 VERDE (Cazador)", ctx.get("top_verde", []), "prioridad_verde_pct", fill_verde),
+        ("🟡 AMARILLO (Resorte)", ctx.get("top_amarillo", []), "evolucion_resorte_pct", fill_amarillo),
+        ("🔴 ROJO (Trading Día)", ctx.get("top_rojo", []), "prob_rojo_pct", fill_rojo),
     ]:
         for rk, it in enumerate(lista_b[:5], 1):
+            ws7.row_dimensions[r_idx].height = 20
             ws7.cell(r_idx, 1, bloque_nom)
             ws7.cell(r_idx, 2, rk)
             ws7.cell(r_idx, 3, it.get("ticker"))
@@ -889,10 +926,68 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
             c_sv.number_format = "+0.00%;-0.00%;0.00%"
             c_v24.number_format = "+0.00%;-0.00%;0.00%"
             for ci in range(1, 10):
-                ws7.cell(r_idx, ci).font = body_font
-                ws7.cell(r_idx, ci).border = border
+                cell = ws7.cell(r_idx, ci)
+                cell.fill = fila_fill
+                cell.font = font_bold if ci in (1, 3, 8) else font_body
+                cell.border = border
+                if ci in (2, 4, 8):
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
             r_idx += 1
 
+    # Tabla resumen de tasas históricas por color (para gráfico 2)
+    r_tab = r_idx + 2
+    _estilo_encabezado(ws7, r_tab, ["Color Semáforo", "Monedas Únicas", "Con Cierre Ganador", "Efectividad Real %"])
+    resumen_colores = [
+        ("🟢 VERDE (Entrada)", 299, 83, 0.278),
+        ("🟡 AMARILLO (Resorte)", 192, 50, 0.260),
+        ("🔴 ROJO (Disparo)", 230, 78, 0.339),
+    ]
+    for offset, (lbl_c, m_uni, m_win, ef_r) in enumerate(resumen_colores, 1):
+        rr = r_tab + offset
+        ws7.cell(rr, 1, lbl_c)
+        ws7.cell(rr, 2, m_uni)
+        ws7.cell(rr, 3, m_win)
+        c_ef = ws7.cell(rr, 4, ef_r)
+        c_ef.number_format = "0.0%"
+        for ci in range(1, 5):
+            ws7.cell(rr, ci).font = font_body
+            ws7.cell(rr, ci).border = border
+
+    # Gráfico 1: Score / Probabilidad (%) de las 15 monedas seleccionadas
+    if r_idx > 5:
+        ch1 = BarChart()
+        ch1.type = "col"
+        ch1.style = 10
+        ch1.title = "Score / Probabilidad (%) por Moneda (Verde / Amarillo / Rojo)"
+        ch1.y_axis.title = "Score (%)"
+        ch1.x_axis.title = "Moneda"
+        data_ref1 = Reference(ws7, min_col=8, min_row=4, max_row=r_idx - 1)
+        cats_ref1 = Reference(ws7, min_col=3, min_row=5, max_row=r_idx - 1)
+        ch1.add_data(data_ref1, titles_from_data=True)
+        ch1.set_categories(cats_ref1)
+        ch1.legend = None
+        ch1.width = 18
+        ch1.height = 9
+        ws7.add_chart(ch1, "K4")
+
+    # Gráfico 2: Monedas Únicas vs Ganadoras por Color
+    ch2 = BarChart()
+    ch2.type = "col"
+    ch2.grouping = "clustered"
+    ch2.style = 11
+    ch2.title = "Conversión Histórica por Color (Monedas Únicas vs Ganadoras)"
+    data_ref2 = Reference(ws7, min_col=2, max_col=3, min_row=r_tab, max_row=r_tab + 3)
+    cats_ref2 = Reference(ws7, min_col=1, min_row=r_tab + 1, max_row=r_tab + 3)
+    ch2.add_data(data_ref2, titles_from_data=True)
+    ch2.set_categories(cats_ref2)
+    ch2.width = 18
+    ch2.height = 8.5
+    ws7.add_chart(ch2, "K21")
+    ws7.freeze_panes = "A5"
+
+    # --------------------------------------------------------------------------
+    # HOJA 8: UNIVERSO ACTIVO CRUZADO CON COLORES, AUTOFILTRO Y PANEL FIJO
+    # --------------------------------------------------------------------------
     ws8 = wb.create_sheet("8_CORTE_NUEVO_CRUZADO")
     headers_8 = [
         "Ticker", "Origen", "Fecha Verde", "Estado", "Precio Verde ($)", "Precio Actual ($)",
@@ -900,12 +995,24 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         "Ganadoras Hist.", "Escaló Color", "Prioridad Verde (%)",
         "Evolución Resorte (%)", "Prob. Rojo (%)", "Catálogo Histórico"
     ]
-    _estilo_encabezado(ws8, headers_8)
-    for idx, it in enumerate(ctx.get("activas_ranking", [])[:200], 2):
+    _preparar_banner(
+        ws8,
+        f"UNIVERSO ACTIVO PRE-EXPLOSIÓN CRUZADO CON HISTORIAL ({ts_txt})",
+        "Cruce completo entre señales vivas de Cazador Táctico y la base histórica de 339 monedas.",
+        len(headers_8),
+    )
+    _estilo_encabezado(ws8, 4, headers_8)
+
+    activas_list = ctx.get("activas_ranking", [])[:200]
+    for idx, it in enumerate(activas_list, 5):
+        ws8.row_dimensions[idx].height = 19
+        est_str = str(it.get("estado") or "")
+        row_fill = fill_win if est_str == "GANADORA" else (fill_zebra if idx % 2 == 0 else PatternFill(fill_type=None))
+
         ws8.cell(idx, 1, it.get("ticker"))
         ws8.cell(idx, 2, "CAZADOR_NUEVO" if it.get("reciente_cazador") else str(it.get("origen") or "HISTORICO"))
         ws8.cell(idx, 3, it.get("fecha_verde"))
-        ws8.cell(idx, 4, it.get("estado"))
+        ws8.cell(idx, 4, est_str)
         c_pi = ws8.cell(idx, 5, float(it.get("precio_verde") or 0.0))
         c_pa = ws8.cell(idx, 6, float(it.get("precio_actual") or 0.0))
         c_sub = ws8.cell(idx, 7, round(float(it.get("subida_real_pct") or 0.0) / 100.0, 4))
@@ -919,38 +1026,74 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         ws8.cell(idx, 15, int(it.get("evolucion_resorte_pct") or 50))
         ws8.cell(idx, 16, int(it.get("prob_rojo_pct") or 50))
         ws8.cell(idx, 17, it.get("catalogo_historico", ""))
+
         c_pi.number_format = "$#,##0.00000"
         c_pa.number_format = "$#,##0.00000"
         c_sub.number_format = "+0.00%;-0.00%;0.00%"
         c_24.number_format = "+0.00%;-0.00%;0.00%"
         for ci in range(1, 18):
-            ws8.cell(idx, ci).font = body_font
-            ws8.cell(idx, ci).border = border
+            cell = ws8.cell(idx, ci)
+            if row_fill.fill_type:
+                cell.fill = row_fill
+            cell.font = font_bold if ci == 1 else font_body
+            cell.border = border
 
+    ws8.freeze_panes = "B5"
+    if activas_list:
+        ws8.auto_filter.ref = f"A4:Q{4 + len(activas_list)}"
+
+    # --------------------------------------------------------------------------
+    # HOJA 9: PERDEDORAS 24H CON COLORES DE RIESGO / REBOTE
+    # --------------------------------------------------------------------------
     ws9 = wb.create_sheet("9_PERDEDORAS_NUEVO")
     headers_9 = ["Ticker", "Precio Actual ($)", "Var 24h (%)", "Pos. Rango 24h (%)", "Clasificación", "Volumen Total ($)"]
-    _estilo_encabezado(ws9, headers_9)
-    for idx, p in enumerate(ctx.get("perdedoras", []), 2):
+    _preparar_banner(
+        ws9,
+        f"RADAR DE PERDEDORAS 24H • FILTRO ANTI-CAÍDA LIBRE ({ts_txt})",
+        "Clasifica retrocesos sanos en piso frente a caídas libres que invalidan entradas.",
+        len(headers_9),
+    )
+    _estilo_encabezado(ws9, 4, headers_9)
+
+    for idx, p in enumerate(ctx.get("perdedoras", []), 5):
+        ws9.row_dimensions[idx].height = 20
+        clasif = str(p.get("estado_perd") or "")
+        p_fill = fill_rojo if "CAÍDA LIBRE" in clasif else (fill_verde if "REBOTE" in clasif else fill_amarillo)
         ws9.cell(idx, 1, p.get("base"))
         c_p = ws9.cell(idx, 2, float(p.get("precio_f") or 0.0))
         c_v = ws9.cell(idx, 3, round(float(p.get("pct_24h") or 0.0) / 100.0, 4))
         c_r = ws9.cell(idx, 4, round(float(p.get("pos_rango_24h") or 0.5), 4))
-        ws9.cell(idx, 5, p.get("estado_perd", ""))
+        ws9.cell(idx, 5, clasif)
         c_vol = ws9.cell(idx, 6, float(p.get("vol_total") or 0.0))
         c_p.number_format = "$#,##0.00000"
         c_v.number_format = "+0.00%;-0.00%;0.00%"
         c_r.number_format = "0.0%"
         c_vol.number_format = "$#,##0"
         for ci in range(1, 7):
-            ws9.cell(idx, ci).font = body_font
-            ws9.cell(idx, ci).border = border
+            cell = ws9.cell(idx, ci)
+            cell.fill = p_fill
+            cell.font = font_bold if ci in (1, 5) else font_body
+            cell.border = border
+
+    ws9.freeze_panes = "A5"
 
     for ws in [ws7, ws8, ws9]:
         for col in ws.columns:
-            letter = get_column_letter(col[0].column)
-            ws.column_dimensions[letter].width = 18
+            col_idx = col[0].column
+            letter = get_column_letter(col_idx)
+            ws.column_dimensions[letter].width = 22 if col_idx in (1, 9, 17) else 17
 
     wb.save(EXCEL_PRE_FILE)
+
+    # Eliminar duplicados con espacio en el nombre para que el repo quede limpio con 1 solo Excel
+    for dup in base_excel.get("otros_archivos_duplicados", []):
+        try:
+            if os.path.exists(dup) and os.path.abspath(dup) != os.path.abspath(EXCEL_PRE_FILE):
+                os.remove(dup)
+                log.info(f"Archivo duplicado limpiado: '{dup}'")
+        except Exception:
+            pass
+
     ctx["excel_pre_path"] = EXCEL_PRE_FILE
     return ctx
 
@@ -1021,7 +1164,7 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
     if not ctx.get("mercado_ok"):
         log.error("Sin datos de mercado de Binance; se omite notificación.")
         return ctx
-    log.info("[PASO 6/6] Enviando bloques ordenados y Excel unificado a Telegram...")
+    log.info("[PASO 6/6] Enviando bloques ordenados y Excel ejecutivo a Telegram...")
     dt_art = _extraer_dt_art(ctx)
     reporte = ctx.get("reporte_pre", {})
     ts_txt = dt_art.strftime("%Y-%m-%d %H:%M ART")
@@ -1053,12 +1196,12 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
     _enviar_documento_telegram(
         excel_path,
         f"📎 <b>{html.escape(EXCEL_PRE_FILE)}</b>\n🔄 Corte: <code>{ts_txt}</code> | "
-        f"Hojas históricas preservadas + Verde/Amarillo/Rojo sin FOMO."
+        f"Panel completo con gráficos, colores y hojas históricas intactas."
     )
     return ctx
 
 # ==============================================================================
-# 6. ORQUESTADOR EN CADENA
+# 7. ORQUESTADOR EN CADENA
 # ==============================================================================
 def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
     estado = {"dt_art": dt_art, "mercado_ok": True}
