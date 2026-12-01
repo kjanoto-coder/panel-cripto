@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (SINCRONIZADO + FALLBACK JSON)
+bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (SINCRONIZADO + FALLBACK JSON COMPLETO)
 - Consolida Etapa 1 (Cazador Táctico), Etapa 2 (Pre-Explosión + Auditoría Histórica),
   Etapa 3 (Monedas Ganadoras) y Etapa 4 (Gestor 2 Traders: TRADER_VERDE y TRADER_ROJO).
-- Si los Excel de Etapa 1 o Etapa 2 no existen o están vacíos, completa automáticamente
-  desde los JSON del repositorio para que no queden hojas vacías.
+- Amplía la búsqueda de fechas, precios iniciales, picos, variaciones y dictámenes IA
+  cuando se usa respaldo JSON y los Excel intermedios no están disponibles o vienen vacíos.
+- Calcula variaciones y picos cuando hay precio inicial y precio pico/vivo disponibles.
 - Filtra pares Spot USDT válidos (sin stablecoins, fiat ni apalancados).
 - Exporta 'cerebro_matriz_central.json' y 'MATRIZ_CENTRAL_ECOSISTEMA.xlsx' (10 pestañas).
 - Actualiza mensaje fijado y adjunta Excel maestro en el tópico Matriz Central de Telegram.
@@ -150,12 +151,39 @@ def es_fecha_valida(val):
 def limpiar_fecha(val):
     if val is None:
         return ""
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        try:
+            ts = float(val)
+            if ts > 1e11:
+                ts /= 1000.0
+            if ts > 1e8:
+                return datetime.fromtimestamp(ts, TZ_ART).strftime("%Y-%m-%d %H:%M")
+        except Exception:
+            return ""
     if isinstance(val, datetime):
         return val.strftime("%Y-%m-%d %H:%M")
     s = str(val).strip()
     if es_fecha_valida(s):
         return s[:16]
+    m_iso = re.search(r"(20\d{2}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?", s)
+    if m_iso:
+        return f"{m_iso.group(1)} {m_iso.group(2)}".strip()
     return ""
+
+
+def _buscar_campo(dic, claves, default=None):
+    if not isinstance(dic, dict):
+        return default
+    for c in claves:
+        if c in dic and dic[c] is not None and str(dic[c]).strip() != "":
+            return dic[c]
+    for sub_k in ("metricas", "datos", "info", "detalle", "ia", "analisis"):
+        sub = dic.get(sub_k)
+        if isinstance(sub, dict):
+            for c in claves:
+                if c in sub and sub[c] is not None and str(sub[c]).strip() != "":
+                    return sub[c]
+    return default
 
 
 def parsear_fecha_dt(fecha_str):
@@ -281,48 +309,82 @@ def _respaldo_e1_desde_json(mapa_mkt):
     ia_tactico = cargar_json_seguro("reporte_ia_tactico.json")
     salida = []
     fuentes = []
-    if isinstance(perlas.get("posta"), dict):
-        fuentes.append(perlas["posta"])
-    if isinstance(perlas.get("historial"), dict):
-        fuentes.append(perlas["historial"])
+    for clave_p in ("posta", "historial", "activas", "perlas", "items"):
+        if isinstance(perlas.get(clave_p), dict):
+            fuentes.append(perlas[clave_p])
+        elif isinstance(perlas.get(clave_p), list):
+            fuentes.append({
+                str(i): it for i, it in enumerate(perlas[clave_p]) if isinstance(it, dict)
+            })
     if isinstance(ia_tactico, dict):
+        for clave_t in ("items", "candidatas", "senales", "señales", "por_moneda"):
+            if isinstance(ia_tactico.get(clave_t), dict):
+                fuentes.append(ia_tactico[clave_t])
+            elif isinstance(ia_tactico.get(clave_t), list):
+                fuentes.append({
+                    str(i): it for i, it in enumerate(ia_tactico[clave_t]) if isinstance(it, dict)
+                })
         fuentes.append(ia_tactico)
 
     for bloque in fuentes:
         for k, v in bloque.items():
             if not isinstance(v, dict):
                 continue
-            sym = normalizar_symbol(v.get("symbol") or v.get("par") or v.get("moneda") or k)
+            sym = normalizar_symbol(_buscar_campo(v, ("symbol", "par", "moneda", "ticker"), k))
             if not sym or not es_spot_valida(sym):
                 continue
-            fecha = limpiar_fecha(v.get("fecha") or v.get("timestamp") or v.get("fecha_deteccion"))
-            p_ini = a_float(v.get("precio_entrada") or v.get("precio_ref") or v.get("price"), 0.0) or 0.0
-            p_vivo = mapa_mkt.get(sym, {}).get("precio", a_float(v.get("precio_actual"), p_ini) or p_ini)
-            var_act = round(((p_vivo - p_ini) / p_ini) * 100.0, 2) if p_ini > 0 else 0.0
-            max_sub = a_float(v.get("max_subida_pct") or v.get("subida_max_pct"), max(var_act, 0.0)) or 0.0
-            max_dd = a_float(v.get("max_dd_pct") or v.get("drawdown_pct"), min(var_act, 0.0)) or 0.0
-            blind = a_float(v.get("blindaje_pct") or v.get("blindaje_etapa1"), 75.0) or 75.0
+            fecha = limpiar_fecha(_buscar_campo(v, (
+                "fecha", "fecha_deteccion", "fecha_detección", "fecha_entrada",
+                "fecha_inicio", "timestamp", "actualizado", "actualizado_art", "creado"
+            )))
+            p_ini = a_float(_buscar_campo(v, (
+                "precio_entrada", "precio_ref", "precio_inicial", "p_entrada",
+                "precio_base", "entry_price", "price"
+            )), 0.0) or 0.0
+            p_vivo = mapa_mkt.get(sym, {}).get("precio", a_float(_buscar_campo(v, (
+                "precio_actual", "precio_vivo", "last_price", "precio_mercado"
+            ), p_ini), p_ini) or p_ini)
+            var_act = a_float(_buscar_campo(v, ("var_actual_pct", "variacion_pct", "rendimiento_pct")), None)
+            if var_act is None:
+                var_act = round(((p_vivo - p_ini) / p_ini) * 100.0, 2) if p_ini > 0 and p_vivo > 0 else 0.0
+            max_sub = a_float(_buscar_campo(v, (
+                "max_subida_pct", "subida_max_pct", "max_rebote_pct", "pico_pct", "max_pct"
+            )), None)
+            if max_sub is None:
+                max_sub = max(var_act, 0.0)
+            max_dd = a_float(_buscar_campo(v, (
+                "max_dd_pct", "drawdown_pct", "max_caida_pct", "dd_pct"
+            )), None)
+            if max_dd is None:
+                max_dd = min(var_act, 0.0)
+            blind = a_float(_buscar_campo(v, (
+                "blindaje_pct", "blindaje_etapa1", "blindaje", "probabilidad_pct"
+            )), 75.0) or 75.0
             if blind <= 1.0:
                 blind = round(blind * 100.0, 1)
+
+            dictamen = str(_buscar_campo(v, (
+                "dictamen", "dictamen_ia", "diagnostico_ia", "motivo", "resumen", "comentario", "razon"
+            ), "") or "").strip()
 
             salida.append({
                 "symbol": sym,
                 "moneda": sym[:-4],
                 "fecha": fecha,
-                "etapa": str(v.get("etapa") or v.get("semaforo") or "E1_POSTA"),
+                "etapa": str(_buscar_campo(v, ("etapa", "etapa_maxima", "semaforo", "fase"), "E1_POSTA") or "E1_POSTA"),
                 "blindaje_pct": blind,
                 "precio_ini": p_ini,
                 "precio_vivo": p_vivo,
-                "var_act_pct": var_act,
+                "var_act_pct": round(var_act, 2),
                 "max_subida_pct": round(max_sub, 2),
                 "max_dd_pct": round(max_dd, 2),
-                "estructura_1d": str(v.get("estructura_1d") or "-"),
-                "fibonacci": str(v.get("fibonacci") or "-"),
-                "rsi_1h": a_float(v.get("rsi_1h"), 0.0) or 0.0,
-                "resultado": str(v.get("estado") or "ACTIVA"),
-                "accion_ia": str(v.get("accion") or ""),
-                "stop_sugerido": a_float(v.get("stop_sugerido"), -3.5) or -3.5,
-                "dictamen_ia": str(v.get("dictamen") or v.get("diagnostico_ia") or "")
+                "estructura_1d": str(_buscar_campo(v, ("estructura_1d", "tendencia_1d", "estructura"), "-") or "-"),
+                "fibonacci": str(_buscar_campo(v, ("fibonacci", "fib"), "-") or "-"),
+                "rsi_1h": a_float(_buscar_campo(v, ("rsi_1h", "rsi")), 0.0) or 0.0,
+                "resultado": str(_buscar_campo(v, ("estado", "resultado", "resultado_auditado"), "ACTIVA") or "ACTIVA"),
+                "accion_ia": str(_buscar_campo(v, ("accion", "accion_ia"), "") or ""),
+                "stop_sugerido": a_float(_buscar_campo(v, ("stop_sugerido", "stop_pct")), -3.5) or -3.5,
+                "dictamen_ia": dictamen
             })
     return salida
 
@@ -339,11 +401,15 @@ def _respaldo_e2_desde_json(mapa_mkt):
             if isinstance(v, dict):
                 items_raw.append((k, v))
     if isinstance(pre_datos, dict):
-        for lista_k in ("top_candidatas", "candidatas"):
+        for lista_k in ("top_candidatas", "candidatas", "senales", "señales", "items"):
             if isinstance(pre_datos.get(lista_k), list):
                 for it in pre_datos[lista_k]:
                     if isinstance(it, dict):
-                        items_raw.append((it.get("symbol") or it.get("ticker"), it))
+                        items_raw.append((_buscar_campo(it, ("symbol", "ticker", "moneda")), it))
+            elif isinstance(pre_datos.get(lista_k), dict):
+                for k, v in pre_datos[lista_k].items():
+                    if isinstance(v, dict):
+                        items_raw.append((k, v))
         for k, v in pre_datos.items():
             if isinstance(v, dict):
                 items_raw.append((k, v))
@@ -357,41 +423,60 @@ def _respaldo_e2_desde_json(mapa_mkt):
             if isinstance(f_data, dict):
                 for it in f_data.get("top_items") or []:
                     if isinstance(it, dict):
-                        items_raw.append((it.get("symbol") or it.get("ticker"), it))
+                        items_raw.append((_buscar_campo(it, ("symbol", "ticker", "moneda")), it))
 
     salida = []
     for k, v in items_raw:
-        sym = normalizar_symbol(v.get("symbol") or v.get("ticker") or v.get("moneda") or k)
+        sym = normalizar_symbol(_buscar_campo(v, ("symbol", "ticker", "moneda", "par"), k))
         if not sym or not es_spot_valida(sym):
             continue
-        fecha = limpiar_fecha(v.get("fecha") or v.get("fecha_verde") or v.get("actualizado_art") or v.get("timestamp"))
-        p_ent = a_float(v.get("precio_entrada") or v.get("precio_orig") or v.get("precio_verde") or v.get("price"), 0.0) or 0.0
-        p_vivo = mapa_mkt.get(sym, {}).get("precio", a_float(v.get("precio_actual"), p_ent) or p_ent)
-        var_r = round(((p_vivo - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else (a_float(v.get("rendimiento_actual"), 0.0) or 0.0)
-        pico_pct = a_float(v.get("rendimiento_pico") or v.get("mejor_rendimiento_pct"), max(var_r, 0.0)) or 0.0
-        p_pico = max(p_ent, p_vivo, a_float(v.get("precio_pico"), 0.0) or 0.0)
-        sem = str(v.get("semaforo") or v.get("fase") or v.get("ultima_fase") or "VERDE").upper()
+        fecha = limpiar_fecha(_buscar_campo(v, (
+            "fecha", "fecha_verde", "primera_aparicion", "fecha_aparicion",
+            "fecha_entrada", "actualizado_art", "actualizado", "timestamp", "creado"
+        )))
+        p_ent = a_float(_buscar_campo(v, (
+            "precio_entrada", "precio_orig", "precio_verde", "precio_inicial",
+            "p_entrada", "precio_base", "price"
+        )), 0.0) or 0.0
+        p_vivo = mapa_mkt.get(sym, {}).get("precio", a_float(_buscar_campo(v, (
+            "precio_actual", "precio_vivo", "last_price", "precio_mercado"
+        ), p_ent), p_ent) or p_ent)
+        var_r = a_float(_buscar_campo(v, ("rendimiento_actual", "var_real_pct", "variacion_pct")), None)
+        if var_r is None:
+            var_r = round(((p_vivo - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 and p_vivo > 0 else 0.0
+        pico_pct = a_float(_buscar_campo(v, (
+            "rendimiento_pico", "mejor_rendimiento_pct", "max_subida_pico_pct", "pico_pct", "max_pct"
+        )), None)
+        if pico_pct is None:
+            pico_pct = max(var_r, 0.0)
+        p_pico = max(p_ent, p_vivo, a_float(_buscar_campo(v, ("precio_pico", "max_precio", "pico")), 0.0) or 0.0)
+        if p_pico <= 0 and p_ent > 0 and pico_pct > 0:
+            p_pico = round(p_ent * (1.0 + pico_pct / 100.0), 8)
+        sem = str(_buscar_campo(v, ("semaforo", "fase", "ultima_fase", "semaforo_max"), "VERDE") or "VERDE").upper()
+        dictamen = str(_buscar_campo(v, (
+            "dictamen", "dictamen_ia", "diagnostico_ia", "motivo", "resumen", "comentario", "razon"
+        ), "") or "").strip()
 
         salida.append({
             "symbol": sym,
             "moneda": sym[:-4],
             "fecha": fecha,
-            "semaforo_ini": sem,
+            "semaforo_ini": str(_buscar_campo(v, ("semaforo_ini", "semaforo_inicial"), sem) or sem).upper(),
             "semaforo_max": sem,
-            "veces_vista": int(a_float(v.get("veces_vista"), 1) or 1),
-            "ia_max_pct": a_float(v.get("probabilidad_pct") or v.get("blindaje_pct"), 0.0) or 0.0,
-            "fibonacci": str(v.get("fibonacci") or "-"),
-            "bids_asks": str(v.get("bids_asks") or "-"),
+            "veces_vista": int(a_float(_buscar_campo(v, ("veces_vista", "veces", "apariciones")), 1) or 1),
+            "ia_max_pct": a_float(_buscar_campo(v, ("probabilidad_pct", "blindaje_pct", "ia_max_pct", "score")), 0.0) or 0.0,
+            "fibonacci": str(_buscar_campo(v, ("fibonacci", "fib"), "-") or "-"),
+            "bids_asks": str(_buscar_campo(v, ("bids_asks", "order_book", "libro"), "-") or "-"),
             "precio_ini": p_ent,
             "precio_pico": p_pico,
             "precio_vivo": p_vivo,
             "subida_pico_pct": round(pico_pct, 2),
-            "var_real_pct": var_r,
-            "estado": "INVALIDADA" if v.get("invalidada") else ("GANADORA_8" if v.get("ganadora_8") else str(v.get("estado") or "OBSERVACIÓN")),
-            "fecha_ganadora": limpiar_fecha(v.get("fecha_ganadora")),
-            "tiempo_maduracion": str(v.get("tiempo_maduracion") or "-"),
-            "accion_ia": str(v.get("accion") or ""),
-            "dictamen_ia": str(v.get("dictamen") or v.get("diagnostico_ia") or "")
+            "var_real_pct": round(var_r, 2),
+            "estado": "INVALIDADA" if v.get("invalidada") else ("GANADORA_8" if v.get("ganadora_8") else str(_buscar_campo(v, ("estado",), "OBSERVACIÓN") or "OBSERVACIÓN")),
+            "fecha_ganadora": limpiar_fecha(_buscar_campo(v, ("fecha_ganadora",))),
+            "tiempo_maduracion": str(_buscar_campo(v, ("tiempo_maduracion", "maduracion"), "-") or "-"),
+            "accion_ia": str(_buscar_campo(v, ("accion", "accion_ia"), "") or ""),
+            "dictamen_ia": dictamen
         })
     return salida
 
