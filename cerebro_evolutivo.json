@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 642,
-  "ultima_actualizacion": "2026-12-01 00:51 ART",
+  "version_ciclo": 643,
+  "ultima_actualizacion": "2026-12-01 01:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.28,
@@ -542,6 +542,27 @@
       "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
     },
     {
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 1.233,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.06x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 5.0,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Cinta desacelerando (72%->62%)"
+    },
+    {
+      "symbol": "XLMUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 0.1264,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.01x < 1.28x)"
+    },
+    {
       "symbol": "ENAUSDT",
       "ts_unix": 1796074871,
       "precio_veto": 0.0998,
@@ -976,46 +997,11 @@
       "detalle": "A4 VETA: Vol 1h 0.78x < 1.25x"
     },
     {
-      "symbol": "GRAMUSDT",
-      "ts_unix": 1796010673,
-      "precio_veto": 0.975,
+      "symbol": "牛来USDT",
+      "ts_unix": 1796097705,
+      "precio_veto": 0.04871,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.60x < 1.25x"
-    },
-    {
-      "symbol": "PENGUUSDT",
-      "ts_unix": 1796010673,
-      "precio_veto": 0.004351,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.13x < 1.25x"
-    },
-    {
-      "symbol": "ICPUSDT",
-      "ts_unix": 1796010673,
-      "precio_veto": 1.94,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 39.1% < 59.0%"
-    },
-    {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1796097070,
-      "precio_veto": 1.233,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.06x < 1.25x"
-    },
-    {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1796097070,
-      "precio_veto": 5.0,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Cinta desacelerando (72%->62%)"
-    },
-    {
-      "symbol": "XLMUSDT",
-      "ts_unix": 1796097070,
-      "precio_veto": 0.1264,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.01x < 1.28x)"
+      "detalle": "A4 VETA: Vol 1h 0.73x < 1.83x"
     }
   ],
   "metricas_globales": {
@@ -1026,7 +1012,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 163,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 461
+    "ajustes_autocritica_ciclo": 462
   },
   "auditoria_base": {}
 }
