@@ -1,10 +1,10 @@
 {
-  "version_ciclo": 706,
-  "ultima_actualizacion": "2026-12-01 13:01 ART",
+  "version_ciclo": 707,
+  "ultima_actualizacion": "2026-12-01 13:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.62,
-    "min_ob_ratio": 1.24,
-    "max_concentracion_muro_pct": 41.0,
+    "min_ob_ratio": 1.21,
+    "max_concentracion_muro_pct": 42.0,
     "min_taker_buy_pct": 59.7,
     "min_whale_buy_pct": 58.7,
     "min_trades_por_min": 12.0,
@@ -61,10 +61,10 @@
       "ajuste_score": -5.0
     },
     "WLFIUSDT": {
-      "eventos": 1,
-      "positivos": 0,
+      "eventos": 2,
+      "positivos": 1,
       "negativos": 1,
-      "ajuste_score": -5.0
+      "ajuste_score": -1.0
     },
     "CHZUSDT": {
       "eventos": 1,
@@ -248,13 +248,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "MANTRAUSDT",
-      "ts_unix": 1796120470,
-      "precio_veto": 0.00218,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.18x < 1.25x"
-    },
     {
       "symbol": "HYPEUSDT",
       "ts_unix": 1796120470,
@@ -669,6 +662,20 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
+      "symbol": "ASTERUSDT",
+      "ts_unix": 1796140900,
+      "precio_veto": 0.4787,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.80x < 1.25x"
+    },
+    {
+      "symbol": "STRKUSDT",
+      "ts_unix": 1796140900,
+      "precio_veto": 0.02921,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.91x < 1.25x"
+    },
+    {
       "symbol": "PENDLEUSDT",
       "ts_unix": 1796118670,
       "precio_veto": 1.223,
@@ -919,13 +926,6 @@
       "precio_veto": 0.00401,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
-    },
-    {
-      "symbol": "WLFIUSDT",
-      "ts_unix": 1796089874,
-      "precio_veto": 0.0138,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Spread alto en vivo (0.72%)"
     },
     {
       "symbol": "ANTBUSDT",
@@ -1229,18 +1229,11 @@
       "detalle": "A4 VETA: Vol 1h 1.37x < 1.79x"
     },
     {
-      "symbol": "ASTERUSDT",
-      "ts_unix": 1796140900,
-      "precio_veto": 0.4787,
+      "symbol": "MANTRAUSDT",
+      "ts_unix": 1796141472,
+      "precio_veto": 0.00213,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.80x < 1.25x"
-    },
-    {
-      "symbol": "STRKUSDT",
-      "ts_unix": 1796140900,
-      "precio_veto": 0.02921,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.91x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.49x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1250,8 +1243,8 @@
     "stops_prematuros": 2,
     "stops_salvadores": 2,
     "vetos_acertados": 173,
-    "oportunidades_perdidas_20": 38,
-    "ajustes_autocritica_ciclo": 519
+    "oportunidades_perdidas_20": 39,
+    "ajustes_autocritica_ciclo": 520
   },
   "auditoria_base": {}
 }
