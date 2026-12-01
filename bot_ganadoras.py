@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MONEDAS GANADORAS V6.1 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
+BOT MONEDAS GANADORAS V6.2 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
 - Alineación horaria ART (UTC-3) en backfill mensual
-- Auditoría consistente entre PARAMETROS_RADAR y DETALLE_OPERACIONES
+- Respaldo múltiple para cruce con Pre-Explosión (Excel + JSONs del sistema)
+- Distinción entre subida desde radar vs. rebote tras caída en DETALLE_OPERACIONES
+- Salida estructurada Top 10 ('✅ PRIORIDAD' / '🟢 VERDE' / '👁️ SEGUIMIENTO') para contraste con 2 Traders
 - Envío seguro en Telegram con fragmentación automática (<4096 chars)
 """
 
@@ -31,6 +33,7 @@ for mod, pkg in [
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
 
 import requests
+from requests.adapters import HTTPAdapter
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -52,6 +55,7 @@ BASE_URL_NETLIFY = "https://gregarious-frangollo-0346c5.netlify.app"
 
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 HISTORIAL_PERLAS_FILE = "historial_perlas.json"
+DATOS_PRE_EXPLOSION_FILE = "datos_pre_explosion_ia.json"
 EXCEL_AUDITORIA_FILE = "AUDITORIA_VERDE_GANADORAS.xlsx"
 EXCEL_PRE_EXPLOSION_FILE = "AUDITORIA_PRE_EXPLOSION.xlsx"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
@@ -132,6 +136,18 @@ def buscar_archivo_repo(nombre_archivo):
     return encontrados[0] if encontrados else ""
 
 
+def cargar_json_dict(nombre_archivo):
+    ruta = buscar_archivo_repo(nombre_archivo)
+    if not ruta:
+        return {}
+    try:
+        with open(ruta, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def cargar_historial_ganadoras():
     base = {
         "ultima_actualizacion": "",
@@ -140,9 +156,10 @@ def cargar_historial_ganadoras():
         "ultimo_envio_excel": "",
         "registro_verdes": {}
     }
-    if os.path.exists(HISTORIAL_GANADORAS_FILE):
+    ruta_hist = buscar_archivo_repo(HISTORIAL_GANADORAS_FILE)
+    if ruta_hist:
         try:
-            with open(HISTORIAL_GANADORAS_FILE, 'r', encoding='utf-8') as f:
+            with open(ruta_hist, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             if isinstance(data, dict):
                 dias_limpios = {}
@@ -180,7 +197,19 @@ def guardar_historial_ganadoras(historial):
         print(f"⚠️ Error guardando {HISTORIAL_GANADORAS_FILE}: {e}")
 
 
-def _fetch_klines_1d_simbolo(sym, start_ms, end_ms):
+def crear_sesion_binance():
+    session = requests.Session()
+    adapter = HTTPAdapter(pool_connections=24, pool_maxsize=24, max_retries=1)
+    session.mount("https://", adapter)
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json",
+        "Cache-Control": "no-cache"
+    })
+    return session
+
+
+def _fetch_klines_1d_simbolo(session, sym, start_ms, end_ms):
     urls = [
         "https://api.binance.com/api/v3/klines",
         "https://data-api.binance.vision/api/v3/klines"
@@ -194,7 +223,7 @@ def _fetch_klines_1d_simbolo(sym, start_ms, end_ms):
     }
     for url in urls:
         try:
-            r = requests.get(url, params=params, timeout=10)
+            r = session.get(url, params=params, timeout=10)
             if r.status_code == 200:
                 data = r.json()
                 if isinstance(data, list):
@@ -204,7 +233,7 @@ def _fetch_klines_1d_simbolo(sym, start_ms, end_ms):
     return sym, []
 
 
-def completar_historial_mes_binance(simbolos_activos, historial):
+def completar_historial_mes_binance(session, simbolos_activos, historial):
     hoy_dt = ahora_art().date()
     primer_dia_mes = hoy_dt.replace(day=1)
     ayer_dt = hoy_dt - timedelta(days=1)
@@ -225,7 +254,6 @@ def completar_historial_mes_binance(simbolos_activos, historial):
         return False
 
     print(f"🔄 Reconstruyendo {len(fechas_faltantes)} días faltantes del mes (ART) desde Binance: {fechas_faltantes[0]} -> {fechas_faltantes[-1]}")
-    # Ventana ampliada en 1 día previo para cubrir el desfase horario UTC vs ART (UTC-3)
     inicio_busqueda = primer_dia_mes - timedelta(days=1)
     start_ms = int(datetime(inicio_busqueda.year, inicio_busqueda.month, inicio_busqueda.day, 0, 0, tzinfo=TZ_ART).timestamp() * 1000)
     end_ms = int(datetime(ayer_dt.year, ayer_dt.month, ayer_dt.day, 23, 59, 59, tzinfo=TZ_ART).timestamp() * 1000)
@@ -240,7 +268,7 @@ def completar_historial_mes_binance(simbolos_activos, historial):
 
     with ThreadPoolExecutor(max_workers=12) as executor:
         futuros = {
-            executor.submit(_fetch_klines_1d_simbolo, sym, start_ms, end_ms): sym
+            executor.submit(_fetch_klines_1d_simbolo, session, sym, start_ms, end_ms): sym
             for sym in simbolos_filtrados
         }
         for fut in as_completed(futuros):
@@ -248,7 +276,6 @@ def completar_historial_mes_binance(simbolos_activos, historial):
             base = sym[:-4]
             for k in klines:
                 try:
-                    # El cierre de la vela diaria (k[6]) en hora ART define el día operativo cerrado
                     close_ts_ms = int(k[6])
                     f_str = datetime.fromtimestamp(close_ts_ms / 1000.0, tz=TZ_ART).strftime('%Y-%m-%d')
                     if f_str not in faltantes_set:
@@ -294,58 +321,108 @@ def completar_historial_mes_binance(simbolos_activos, historial):
 
 
 def cargar_referencia_pre_explosion():
+    """Carga referencia de Pre-Explosión desde Excel y/o JSONs locales del sistema."""
     ref = {}
-    path = buscar_archivo_repo(EXCEL_PRE_EXPLOSION_FILE)
-    if not path:
-        return ref
-    try:
-        wb = openpyxl.load_workbook(path, data_only=True)
-        if "3_REGISTRO_MAESTRO" in wb.sheetnames:
-            ws3 = wb["3_REGISTRO_MAESTRO"]
-            for r in range(5, ws3.max_row + 1):
-                f_dt = parsear_fecha_segura(str(ws3.cell(r, 2).value or ""))
-                mon = str(ws3.cell(r, 6).value or "").strip().upper()
-                sem_ini = str(ws3.cell(r, 7).value or "").strip()
-                p_ent = ws3.cell(r, 14).value
-                p_val = float(p_ent) if isinstance(p_ent, (int, float)) else 0.0
-                if not mon or not f_dt:
-                    continue
-                f_str = f_dt.strftime('%Y-%m-%d')
-                entry = ref.setdefault(mon, {
-                    "primera_fecha": f_str,
-                    "ultima_fecha": f_str,
-                    "sem_ini": sem_ini,
-                    "precio_radar": p_val,
-                    "precio_radar_reciente": p_val,
-                    "veces_radar": 0,
-                    "secuencia": "-",
-                    "estructura": "-",
-                    "prob_rebote": 0.0
-                })
-                entry["veces_radar"] += 1
-                if f_str < entry["primera_fecha"]:
-                    entry["primera_fecha"] = f_str
-                    entry["sem_ini"] = sem_ini
-                    if p_val > 0:
-                        entry["precio_radar"] = p_val
-                if f_str >= entry["ultima_fecha"]:
-                    entry["ultima_fecha"] = f_str
-                    if p_val > 0:
-                        entry["precio_radar_reciente"] = p_val
 
-        if "6_TRAZABILIDAD_Y_PATRONES" in wb.sheetnames:
-            ws6 = wb["6_TRAZABILIDAD_Y_PATRONES"]
-            for r in range(5, ws6.max_row + 1):
-                mon = str(ws6.cell(r, 2).value or "").strip().upper()
-                if not mon or mon not in ref:
-                    continue
-                ref[mon]["secuencia"] = str(ws6.cell(r, 8).value or "-")
-                ref[mon]["estructura"] = str(ws6.cell(r, 20).value or "-")
-                pr = ws6.cell(r, 21).value
-                if isinstance(pr, (int, float)):
-                    ref[mon]["prob_rebote"] = float(pr)
-    except Exception as e:
-        print(f"⚠️ Error leyendo referencia desde {path}: {e}")
+    # 1) Respaldo desde historial_perlas.json y datos_pre_explosion_ia.json
+    perlas = cargar_json_dict(HISTORIAL_PERLAS_FILE)
+    pre_ia = cargar_json_dict(DATOS_PRE_EXPLOSION_FILE)
+    fecha_base_perlas = (parsear_fecha_segura(perlas.get("fecha", "")) or ahora_art().date()).strftime('%Y-%m-%d')
+
+    for fuente_dict, sem_def in [
+        (perlas.get("graduadas_pre_explosion") or {}, "🟢 VERDE"),
+        (perlas.get("posta") or {}, "🟢 CAZADOR_E1"),
+        (pre_ia if isinstance(pre_ia, dict) else {}, "🟢 VERDE")
+    ]:
+        if not isinstance(fuente_dict, dict):
+            continue
+        for k, val in fuente_dict.items():
+            if not isinstance(val, dict):
+                continue
+            sym = str(val.get("symbol") or k or "").upper().strip()
+            if not sym.endswith("USDT"):
+                sym = f"{sym}USDT"
+            base = sym[:-4]
+            if not es_simbolo_valido(base):
+                continue
+            f_str = (
+                parsear_fecha_segura(val.get("fecha_iso") or val.get("fecha") or fecha_base_perlas)
+                or ahora_art().date()
+            ).strftime('%Y-%m-%d')
+            p_val = float(val.get("precio_ref") or val.get("precio") or 0.0)
+            sem_ini = str(val.get("semaforo") or sem_def).strip()
+            entry = ref.setdefault(base, {
+                "primera_fecha": f_str,
+                "ultima_fecha": f_str,
+                "sem_ini": sem_ini,
+                "precio_radar": p_val,
+                "precio_radar_reciente": p_val,
+                "veces_radar": 0,
+                "secuencia": sem_ini,
+                "estructura": str(val.get("estado") or "Radar E1/E2"),
+                "prob_rebote": float(val.get("probabilidad_pct") or 0.0) / 100.0 if float(val.get("probabilidad_pct") or 0.0) > 1 else float(val.get("probabilidad_pct") or 0.0)
+            })
+            entry["veces_radar"] += 1
+            if f_str < entry["primera_fecha"]:
+                entry["primera_fecha"] = f_str
+                if p_val > 0:
+                    entry["precio_radar"] = p_val
+            if f_str >= entry["ultima_fecha"]:
+                entry["ultima_fecha"] = f_str
+                if p_val > 0:
+                    entry["precio_radar_reciente"] = p_val
+
+    # 2) Enriquecer / priorizar con AUDITORIA_PRE_EXPLOSION.xlsx si está disponible
+    path = buscar_archivo_repo(EXCEL_PRE_EXPLOSION_FILE)
+    if path:
+        try:
+            wb = openpyxl.load_workbook(path, data_only=True)
+            if "3_REGISTRO_MAESTRO" in wb.sheetnames:
+                ws3 = wb["3_REGISTRO_MAESTRO"]
+                for r in range(5, ws3.max_row + 1):
+                    f_dt = parsear_fecha_segura(str(ws3.cell(r, 2).value or ""))
+                    mon = str(ws3.cell(r, 6).value or "").strip().upper()
+                    sem_ini = str(ws3.cell(r, 7).value or "").strip()
+                    p_ent = ws3.cell(r, 14).value
+                    p_val = float(p_ent) if isinstance(p_ent, (int, float)) else 0.0
+                    if not mon or not f_dt or not es_simbolo_valido(mon):
+                        continue
+                    f_str = f_dt.strftime('%Y-%m-%d')
+                    entry = ref.setdefault(mon, {
+                        "primera_fecha": f_str,
+                        "ultima_fecha": f_str,
+                        "sem_ini": sem_ini,
+                        "precio_radar": p_val,
+                        "precio_radar_reciente": p_val,
+                        "veces_radar": 0,
+                        "secuencia": "-",
+                        "estructura": "-",
+                        "prob_rebote": 0.0
+                    })
+                    entry["veces_radar"] += 1
+                    if f_str < entry["primera_fecha"]:
+                        entry["primera_fecha"] = f_str
+                        entry["sem_ini"] = sem_ini
+                        if p_val > 0:
+                            entry["precio_radar"] = p_val
+                    if f_str >= entry["ultima_fecha"]:
+                        entry["ultima_fecha"] = f_str
+                        if p_val > 0:
+                            entry["precio_radar_reciente"] = p_val
+
+            if "6_TRAZABILIDAD_Y_PATRONES" in wb.sheetnames:
+                ws6 = wb["6_TRAZABILIDAD_Y_PATRONES"]
+                for r in range(5, ws6.max_row + 1):
+                    mon = str(ws6.cell(r, 2).value or "").strip().upper()
+                    if not mon or mon not in ref:
+                        continue
+                    ref[mon]["secuencia"] = str(ws6.cell(r, 8).value or ref[mon].get("secuencia") or "-")
+                    ref[mon]["estructura"] = str(ws6.cell(r, 20).value or ref[mon].get("estructura") or "-")
+                    pr = ws6.cell(r, 21).value
+                    if isinstance(pr, (int, float)):
+                        ref[mon]["prob_rebote"] = float(pr)
+        except Exception as e:
+            print(f"⚠️ Error leyendo referencia desde {path}: {e}")
     return ref
 
 
@@ -380,41 +457,36 @@ def absorber_verdes_desde_pre_explosion(historial, mapa_actual, ref_pre_exp=None
                     "dias_demora": None
                 }
 
-    if os.path.exists(HISTORIAL_PERLAS_FILE):
-        try:
-            with open(HISTORIAL_PERLAS_FILE, 'r', encoding='utf-8') as f:
-                perlas = json.load(f)
-            if isinstance(perlas, dict):
-                f_perlas_dt = parsear_fecha_segura(perlas.get("fecha", "")) or ahora_art().date()
-                fecha_perlas = f_perlas_dt.strftime('%Y-%m-%d')
-                verdes = set(perlas.get("verdes_hoy", []))
-                oros = set(perlas.get("oro_hoy", []))
-                for sym in (verdes | oros):
-                    base = sym[:-4] if sym.endswith("USDT") else sym
-                    if not es_simbolo_valido(base):
-                        continue
-                    es_oro = sym in oros
-                    if sym not in reg:
-                        precio_in = mapa_actual.get(sym, {}).get("precio", 0.0)
-                        reg[sym] = {
-                            "symbol": sym,
-                            "ticker": base,
-                            "fecha_verde": fecha_perlas,
-                            "ts_verde": ahora_art().strftime('%Y-%m-%d %H:%M'),
-                            "precio_verde": precio_in,
-                            "sem_ini": "🏆 TOP ORO" if es_oro else "🟢 VERDE",
-                            "es_oro": es_oro,
-                            "estado": "PENDIENTE",
-                            "fecha_ganadora": "",
-                            "precio_ganadora": 0.0,
-                            "subida_real_pct": 0.0,
-                            "subida_24h_dia_pct": 0.0,
-                            "dias_demora": None
-                        }
-                    elif es_oro and not reg[sym].get("es_oro"):
-                        reg[sym]["es_oro"] = True
-        except Exception as e:
-            print(f"⚠️ Error leyendo {HISTORIAL_PERLAS_FILE}: {e}")
+    perlas = cargar_json_dict(HISTORIAL_PERLAS_FILE)
+    if isinstance(perlas, dict) and perlas:
+        f_perlas_dt = parsear_fecha_segura(perlas.get("fecha", "")) or ahora_art().date()
+        fecha_perlas = f_perlas_dt.strftime('%Y-%m-%d')
+        verdes = set(perlas.get("verdes_hoy", []))
+        oros = set(perlas.get("oro_hoy", []))
+        for sym in (verdes | oros):
+            base = sym[:-4] if sym.endswith("USDT") else sym
+            if not es_simbolo_valido(base):
+                continue
+            es_oro = sym in oros
+            if sym not in reg:
+                precio_in = mapa_actual.get(sym, {}).get("precio", 0.0)
+                reg[sym] = {
+                    "symbol": sym,
+                    "ticker": base,
+                    "fecha_verde": fecha_perlas,
+                    "ts_verde": ahora_art().strftime('%Y-%m-%d %H:%M'),
+                    "precio_verde": precio_in,
+                    "sem_ini": "🏆 TOP ORO" if es_oro else "🟢 VERDE",
+                    "es_oro": es_oro,
+                    "estado": "PENDIENTE",
+                    "fecha_ganadora": "",
+                    "precio_ganadora": 0.0,
+                    "subida_real_pct": 0.0,
+                    "subida_24h_dia_pct": 0.0,
+                    "dias_demora": None
+                }
+            elif es_oro and not reg[sym].get("es_oro"):
+                reg[sym]["es_oro"] = True
 
 
 def construir_tabla_cruce_y_patrones(historial, mapa_actual, ref_pre_exp):
@@ -528,49 +600,40 @@ def construir_tabla_cruce_y_patrones(historial, mapa_actual, ref_pre_exp):
 
 
 def sincronizar_con_radar_pre_explosion(segunda_ola):
-    if not os.path.exists(HISTORIAL_PERLAS_FILE):
+    """Registra candidatas sugeridas de Segunda Ola sin forzarles puntaje fijo si no pasaron por Pre-Explosión."""
+    ruta_perlas = buscar_archivo_repo(HISTORIAL_PERLAS_FILE)
+    if not ruta_perlas:
         return
     try:
-        with open(HISTORIAL_PERLAS_FILE, 'r', encoding='utf-8') as f:
+        with open(ruta_perlas, 'r', encoding='utf-8') as f:
             perlas = json.load(f)
         if not isinstance(perlas, dict):
             return
 
         hoy_str = ahora_art().strftime('%Y-%m-%d')
         corta_str = ahora_art().strftime('%d/%m')
-        grad = perlas.get("graduadas_pre_explosion")
-        if not isinstance(grad, dict):
-            grad = {}
+        sugeridas = perlas.get("sugerencias_segunda_ola")
+        if not isinstance(sugeridas, dict):
+            sugeridas = {}
 
         for item in segunda_ola[:5]:
             sym = item["symbol"]
-            if sym not in grad:
-                grad[sym] = {
-                    "symbol": sym,
-                    "base": item["ticker"],
-                    "estrellas": 3,
-                    "probabilidad_pct": 80,
-                    "precio_ref": item["precio_actual"],
-                    "fecha_iso": hoy_str,
-                    "fecha_corta": corta_str,
-                    "origen": "SEGUNDA_OLA_GANADORAS"
-                }
+            sugeridas[sym] = {
+                "symbol": sym,
+                "base": item["ticker"],
+                "precio_ref": item["precio_actual"],
+                "retroceso_pico_pct": item["retroceso_pct"],
+                "veces_semana": item["veces"],
+                "fecha_iso": hoy_str,
+                "fecha_corta": corta_str,
+                "origen": "SEGUNDA_OLA_GANADORAS_REFERENCIA"
+            }
 
-        perlas["graduadas_pre_explosion"] = grad
-        with open(HISTORIAL_PERLAS_FILE, 'w', encoding='utf-8') as f:
+        perlas["sugerencias_segunda_ola"] = sugeridas
+        with open(ruta_perlas, 'w', encoding='utf-8') as f:
             json.dump(perlas, f, ensure_ascii=False, indent=2)
     except Exception as e:
-        print(f"⚠️ No se pudo sincronizar con {HISTORIAL_PERLAS_FILE}: {e}")
-
-
-def crear_sesion_binance():
-    session = requests.Session()
-    session.headers.update({
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept": "application/json",
-        "Cache-Control": "no-cache"
-    })
-    return session
+        print(f"⚠️ No se pudo sincronizar sugerencias con {HISTORIAL_PERLAS_FILE}: {e}")
 
 
 def obtener_simbolos_spot_activos(session):
@@ -754,6 +817,32 @@ def ejecutar_etapa_2_semanal(historial, mapa_actual):
     return reinas_semanales[:10], segunda_ola[:5], len(fechas_7d)
 
 
+def construir_top10_referencia_ganadoras(top_ia):
+    """Cataloga Top 10 de referencia desde Ganadoras: Top 5 ('✅ PRIORIDAD' / '🟢 VERDE') y 6..10 ('👁️ SEGUIMIENTO')."""
+    out = []
+    for idx, item in enumerate(top_ia[:10], start=1):
+        en_top5 = idx <= 5
+        if en_top5 and item["segunda_ola"]:
+            etiqueta = "✅ PRIORIDAD"
+        elif en_top5 and (item["veces_mes"] >= 2 or item["veces_semana"] >= 2):
+            etiqueta = "🟢 VERDE"
+        else:
+            etiqueta = "👁️ SEGUIMIENTO"
+        out.append({
+            "rank": idx,
+            "symbol": item["symbol"],
+            "ticker": item["ticker"],
+            "etiqueta": etiqueta,
+            "veces_mes": item["veces_mes"],
+            "veces_semana": item["veces_semana"],
+            "cambio_hoy_pct": item["cambio_hoy_pct"],
+            "retroceso_pico_pct": item["retroceso_pico_pct"],
+            "estado_tactico": item["estado_tactico"],
+            "nota": item["nota_ia"]
+        })
+    return out
+
+
 def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, segunda_ola, stats_verde):
     ahora_dt = ahora_art()
     anio_mes = (ahora_dt.year, ahora_dt.month)
@@ -801,6 +890,7 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
         veces_sem = sem_map[sym]["veces"] if sym in sem_map else 0
         es_segunda_ola = sym in ola_set
         tiene_verde = sym in reg_verdes
+        es_reincidente_efectiva = (info["veces_mes"] >= 2) or (veces_sem >= 3)
 
         score_base = info["veces_mes"] * 6 + veces_sem * 5 + (12 if es_segunda_ola else 0) + (5 if tiene_verde else 0)
         if retroceso < -35.0:
@@ -817,13 +907,13 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
         elif cambio_hoy >= 25.0 or pos_rango >= 88.0:
             estado_tactico = "IMPULSO_EXTENDIDO"
             accion_sugerida = "NO_PERSEGUIR_ESPERAR_RETEST"
-        elif retroceso < -22.0 and info["veces_mes"] >= 2:
+        elif retroceso < -22.0 and es_reincidente_efectiva:
             estado_tactico = "REINCIDENTE_RETROCESO_PROFUNDO"
             accion_sugerida = "VIGILAR_PISO_NO_APURAR"
-        elif info["veces_mes"] >= 2 and (-22.0 <= retroceso <= -4.0) and vol_hoy >= 1_000_000:
+        elif es_reincidente_efectiva and (-22.0 <= retroceso <= -4.0) and vol_hoy >= 1_000_000:
             estado_tactico = "REINCIDENTE_EN_DESCANSO"
             accion_sugerida = "VIGILAR_APOYO_SOPORTE"
-        elif info["veces_mes"] >= 2:
+        elif es_reincidente_efectiva:
             estado_tactico = "LIDER_REINCIDENTE_ACTIVO"
             accion_sugerida = "SEGUIMIENTO_CON_BONUS"
         else:
@@ -848,6 +938,7 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
             "vol_hoy_m": round(vol_hoy / 1_000_000, 2),
             "en_radar_verde": tiene_verde,
             "segunda_ola": es_segunda_ola,
+            "es_reincidente_efectiva": es_reincidente_efectiva,
             "bonus_matriz": bonus_prioridad,
             "estado_tactico": estado_tactico,
             "accion_sugerida": accion_sugerida,
@@ -858,9 +949,10 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
     top_ia = candidatas_ia[:25]
     sep_tickers = ", "
 
+    etiqueta_dias = "1 día auditado" if dias_mes_count == 1 else f"{dias_mes_count} días auditados"
+    lideres_txt = sep_tickers.join([c["ticker"] for c in top_ia if c["es_reincidente_efectiva"]][:6]) or "En formación"
     diagnostico_global = (
-        f"Mes con {dias_mes_count} días auditados. Líderes reincidentes detectados: "
-        f"{sep_tickers.join([c['ticker'] for c in top_ia if c['veces_mes'] >= 2][:6]) or 'En formación'}. "
+        f"Mes con {etiqueta_dias}. Líderes reincidentes detectados: {lideres_txt}. "
         f"Conversión Radar->Ganadora: {stats_verde.get('total_aciertos', 0)} aciertos "
         f"(demora aciertos: prom {stats_verde.get('demora_prom_dias', 'N/D')}d / mediana {stats_verde.get('demora_mediana_dias', 'N/D')}d)."
     )
@@ -902,25 +994,28 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
     for c in top_ia:
         if not c["nota_ia"]:
             if c["segunda_ola"]:
-                c["nota_ia"] = f"Ganadora reincidente ({c['veces_mes']}x mes) en retroceso sano ({c['retroceso_pico_pct']:+.1f}%); apta para entrada escalonada en soporte."
+                c["nota_ia"] = f"Ganadora en retroceso sano ({c['retroceso_pico_pct']:+.1f}%); apta para entrada escalonada en soporte."
             elif c["estado_tactico"] == "IMPULSO_EXTENDIDO":
                 c["nota_ia"] = f"Subida extendida ({c['cambio_hoy_pct']:+.1f}%); no perseguir en techo, esperar apoyo."
             elif c["estado_tactico"] == "REINCIDENTE_RETROCESO_PROFUNDO":
-                c["nota_ia"] = f"Retroceso profundo ({c['retroceso_pico_pct']:+.1f}%) desde máximo mensual; vigilar piso y volumen antes de entrar."
-            elif c["veces_mes"] >= 2:
-                c["nota_ia"] = f"Repite {c['veces_mes']} veces en el mes (máx +{c['gain_max_mes']}%); sumar bonus de seguimiento en soporte."
+                c["nota_ia"] = f"Retroceso profundo ({c['retroceso_pico_pct']:+.1f}%) desde máximo; vigilar piso y volumen antes de entrar."
+            elif c["es_reincidente_efectiva"]:
+                c["nota_ia"] = f"Reincidente ({c['veces_mes']}x mes / {c['veces_semana']}x sem, máx +{c['gain_max_mes']}%); sumar bonus en soporte."
             else:
                 c["nota_ia"] = f"Aparición puntual (+{c['gain_max_mes']}%); validar volumen antes de operar."
 
+    top10_referencia = construir_top10_referencia_ganadoras(top_ia)
+
     reporte_json = {
         "etapa": "MONEDAS_GANADORAS",
-        "version": "V6.1",
+        "version": "V6.2",
         "actualizado_art": ahora_dt.strftime('%Y-%m-%d %H:%M:%S ART'),
         "dias_mes_auditados": dias_mes_count,
         "diagnostico_global": diagnostico_global,
         "parametros_verde_ganadora": stats_verde,
-        "lideres_reincidentes_mes": [c for c in top_ia if c["veces_mes"] >= 2 and c["estado_tactico"] != "REINCIDENTE_RETROCESO_PROFUNDO"],
+        "lideres_reincidentes_mes": [c for c in top_ia if c["es_reincidente_efectiva"] and c["estado_tactico"] != "REINCIDENTE_RETROCESO_PROFUNDO"],
         "oportunidades_segunda_ola": [c for c in top_ia if c["segunda_ola"]],
+        "top10_referencia_traders": top10_referencia,
         "ranking_asistente_ia": top_ia
     }
 
@@ -940,7 +1035,6 @@ def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, s
     dias_dict = historial.get("dias", {})
     hoy_dt = ahora_art().date()
 
-    # Depurar registros sin fecha válida para mantener coherencia 1:1 entre KPIs y DETALLE_OPERACIONES
     reg_depurado = {}
     for sym, info in reg.items():
         if not isinstance(info, dict):
@@ -1296,14 +1390,14 @@ def generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial,
         for col_i in range(1, len(headers_ia) + 1):
             cell = ws_ia.cell(r_idx, col_i)
             cell.border = thin_border
-            cell.font = Font(name="Arial", size=9.5, bold=(c["veces_mes"] >= 2 or c["segunda_ola"]))
+            cell.font = Font(name="Arial", size=9.5, bold=(c["es_reincidente_efectiva"] or c["segunda_ola"]))
             if col_i in (4, 6, 7):
                 cell.number_format = "0.0%"
             if c["segunda_ola"]:
                 cell.fill = green_fill
             elif c["estado_tactico"] == "REINCIDENTE_RETROCESO_PROFUNDO":
                 cell.fill = warn_fill
-            elif c["veces_mes"] >= 2:
+            elif c["es_reincidente_efectiva"]:
                 cell.fill = blue_soft_fill
 
     widths_ia = [12, 11, 11, 12, 14, 10, 17, 15, 30, 26, 58]
@@ -1352,8 +1446,8 @@ def generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial,
     headers_det = [
         "MONEDA", "CATEGORÍA", "FECHA RADAR", "PRECIO RADAR",
         "ESTADO", "FECHA GANADORA", "PRECIO GANADORA",
-        "SUBIDA DESDE RADAR %", "SUBIDA DÍA GANADORA %",
-        "DÍAS DEMORA (ACIERTO)", "DÍAS ESPERA (PEND/EXP)"
+        "SUBIDA DESDE RADAR %", "RESULTADO DESDE RADAR",
+        "SUBIDA DÍA GANADORA %", "DÍAS DEMORA (ACIERTO)", "DÍAS ESPERA (PEND/EXP)"
     ]
     ws_det.append(headers_det)
     ws_det.row_dimensions[1].height = 24
@@ -1369,6 +1463,12 @@ def generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial,
         actual_p = mapa_actual.get(item["symbol"], {}).get("precio", 0.0)
         p_verde = float(item.get("precio_verde") or 0.0)
         var_actual = round(((actual_p - p_verde) / p_verde) * 100, 2) if (p_verde > 0 and actual_p > 0) else 0.0
+        sub_radar_val = item.get("subida_real_pct") if es_acierto else var_actual
+
+        if es_acierto:
+            res_radar_txt = "GANANCIA DESDE RADAR" if float(sub_radar_val or 0.0) >= 0 else "REBOTE TRAS CAÍDA"
+        else:
+            res_radar_txt = "EN SEGUIMIENTO" if item.get("estado") == "PENDIENTE" else "FUERA DE VENTANA"
 
         row_vals = [
             item.get("ticker"),
@@ -1378,7 +1478,8 @@ def generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial,
             item.get("estado"),
             item.get("fecha_ganadora") if es_acierto else f"Esperando ({item.get('dias_esperando', 0)}d)",
             item.get("precio_ganadora") if es_acierto else actual_p,
-            item.get("subida_real_pct") if es_acierto else var_actual,
+            sub_radar_val,
+            res_radar_txt,
             item.get("subida_24h_dia_pct") if es_acierto else 0.0,
             item.get("dias_demora") if es_acierto else "",
             "" if es_acierto else item.get("dias_esperando", 0)
@@ -1391,7 +1492,7 @@ def generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial,
             if es_acierto:
                 cell.fill = green_fill
 
-    widths_det = [14, 16, 15, 16, 19, 20, 18, 22, 23, 22, 22]
+    widths_det = [14, 16, 15, 16, 19, 20, 18, 22, 24, 23, 22, 22]
     for i, w in enumerate(widths_det, start=1):
         ws_det.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
 
@@ -1531,9 +1632,11 @@ def generar_grafico_semanal(reinas, dias_count, filename="ganadoras_semanal.png"
     return filename
 
 
-def generar_dictamen_ia(modo, lista_items):
+def generar_dictamen_ia(modo, lista_items, reporte_ia=None):
     if not lista_items:
         return ""
+    if isinstance(reporte_ia, dict) and reporte_ia.get("diagnostico_global"):
+        return str(reporte_ia["diagnostico_global"]).strip()
     if not GEMINI_API_KEY:
         if modo == "DIARIO":
             return "Lectura 24h: lideran las altcoins con mayor entrada de volumen Spot; vigilar retrocesos limpios en las próximas 48-72h."
@@ -1649,7 +1752,7 @@ def enviar_texto_telegram(texto):
                 if not res.get("ok"):
                     payload.pop("parse_mode", None)
                     requests.post(url, json=payload, timeout=30)
-            time.sleep(0.4)
+            time.sleep(0.2)
         except Exception as e:
             print(f"⚠️ Error enviando texto Telegram: {e}")
 
@@ -1661,7 +1764,7 @@ def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
         return
 
     fname = generar_grafico_diario(top_10, fecha_str)
-    dictamen = generar_dictamen_ia("DIARIO", top_10)
+    dictamen = generar_dictamen_ia("DIARIO", top_10, reporte_ia)
 
     caption = (
         f"🏆 <b>ETAPA 1 • MONEDAS GANADORAS (24H)</b>\n"
@@ -1670,10 +1773,10 @@ def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
     )
     if fname:
         enviar_telegram_foto(fname, caption)
-        time.sleep(1)
+        time.sleep(0.5)
 
     reinc_mes = [c["ticker"] for c in reporte_ia.get("lideres_reincidentes_mes", [])[:5]]
-    reinc_txt = f"🔁 <b>Líderes reincidentes del mes:</b> <code>{', '.join(reinc_mes)}</code>\n" if reinc_mes else ""
+    reinc_txt = f"🔁 <b>Líderes reincidentes:</b> <code>{', '.join(reinc_mes)}</code>\n" if reinc_mes else ""
 
     cuerpo = f"💡 <i>{html.escape(dictamen)}</i>\n{reinc_txt}\n"
     for item in top_10:
@@ -1701,11 +1804,11 @@ def publicar_excel_diario(stats, fecha_cierre_str):
     return enviar_telegram_documento(EXCEL_AUDITORIA_FILE, caption)
 
 
-def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats):
+def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats, reporte_ia=None):
     fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
     if reinas:
         fname = generar_grafico_semanal(reinas, dias_count)
-        dictamen = generar_dictamen_ia("SEMANAL", reinas)
+        dictamen = generar_dictamen_ia("SEMANAL", reinas, reporte_ia)
 
         caption = (
             f"👑 <b>ETAPA 2 • CONSOLIDADO SEMANAL GANADORAS</b>\n"
@@ -1713,7 +1816,7 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
         )
         if fname:
             enviar_telegram_foto(fname, caption)
-            time.sleep(1)
+            time.sleep(0.5)
 
         cuerpo = f"💡 <i>{html.escape(dictamen)}</i>\n\n"
         cuerpo += "📊 <b>RANKING DE RECURRENCIA SEMANAL:</b>\n"
@@ -1738,7 +1841,7 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
             cuerpo += "<i>Sin ganadoras semanales en zona óptima de retroceso (-6% a -22% en piso) hoy.</i>\n"
 
         enviar_texto_telegram(cuerpo)
-        time.sleep(1.5)
+        time.sleep(0.5)
 
     demora_txt = f"{stats['demora_prom_dias']} días (Mediana aciertos: {stats['demora_mediana_dias']}d)" if stats["demora_prom_dias"] is not None else "En acumulación de datos"
     msg_auditoria = (
@@ -1759,7 +1862,7 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
                 f"(<b>{a['dias_demora']}d</b> | <b>+{a['subida_24h_dia_pct']:.1f}%</b>)\n"
             )
     enviar_texto_telegram(msg_auditoria)
-    time.sleep(1)
+    time.sleep(0.5)
     enviar_telegram_documento(
         EXCEL_AUDITORIA_FILE,
         f"📊 <b>Planilla Excel Actualizada:</b> Mes Completo + Asistente IA + Cruce Pre-Explosión & Patrones ({stats['total_aciertos']} aciertos)."
@@ -1767,14 +1870,14 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
 
 
 if __name__ == "__main__":
-    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.1 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.2 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
     session = crear_sesion_binance()
     simbolos_activos = obtener_simbolos_spot_activos(session)
     datos = obtener_datos_binance(session)
 
     if datos and simbolos_activos:
         historial = cargar_historial_ganadoras()
-        completar_historial_mes_binance(simbolos_activos, historial)
+        completar_historial_mes_binance(session, simbolos_activos, historial)
 
         top_10_dia, mapa_actual = ejecutar_etapa_1_diaria(datos, simbolos_activos, historial)
         total_dias = len(historial.get("dias", {}))
@@ -1797,8 +1900,8 @@ if __name__ == "__main__":
 
         excel_ya_enviado_en_ciclo = False
         if (es_domingo or forzar_semanal or total_dias % 7 == 0) and historial.get("ultimo_reporte_semanal") != hoy_str and dias_count >= 1:
-            time.sleep(2)
-            publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats)
+            time.sleep(0.5)
+            publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats, reporte_ia)
             historial["ultimo_reporte_semanal"] = hoy_str
             historial["ultimo_envio_excel"] = hoy_str
             guardar_historial_ganadoras(historial)
@@ -1811,7 +1914,7 @@ if __name__ == "__main__":
 
             if es_cierre_diario or es_cierre_recuperado or es_ejecucion_manual:
                 fecha_cierre_label = ayer_str if (es_cierre_recuperado and not es_cierre_diario) else hoy_str
-                time.sleep(1.5)
+                time.sleep(0.5)
                 if publicar_excel_diario(stats, fecha_cierre_label):
                     if not es_ejecucion_manual:
                         historial["ultimo_envio_excel"] = fecha_cierre_label
