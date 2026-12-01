@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 703,
-  "ultima_actualizacion": "2026-12-01 12:31 ART",
+  "version_ciclo": 704,
+  "ultima_actualizacion": "2026-12-01 12:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.62,
     "min_ob_ratio": 1.24,
@@ -676,6 +676,20 @@
       "detalle": "A4 VETA: Vol 1h 0.85x < 1.25x"
     },
     {
+      "symbol": "TAOUSDT",
+      "ts_unix": 1796139093,
+      "precio_veto": 185.1,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "ts_unix": 1796139093,
+      "precio_veto": 60964.0,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796103093,
       "precio_veto": 0.002938,
@@ -1192,20 +1206,6 @@
       "precio_veto": 290.61,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.37x < 1.79x"
-    },
-    {
-      "symbol": "TAOUSDT",
-      "ts_unix": 1796139093,
-      "precio_veto": 185.1,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "BTCUSDT",
-      "ts_unix": 1796139093,
-      "precio_veto": 60964.0,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1216,7 +1216,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 173,
     "oportunidades_perdidas_20": 38,
-    "ajustes_autocritica_ciclo": 516
+    "ajustes_autocritica_ciclo": 517
   },
   "auditoria_base": {}
 }
