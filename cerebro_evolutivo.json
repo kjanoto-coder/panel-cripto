@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 709,
-  "ultima_actualizacion": "2026-12-01 13:31 ART",
+  "version_ciclo": 710,
+  "ultima_actualizacion": "2026-12-01 13:33 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.62,
     "min_ob_ratio": 1.21,
@@ -683,6 +683,13 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
+      "symbol": "TQQQBUSDT",
+      "ts_unix": 1796142684,
+      "precio_veto": 52.43,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 46.4% < 59.7%"
+    },
+    {
       "symbol": "PENDLEUSDT",
       "ts_unix": 1796118670,
       "precio_veto": 1.223,
@@ -1213,13 +1220,6 @@
       "precio_veto": 0.002677,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
-    },
-    {
-      "symbol": "TQQQBUSDT",
-      "ts_unix": 1796142684,
-      "precio_veto": 52.43,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 46.4% < 59.7%"
     }
   ],
   "metricas_globales": {
@@ -1230,7 +1230,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 173,
     "oportunidades_perdidas_20": 39,
-    "ajustes_autocritica_ciclo": 522
+    "ajustes_autocritica_ciclo": 523
   },
   "auditoria_base": {}
 }
