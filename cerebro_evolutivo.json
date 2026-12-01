@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 707,
-  "ultima_actualizacion": "2026-12-01 13:11 ART",
+  "version_ciclo": 708,
+  "ultima_actualizacion": "2026-12-01 13:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.62,
     "min_ob_ratio": 1.21,
@@ -248,13 +248,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "HYPEUSDT",
-      "ts_unix": 1796120470,
-      "precio_veto": 69.97,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.21x < 1.83x"
-    },
     {
       "symbol": "NILUSDT",
       "ts_unix": 1796121669,
@@ -674,6 +667,13 @@
       "precio_veto": 0.02921,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.91x < 1.25x"
+    },
+    {
+      "symbol": "MANTRAUSDT",
+      "ts_unix": 1796141472,
+      "precio_veto": 0.00213,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.49x < 1.25x"
     },
     {
       "symbol": "PENDLEUSDT",
@@ -1229,11 +1229,11 @@
       "detalle": "A4 VETA: Vol 1h 1.37x < 1.79x"
     },
     {
-      "symbol": "MANTRAUSDT",
-      "ts_unix": 1796141472,
-      "precio_veto": 0.00213,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.49x < 1.25x"
+      "symbol": "HYPEUSDT",
+      "ts_unix": 1796142067,
+      "precio_veto": 69.15,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1244,7 +1244,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 173,
     "oportunidades_perdidas_20": 39,
-    "ajustes_autocritica_ciclo": 520
+    "ajustes_autocritica_ciclo": 521
   },
   "auditoria_base": {}
 }
