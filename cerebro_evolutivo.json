@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 690,
-  "ultima_actualizacion": "2026-12-01 10:11 ART",
+  "version_ciclo": 691,
+  "ultima_actualizacion": "2026-12-01 10:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.77,
     "min_ob_ratio": 1.27,
@@ -608,6 +608,20 @@
       "detalle": "A4 VETA: Vol 1h 1.10x < 1.25x"
     },
     {
+      "symbol": "MUBUSDT",
+      "ts_unix": 1796130672,
+      "precio_veto": 707.02,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.50x < 1.77x"
+    },
+    {
+      "symbol": "CRCLBUSDT",
+      "ts_unix": 1796130672,
+      "precio_veto": 51.71,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796103093,
       "precio_veto": 0.002938,
@@ -1187,48 +1201,6 @@
       "precio_veto": 0.692,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($292) o slippage 0.316%"
-    },
-    {
-      "symbol": "ZROUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 1.098,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.14x < 1.25x"
-    },
-    {
-      "symbol": "ENAUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 0.1,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.52x < 1.25x"
-    },
-    {
-      "symbol": "BCHUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 209.5,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.82x < 1.29x)"
-    },
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1796044269,
-      "precio_veto": 97.31,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
-    },
-    {
-      "symbol": "MUBUSDT",
-      "ts_unix": 1796130672,
-      "precio_veto": 707.02,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.50x < 1.77x"
-    },
-    {
-      "symbol": "CRCLBUSDT",
-      "ts_unix": 1796130672,
-      "precio_veto": 51.71,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
     }
   ],
   "metricas_globales": {
@@ -1239,7 +1211,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 172,
     "oportunidades_perdidas_20": 34,
-    "ajustes_autocritica_ciclo": 508
+    "ajustes_autocritica_ciclo": 509
   },
   "auditoria_base": {}
 }
