@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 671,
-  "ultima_actualizacion": "2026-12-01 06:21 ART",
+  "version_ciclo": 672,
+  "ultima_actualizacion": "2026-12-01 06:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,13 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "DRAMBUSDT",
-      "ts_unix": 1796095278,
-      "precio_veto": 42.37,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.83x"
-    },
     {
       "symbol": "AAVEUSDT",
       "ts_unix": 1796096470,
@@ -546,6 +539,20 @@
       "precio_veto": 0.003273,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.01x < 1.25x"
+    },
+    {
+      "symbol": "ETHFIUSDT",
+      "ts_unix": 1796116872,
+      "precio_veto": 0.4496,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.20x < 1.25x"
+    },
+    {
+      "symbol": "DRAMBUSDT",
+      "ts_unix": 1796095278,
+      "precio_veto": 42.37,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.63x < 1.83x"
     },
     {
       "symbol": "REUSDT",
@@ -1115,11 +1122,46 @@
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
-      "symbol": "ETHFIUSDT",
-      "ts_unix": 1796116872,
-      "precio_veto": 0.4496,
+      "symbol": "WLFIUSDT",
+      "ts_unix": 1796117486,
+      "precio_veto": 0.0134,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.20x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.24x < 1.25x"
+    },
+    {
+      "symbol": "FETUSDT",
+      "ts_unix": 1796117486,
+      "precio_veto": 0.1251,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.92x < 1.25x"
+    },
+    {
+      "symbol": "CRCLBUSDT",
+      "ts_unix": 1796117486,
+      "precio_veto": 51.58,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "AVAXUSDT",
+      "ts_unix": 1796117486,
+      "precio_veto": 6.66,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "LINKUSDT",
+      "ts_unix": 1796117486,
+      "precio_veto": 9.392,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "MUBUSDT",
+      "ts_unix": 1796117486,
+      "precio_veto": 701.97,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1130,7 +1172,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 166,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 489
+    "ajustes_autocritica_ciclo": 490
   },
   "auditoria_base": {}
 }
