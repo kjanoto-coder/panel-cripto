@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 674,
-  "ultima_actualizacion": "2026-12-01 06:51 ART",
+  "version_ciclo": 675,
+  "ultima_actualizacion": "2026-12-01 07:01 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,27 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1796097070,
-      "precio_veto": 1.233,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.06x < 1.25x"
-    },
-    {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1796097070,
-      "precio_veto": 5.0,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Cinta desacelerando (72%->62%)"
-    },
-    {
-      "symbol": "XLMUSDT",
-      "ts_unix": 1796097070,
-      "precio_veto": 0.1264,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.01x < 1.28x)"
-    },
     {
       "symbol": "牛来USDT",
       "ts_unix": 1796097705,
@@ -581,6 +560,62 @@
       "precio_veto": 137.94,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1796118670,
+      "precio_veto": 1.223,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.74x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796118670,
+      "precio_veto": 4.939,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.39x < 1.25x"
+    },
+    {
+      "symbol": "XLMUSDT",
+      "ts_unix": 1796118670,
+      "precio_veto": 0.1254,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.46x < 1.25x"
+    },
+    {
+      "symbol": "AAVEUSDT",
+      "ts_unix": 1796118670,
+      "precio_veto": 97.71,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "SUIUSDT",
+      "ts_unix": 1796118670,
+      "precio_veto": 0.6834,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 1.233,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.06x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 5.0,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Cinta desacelerando (72%->62%)"
+    },
+    {
+      "symbol": "XLMUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 0.1264,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.01x < 1.28x)"
     },
     {
       "symbol": "AAVEUSDT",
@@ -1129,13 +1164,6 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "NEARUSDT",
-      "ts_unix": 1796032269,
-      "precio_veto": 2.997,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
       "symbol": "GRAMUSDT",
       "ts_unix": 1796032904,
       "precio_veto": 0.967,
@@ -1164,39 +1192,11 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1796118670,
-      "precio_veto": 1.223,
+      "symbol": "ASTERUSDT",
+      "ts_unix": 1796119311,
+      "precio_veto": 0.4839,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.74x < 1.25x"
-    },
-    {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1796118670,
-      "precio_veto": 4.939,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.39x < 1.25x"
-    },
-    {
-      "symbol": "XLMUSDT",
-      "ts_unix": 1796118670,
-      "precio_veto": 0.1254,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.46x < 1.25x"
-    },
-    {
-      "symbol": "AAVEUSDT",
-      "ts_unix": 1796118670,
-      "precio_veto": 97.71,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "SUIUSDT",
-      "ts_unix": 1796118670,
-      "precio_veto": 0.6834,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+      "detalle": "A4 VETA: Vol 1h 0.70x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1207,7 +1207,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 166,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 492
+    "ajustes_autocritica_ciclo": 493
   },
   "auditoria_base": {}
 }
