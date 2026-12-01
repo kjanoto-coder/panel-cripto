@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MONEDAS GANADORAS V6.3 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
+BOT MONEDAS GANADORAS V6.4 (ESPEJO EN VIVO BINANCE + MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN)
+- Modo Espejo Real con Binance Spot 24h (sin bloquear monedas terminadas en 'B' ni altcoins líderes)
+- Refresco de precios y % en vivo justo antes de enviar el reporte a Telegram
 - Alineación horaria ART (UTC-3) en backfill mensual
 - Respaldo múltiple para cruce con Pre-Explosión (Excel + JSONs del sistema)
 - Validación de anticipación real ('Sin fecha previa' si el radar disponible es posterior a 1ª WIN)
-- Distinción entre subida desde radar vs. rebote tras caída en DETALLE_OPERACIONES
-- Salida estructurada Top 10 ('✅ PRIORIDAD' / '🟢 VERDE' / '👁️ SEGUIMIENTO') para contraste con 2 Traders
 - Envío seguro en Telegram con fragmentación automática (<4096 chars)
 """
 
@@ -73,10 +73,11 @@ DIAS_SEMANA_ES = {
     4: "VIERNES", 5: "SABADO", 6: "DOMINGO"
 }
 
-EXCL_BASE = {
+# Solo excluimos stablecoins y monedas fiat para que las criptos ganadoras sean espejo real de Binance
+EXCL_STABLES_FIAT = {
     'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDP', 'EUR', 'GBP', 'AUD', 'BRL', 'ARS', 'TRY', 'BUSD',
     'USD1', 'AEUR', 'EURI', 'USDE', 'RLUSD', 'RWUSD', 'XUSD', 'BFUSD', 'U', 'USDG', 'USDS', 'PYUSD',
-    'BTC', 'ETH', 'SOL', 'ADA', 'XRP', 'DOGE', 'TRX', 'SHIB', 'AVAX', 'LINK', 'BNB', 'DOT', 'NEAR', 'SUI', 'PEPE'
+    'PAXG', 'XAUT'
 }
 
 
@@ -85,13 +86,12 @@ def ahora_art():
 
 
 def es_simbolo_valido(base):
-    if not base or base in EXCL_BASE:
+    if not base or base in EXCL_STABLES_FIAT:
         return False
     if not re.match(r'^[A-Z0-9]+$', base):
         return False
-    if base.endswith('B'):
-        return False
-    if any(x in base for x in ['UP', 'DOWN', 'BULL', 'BEAR']):
+    # Solo excluir tokens apalancados clásicos de Binance (no monedas reales terminadas en B)
+    if re.search(r'(UP|DOWN|BULL|BEAR)$', base) and len(base) > 4:
         return False
     return True
 
@@ -205,7 +205,8 @@ def crear_sesion_binance():
     session.headers.update({
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Accept": "application/json",
-        "Cache-Control": "no-cache"
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Pragma": "no-cache"
     })
     return session
 
@@ -289,7 +290,7 @@ def completar_historial_mes_binance(session, simbolos_activos, historial):
                     if open_p <= 0 or close_p <= 0:
                         continue
                     cambio_pct = ((close_p - open_p) / open_p) * 100.0
-                    if quote_vol >= 1_000_000 and cambio_pct >= 3.0:
+                    if quote_vol >= 50_000 and cambio_pct > 0.0:
                         pos_rango = round(((close_p - low_p) / (high_p - low_p)) * 100, 1) if high_p > low_p else 50.0
                         candidatas_por_fecha[f_str].append({
                             "symbol": sym,
@@ -676,6 +677,31 @@ def obtener_simbolos_spot_activos(session):
     return set()
 
 
+def obtener_orden_ranking_binance(session):
+    """Consulta el ranking oficial de Binance Markets (si está disponible) para desempate y espejo."""
+    urls = [
+        "https://www.binance.com/bapi/composite/v1/public/marketing/symbol/list",
+        "https://www.binance.com/bapi/asset/v2/public/asset-service/product/get-products?includeEtf=false"
+    ]
+    orden_map = {}
+    for url in urls:
+        try:
+            r = session.get(url, timeout=8)
+            if r.status_code == 200:
+                payload = r.json()
+                items = payload.get("data") if isinstance(payload, dict) else []
+                if isinstance(items, list):
+                    for idx, it in enumerate(items):
+                        sym = str(it.get("symbol") or it.get("s") or "").upper()
+                        if sym.endswith("USDT") and sym not in orden_map:
+                            orden_map[sym] = idx
+                if orden_map:
+                    return orden_map
+        except Exception:
+            continue
+    return orden_map
+
+
 def obtener_datos_binance(session):
     urls = [
         "https://api.binance.com/api/v3/ticker/24hr",
@@ -693,12 +719,11 @@ def obtener_datos_binance(session):
     return []
 
 
-def ejecutar_etapa_1_diaria(tickers, simbolos_activos, historial):
-    ahora_dt = ahora_art()
-    hoy_str = ahora_dt.strftime('%Y-%m-%d')
-    ayer_str = (ahora_dt - timedelta(days=1)).strftime('%Y-%m-%d')
+def procesar_tickers_espejo_binance(tickers, simbolos_activos, orden_binance=None):
+    """Construye el ranking Top 20 espejo exacto de Spot 24h en Binance sin recorte por volumen ni sufijo B."""
     candidatas = []
     mapa_actual = {}
+    orden_binance = orden_binance or {}
 
     for t in tickers:
         sym = t.get('symbol', '')
@@ -714,7 +739,8 @@ def ejecutar_etapa_1_diaria(tickers, simbolos_activos, historial):
             vol_usdt = float(t.get('quoteVolume', 0))
             high = float(t.get('highPrice', 0))
             low = float(t.get('lowPrice', 0))
-            if precio <= 0:
+            count_trades = int(t.get('count', 0) or 0)
+            if precio <= 0 or count_trades <= 0:
                 continue
 
             precio_base = calcular_precio_base_0(precio, cambio_24h, open_price)
@@ -728,20 +754,33 @@ def ejecutar_etapa_1_diaria(tickers, simbolos_activos, historial):
                 "vol_usdt": round(vol_usdt, 2),
                 "high": high,
                 "low": low,
-                "pos_rango": pos_rango
+                "pos_rango": pos_rango,
+                "binance_idx": orden_binance.get(sym, 999999)
             }
             mapa_actual[sym] = info_ticker
 
-            if vol_usdt >= 1_000_000 and cambio_24h >= 3.0:
+            # Espejo real del ranking de Binance: cualquier par Spot USDT activo con subida > 0% y liquidez mínima operativa
+            if cambio_24h > 0.0 and vol_usdt >= 25_000:
                 candidatas.append(info_ticker)
         except (ValueError, TypeError):
             continue
 
-    candidatas.sort(key=lambda x: x["cambio_24h"], reverse=True)
+    # Orden espejo: mayor % de cambio en 24h (y en caso de empate exacto, orden de Binance / volumen)
+    candidatas.sort(key=lambda x: (-x["cambio_24h"], x["binance_idx"], -x["vol_usdt"]))
     top_20_dia = candidatas[:20]
 
     for idx, item in enumerate(top_20_dia, start=1):
         item["rank"] = idx
+
+    return top_20_dia, mapa_actual
+
+
+def ejecutar_etapa_1_diaria(tickers, simbolos_activos, historial, orden_binance=None):
+    ahora_dt = ahora_art()
+    hoy_str = ahora_dt.strftime('%Y-%m-%d')
+    ayer_str = (ahora_dt - timedelta(days=1)).strftime('%Y-%m-%d')
+
+    top_20_dia, mapa_actual = procesar_tickers_espejo_binance(tickers, simbolos_activos, orden_binance)
 
     if ahora_dt.hour <= 2 and ayer_str not in historial["dias"]:
         historial["dias"][ayer_str] = [dict(x) for x in top_20_dia]
@@ -820,7 +859,7 @@ def ejecutar_etapa_2_semanal(historial, mapa_actual):
 
         if (
             actual
-            and vol_hoy >= 1_000_000
+            and vol_hoy >= 250_000
             and (-22.0 <= retroceso_desde_pico <= -6.0)
             and (pos_rango_hoy <= 38.0)
             and (-3.0 <= cambio_hoy <= 4.0)
@@ -926,7 +965,7 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
         elif retroceso < -22.0 and es_reincidente_efectiva:
             estado_tactico = "REINCIDENTE_RETROCESO_PROFUNDO"
             accion_sugerida = "VIGILAR_PISO_NO_APURAR"
-        elif es_reincidente_efectiva and (-22.0 <= retroceso <= -4.0) and vol_hoy >= 1_000_000:
+        elif es_reincidente_efectiva and (-22.0 <= retroceso <= -4.0) and vol_hoy >= 250_000:
             estado_tactico = "REINCIDENTE_EN_DESCANSO"
             accion_sugerida = "VIGILAR_APOYO_SOPORTE"
         elif es_reincidente_efectiva:
@@ -1024,7 +1063,7 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
 
     reporte_json = {
         "etapa": "MONEDAS_GANADORAS",
-        "version": "V6.3",
+        "version": "V6.4",
         "actualizado_art": ahora_dt.strftime('%Y-%m-%d %H:%M:%S ART'),
         "dias_mes_auditados": dias_mes_count,
         "diagnostico_global": diagnostico_global,
@@ -1591,8 +1630,8 @@ def generar_grafico_diario(top_10, fecha_str, filename="ganadoras_24h.png"):
         y = bar.get_y() + bar.get_height() / 2.0
         ax.text(w + (max_g * 0.02), y, f"+{g:.1f}%", va='center', ha='left', color='white', fontweight='bold', fontsize=9)
 
-    plt.title("TOP 10 MONEDAS GANADORAS (24H) • BINANCE SPOT", loc='left', color='#00e676', fontsize=11, fontweight='bold', pad=14)
-    ax.text(0.0, 1.02, f"Cierre: {fecha_str} | Filtro: Spot Activo & Vol >= $1M USDT", transform=ax.transAxes, color='#94a3b8', fontsize=8)
+    plt.title("TOP 10 MONEDAS GANADORAS (24H) • ESPEJO BINANCE SPOT", loc='left', color='#00e676', fontsize=11, fontweight='bold', pad=14)
+    ax.text(0.0, 1.02, f"Lectura en vivo: {fecha_str} | Spot USDT Activo", transform=ax.transAxes, color='#94a3b8', fontsize=8)
 
     plt.tight_layout()
     plt.savefig(filename, dpi=300, facecolor=fig.get_facecolor(), edgecolor='none')
@@ -1774,9 +1813,9 @@ def enviar_texto_telegram(texto):
 
 
 def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
-    fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
+    fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M:%S ART')
     if not top_10:
-        enviar_texto_telegram(f"🏆 <b>MONEDAS GANADORAS (24H)</b>\n📅 <code>{fecha_str}</code>\n\n⏳ <i>Sin monedas con subida >= +3% y liquidez suficiente hoy.</i>")
+        enviar_texto_telegram(f"🏆 <b>MONEDAS GANADORAS (24H)</b>\n📅 <code>{fecha_str}</code>\n\n⏳ <i>Sin monedas en positivo hoy.</i>")
         return
 
     fname = generar_grafico_diario(top_10, fecha_str)
@@ -1789,7 +1828,7 @@ def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
     )
     if fname:
         enviar_telegram_foto(fname, caption)
-        time.sleep(0.5)
+        time.sleep(0.3)
 
     reinc_mes = [c["ticker"] for c in reporte_ia.get("lideres_reincidentes_mes", [])[:5]]
     reinc_txt = f"🔁 <b>Líderes reincidentes:</b> <code>{', '.join(reinc_mes)}</code>\n" if reinc_mes else ""
@@ -1805,7 +1844,7 @@ def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
 
         medalla = "🥇" if item["rank"] == 1 else ("🥈" if item["rank"] == 2 else ("🥉" if item["rank"] == 3 else f"#{item['rank']}"))
         cuerpo += (
-            f"{medalla} <b>{sim}</b> (<b>+{item['cambio_24h']:.1f}%</b>) | <code>{precio_str}</code> | Vol: ${vol_m:.1f}M\n"
+            f"{medalla} <b>{sim}</b> (<b>+{item['cambio_24h']:.2f}%</b>) | <code>{precio_str}</code> | Vol: ${vol_m:.1f}M\n"
             f"   └ <a href=\"{html.escape(url_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(url_trade)}\">🔶 Tradear</a>\n\n"
         )
 
@@ -1886,16 +1925,17 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
 
 
 if __name__ == "__main__":
-    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.3 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.4 (ESPEJO EN VIVO) - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
     session = crear_sesion_binance()
     simbolos_activos = obtener_simbolos_spot_activos(session)
+    orden_binance = obtener_orden_ranking_binance(session)
     datos = obtener_datos_binance(session)
 
     if datos and simbolos_activos:
         historial = cargar_historial_ganadoras()
         completar_historial_mes_binance(session, simbolos_activos, historial)
 
-        top_10_dia, mapa_actual = ejecutar_etapa_1_diaria(datos, simbolos_activos, historial)
+        top_10_dia, mapa_actual = ejecutar_etapa_1_diaria(datos, simbolos_activos, historial, orden_binance)
         total_dias = len(historial.get("dias", {}))
 
         reinas, segunda_ola, dias_count = ejecutar_etapa_2_semanal(historial, mapa_actual)
@@ -1904,6 +1944,17 @@ if __name__ == "__main__":
         aciertos, pendientes, stats, reporte_ia = ejecutar_etapa_3_auditoria_verde(
             historial, mapa_actual, reinas, segunda_ola
         )
+
+        # Refresco instantáneo en vivo justo antes de enviar a Telegram para espejo 1:1 con Binance
+        datos_live = obtener_datos_binance(session)
+        if datos_live:
+            top_20_live, mapa_live = procesar_tickers_espejo_binance(datos_live, simbolos_activos, orden_binance)
+            if top_20_live:
+                top_10_dia = top_20_live[:10]
+                hoy_live_str = ahora_art().strftime('%Y-%m-%d')
+                historial["dias"][hoy_live_str] = top_20_live
+                historial["ultima_actualizacion"] = ahora_art().strftime('%Y-%m-%d %H:%M:%S ART')
+                guardar_historial_ganadoras(historial)
 
         publicar_reporte_diario(top_10_dia, total_dias, reporte_ia)
 
