@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 635,
-  "ultima_actualizacion": "2026-11-30 23:31 ART",
+  "version_ciclo": 636,
+  "ultima_actualizacion": "2026-11-30 23:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.28,
@@ -550,6 +550,13 @@
     },
     {
       "symbol": "QTUMUSDT",
+      "ts_unix": 1796092298,
+      "precio_veto": 0.685,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "QTUMUSDT",
       "ts_unix": 1796070080,
       "precio_veto": 0.677,
       "paso_fallido": "A4-Empresa",
@@ -955,11 +962,25 @@
       "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
     },
     {
-      "symbol": "QTUMUSDT",
-      "ts_unix": 1796092298,
-      "precio_veto": 0.685,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+      "symbol": "SKYUSDT",
+      "ts_unix": 1796092875,
+      "precio_veto": 0.05109,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.58x < 1.25x"
+    },
+    {
+      "symbol": "BEAMXUSDT",
+      "ts_unix": 1796092875,
+      "precio_veto": 0.003335,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.17x < 1.25x"
+    },
+    {
+      "symbol": "SPCXBUSDT",
+      "ts_unix": 1796092875,
+      "precio_veto": 138.43,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.42x < 1.83x"
     }
   ],
   "metricas_globales": {
@@ -970,7 +991,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 162,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 459
+    "ajustes_autocritica_ciclo": 460
   },
   "auditoria_base": {}
 }
