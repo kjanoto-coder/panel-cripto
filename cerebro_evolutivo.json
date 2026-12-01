@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 638,
-  "ultima_actualizacion": "2026-12-01 00:01 ART",
+  "version_ciclo": 639,
+  "ultima_actualizacion": "2026-12-01 00:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.28,
@@ -556,6 +556,20 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
+      "symbol": "REUSDT",
+      "ts_unix": 1796094097,
+      "precio_veto": 0.2137,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.30x < 1.25x"
+    },
+    {
+      "symbol": "MUBUSDT",
+      "ts_unix": 1796094097,
+      "precio_veto": 717.17,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.41x < 1.83x"
+    },
+    {
       "symbol": "MUBUSDT",
       "ts_unix": 1796071873,
       "precio_veto": 698.47,
@@ -967,27 +981,6 @@
       "precio_veto": 90.32,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "PUMPUSDT",
-      "ts_unix": 1796007701,
-      "precio_veto": 0.002688,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
-    },
-    {
-      "symbol": "REUSDT",
-      "ts_unix": 1796094097,
-      "precio_veto": 0.2137,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.30x < 1.25x"
-    },
-    {
-      "symbol": "MUBUSDT",
-      "ts_unix": 1796094097,
-      "precio_veto": 717.17,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.41x < 1.83x"
     }
   ],
   "metricas_globales": {
