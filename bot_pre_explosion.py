@@ -44,7 +44,7 @@ TZ_ART = timezone(timedelta(hours=-3))
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
     "USD1", "AEUR", "EURI", "USDE", "RLUSD", "RWUSD", "XUSD", "BFUSD", "U", "USDG", "USDS", "PYUSD",
-    "BTC", "ETH", "SOL", "ADA", "XRP", "DOGE", "TRX", "SHIB", "AVAX", "LINK", "BNB", "DOT", "NEAR", "SUI", "PEPE"
+    "BTC", "ETH", "SOL", "ADA", "XRP", "DOGE", "TRX", "SHIB", "AVAX", "LINK", "BNB", "DOT", "NEAR", "SUI", "PEPE",
 }
 
 PRIORIDAD_COLOR = {"VERDE": 1, "AMARILLO": 2, "ROJO": 3}
@@ -54,10 +54,12 @@ BINANCE_BASES = [
     "https://api1.binance.com",
     "https://api2.binance.com",
     "https://api3.binance.com",
-    "https://data-api.binance.vision"
+    "https://data-api.binance.vision",
 ]
 
 MAX_PARES_ANALISIS_PROFUNDO = 110
+UMBRAL_GANADORA_PCT = 0.12
+VENTANA_GANADORA_DIAS = 7
 
 
 # ==============================================================================
@@ -72,9 +74,9 @@ def es_simbolo_valido(base: str) -> bool:
         return False
     if not re.match(r"^[A-Z0-9]{2,12}$", base):
         return False
-    if base.endswith("B"):
+    if base.endswith("B") and len(base) <= 6:
         return False
-    return not any(x in base for x in ("UP", "DOWN", "BULL", "BEAR"))
+    return not any(tok in base for tok in ("UP3L", "DOWN3L", "BULL", "BEAR"))
 
 
 def norm_sem(val) -> str:
@@ -86,7 +88,7 @@ def norm_sem(val) -> str:
     if "AMAR" in s:
         return "🟡 AMARILLO"
     if "BASE" in s or "COMP" in s:
-        return "🟢 VERDE"
+        return "🧱 BASE / COMPRESIÓN"
     return "🟢 VERDE"
 
 
@@ -107,6 +109,8 @@ def sem_emoji_corto(et) -> str:
         return "🔴"
     if "AMAR" in s:
         return "🟡"
+    if "BASE" in s or "COMP" in s:
+        return "🧱"
     return "🟢"
 
 
@@ -164,19 +168,25 @@ def buscar_archivo_repo(nombre_archivo: str) -> str:
 # ==============================================================================
 # 3. CONEXIÓN RESILIENTE A BINANCE SPOT (SIN APALANCAMIENTO)
 # ==============================================================================
-def binance_get(path: str, params=None, timeout: int = 12):
+def binance_get(path: str, params=None, timeout: int = 12, pause: float = 0.07):
     for base in BINANCE_BASES:
         try:
             r = requests.get(f"{base}{path}", params=params, timeout=timeout)
             if r.status_code == 200:
+                if pause > 0:
+                    time.sleep(pause)
                 return r.json()
-        except Exception:
+            if r.status_code == 429:
+                time.sleep(1.2)
+            log.debug(f"Binance {base}{path} respondió HTTP {r.status_code}")
+        except Exception as exc:
+            log.debug(f"Error en {base}{path}: {exc}")
             continue
     return None
 
 
 def obtener_tickers_24h() -> dict:
-    data = binance_get("/api/v3/ticker/24hr")
+    data = binance_get("/api/v3/ticker/24hr", pause=0.0)
     out = {}
     if not isinstance(data, list):
         return out
@@ -300,6 +310,7 @@ class RegistroMaestro:
         p_pico = max(float(ev.get("Precio_Pico") or 0.0), p_ent)
         p_min_raw = float(ev.get("Precio_Min") or 0.0)
         p_min = p_min_raw if p_min_raw > 0 else p_ent
+        p_fin_in = float(ev.get("Precio_Final") or 0.0)
 
         if key not in self.eventos:
             self.eventos[key] = {
@@ -317,7 +328,7 @@ class RegistroMaestro:
                 "Precio_Pico": p_pico,
                 "Estado": str(ev.get("Estado") or "⏳ EN SEGUIMIENTO").strip(),
                 "Fecha_Ganadora": str(ev.get("Fecha_Ganadora") or "-").strip(),
-                "Precio_Final": float(ev.get("Precio_Final") or p_ent),
+                "Precio_Final": p_fin_in if p_fin_in > 0 else p_ent,
                 "Tiempo_Ganadora_Txt": str(ev.get("Tiempo_Ganadora_Txt") or "En seguimiento").strip(),
                 "Dias_Dec": ev.get("Dias_Dec"),
                 "Fib_1618": str(ev.get("Fib_1618") or "-").strip(),
@@ -360,19 +371,20 @@ class RegistroMaestro:
             if p_pico > cur["Precio_Pico"]:
                 cur["Precio_Pico"] = p_pico
 
-            if "GANADORA" in str(ev.get("Estado", "")).upper():
+            es_ganadora_in = "GANADORA" in str(ev.get("Estado", "")).upper()
+            if es_ganadora_in or cur["Estado"] == "🏆 GANADORA":
                 cur["Estado"] = "🏆 GANADORA"
                 f_win_in = str(ev.get("Fecha_Ganadora") or "").strip()[:10]
                 if f_win_in and f_win_in != "-" and cur["Fecha_Ganadora"] in ("", "-", "None", "nan"):
                     cur["Fecha_Ganadora"] = f_win_in
-                if float(ev.get("Precio_Final") or 0) > 0:
-                    cur["Precio_Final"] = float(ev["Precio_Final"])
+                if p_fin_in > 0:
+                    cur["Precio_Final"] = max(float(cur.get("Precio_Final") or 0.0), p_fin_in)
                 if ev.get("Tiempo_Ganadora_Txt") not in (None, "", "-", "En seguimiento"):
                     cur["Tiempo_Ganadora_Txt"] = str(ev["Tiempo_Ganadora_Txt"])
-                if ev.get("Dias_Dec") is not None:
+                if ev.get("Dias_Dec") is not None and cur.get("Dias_Dec") is None:
                     cur["Dias_Dec"] = ev["Dias_Dec"]
-            elif cur["Estado"] != "🏆 GANADORA" and float(ev.get("Precio_Final") or 0) > 0:
-                cur["Precio_Final"] = float(ev["Precio_Final"])
+            elif p_fin_in > 0:
+                cur["Precio_Final"] = p_fin_in
 
             if ev.get("Fib_1618") not in (None, "", "-") and cur["Fib_1618"] in ("-", ""):
                 cur["Fib_1618"] = str(ev["Fib_1618"]).strip()
@@ -385,11 +397,11 @@ class RegistroMaestro:
         path = buscar_archivo_repo(filepath)
         if not path:
             log.warning(f"No se encontró {filepath}; se iniciará desde cero si no hay respaldo.")
-            return
+            return self
         try:
             wb = openpyxl.load_workbook(path, data_only=True)
             if "3_REGISTRO_MAESTRO" not in wb.sheetnames:
-                return
+                return self
             ws = wb["3_REGISTRO_MAESTRO"]
             cargadas = 0
             for r in range(5, ws.max_row + 1):
@@ -427,10 +439,11 @@ class RegistroMaestro:
             log.info(f"Hidratado desde {path}: {cargadas} filas leídas (total acumulado: {len(self.eventos)}).")
         except Exception as e:
             log.error(f"Error hidratando {path}: {e}")
+        return self
 
     def hidratar_desde_json_estado(self, filepath: str):
         if not os.path.exists(filepath):
-            return
+            return self
         try:
             with open(filepath, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -440,6 +453,7 @@ class RegistroMaestro:
                         self.upsert(ev)
         except Exception as e:
             log.error(f"Error leyendo {filepath}: {e}")
+        return self
 
     def guardar_json_estado(self, filepath: str):
         try:
@@ -447,6 +461,7 @@ class RegistroMaestro:
                 json.dump(self.eventos, f, ensure_ascii=False, indent=2)
         except Exception as e:
             log.error(f"Error guardando {filepath}: {e}")
+        return self
 
     def leer_cazador_activo(self) -> set:
         activos = set()
@@ -513,8 +528,6 @@ class RegistroMaestro:
                         info["fechas"].add(f_val)
                     if pct_val > info["mejor_subida"]:
                         info["mejor_subida"] = pct_val
-                if ganadoras_map:
-                    break
             for info in ganadoras_map.values():
                 info["fechas"] = sorted(info["fechas"])
             log.info(f"Cruce con {path}: {len(ganadoras_map)} monedas ganadoras cargadas.")
@@ -536,8 +549,12 @@ class RegistroMaestro:
                 r["Precio_Entrada"] = p_live
                 p_ent = p_live
 
-            if p_high > float(r.get("Precio_Pico") or 0.0):
+            # Solo incorporamos el máximo 24h en días posteriores al ingreso para evitar
+            # marcar como ganadora una subida previa a la detección del mismo día.
+            if r["Fecha"] < fecha_hoy and p_high > float(r.get("Precio_Pico") or 0.0):
                 r["Precio_Pico"] = p_high
+            elif p_live > float(r.get("Precio_Pico") or 0.0):
+                r["Precio_Pico"] = p_live
 
             cur_min = float(r.get("Precio_Min") or 0.0)
             if cur_min <= 0 or p_low < cur_min:
@@ -549,14 +566,15 @@ class RegistroMaestro:
                     d_diff = (datetime.strptime(fecha_hoy, "%Y-%m-%d") - datetime.strptime(r["Fecha"], "%Y-%m-%d")).days
                 except Exception:
                     d_diff = 0
-                if 0 <= d_diff <= 7 and p_ent > 0:
+                if 0 <= d_diff <= VENTANA_GANADORA_DIAS and p_ent > 0:
                     gain_pico = (r["Precio_Pico"] - p_ent) / p_ent
-                    if gain_pico >= 0.12:
+                    if gain_pico >= UMBRAL_GANADORA_PCT:
                         r["Estado"] = "🏆 GANADORA"
                         r["Fecha_Ganadora"] = fecha_hoy
                         r["Precio_Final"] = max(p_live, r["Precio_Pico"])
                         r["Dias_Dec"] = float(d_diff)
                         r["Tiempo_Ganadora_Txt"] = "Mismo día" if d_diff == 0 else f"{d_diff}d"
+        return self
 
     def construir_trazabilidad_monedas(self, tickers: dict, ganadoras_ext: dict) -> list:
         por_moneda = {}
@@ -588,11 +606,10 @@ class RegistroMaestro:
             secuencia_txt = " ➔ ".join(seq_emojis)
             cambio_color = "SÍ" if len(seq_emojis) > 1 else "NO"
 
-            escalo_alcista = False
-            for i in range(len(seq_cods) - 1):
-                if PRIORIDAD_COLOR[seq_cods[i + 1]] > PRIORIDAD_COLOR[seq_cods[i]]:
-                    escalo_alcista = True
-                    break
+            escalo_alcista = any(
+                PRIORIDAD_COLOR[seq_cods[i + 1]] > PRIORIDAD_COLOR[seq_cods[i]]
+                for i in range(len(seq_cods) - 1)
+            )
 
             dias_a_rojo = "-"
             if fecha_verde and fecha_rojo and fecha_rojo >= fecha_verde:
@@ -706,7 +723,7 @@ class RegistroMaestro:
 
 
 # ==============================================================================
-# 5. ESCÁNER PRE-EXPLOSIÓN (EXPANSIÓN + COMPRESIÓN) Y EXCEL MAESTRO (6 HOJAS)
+# 5. ESCÁNER PRE-EXPLOSIÓN Y EXCEL MAESTRO (6 HOJAS)
 # ==============================================================================
 def score_prioridad_ticker(t: dict, cazador_set: set) -> float:
     sc = 0.0
@@ -716,7 +733,6 @@ def score_prioridad_ticker(t: dict, cazador_set: set) -> float:
         sc += 2.0
     elif t["quote_vol"] >= 500_000:
         sc += 1.0
-    # Favorece bases planas o compresiones en rango bajo/medio con potencial de salida
     if -4.0 <= t["pct_24h"] <= 8.0 and t["pos_24h"] <= 0.65:
         sc += 2.2
     elif 0.5 <= t["pct_24h"] <= 18.0:
@@ -761,7 +777,7 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
         if 0.30 <= fib <= 0.88:
             score += 0.08
         elif fib > 0.88:
-            score += 0.05  # Piso profundo / base baja
+            score += 0.05
 
         if ba >= 1.8:
             score += 0.10
@@ -773,7 +789,7 @@ def clasificar_candidatas(tickers: dict, cazador_set: set) -> list:
         elif v1 > 0.2:
             score += 0.03
         elif abs(v1) <= 1.2 and r12 <= 6.5 and ba >= 1.25:
-            score += 0.05  # Compresión con soporte de libro
+            score += 0.05
 
         if en_caz:
             score += 0.11
@@ -837,8 +853,8 @@ def generar_excel_pre_explosion(
     reg: RegistroMaestro,
     candidatas: list,
     trazabilidad: list,
-    filepath: str = ARCHIVO_EXCEL_MAESTRO
-):
+    filepath: str = ARCHIVO_EXCEL_MAESTRO,
+) -> str:
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
 
@@ -878,7 +894,7 @@ def generar_excel_pre_explosion(
             sem_wins[sc][1] += 1
 
         st = coin_agg.setdefault(r["Moneda"], {
-            "rep": 0, "wins": 0, "first_dt": r["Fecha"], "last_dt": r["Fecha"], "best_peak": 0.0
+            "rep": 0, "wins": 0, "first_dt": r["Fecha"], "last_dt": r["Fecha"], "best_peak": 0.0,
         })
         st["rep"] += 1
         if r["Estado"] == "🏆 GANADORA":
@@ -899,6 +915,7 @@ def generar_excel_pre_explosion(
     med_dias = round(sorted(dias_win_all)[len(dias_win_all) // 2], 1) if dias_win_all else 2.0
     med_horas = round(med_dias * 24.0, 1)
 
+    # 1_RESUMEN_MENSUAL_IA
     ws1 = wb.create_sheet("1_RESUMEN_MENSUAL_IA")
     ws1["A1"] = f"PRE-EXPLOSIÓN • PANEL EJECUTIVO & RESUMEN MENSUAL IA ({f_ini_fmt} AL {f_fin_fmt})"
     ws1["A1"].font, ws1["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -949,6 +966,7 @@ def generar_excel_pre_explosion(
     chart.set_categories(Reference(ws1, min_col=1, min_row=11, max_row=14))
     ws1.add_chart(chart, "J9")
 
+    # 2_RADAR_ACTIVO_IA
     ws2 = wb.create_sheet("2_RADAR_ACTIVO_IA")
     ws2["A1"] = "ASISTENTE IA • CANDIDATAS ACTIVAS PRE-EXPLOSIÓN (VERDE / AMARILLO / ROJO / BASE / TOP ORO)"
     ws2["A1"].font, ws2["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -980,7 +998,7 @@ def generar_excel_pre_explosion(
 
         vals2 = [
             cand["Moneda"], cand["Semaforo"], "🛡️ SÍ" if cand["Blindaje"] >= 0.80 else "⚠️ OBS",
-            cand["Blindaje"], cand["Precio"], ef_hist, horiz, fib_txt, ba_txt, accion, dictamen
+            cand["Blindaje"], cand["Precio"], ef_hist, horiz, fib_txt, ba_txt, accion, dictamen,
         ]
         for ci, v in enumerate(vals2, 1):
             c = ws2.cell(rn, ci, v)
@@ -990,6 +1008,7 @@ def generar_excel_pre_explosion(
             elif ci == 5 and isinstance(v, (int, float)):
                 c.number_format = "#,##0.0000"
 
+    # 3_REGISTRO_MAESTRO
     ws3 = wb.create_sheet("3_REGISTRO_MAESTRO")
     ws3["A1"] = f"PRE-EXPLOSIÓN • REGISTRO MAESTRO UNIFICADO ({f_ini_fmt} AL {f_fin_fmt})"
     ws3["A1"].font, ws3["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -998,7 +1017,7 @@ def generar_excel_pre_explosion(
         "ID", "Fecha", "Período", "Mes", "Hora", "Moneda", "Semáforo Ini", "Semáforo Máx",
         "Escalada", "Veces", "IA %", "Fib", "Bids/Asks", "$ Entrada", "$ Pico", "Subida %",
         "Estado", "Fecha Win", "$ Actual/Win", "Var Real %", "Tiempo Win", "Días", "Fib 1.618",
-        "Confluencia", "Origen"
+        "Confluencia", "Origen",
     ]
     for ci, h in enumerate(headers_ws3, 1):
         c = ws3.cell(4, ci, h)
@@ -1010,9 +1029,13 @@ def generar_excel_pre_explosion(
         p_ent = float(row["Precio_Entrada"] or 0.0)
         p_pico = max(float(row["Precio_Pico"] or 0.0), p_ent)
         p_fin = float(row["Precio_Final"] or p_ent)
+        formula_mes = (
+            f'=IFERROR(C{rn}&" • "&CHOOSE(VALUE(RIGHT(C{rn},2)),'
+            f'"Enero","Febrero","Marzo","Abril","Mayo","Junio",'
+            f'"Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"),"Sin Mes")'
+        )
         vals = [
-            idx + 1, row["Fecha"], f"=LEFT(B{rn},7)",
-            f'=C{rn}&" • "&CHOOSE(VALUE(RIGHT(C{rn},2)),"Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre")',
+            idx + 1, row["Fecha"], f"=LEFT(B{rn},7)", formula_mes,
             row["Hora"], row["Moneda"], row["Semaforo_Ini"], row["Semaforo_Max"], row["Escalada"],
             f"=COUNTIF($F$5:$F${END_ROW},F{rn})",
             row["IA_Pct"] if isinstance(row.get("IA_Pct"), (int, float)) else "-",
@@ -1021,7 +1044,7 @@ def generar_excel_pre_explosion(
             p_ent, p_pico, f"=IF(AND(N{rn}>0,O{rn}>0),(O{rn}-N{rn})/N{rn},0)",
             row["Estado"], row["Fecha_Ganadora"], p_fin, f"=IF(AND(N{rn}>0,S{rn}>0),(S{rn}-N{rn})/N{rn},0)",
             row["Tiempo_Ganadora_Txt"], float(row["Dias_Dec"]) if isinstance(row.get("Dias_Dec"), (int, float)) else "-",
-            row["Fib_1618"], row["Confluencia"], row["Origen"]
+            row["Fib_1618"], row["Confluencia"], row["Origen"],
         ]
         for ci, val in enumerate(vals, 1):
             c = ws3.cell(rn, ci, val)
@@ -1041,6 +1064,7 @@ def generar_excel_pre_explosion(
     ws3.freeze_panes = "A5"
     ws3.auto_filter.ref = f"A4:Y{END_ROW}"
 
+    # 4_RANKING_MONEDAS
     ws4 = wb.create_sheet("4_RANKING_MONEDAS")
     ws4["A1"] = f"RANKING DE MONEDAS ÚNICAS ({N_COINS} ACTIVOS • {f_ini_fmt} AL {f_fin_fmt})"
     ws4["A1"].font, ws4["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -1059,7 +1083,7 @@ def generar_excel_pre_explosion(
             f"=COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${END_ROW},B{rn},'3_REGISTRO_MAESTRO'!$G$5:$G${END_ROW},\"🟢 VERDE\")+COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${END_ROW},B{rn},'3_REGISTRO_MAESTRO'!$G$5:$G${END_ROW},\"🏆 TOP ORO\")",
             f"=COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${END_ROW},B{rn},'3_REGISTRO_MAESTRO'!$Q$5:$Q${END_ROW},\"🏆 GANADORA\")",
             f"=IF(C{rn}>0,G{rn}/C{rn},0)",
-            st["first_dt"], st["last_dt"], st["best_peak"]
+            st["first_dt"], st["last_dt"], st["best_peak"],
         ]
         for ci, v in enumerate(vals, 1):
             c = ws4.cell(rn, ci, v)
@@ -1069,6 +1093,7 @@ def generar_excel_pre_explosion(
             elif ci == 11:
                 c.number_format = "+0.0%;-0.0%;0.0%"
 
+    # 5_AUDITORIA_SETUPS
     ws5 = wb.create_sheet("5_AUDITORIA_SETUPS")
     ws5["A1"] = "AUDITORÍA POR SEMÁFORO Y CONFLUENCIA"
     ws5["A1"].font, ws5["A1"].fill = Font(name="Arial", size=12, bold=True, color="FFFFFF"), f_navy
@@ -1095,6 +1120,7 @@ def generar_excel_pre_explosion(
         c5 = ws5.cell(rn, 5, f"=IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$P$5:$P${END_ROW},'3_REGISTRO_MAESTRO'!${col_l}$5:${col_l}${END_ROW},\"{crit}\",'3_REGISTRO_MAESTRO'!$P$5:$P${END_ROW},\">0\"),0)")
         c5.border, c5.number_format = borde, "+0.0%;-0.0%;0.0%"
 
+    # 6_TRAZABILIDAD_Y_PATRONES
     ws6 = wb.create_sheet("6_TRAZABILIDAD_Y_PATRONES")
     tot_escalaron = sum(1 for x in trazabilidad if "SÍ" in x["Escalo_Color"])
     tot_lat = sum(1 for x in trazabilidad if "LATERALIZANDO" in x["Estructura"] or "ACUMULANDO" in x["Estructura"])
@@ -1109,7 +1135,7 @@ def generar_excel_pre_explosion(
         "Color Ini", "Secuencia Colores", "Color Actual", "Escaló Color", "Tiempo a Rojo",
         "$ Base Radar", "$ Mínimo", "$ Máximo", "$ Lateraliz.", "$ Actual",
         "Subida Máx %", "Caída Mín %", "Pos. Rango %", "Estructura Actual",
-        "Prob. Rebote %", "Bot Ganadoras", "Anticipación"
+        "Prob. Rebote %", "Bot Ganadoras", "Anticipación",
     ]
     for ci, h in enumerate(headers_ws6, 1):
         c = ws6.cell(4, ci, h)
@@ -1124,7 +1150,7 @@ def generar_excel_pre_explosion(
             item["Precio_Base"], item["Precio_Min"], item["Precio_Max"],
             item["Precio_Lat"], item["Precio_Actual"], item["Subida_Max_Pct"],
             item["Caida_Min_Pct"], item["Pos_Rango"], item["Estructura"],
-            item["Prob_Subida"], item["Ganadora_Bot"], item["Anticipacion"]
+            item["Prob_Subida"], item["Ganadora_Bot"], item["Anticipacion"],
         ]
         for ci, v in enumerate(vals6, 1):
             c = ws6.cell(rn, ci, v)
@@ -1161,10 +1187,11 @@ def generar_excel_pre_explosion(
 
     wb.save(filepath)
     log.info(f"Excel maestro guardado: {filepath} ({len(filas_ord)} registros, {N_COINS} monedas, {wins_tot} ganadoras, 6 pestañas).")
+    return filepath
 
 
 # ==============================================================================
-# 6. ENVÍO A TELEGRAM CON SOPORTE DE HILOS (TOPICS) Y LOGS DE RESPUESTA
+# 6. ENVÍO A TELEGRAM CON SOPORTE DE HILOS (TOPICS)
 # ==============================================================================
 def enviar_telegram_mensaje(texto: str):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
@@ -1227,7 +1254,7 @@ def enviar_telegram_excel(filepath: str, caption: str):
         log.error(f"Error enviando Excel a Telegram: {e}")
 
 
-def publicar_reporte_telegram(candidatas: list, reg: RegistroMaestro, trazabilidad: list, dt_art: datetime):
+def publicar_reporte_telegram(candidatas: list, reg: RegistroMaestro, trazabilidad: list, dt_art: datetime, excel_path: str):
     fecha_txt = dt_art.strftime("%Y-%m-%d %H:%M ART")
     bloques = [
         ("🔴 1. COMPRIMIDA A EXPLOSIÓN (ROJO)", [c for c in candidatas if "ROJO" in c["Semaforo"]]),
@@ -1261,44 +1288,55 @@ def publicar_reporte_telegram(candidatas: list, reg: RegistroMaestro, trazabilid
     caption = (
         f"📊 AUDITORÍA MAESTRA PRE-EXPLOSIÓN ({fecha_txt})\n"
         f"• Histórico acumulado: {tot_reg} señales ({len(trazabilidad)} monedas únicas)\n"
-        f"• Ganadoras confirmadas: {tot_wins} ({round(tot_wins/max(1,tot_reg)*100,1)}%)\n"
+        f"• Ganadoras confirmadas: {tot_wins} ({round(tot_wins / max(1, tot_reg) * 100, 1)}%)\n"
         f"• Escaladas de color (🟢➔🟡➔🔴): {tot_esc} monedas\n"
         f"• Top acumulación/rebote: {', '.join(top_rebote)}\n"
         f"• Pestaña 6: Trazabilidad, Mínimos, Lateralización y Cruce Ganadoras"
     )
-    enviar_telegram_excel(ARCHIVO_EXCEL_MAESTRO, caption)
+    enviar_telegram_excel(excel_path, caption)
 
 
 # ==============================================================================
-# 7. EJECUCIÓN PRINCIPAL
+# 7. EJECUCIÓN EN CADENA
 # ==============================================================================
-def main():
-    dt_art = ahora_art()
+def paso_1_hidratar_registro(dt_art: datetime) -> dict:
     fecha_hoy = dt_art.strftime("%Y-%m-%d")
     hora_hoy = dt_art.strftime("%H:%M")
+    log.info(f"[PASO 1/6] Hidratando registro maestro ({fecha_hoy} {hora_hoy} ART)...")
+    reg = (
+        RegistroMaestro()
+        .hidratar_desde_excel_maestro(ARCHIVO_EXCEL_MAESTRO)
+        .hidratar_desde_json_estado(ARCHIVO_ESTADO_JSON)
+    )
+    return {"dt_art": dt_art, "fecha_hoy": fecha_hoy, "hora_hoy": hora_hoy, "reg": reg}
 
-    log.info(f"Iniciando ciclo bot_pre_explosion ({fecha_hoy} {hora_hoy} ART)...")
-    log.info(f"Configuración Telegram -> Chat: {'OK' if TELEGRAM_CHAT_ID else 'FALTA'} | Topic: {TOPIC_ID_PRE_EXPLOSION or 'General'}")
 
-    reg = RegistroMaestro()
-    reg.hidratar_desde_excel_maestro(ARCHIVO_EXCEL_MAESTRO)
-    reg.hidratar_desde_json_estado(ARCHIVO_ESTADO_JSON)
-
+def paso_2_mercado_y_ganadoras(ctx: dict) -> dict:
+    log.info("[PASO 2/6] Consultando mercado Spot Binance y actualizando ganadoras...")
     tickers = obtener_tickers_24h()
     log.info(f"Pares Spot válidos obtenidos en Binance: {len(tickers)}")
-
     if tickers:
-        reg.actualizar_precios_y_ganadoras(tickers, fecha_hoy)
+        ctx["reg"].actualizar_precios_y_ganadoras(tickers, ctx["fecha_hoy"])
+    ctx["tickers"] = tickers
+    return ctx
 
-    cazador_set = reg.leer_cazador_activo()
-    ganadoras_ext = reg.leer_ganadoras_otro_bot()
-    candidatas = clasificar_candidatas(tickers, cazador_set) if tickers else []
+
+def paso_3_cruces_externos(ctx: dict) -> dict:
+    log.info("[PASO 3/6] Cruzando con Cazador Táctico y Ganadoras externas...")
+    ctx["cazador_set"] = ctx["reg"].leer_cazador_activo()
+    ctx["ganadoras_ext"] = ctx["reg"].leer_ganadoras_otro_bot()
+    return ctx
+
+
+def paso_4_escanear_y_registrar(ctx: dict) -> dict:
+    log.info("[PASO 4/6] Escaneando candidatas y registrando señales del ciclo...")
+    candidatas = clasificar_candidatas(ctx["tickers"], ctx["cazador_set"]) if ctx["tickers"] else []
     log.info(f"Candidatas detectadas en este ciclo: {len(candidatas)}")
 
     for cand in candidatas:
-        reg.upsert({
-            "Fecha": fecha_hoy,
-            "Hora": hora_hoy,
+        ctx["reg"].upsert({
+            "Fecha": ctx["fecha_hoy"],
+            "Hora": ctx["hora_hoy"],
             "Moneda": cand["Moneda"],
             "Semaforo_Ini": cand["Semaforo"],
             "Semaforo_Max": cand["Semaforo"],
@@ -1314,12 +1352,55 @@ def main():
             "Origen": "Cazador + Pre-Explosión" if cand["EnCazador"] else "Bot Pre-Explosión",
         })
 
-    trazabilidad = reg.construir_trazabilidad_monedas(tickers, ganadoras_ext)
-    reg.guardar_json_estado(ARCHIVO_ESTADO_JSON)
-    generar_excel_pre_explosion(reg, candidatas, trazabilidad, ARCHIVO_EXCEL_MAESTRO)
-    publicar_reporte_telegram(candidatas, reg, trazabilidad, dt_art)
+    ctx["candidatas"] = candidatas
+    return ctx
 
-    log.info("Ciclo finalizado correctamente.")
+
+def paso_5_trazabilidad_y_persistencia(ctx: dict) -> dict:
+    log.info("[PASO 5/6] Construyendo trazabilidad, guardando JSON y generando Excel...")
+    trazabilidad = ctx["reg"].construir_trazabilidad_monedas(ctx["tickers"], ctx["ganadoras_ext"])
+    ctx["reg"].guardar_json_estado(ARCHIVO_ESTADO_JSON)
+    excel_path = generar_excel_pre_explosion(ctx["reg"], ctx["candidatas"], trazabilidad, ARCHIVO_EXCEL_MAESTRO)
+    ctx["trazabilidad"] = trazabilidad
+    ctx["excel_path"] = excel_path
+    return ctx
+
+
+def paso_6_notificar_telegram(ctx: dict) -> dict:
+    log.info(
+        f"[PASO 6/6] Publicando en Telegram -> Chat: {'OK' if TELEGRAM_CHAT_ID else 'FALTA'} | "
+        f"Topic: {TOPIC_ID_PRE_EXPLOSION or 'General'}"
+    )
+    publicar_reporte_telegram(
+        ctx["candidatas"],
+        ctx["reg"],
+        ctx["trazabilidad"],
+        ctx["dt_art"],
+        ctx["excel_path"],
+    )
+    return ctx
+
+
+def ejecutar_cadena(pipeline: list, dt_art: datetime):
+    estado = {"dt_art": dt_art}
+    for paso in pipeline:
+        estado = paso(estado)
+    return estado
+
+
+def main():
+    dt_art = ahora_art()
+    log.info(f"Iniciando cadena bot_pre_explosion ({dt_art.strftime('%Y-%m-%d %H:%M ART')})...")
+    pipeline = [
+        paso_1_hidratar_registro,
+        paso_2_mercado_y_ganadoras,
+        paso_3_cruces_externos,
+        paso_4_escanear_y_registrar,
+        paso_5_trazabilidad_y_persistencia,
+        paso_6_notificar_telegram,
+    ]
+    ejecutar_cadena(pipeline, dt_art)
+    log.info("Cadena finalizada correctamente.")
 
 
 if __name__ == "__main__":
