@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (SINCRONIZADO)
+bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (SINCRONIZADO + FALLBACK JSON)
 - Consolida Etapa 1 (Cazador Táctico), Etapa 2 (Pre-Explosión + Auditoría Histórica),
   Etapa 3 (Monedas Ganadoras) y Etapa 4 (Gestor 2 Traders: TRADER_VERDE y TRADER_ROJO).
+- Si los Excel de Etapa 1 o Etapa 2 no existen o están vacíos, completa automáticamente
+  desde los JSON del repositorio para que no queden hojas vacías.
 - Filtra pares Spot USDT válidos (sin stablecoins, fiat ni apalancados).
-- Lee 'plan_2_traders.json', 'historial_aprendizaje_traders.json',
-  'reporte_auditoria_pre_explosion.json' e 'historial_auditoria_pre_explosion.json'.
 - Exporta 'cerebro_matriz_central.json' y 'MATRIZ_CENTRAL_ECOSISTEMA.xlsx' (10 pestañas).
 - Actualiza mensaje fijado y adjunta Excel maestro en el tópico Matriz Central de Telegram.
 """
@@ -276,6 +276,126 @@ def desdoblar_calendario_mensual(ruta_xlsx, hojas_candidatas, tipo="E2"):
     return registros
 
 
+def _respaldo_e1_desde_json(mapa_mkt):
+    perlas = cargar_json_seguro("historial_perlas.json")
+    ia_tactico = cargar_json_seguro("reporte_ia_tactico.json")
+    salida = []
+    fuentes = []
+    if isinstance(perlas.get("posta"), dict):
+        fuentes.append(perlas["posta"])
+    if isinstance(perlas.get("historial"), dict):
+        fuentes.append(perlas["historial"])
+    if isinstance(ia_tactico, dict):
+        fuentes.append(ia_tactico)
+
+    for bloque in fuentes:
+        for k, v in bloque.items():
+            if not isinstance(v, dict):
+                continue
+            sym = normalizar_symbol(v.get("symbol") or v.get("par") or v.get("moneda") or k)
+            if not sym or not es_spot_valida(sym):
+                continue
+            fecha = limpiar_fecha(v.get("fecha") or v.get("timestamp") or v.get("fecha_deteccion"))
+            p_ini = a_float(v.get("precio_entrada") or v.get("precio_ref") or v.get("price"), 0.0) or 0.0
+            p_vivo = mapa_mkt.get(sym, {}).get("precio", a_float(v.get("precio_actual"), p_ini) or p_ini)
+            var_act = round(((p_vivo - p_ini) / p_ini) * 100.0, 2) if p_ini > 0 else 0.0
+            max_sub = a_float(v.get("max_subida_pct") or v.get("subida_max_pct"), max(var_act, 0.0)) or 0.0
+            max_dd = a_float(v.get("max_dd_pct") or v.get("drawdown_pct"), min(var_act, 0.0)) or 0.0
+            blind = a_float(v.get("blindaje_pct") or v.get("blindaje_etapa1"), 75.0) or 75.0
+            if blind <= 1.0:
+                blind = round(blind * 100.0, 1)
+
+            salida.append({
+                "symbol": sym,
+                "moneda": sym[:-4],
+                "fecha": fecha,
+                "etapa": str(v.get("etapa") or v.get("semaforo") or "E1_POSTA"),
+                "blindaje_pct": blind,
+                "precio_ini": p_ini,
+                "precio_vivo": p_vivo,
+                "var_act_pct": var_act,
+                "max_subida_pct": round(max_sub, 2),
+                "max_dd_pct": round(max_dd, 2),
+                "estructura_1d": str(v.get("estructura_1d") or "-"),
+                "fibonacci": str(v.get("fibonacci") or "-"),
+                "rsi_1h": a_float(v.get("rsi_1h"), 0.0) or 0.0,
+                "resultado": str(v.get("estado") or "ACTIVA"),
+                "accion_ia": str(v.get("accion") or ""),
+                "stop_sugerido": a_float(v.get("stop_sugerido"), -3.5) or -3.5,
+                "dictamen_ia": str(v.get("dictamen") or v.get("diagnostico_ia") or "")
+            })
+    return salida
+
+
+def _respaldo_e2_desde_json(mapa_mkt):
+    perlas = cargar_json_seguro("historial_perlas.json")
+    pre_datos = cargar_json_seguro("datos_pre_explosion_ia.json")
+    rep_aud = cargar_json_seguro(REPORTE_AUDITORIA_PRE_FILE)
+    hist_aud = cargar_json_seguro(HISTORIAL_AUDITORIA_PRE_FILE)
+
+    items_raw = []
+    if isinstance(perlas.get("graduadas_pre_explosion"), dict):
+        for k, v in perlas["graduadas_pre_explosion"].items():
+            if isinstance(v, dict):
+                items_raw.append((k, v))
+    if isinstance(pre_datos, dict):
+        for lista_k in ("top_candidatas", "candidatas"):
+            if isinstance(pre_datos.get(lista_k), list):
+                for it in pre_datos[lista_k]:
+                    if isinstance(it, dict):
+                        items_raw.append((it.get("symbol") or it.get("ticker"), it))
+        for k, v in pre_datos.items():
+            if isinstance(v, dict):
+                items_raw.append((k, v))
+
+    if isinstance(hist_aud.get("por_moneda"), dict):
+        for k, v in hist_aud["por_moneda"].items():
+            if isinstance(v, dict):
+                items_raw.append((k, v))
+    elif isinstance(rep_aud.get("por_fase"), dict):
+        for f_data in rep_aud["por_fase"].values():
+            if isinstance(f_data, dict):
+                for it in f_data.get("top_items") or []:
+                    if isinstance(it, dict):
+                        items_raw.append((it.get("symbol") or it.get("ticker"), it))
+
+    salida = []
+    for k, v in items_raw:
+        sym = normalizar_symbol(v.get("symbol") or v.get("ticker") or v.get("moneda") or k)
+        if not sym or not es_spot_valida(sym):
+            continue
+        fecha = limpiar_fecha(v.get("fecha") or v.get("fecha_verde") or v.get("actualizado_art") or v.get("timestamp"))
+        p_ent = a_float(v.get("precio_entrada") or v.get("precio_orig") or v.get("precio_verde") or v.get("price"), 0.0) or 0.0
+        p_vivo = mapa_mkt.get(sym, {}).get("precio", a_float(v.get("precio_actual"), p_ent) or p_ent)
+        var_r = round(((p_vivo - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else (a_float(v.get("rendimiento_actual"), 0.0) or 0.0)
+        pico_pct = a_float(v.get("rendimiento_pico") or v.get("mejor_rendimiento_pct"), max(var_r, 0.0)) or 0.0
+        p_pico = max(p_ent, p_vivo, a_float(v.get("precio_pico"), 0.0) or 0.0)
+        sem = str(v.get("semaforo") or v.get("fase") or v.get("ultima_fase") or "VERDE").upper()
+
+        salida.append({
+            "symbol": sym,
+            "moneda": sym[:-4],
+            "fecha": fecha,
+            "semaforo_ini": sem,
+            "semaforo_max": sem,
+            "veces_vista": int(a_float(v.get("veces_vista"), 1) or 1),
+            "ia_max_pct": a_float(v.get("probabilidad_pct") or v.get("blindaje_pct"), 0.0) or 0.0,
+            "fibonacci": str(v.get("fibonacci") or "-"),
+            "bids_asks": str(v.get("bids_asks") or "-"),
+            "precio_ini": p_ent,
+            "precio_pico": p_pico,
+            "precio_vivo": p_vivo,
+            "subida_pico_pct": round(pico_pct, 2),
+            "var_real_pct": var_r,
+            "estado": "INVALIDADA" if v.get("invalidada") else ("GANADORA_8" if v.get("ganadora_8") else str(v.get("estado") or "OBSERVACIÓN")),
+            "fecha_ganadora": limpiar_fecha(v.get("fecha_ganadora")),
+            "tiempo_maduracion": str(v.get("tiempo_maduracion") or "-"),
+            "accion_ia": str(v.get("accion") or ""),
+            "dictamen_ia": str(v.get("dictamen") or v.get("diagnostico_ia") or "")
+        })
+    return salida
+
+
 def diagnosticar_evolucion_y_mejoras(mapa_mkt, todos_syms, pos_map, ordenes_cerebro, rows_aut, traders_libres):
     mejoras = []
 
@@ -426,6 +546,13 @@ def construir_matriz_cerebro():
         if sym not in map_e1_best or reg["fecha"] >= map_e1_best[sym]["fecha"]:
             map_e1_best[sym] = reg
 
+    if not lista_e1:
+        lista_e1 = _respaldo_e1_desde_json(mapa_mkt)
+        for reg in lista_e1:
+            sym = reg["symbol"]
+            if sym not in map_e1_best or reg["fecha"] >= map_e1_best[sym]["fecha"]:
+                map_e1_best[sym] = reg
+
     lista_e1.sort(key=lambda x: (x["fecha"], x["max_subida_pct"]), reverse=True)
 
     # 2. ETAPA 2: PRE-EXPLOSIÓN + AUDITORÍA HISTÓRICA
@@ -525,6 +652,11 @@ def construir_matriz_cerebro():
             }
             lista_e2.append(reg)
             map_e2_best[sym] = reg
+
+    if not lista_e2:
+        lista_e2 = _respaldo_e2_desde_json(mapa_mkt)
+        for reg in lista_e2:
+            map_e2_best.setdefault(reg["symbol"], reg)
 
     lista_e2.sort(key=lambda x: (x["fecha"], x["subida_pico_pct"]), reverse=True)
 
