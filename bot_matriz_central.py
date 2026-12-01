@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (TIEMPO REAL + FUSIÓN EXCEL/JSON)
+bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (TIEMPO REAL + ALINEACIÓN CARTERA/E3)
 - Consolida Etapa 1 (Cazador Táctico), Etapa 2 (Pre-Explosión + Auditoría Histórica),
   Etapa 3 (Monedas Ganadoras) y Etapa 4 (Gestor 2 Traders: TRADER_VERDE y TRADER_ROJO).
-- Fusiona datos de Excel con respaldos JSON cuando el Excel está ausente, vacío o incompleto
-  en fechas, precios iniciales, picos o dictámenes IA.
-- Detecta cambios de precio vivo, variación 24h y nuevas señales para mantener el Excel y el
-  mensaje fijado al día en todo momento.
-- Filtra pares Spot USDT válidos (sin stablecoins, fiat ni apalancados).
-- Exporta 'cerebro_matriz_central.json' y 'MATRIZ_CENTRAL_ECOSISTEMA.xlsx' (10 pestañas).
+- Sincroniza posiciones activas tanto desde plan_2_traders.json como desde 1_CARTERA_3_TRADERS
+  en AUDITORIA_SEMANAL_PRUEBA.xlsx cuando el JSON está vacío o desfasado.
+- Completa Subida Día Ganadora (%) en Etapa 3 con Subida desde Verde (%) o cálculo desde
+  Precio Ganadora / Precio Verde cuando viene en 0.
+- Fusiona respaldos JSON y exporta 'cerebro_matriz_central.json' y 'MATRIZ_CENTRAL_ECOSISTEMA.xlsx'.
 """
 
 import os
@@ -528,6 +527,43 @@ def _fusionar_con_respaldo(lista_xls, lista_json, es_e2=False):
     return completados
 
 
+def _extraer_posiciones_desde_excel_traders(h_tr, rows_tr):
+    if not h_tr or not rows_tr:
+        return []
+    idx_map = {str(h).strip().lower(): i for i, h in enumerate(h_tr)}
+
+    def _get(r, keys, default=""):
+        for k in keys:
+            idx = idx_map.get(k.lower())
+            if idx is not None and idx < len(r) and r[idx] is not None:
+                return r[idx]
+        return default
+
+    abiertas = []
+    for r in rows_tr:
+        est = str(_get(r, ("estado",), "")).strip().upper()
+        if est != "ABIERTA":
+            continue
+        sym = normalizar_symbol(_get(r, ("moneda", "symbol", "par"), ""))
+        if not sym or not es_spot_valida(sym):
+            continue
+        abiertas.append({
+            "symbol": sym,
+            "moneda": sym[:-4],
+            "trader": str(_get(r, ("trader asignado", "trader"), "TRADER_VERDE")).strip(),
+            "fecha_entrada": limpiar_fecha(_get(r, ("fecha entrada",), "")),
+            "patron": str(_get(r, ("patrón origen", "patron origen", "patron"), "")).strip(),
+            "motivo_entrada": str(_get(r, ("dictamen asistente", "operativa trader dedicado"), "")).strip(),
+            "capital_usd": a_float(_get(r, ("capital ($)", "capital"), 0.0), 0.0) or 0.0,
+            "precio_entrada": a_float(_get(r, ("precio entrada",), 0.0), 0.0) or 0.0,
+            "precio_actual": a_float(_get(r, ("precio actual",), 0.0), 0.0) or 0.0,
+            "rend_neto_pct": a_float(_get(r, ("rend. neto (%)", "rend neto (%)"), 0.0), 0.0) or 0.0,
+            "pnl_neto_usd": a_float(_get(r, ("pnl neto ($)", "pnl neto"), 0.0), 0.0) or 0.0,
+            "estado": "ABIERTA"
+        })
+    return abiertas
+
+
 def diagnosticar_evolucion_y_mejoras(mapa_mkt, todos_syms, pos_map, ordenes_cerebro, rows_aut, traders_libres):
     mejoras = []
 
@@ -816,12 +852,17 @@ def construir_matriz_cerebro():
             continue
         cat = str(r[1] or "").strip()
         f_verde = limpiar_fecha(r[2])
-        p_verde = a_float(r[3], 0.0)
+        p_verde = a_float(r[3], 0.0) or 0.0
         estado = str(r[4] or "").strip()
         f_gan = limpiar_fecha(r[5])
-        p_gan = a_float(r[6], 0.0)
-        sub_desde_verde = a_float(r[7], 0.0)
-        sub_dia_gan = a_float(r[8], 0.0)
+        p_gan = a_float(r[6], 0.0) or 0.0
+        sub_desde_verde = a_float(r[7], 0.0) or 0.0
+        sub_dia_gan = a_float(r[8], 0.0) or 0.0
+        if sub_dia_gan == 0.0 and estado.upper() == "ACIERTO":
+            if sub_desde_verde != 0.0:
+                sub_dia_gan = sub_desde_verde
+            elif p_verde > 0 and p_gan > 0:
+                sub_dia_gan = round(((p_gan - p_verde) / p_verde) * 100.0, 2)
         dias_demora = a_float(r[9], 0.0)
         p_vivo = mapa_mkt.get(sym, {}).get("precio", p_gan)
         ia_info = ia_e3_map.get(sym, {})
@@ -881,9 +922,16 @@ def construir_matriz_cerebro():
     h_aut, rows_aut = leer_hoja_tabular(archivo_sem, "5_AUTOPSIA_POST_CIERRE")
     h_cer, rows_cer = leer_hoja_tabular(archivo_sem, "6_EVOLUCION_CEREBRO_IA")
 
-    posiciones = [p for p in (plan_traders.get("posiciones") or []) if p.get("estado", "ABIERTA") == "ABIERTA"]
+    posiciones_json = [p for p in (plan_traders.get("posiciones") or []) if p.get("estado", "ABIERTA") == "ABIERTA"]
+    posiciones_xls = _extraer_posiciones_desde_excel_traders(h_tr, rows_tr)
+    posiciones = posiciones_json if posiciones_json else posiciones_xls
     cierres = plan_traders.get("cierres") or plan_traders.get("historial_cierres") or []
-    pos_map = {p["symbol"]: p for p in posiciones if p.get("symbol")}
+
+    pos_map = {}
+    for p in posiciones:
+        sym_p = normalizar_symbol(p.get("symbol") or p.get("moneda") or "")
+        if sym_p and sym_p not in pos_map:
+            pos_map[sym_p] = p
 
     # 5. CONSENSO ACTIVO DE LOS 3 ASISTENTES IA + AUDITORÍA PRE-EXPLOSIÓN -> ORDEN PARA TRADERS
     todos_syms = sorted(
@@ -1013,9 +1061,11 @@ def construir_matriz_cerebro():
         if h24_f:
             e4_24h += 1
 
-    traders_libres = max(0, TOTAL_TRADERS_OPERATIVOS - len(posiciones))
+    traders_libres = max(0, TOTAL_TRADERS_OPERATIVOS - len(pos_map))
     pnl_cerrado = sum(float(c.get("pnl_neto_usd") or c.get("pnl_usd") or 0.0) for c in cierres)
-    pnl_flotante = sum(float(p.get("pnl_neto_usd") or p.get("pnl_usd") or 0.0) for p in posiciones)
+    pnl_flotante_json = sum(float(p.get("pnl_neto_usd") or p.get("pnl_usd") or 0.0) for p in posiciones_json)
+    pnl_flotante_xls = sum(float(p.get("pnl_neto_usd") or 0.0) for p in posiciones_xls)
+    pnl_flotante = pnl_flotante_json if posiciones_json else pnl_flotante_xls
     pnl_sem_neto = round(pnl_cerrado + pnl_flotante, 2)
 
     mejoras_ia, stop_calibrado = diagnosticar_evolucion_y_mejoras(
@@ -1025,7 +1075,7 @@ def construir_matriz_cerebro():
     alerta_flujo = (
         f"⚠️ {traders_libres}/{TOTAL_TRADERS_OPERATIVOS} Traders libres con {len(ordenes_activas_cerebro)} candidatas aprobadas por Consenso IA."
         if traders_libres > 0 and ordenes_activas_cerebro
-        else f"Activas: {len(posiciones)}/{TOTAL_TRADERS_OPERATIVOS} | Órdenes listas en Cerebro: {len(ordenes_activas_cerebro)}"
+        else f"Activas: {len(pos_map)}/{TOTAL_TRADERS_OPERATIVOS} | Órdenes listas en Cerebro: {len(ordenes_activas_cerebro)}"
     )
 
     total_ops_hist = max(len(rows_tr), len(mem_traders.get("operaciones_historicas") or []))
@@ -1068,7 +1118,7 @@ def construir_matriz_cerebro():
             "hoy": e4_hoy,
             "h24": e4_24h,
             "total": total_ops_hist,
-            "metrica": f"Balance Semanal: ${pnl_sem_neto:+.2f} USD | Activas: {len(posiciones)}/{TOTAL_TRADERS_OPERATIVOS}",
+            "metrica": f"Balance Semanal: ${pnl_sem_neto:+.2f} USD | Activas: {len(pos_map)}/{TOTAL_TRADERS_OPERATIVOS}",
             "diag_ia": alerta_flujo
         }
     ]
