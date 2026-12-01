@@ -1,4 +1,22 @@
-import os, json, html, hashlib, re, requests
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (SINCRONIZADO)
+- Consolida Etapa 1 (Cazador Táctico), Etapa 2 (Pre-Explosión + Auditoría Histórica),
+  Etapa 3 (Monedas Ganadoras) y Etapa 4 (Gestor 2 Traders: TRADER_VERDE y TRADER_ROJO).
+- Filtra pares Spot USDT válidos (sin stablecoins, fiat ni apalancados).
+- Lee 'plan_2_traders.json', 'historial_aprendizaje_traders.json',
+  'reporte_auditoria_pre_explosion.json' e 'historial_auditoria_pre_explosion.json'.
+- Exporta 'cerebro_matriz_central.json' y 'MATRIZ_CENTRAL_ECOSISTEMA.xlsx' (10 pestañas).
+- Actualiza mensaje fijado y adjunta Excel maestro en el tópico Matriz Central de Telegram.
+"""
+
+import os
+import json
+import html
+import hashlib
+import re
+import requests
 from datetime import datetime, timezone, timedelta
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment
@@ -6,7 +24,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-TOPIC_ID_MATRIZ_ENV = (os.getenv("TOPIC_ID_MATRIZ") or "").strip()
+TOPIC_ID_MATRIZ_ENV = (os.getenv("TOPIC_ID_MATRIZ") or os.getenv("TOPIC_ID_CENTRAL") or "").strip()
 
 TELEGRAM_API_BASE = "https://" + "api.telegram.org/bot"
 BINANCE_API_BASES = [
@@ -18,6 +36,23 @@ EXCEL_MATRIZ_CENTRAL_FILE = "MATRIZ_CENTRAL_ECOSISTEMA.xlsx"
 CEREBRO_FEED_JSON = "cerebro_matriz_central.json"
 MATRIZ_CONFIG_FILE = "matriz_topic_config.json"
 
+PLAN_2_TRADERS_FILE = "plan_2_traders.json"
+HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
+REPORTE_AUDITORIA_PRE_FILE = "reporte_auditoria_pre_explosion.json"
+HISTORIAL_AUDITORIA_PRE_FILE = "historial_auditoria_pre_explosion.json"
+
+TOTAL_TRADERS_OPERATIVOS = 2
+TOKENS_EXCLUIDOS = {
+    "USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI",
+    "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "AEUR", "EURI",
+    "PAXG", "XAUT", "WBTC", "WBETH"
+}
+SUFIJOS_APALANCADOS = ("UP", "DOWN", "BULL", "BEAR")
+MESES_ES = [
+    "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
+    "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"
+]
+
 
 def ahora_art():
     return datetime.now(TZ_ART)
@@ -28,7 +63,8 @@ def cargar_json_seguro(ruta):
         return {}
     try:
         with open(ruta, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -41,27 +77,6 @@ def guardar_json_seguro(ruta, data):
         print(f"⚠️ Error guardando {ruta}: {e}")
 
 
-def obtener_precios_vivos_binance():
-    mapa = {}
-    for base_url in BINANCE_API_BASES:
-        try:
-            r = requests.get(f"{base_url}/api/v3/ticker/24hr", timeout=12)
-            if r.status_code == 200:
-                for t in r.json():
-                    sym = t.get("symbol", "")
-                    if sym.endswith("USDT"):
-                        mapa[sym] = {
-                            "precio": float(t.get("lastPrice", 0.0)),
-                            "cambio_24h": float(t.get("priceChangePercent", 0.0)),
-                            "vol_24h": float(t.get("quoteVolume", 0.0))
-                        }
-                if mapa:
-                    return mapa
-        except Exception:
-            continue
-    return mapa
-
-
 def normalizar_symbol(raw):
     if raw is None:
         return ""
@@ -71,6 +86,41 @@ def normalizar_symbol(raw):
     if s in {"MONEDA", "NOMBRE", "SYMBOL", "BASE", "TOTAL", "PROMEDIO", "HORA", "ESTADO", "SEMANA"}:
         return ""
     return f"{s}USDT"
+
+
+def es_spot_valida(sym: str) -> bool:
+    s = normalizar_symbol(sym)
+    if not s.endswith("USDT"):
+        return False
+    base = s[:-4]
+    if not base or base in TOKENS_EXCLUIDOS or base.endswith(SUFIJOS_APALANCADOS):
+        return False
+    return True
+
+
+def obtener_precios_vivos_binance():
+    mapa = {}
+    for base_url in BINANCE_API_BASES:
+        try:
+            r = requests.get(f"{base_url}/api/v3/ticker/24hr", timeout=12)
+            if r.status_code == 200:
+                for t in r.json():
+                    sym = str(t.get("symbol", "")).upper().strip()
+                    if not es_spot_valida(sym):
+                        continue
+                    try:
+                        mapa[sym] = {
+                            "precio": float(t.get("lastPrice", 0.0)),
+                            "cambio_24h": float(t.get("priceChangePercent", 0.0)),
+                            "vol_24h": float(t.get("quoteVolume", 0.0))
+                        }
+                    except Exception:
+                        continue
+                if mapa:
+                    return mapa
+        except Exception:
+            continue
+    return mapa
 
 
 def a_float(val, default=None):
@@ -160,20 +210,21 @@ def leer_hoja_tabular(ruta_xlsx, nombre_hoja):
     return headers, rows
 
 
-def desdoblar_calendario_mensual(ruta_xlsx, nombre_hoja, tipo="E2"):
+def desdoblar_calendario_mensual(ruta_xlsx, hojas_candidatas, tipo="E2"):
     if not os.path.exists(ruta_xlsx):
         return []
     wb = openpyxl.load_workbook(ruta_xlsx, data_only=True)
-    if nombre_hoja not in wb.sheetnames:
+    hoja_elegida = next((h for h in hojas_candidatas if h in wb.sheetnames), None)
+    if not hoja_elegida:
         return []
-    ws = wb[nombre_hoja]
+    ws = wb[hoja_elegida]
     matriz = list(ws.iter_rows(values_only=True))
     registros = []
 
     for r_idx, row in enumerate(matriz):
         for c_idx, cell in enumerate(row):
             txt = str(cell or "").strip().upper()
-            if "NOVIEMBRE" in txt or "OCTUBRE" in txt or "DICIEMBRE" in txt:
+            if any(m in txt for m in MESES_ES):
                 dia_titulo = str(cell).strip()
                 sub_r = r_idx + 1
                 if sub_r >= len(matriz):
@@ -183,13 +234,13 @@ def desdoblar_calendario_mensual(ruta_xlsx, nombre_hoja, tipo="E2"):
                     if c_idx + 4 >= len(fila_k):
                         continue
                     val_0 = str(fila_k[c_idx] or "").upper()
-                    if "NOVIEMBRE" in val_0 or "OCTUBRE" in val_0 or "DICIEMBRE" in val_0:
+                    if any(m in val_0 for m in MESES_ES):
                         break
 
                     if tipo == "E2":
                         hora = str(fila_k[c_idx] or "").strip()
                         sym = normalizar_symbol(fila_k[c_idx + 1])
-                        if not sym:
+                        if not sym or not es_spot_valida(sym):
                             continue
                         sem = str(fila_k[c_idx + 2] or "").strip()
                         ia_pct = a_float(fila_k[c_idx + 3], 0.0)
@@ -207,7 +258,7 @@ def desdoblar_calendario_mensual(ruta_xlsx, nombre_hoja, tipo="E2"):
                         })
                     else:
                         sym = normalizar_symbol(fila_k[c_idx + 1])
-                        if not sym:
+                        if not sym or not es_spot_valida(sym):
                             continue
                         p_base = a_float(fila_k[c_idx + 2], 0.0)
                         p_act = a_float(fila_k[c_idx + 3], 0.0)
@@ -226,13 +277,8 @@ def desdoblar_calendario_mensual(ruta_xlsx, nombre_hoja, tipo="E2"):
 
 
 def diagnosticar_evolucion_y_mejoras(mapa_mkt, todos_syms, pos_map, ordenes_cerebro, rows_aut, traders_libres):
-    """
-    Audita oportunidades reales de 24h en Binance vs detección del ecosistema,
-    evalúa la tasa de STOP_PREMATURO en autopsias y genera recomendaciones accionables.
-    """
     mejoras = []
 
-    # 1. Auditoría de Top Ganadoras 24h en Binance (> +12% y Vol > $1.5M)
     top_runners_mkt = []
     for sym, info in mapa_mkt.items():
         if info.get("cambio_24h", 0.0) >= 12.0 and info.get("vol_24h", 0.0) >= 1_500_000:
@@ -247,30 +293,28 @@ def diagnosticar_evolucion_y_mejoras(mapa_mkt, todos_syms, pos_map, ordenes_cere
         cobertura_pct = round(len(detectadas_en_radar) / len(top_runners_mkt) * 100.0, 1)
         mejoras.append(
             f"Radar 24h: detectó {len(detectadas_en_radar)}/{len(top_runners_mkt)} subidas >=+12% ({cobertura_pct}%), "
-            f"pero solo {len(operadas_en_cartera)} entraron a cartera."
+            f"y {len(operadas_en_cartera)} entraron a cartera."
         )
         if no_detectadas:
             mejoras.append(f"Fuera de radar temprano: {', '.join(no_detectadas)} (revisar filtro de volumen inicial E1/E2).")
 
-    # 2. Detección de cuello de botella en Traders libres
     if traders_libres > 0 and ordenes_cerebro:
         mejoras.append(
-            f"Cuello de botella: {traders_libres} Trader(s) libre(s) con {len(ordenes_cerebro)} orden(es) listas "
-            f"({', '.join(o['moneda'] for o in ordenes_cerebro[:3])}). Activar despacho directo en bot_semanal.py."
+            f"Cuello de botella: {traders_libres}/{TOTAL_TRADERS_OPERATIVOS} Trader(s) libre(s) con {len(ordenes_cerebro)} orden(es) listas "
+            f"({', '.join(o['moneda'] for o in ordenes_cerebro[:3])})."
         )
     elif traders_libres > 0 and not ordenes_cerebro:
         mejoras.append(
-            f"Filtro estricto: {traders_libres} Trader(s) sin tickets 2/3 IA; evaluar bajar umbral de blindaje E1 a 80%."
+            f"Filtro estricto: {traders_libres}/{TOTAL_TRADERS_OPERATIVOS} Trader(s) sin tickets 2/3 IA; evaluar bajar umbral de blindaje E1 a 80%."
         )
 
-    # 3. Calibración de Stop según Autopsia Post-Cierre
-    prematuros = sum(1 for r in rows_aut if any("STOP_PREMATURO" in str(c or "") for c in r))
-    salvadores = sum(1 for r in rows_aut if any("STOP_SALVADOR" in str(c or "") for c in r))
+    prematuros = sum(1 for r in rows_aut if any("STOP_PREMATURO" in str(c or "") or "TEMPRANA" in str(c or "") for c in r))
+    salvadores = sum(1 for r in rows_aut if any("STOP_SALVADOR" in str(c or "") or "CONTENIDO" in str(c or "") for c in r))
     ajuste_stop_global = -3.5
     if prematuros > salvadores and prematuros >= 2:
         ajuste_stop_global = -4.1
         mejoras.append(
-            f"Autopsia ({prematuros} STOP_PREMATURO vs {salvadores} STOP_SALVADOR): ampliar stop sugerido a {ajuste_stop_global}%."
+            f"Autopsia ({prematuros} salidas tempranas vs {salvadores} cierres contenidos): ampliar stop sugerido a {ajuste_stop_global}%."
         )
 
     return mejoras, ajuste_stop_global
@@ -280,11 +324,31 @@ def construir_matriz_cerebro():
     ahora_dt = ahora_art()
     ahora_str = ahora_dt.strftime("%Y-%m-%d %H:%M ART")
     hoy_iso = ahora_dt.strftime("%Y-%m-%d")
+    mes_actual_hoja = f"{MESES_ES[ahora_dt.month - 1]}_{ahora_dt.year}"
+    hojas_cal = [mes_actual_hoja, "DICIEMBRE_2026", "NOVIEMBRE_2026"]
 
     mapa_mkt = obtener_precios_vivos_binance()
-    plan_sem = cargar_json_seguro("plan_semanal.json")
+    plan_traders = cargar_json_seguro(PLAN_2_TRADERS_FILE) or cargar_json_seguro("plan_semanal.json")
+    mem_traders = cargar_json_seguro(HISTORIAL_APRENDIZAJE_FILE)
+    rep_aud_pre = cargar_json_seguro(REPORTE_AUDITORIA_PRE_FILE)
+    hist_aud_pre = cargar_json_seguro(HISTORIAL_AUDITORIA_PRE_FILE)
     cerebro = cargar_json_seguro("cerebro_evolutivo.json")
     version_cerebro = cerebro.get("version_ciclo", 1) if isinstance(cerebro, dict) else 1
+
+    aud_monedas = {}
+    if isinstance(hist_aud_pre.get("por_moneda"), dict):
+        for k, v in hist_aud_pre["por_moneda"].items():
+            s = normalizar_symbol(k)
+            if es_spot_valida(s) and isinstance(v, dict):
+                aud_monedas[s] = v
+    if isinstance(rep_aud_pre.get("por_fase"), dict):
+        for f_data in rep_aud_pre["por_fase"].values():
+            if isinstance(f_data, dict):
+                for it in f_data.get("top_items") or []:
+                    if isinstance(it, dict):
+                        s = normalizar_symbol(it.get("symbol") or it.get("ticker") or "")
+                        if es_spot_valida(s):
+                            aud_monedas.setdefault(s, it)
 
     # 1. ETAPA 1: CAZADOR TÁCTICO
     _, rows_e1_raw = leer_hoja_tabular("HISTORICO_CAZADOR_TACTICO.xlsx", "HISTORICO_COMPLETO")
@@ -294,7 +358,7 @@ def construir_matriz_cerebro():
     ia_e1_map = {}
     for r in rows_e1_ia:
         sym = normalizar_symbol(r[0] if len(r) > 0 else "")
-        if sym:
+        if sym and es_spot_valida(sym):
             blind = a_float(r[2], 0.0) if len(r) > 2 else 0.0
             if blind <= 1.0:
                 blind = round(blind * 100.0, 1)
@@ -312,7 +376,7 @@ def construir_matriz_cerebro():
     map_e1_best = {}
     for r in rows_e1_raw:
         sym = normalizar_symbol(r[1] if len(r) > 1 else "")
-        if not sym:
+        if not sym or not es_spot_valida(sym):
             continue
         fecha = limpiar_fecha(r[0])
         etapa_max = str(r[2] or "").strip()
@@ -364,16 +428,16 @@ def construir_matriz_cerebro():
 
     lista_e1.sort(key=lambda x: (x["fecha"], x["max_subida_pct"]), reverse=True)
 
-    # 2. ETAPA 2: PRE-EXPLOSIÓN
+    # 2. ETAPA 2: PRE-EXPLOSIÓN + AUDITORÍA HISTÓRICA
     _, rows_e2_cruce = leer_hoja_tabular("AUDITORIA_PRE_EXPLOSION.xlsx", "CRUCE_TIEMPOS_GANADORA")
     _, rows_e2_ia = leer_hoja_tabular("AUDITORIA_PRE_EXPLOSION.xlsx", "ASISTENTE_IA_PRE_EXPLOSION")
     _, rows_e2_pat = leer_hoja_tabular("AUDITORIA_PRE_EXPLOSION.xlsx", "ANALISIS_PATRONES")
-    cal_e2 = desdoblar_calendario_mensual("AUDITORIA_PRE_EXPLOSION.xlsx", "NOVIEMBRE_2026", tipo="E2")
+    cal_e2 = desdoblar_calendario_mensual("AUDITORIA_PRE_EXPLOSION.xlsx", hojas_cal, tipo="E2")
 
     ia_e2_map = {}
     for r in rows_e2_ia:
         sym = normalizar_symbol(r[0] if len(r) > 0 else "")
-        if sym:
+        if sym and es_spot_valida(sym):
             blind = a_float(r[3], 0.0) if len(r) > 3 else 0.0
             if blind <= 1.0:
                 blind = round(blind * 100.0, 1)
@@ -388,7 +452,7 @@ def construir_matriz_cerebro():
     map_e2_best = {}
     for r in rows_e2_cruce:
         sym = normalizar_symbol(r[0] if len(r) > 0 else "")
-        if not sym:
+        if not sym or not es_spot_valida(sym):
             continue
         fecha_ap = limpiar_fecha(r[1])
         sem_ini = str(r[2] or "").strip()
@@ -468,12 +532,12 @@ def construir_matriz_cerebro():
     _, rows_e3_det = leer_hoja_tabular("AUDITORIA_VERDE_GANADORAS.xlsx", "DETALLE_OPERACIONES")
     _, rows_e3_ia = leer_hoja_tabular("AUDITORIA_VERDE_GANADORAS.xlsx", "ASISTENTE_IA_GANADORAS")
     _, rows_e3_par = leer_hoja_tabular("AUDITORIA_VERDE_GANADORAS.xlsx", "PARAMETROS_RADAR")
-    cal_e3 = desdoblar_calendario_mensual("AUDITORIA_VERDE_GANADORAS.xlsx", "NOVIEMBRE_2026", tipo="E3")
+    cal_e3 = desdoblar_calendario_mensual("AUDITORIA_VERDE_GANADORAS.xlsx", hojas_cal, tipo="E3")
 
     ia_e3_map = {}
     for r in rows_e3_ia:
         sym = normalizar_symbol(r[0] if len(r) > 0 else "")
-        if sym:
+        if sym and es_spot_valida(sym):
             veces_mes = int(a_float(r[1], 1))
             max_mes = a_float(r[3], 0.0)
             if abs(max_mes) < 1.5:
@@ -490,7 +554,7 @@ def construir_matriz_cerebro():
     map_e3_best = {}
     for r in rows_e3_det:
         sym = normalizar_symbol(r[0] if len(r) > 0 else "")
-        if not sym:
+        if not sym or not es_spot_valida(sym):
             continue
         cat = str(r[1] or "").strip()
         f_verde = limpiar_fecha(r[2])
@@ -551,7 +615,7 @@ def construir_matriz_cerebro():
 
     lista_e3.sort(key=lambda x: (x["fecha"], x["subida_dia_gan_pct"]), reverse=True)
 
-    # 4. GESTOR 3 TRADERS, MESA, AUTOPSIA Y CEREBRO
+    # 4. GESTOR 2 TRADERS, MESA, AUTOPSIA Y CEREBRO
     archivo_sem = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
     h_tr, rows_tr = leer_hoja_tabular(archivo_sem, "1_CARTERA_3_TRADERS")
     h_mesa, rows_mesa = leer_hoja_tabular(archivo_sem, "2_MESA_6_ASISTENTES")
@@ -559,14 +623,15 @@ def construir_matriz_cerebro():
     h_aut, rows_aut = leer_hoja_tabular(archivo_sem, "5_AUTOPSIA_POST_CIERRE")
     h_cer, rows_cer = leer_hoja_tabular(archivo_sem, "6_EVOLUCION_CEREBRO_IA")
 
-    posiciones = plan_sem.get("posiciones", []) if isinstance(plan_sem, dict) else []
-    cierres = plan_sem.get("historial_cierres", []) if isinstance(plan_sem, dict) else []
-    alts_eval = plan_sem.get("alternativas_evaluadas", []) if isinstance(plan_sem, dict) else []
+    posiciones = [p for p in (plan_traders.get("posiciones") or []) if p.get("estado", "ABIERTA") == "ABIERTA"]
+    cierres = plan_traders.get("cierres") or plan_traders.get("historial_cierres") or []
     pos_map = {p["symbol"]: p for p in posiciones if p.get("symbol")}
-    alts_map = {a["symbol"]: a for a in alts_eval if a.get("symbol")}
 
-    # 5. CONSENSO ACTIVO DE LOS 3 ASISTENTES IA -> ORDEN PARA LOS TRADERS
-    todos_syms = sorted(set(map_e1_best.keys()) | set(map_e2_best.keys()) | set(map_e3_best.keys()) | set(pos_map.keys()))
+    # 5. CONSENSO ACTIVO DE LOS 3 ASISTENTES IA + AUDITORÍA PRE-EXPLOSIÓN -> ORDEN PARA TRADERS
+    todos_syms = sorted(
+        s for s in (set(map_e1_best.keys()) | set(map_e2_best.keys()) | set(map_e3_best.keys()) | set(pos_map.keys()))
+        if es_spot_valida(s)
+    )
     filas_matriz = []
     ordenes_activas_cerebro = []
 
@@ -579,31 +644,35 @@ def construir_matriz_cerebro():
         d1 = map_e1_best.get(sym)
         d2 = map_e2_best.get(sym)
         d3 = map_e3_best.get(sym)
+        aud_m = aud_monedas.get(sym, {})
         conf = sum([1 if d1 else 0, 1 if d2 else 0, 1 if d3 else 0])
 
-        # Votos positivos de cada Asistente IA de Etapa
+        aud_ok = bool(aud_m.get("ganadora_8")) and not bool(aud_m.get("invalidada"))
+        aud_inv = bool(aud_m.get("invalidada"))
+
         voto_ia_1 = bool(d1 and ("APTA" in d1.get("accion_ia", "").upper() or d1.get("blindaje_pct", 0) >= 85))
-        voto_ia_2 = bool(d2 and ("COMPRA" in d2.get("accion_ia", "").upper() or d2.get("semaforo_max", "").endswith("ROJO")))
+        voto_ia_2 = bool(d2 and ("COMPRA" in d2.get("accion_ia", "").upper() or d2.get("semaforo_max", "").endswith("ROJO") or aud_ok))
         voto_ia_3 = bool(d3 and ("BONUS" in d3.get("accion_ia", "").upper() or d3.get("veces_mes", 0) >= 3))
         votos_ia_total = sum([voto_ia_1, voto_ia_2, voto_ia_3])
 
         fechas_validas = [x["fecha"] for x in (d1, d2, d3) if x and es_fecha_valida(x.get("fecha"))]
         primera_fecha = min(fechas_validas) if fechas_validas else (d3["fecha"] if d3 else (d2["fecha"] if d2 else ""))
 
+        aud_tag = " [Aud:+8%]" if aud_ok else (" [Aud:Inv]" if aud_inv else "")
         col_e1 = f"✅ {d1['etapa']} (Máx {d1['max_subida_pct']:+.1f}%)" if d1 else "—"
-        col_e2 = f"⚡ {d2['semaforo_max']} (Pico {d2['subida_pico_pct']:+.1f}%)" if d2 else "—"
+        col_e2 = f"⚡ {d2['semaforo_max']} (Pico {d2['subida_pico_pct']:+.1f}%){aud_tag}" if d2 else ("📊 Aud Pre-Exp" + aud_tag if aud_m else "—")
         col_e3 = f"🟢 {d3['estado']} (Verde {d3['subida_desde_verde_pct']:+.1f}% | Día +{d3['subida_dia_gan_pct']:.1f}% | {d3['veces_mes']}x)" if d3 else "—"
 
-        alt = alts_map.get(sym)
         stop_sug = d1.get("stop_sugerido", -3.5) if d1 else -3.5
 
         if sym in pos_map:
             po = pos_map[sym]
-            tr_nom = po.get("trader_asignado") or po.get("trader") or "TRADER_3"
+            tr_nom = po.get("trader") or po.get("trader_asignado") or "TRADER_VERDE"
+            rend_p = float(po.get("rend_neto_pct") or po.get("pnl_pct") or 0.0)
             mesa_txt = "APROBADA (CARTERA)"
-            estado_tr = f"🟢 {tr_nom} ({float(po.get('pnl_pct', 0)):+.2f}%)"
+            estado_tr = f"🟢 {tr_nom} ({rend_p:+.2f}%)"
             orden_cerebro = f"CUSTODIAR_EN_{tr_nom}"
-        elif votos_ia_total >= 2 and chg_24h < 25.0:
+        elif votos_ia_total >= 2 and not aud_inv and chg_24h < 25.0:
             mesa_txt = f"CONSENSO IA {votos_ia_total}/3"
             estado_tr = "🚀 LISTA PARA TRADER LIBRE"
             orden_cerebro = f"EJECUTAR_TRADER (Stop {stop_sug}%)"
@@ -618,19 +687,15 @@ def construir_matriz_cerebro():
                 "stop_sugerido_pct": stop_sug,
                 "orden": orden_cerebro
             })
-        elif alt and alt.get("consenso_3_de_3"):
-            mesa_txt = f"{alt.get('asistentes_aprobados', 0)}/6"
-            estado_tr = f"🟡 COLA ({alt.get('trader_propuesto', 'LIBRE')})"
-            orden_cerebro = "EJECUTAR_TRADER (MESA)"
         else:
-            mesa_txt = f"IA {votos_ia_total}/3 | M {alt.get('asistentes_aprobados', 0)}/6" if alt else f"IA {votos_ia_total}/3"
-            estado_tr = "OBSERVACIÓN"
-            orden_cerebro = "ESPERAR_CONFIRMACION"
+            mesa_txt = f"IA {votos_ia_total}/3"
+            estado_tr = "INVALIDADA AUD" if aud_inv else "OBSERVACIÓN"
+            orden_cerebro = "DESCARTAR_AUDITORIA" if aud_inv else "ESPERAR_CONFIRMACION"
 
         notas = []
         if sym in pos_map:
             po = pos_map[sym]
-            notas.append(f"[CARTERA] {po.get('operativa_trader') or po.get('jefe_veredicto_entrada') or 'Posición activa protegida'}")
+            notas.append(f"[CARTERA] {po.get('motivo_entrada') or po.get('operativa_trader') or 'Posición activa protegida'}")
         if d1 and d1.get("dictamen_ia"):
             notas.append(f"[E1] {d1['dictamen_ia']}")
         if d2 and d2.get("dictamen_ia"):
@@ -662,7 +727,7 @@ def construir_matriz_cerebro():
         x["chg_24h"]
     ), reverse=True)
 
-    # 6. MÉTRICAS REALES + AUTODIAGNÓSTICO EVOLUTIVO
+    # 6. MÉTRICAS REALES + AUTODIAGNÓSTICO EVOLUTIVO (2 TRADERS)
     def _stats_etapa(lista, campo_pct):
         c_hoy, c_24h = 0, 0
         vals = []
@@ -690,18 +755,22 @@ def construir_matriz_cerebro():
         if h24_f:
             e4_24h += 1
 
-    traders_libres = max(0, 3 - len(posiciones))
-    pnl_sem_neto = round(float(plan_sem.get("ganancia_realizada_usd", 0.0)) + sum(float(p.get("pnl_usd", 0.0)) for p in posiciones), 2)
+    traders_libres = max(0, TOTAL_TRADERS_OPERATIVOS - len(posiciones))
+    pnl_cerrado = sum(float(c.get("pnl_neto_usd") or c.get("pnl_usd") or 0.0) for c in cierres)
+    pnl_flotante = sum(float(p.get("pnl_neto_usd") or p.get("pnl_usd") or 0.0) for p in posiciones)
+    pnl_sem_neto = round(pnl_cerrado + pnl_flotante, 2)
 
     mejoras_ia, stop_calibrado = diagnosticar_evolucion_y_mejoras(
         mapa_mkt, set(todos_syms), pos_map, ordenes_activas_cerebro, rows_aut, traders_libres
     )
 
     alerta_flujo = (
-        f"⚠️ {traders_libres}/3 Traders libres con {len(ordenes_activas_cerebro)} candidatas aprobadas por Consenso IA."
+        f"⚠️ {traders_libres}/{TOTAL_TRADERS_OPERATIVOS} Traders libres con {len(ordenes_activas_cerebro)} candidatas aprobadas por Consenso IA."
         if traders_libres > 0 and ordenes_activas_cerebro
-        else f"Activas: {len(posiciones)}/3 | Órdenes listas en Cerebro: {len(ordenes_activas_cerebro)}"
+        else f"Activas: {len(posiciones)}/{TOTAL_TRADERS_OPERATIVOS} | Órdenes listas en Cerebro: {len(ordenes_activas_cerebro)}"
     )
+
+    total_ops_hist = max(len(rows_tr), len(mem_traders.get("operaciones_historicas") or []))
 
     resumen_bots = [
         {
@@ -721,7 +790,7 @@ def construir_matriz_cerebro():
             "hoy": e2_hoy,
             "h24": e2_24h,
             "total": len(lista_e2),
-            "metrica": f"Pico Máx Prom: {e2_prom:+.2f}% | Maduración Típica: 2d 12h",
+            "metrica": f"Pico Máx Prom: {e2_prom:+.2f}% | Aud. Histórica: {len(aud_monedas)} pares",
             "diag_ia": f"{len(lista_e2)} monedas monitoreadas en acumulación previa."
         },
         {
@@ -736,20 +805,20 @@ def construir_matriz_cerebro():
         },
         {
             "emoji": "🏆",
-            "etapa": f"Etapa 4 • Gestor 3 Traders (Cerebro v{version_cerebro})",
+            "etapa": f"Etapa 4 • Gestor 2 Traders (Cerebro v{version_cerebro})",
             "fuente": archivo_sem,
             "hoy": e4_hoy,
             "h24": e4_24h,
-            "total": len(rows_tr),
-            "metrica": f"Balance Semanal: ${pnl_sem_neto:+.2f} USD | Activas: {len(posiciones)}/3",
+            "total": total_ops_hist,
+            "metrica": f"Balance Semanal: ${pnl_sem_neto:+.2f} USD | Activas: {len(posiciones)}/{TOTAL_TRADERS_OPERATIVOS}",
             "diag_ia": alerta_flujo
         }
     ]
 
-    # Guardar feed JSON para que bot_semanal.py lo consuma directo
     guardar_json_seguro(CEREBRO_FEED_JSON, {
         "actualizado": ahora_str,
         "version_cerebro": version_cerebro,
+        "traders_operativos": TOTAL_TRADERS_OPERATIVOS,
         "traders_libres": traders_libres,
         "stop_calibrado_pct": stop_calibrado,
         "ordenes_ejecutar": ordenes_activas_cerebro[:6],
@@ -803,7 +872,7 @@ def construir_matriz_cerebro():
         "Moneda", "Primera Detección", "Precio Vivo ($)", "Var 24h (%)", "Vol 24h ($M)",
         "Confluencia", "Orden Cerebro -> Traders", "Etapa 1: Cazador Táctico",
         "Etapa 2: Pre-Explosión", "Etapa 3: Monedas Ganadoras", "Consenso IA / Mesa",
-        "Estado 3 Traders", "Síntesis IA Combinada", "Actualizado"
+        "Estado 2 Traders", "Síntesis IA Combinada", "Actualizado"
     ], "1D4ED8")
     for r_idx, fm in enumerate(filas_matriz, start=2):
         ws1.append([
@@ -892,8 +961,8 @@ def construir_matriz_cerebro():
             ws5.append(["Etapa 3 • Ganadoras"] + list(r[:6]))
 
     for titulo_e4, hdr_e4, rws_e4, color_e4 in [
-        ("6_CARTERA_3_TRADERS", h_tr, rows_tr, "334155"),
-        ("7_MESA_6_ASISTENTES", h_mesa, rows_mesa, "475569"),
+        ("6_CARTERA_2_TRADERS", h_tr, rows_tr, "334155"),
+        ("7_MESA_ASISTENTES", h_mesa, rows_mesa, "475569"),
         ("8_AUTOPSIA_Y_CEREBRO_IA", h_aut, rows_aut, "64748B"),
         ("9_BITACORA_AUDITORIA_24H", h_aud24, rows_aud24, "94A3B8")
     ]:
@@ -919,7 +988,7 @@ def construir_matriz_cerebro():
             sheet.column_dimensions[col[0].column_letter].width = min(max_len + 4, 48)
 
     wb.save(EXCEL_MATRIZ_CENTRAL_FILE)
-    return ahora_str, hoy_iso, resumen_bots, filas_matriz, ordenes_activas_cerebro, mejoras_ia, version_cerebro, plan_sem, len(wb.sheetnames)
+    return ahora_str, hoy_iso, resumen_bots, filas_matriz, ordenes_activas_cerebro, mejoras_ia, version_cerebro, plan_traders, len(wb.sheetnames)
 
 
 def tg_post(metodo, payload=None, files=None):
@@ -955,14 +1024,14 @@ def asegurar_topic_matriz(cfg):
     return None
 
 
-def actualizar_tema_matriz_telegram(ahora_str, hoy_iso, resumen_bots, filas_matriz, ordenes_cerebro, mejoras_ia, version_cerebro, plan_sem, total_pestanas):
+def actualizar_tema_matriz_telegram(ahora_str, hoy_iso, resumen_bots, filas_matriz, ordenes_cerebro, mejoras_ia, version_cerebro, plan_traders, total_pestanas):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return
 
     cfg = cargar_json_seguro(MATRIZ_CONFIG_FILE)
     topic_id = asegurar_topic_matriz(cfg)
 
-    sem_id = plan_sem.get("semana_id", "2026") if isinstance(plan_sem, dict) else "2026"
+    sem_id = plan_traders.get("semana_id", "2026") if isinstance(plan_traders, dict) else "2026"
     total_hoy = sum(rb["hoy"] for rb in resumen_bots)
     total_24h = sum(rb["h24"] for rb in resumen_bots)
     en_cartera = [f for f in filas_matriz if "CUSTODIAR" in f["orden_cerebro"]]
