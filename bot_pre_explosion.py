@@ -1,6 +1,6 @@
-import os
 import sys
 import json
+import os
 import html
 import glob
 import logging
@@ -65,6 +65,12 @@ MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash
 UMBRAL_GANADORA_PCT = 8.0
 UMBRAL_STOP_INVALIDACION_PCT = -7.0
 VENTANA_MADURACION_DIAS = 20
+
+# Umbrales base de Checklist en 3 niveles (ajustables en código o fila 4 de 7_CHECKLIST_POTENCIAL)
+CHECKLIST_MIN_APARICIONES = 6
+CHECKLIST_MIN_PROB_REBOTE = 0.60
+CHECKLIST_EXIGIR_ESCALO = "SÍ"
+CHECKLIST_EXIGIR_NO_AGOTADA = "SÍ"
 
 # Topes anti-FOMO
 MAX_SUBIDA_VERDE_BLOQUE_VERDE = 8.0
@@ -476,8 +482,45 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     ctx["mercado_ok"] = bool(mapa_mkt)
     return ctx
 
+def _evaluar_checklist_3_niveles(r: dict) -> dict:
+    """Evalúa los 4 filtros base y devuelve puntos (0-4), nivel en 3 tramos y referencia."""
+    app = float(r.get("apariciones_total") or 0)
+    prob_reb = float(r.get("prob_rebote_pct") or 0.0)
+    esc = str(r.get("escalo_color") or "").upper()
+    est = str(r.get("estructura_actual") or "").upper()
+
+    f_ap = 1 if app >= CHECKLIST_MIN_APARICIONES else 0
+    f_reb = 1 if prob_reb >= CHECKLIST_MIN_PROB_REBOTE else 0
+    f_esc = 1 if ("SÍ" in esc or "🚀" in esc) else 0
+    f_est = 0 if "AGOTADA" in est else 1
+    pts = f_ap + f_reb + f_esc + f_est
+
+    if pts == 4:
+        nivel = "🥇 PRIORIDAD ALTA (4/4)"
+    elif pts == 3:
+        nivel = "👀 RADAR / VIGILAR (3/4)"
+    else:
+        nivel = "⛔ DESCARTAR / ESPERA"
+
+    if nivel == "⛔ DESCARTAR / ESPERA":
+        ref = "Sin prioridad"
+    elif prob_reb >= 0.80:
+        ref = "+8% a +20% (rebote 0-3d)"
+    else:
+        ref = "+8% a +15% (ventana 0-3d)"
+
+    return {
+        "pts": pts,
+        "nivel": nivel,
+        "ref": ref,
+        "f_ap": f_ap,
+        "f_reb": f_reb,
+        "f_esc_est": f_esc + f_est,
+    }
+
 def _catalogar_fila(r: dict) -> str:
-    tags = []
+    chk = _evaluar_checklist_3_niveles(r)
+    tags = [chk["nivel"]]
     app = float(r.get("apariciones_total") or 0)
     gan = float(r.get("ganadoras_hist") or 0)
     prob_reb = float(r.get("prob_rebote_pct") or 0.5)
@@ -492,12 +535,12 @@ def _catalogar_fila(r: dict) -> str:
         tags.append("GANADORA_FRECUENTE")
     if (pos_r <= 0.35) or ("PISO" in est.upper()) or ("BASE" in est.upper()):
         tags.append("EN_BASE_PISO")
-    return " | ".join(tags) if tags else "OBSERVACION"
+    return " | ".join(tags)
 
 def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     if not ctx.get("mercado_ok"):
         return ctx
-    log.info("[PASO 3/6] Evaluando evolución y bloques Verde/Amarillo/Rojo...")
+    log.info("[PASO 3/6] Evaluando evolución, checklist 3 niveles y bloques Verde/Amarillo/Rojo...")
     data = ctx["data_ganadoras"]
     reg = data.setdefault("registro_verdes", {})
     mapa_mkt = ctx["mapa_mkt"]
@@ -639,6 +682,11 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         info["escalo_color"] = escalo
         info["estructura_actual"] = estructura
         info["color_actual"] = color_act
+
+        chk = _evaluar_checklist_3_niveles(info)
+        info["checklist_pts"] = chk["pts"]
+        info["checklist_nivel"] = chk["nivel"]
+        info["checklist_ref"] = chk["ref"]
         info["catalogo_historico"] = _catalogar_fila(info)
 
         if info.get("estado") in ("PENDIENTE", "GANADORA"):
@@ -655,6 +703,10 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             vol_surge = float(info.get("vol_surge", 1.0))
 
             p_verde = 35.0
+            if chk["pts"] == 4:
+                p_verde += 12.0
+            elif chk["pts"] == 3:
+                p_verde += 5.0
             if info.get("reciente_cazador"):
                 p_verde += 20.0
             if info.get("es_oro"):
@@ -681,6 +733,8 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             info["evolucion_resorte_pct"] = int(max(10, min(99, round(p_resorte))))
 
             p_rojo = (prob_reb * 45.0) + (score_tec * 0.30) + min(15.0, conv_calc * 0.35)
+            if chk["pts"] == 4:
+                p_rojo += 6.0
             if info.get("reciente_cazador"):
                 p_rojo += 8.0
             if vol_m >= 1.0:
@@ -716,7 +770,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
 
     top_verde = sorted(
         cand_verde,
-        key=lambda x: (x.get("reciente_cazador", False), x.get("prioridad_verde_pct", 0), x.get("vol_24h_m", 0.0)),
+        key=lambda x: (x.get("checklist_pts", 0), x.get("reciente_cazador", False), x.get("prioridad_verde_pct", 0), x.get("vol_24h_m", 0.0)),
         reverse=True,
     )[:5]
 
@@ -743,7 +797,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     )[:5]
 
     activas_ranking.sort(
-        key=lambda x: (x.get("estado") == "GANADORA", x.get("prob_rojo_pct", 0), x.get("evolucion_resorte_pct", 0)),
+        key=lambda x: (x.get("estado") == "GANADORA", x.get("checklist_pts", 0), x.get("prob_rojo_pct", 0), x.get("evolucion_resorte_pct", 0)),
         reverse=True,
     )
 
@@ -826,12 +880,217 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. GENERACIÓN DE EXCEL CON GRÁFICOS, COLORES Y JERARQUÍA VISUAL
+# 6. GENERACIÓN DE EXCEL CON GRÁFICOS, CHECKLIST 3 NIVELES Y HOJAS INTACTAS
 # ==============================================================================
+def _poblar_hoja_checklist_3_niveles(
+    wb: openpyxl.Workbook,
+    ctx: dict,
+    ts_txt: str,
+    styles: dict,
+) -> None:
+    """Crea o actualiza la hoja 7_CHECKLIST_POTENCIAL con fórmulas dinámicas en 3 niveles."""
+    if "7_CHECKLIST_POTENCIAL" in wb.sheetnames:
+        del wb["7_CHECKLIST_POTENCIAL"]
+
+    ws = wb.create_sheet("7_CHECKLIST_POTENCIAL")
+    ws.views.sheetView[0].showGridLines = True
+
+    fill_banner = styles["fill_banner"]
+    fill_sub = styles["fill_sub"]
+    fill_hdr = styles["fill_hdr"]
+    fill_alta = PatternFill("solid", fgColor="DCFCE7")
+    fill_radar = PatternFill("solid", fgColor="FEF9C3")
+    fill_no = PatternFill("solid", fgColor="FEE2E2")
+    fill_card = PatternFill("solid", fgColor="EFF6FF")
+    fill_input = PatternFill("solid", fgColor="FEF3C7")
+    fill_win = styles["fill_win"]
+
+    font_banner = styles["font_banner"]
+    font_sub = styles["font_sub"]
+    font_hdr = styles["font_hdr"]
+    font_body = styles["font_body"]
+    font_bold = styles["font_bold"]
+    border = styles["border"]
+
+    ws.merge_cells("A1:Q1")
+    ws["A1"] = f"CHECKLIST DE POTENCIAL EN 3 NIVELES • UMBRAL REBOTE {CHECKLIST_MIN_PROB_REBOTE:.2f} ({ts_txt})"
+    ws["A1"].fill, ws["A1"].font = fill_banner, font_banner
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:Q2")
+    ws["A2"] = (
+        "4/4 = 🥇 PRIORIDAD ALTA | 3/4 = 👀 RADAR / VIGILAR | <=2/4 = ⛔ DESCARTAR / ESPERA. "
+        "Editá C4, E4, G4, I4 para recalcular."
+    )
+    ws["A2"].fill, ws["A2"].font = fill_sub, font_sub
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 20
+
+    param_labels = [
+        (1, "UMBRALES:"),
+        (2, "Mín. Apariciones:"),
+        (4, "Mín. Prob. Rebote:"),
+        (6, "Exigir Escaló SÍ:"),
+        (8, "Exigir No Agotada:"),
+    ]
+    for col_i, txt in param_labels:
+        c = ws.cell(4, col_i, txt)
+        c.font, c.fill, c.border = font_bold, fill_card, border
+        c.alignment = Alignment(horizontal="right", vertical="center")
+
+    ws["C4"] = CHECKLIST_MIN_APARICIONES
+    ws["E4"] = CHECKLIST_MIN_PROB_REBOTE
+    ws["G4"] = CHECKLIST_EXIGIR_ESCALO
+    ws["I4"] = CHECKLIST_EXIGIR_NO_AGOTADA
+    for coord, fmt in [("C4", "0"), ("E4", "0.00"), ("G4", "@"), ("I4", "@")]:
+        ws[coord].fill = fill_input
+        ws[coord].font = font_bold
+        ws[coord].border = border
+        ws[coord].number_format = fmt
+        ws[coord].alignment = Alignment(horizontal="center", vertical="center")
+
+    # Combinar trazabilidad histórica con estado actual del registro
+    base_excel = ctx.get("base_excel", {})
+    df_traz = base_excel.get("trazabilidad", pd.DataFrame())
+    reg = ctx.get("data_ganadoras", {}).get("registro_verdes", {})
+
+    filas = []
+    if not df_traz.empty and "Moneda" in df_traz.columns:
+        for _, row in df_traz.iterrows():
+            tk = str(row.get("Moneda") or "").strip().upper()
+            if not tk or tk == "NAN":
+                continue
+            sym = f"{tk}USDT"
+            reg_it = reg.get(sym, {})
+            ap_v = int(pd.to_numeric(row.get("Apariciones"), errors="coerce") or 0)
+            reb_v = float(pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce") or 0.0)
+            esc_v = str(row.get("Escaló Color") or "")
+            est_v = str(row.get("Estructura Actual") or "")
+            col_v = str(row.get("Color Actual") or "")
+            gan_h = int(reg_it.get("ganadoras_hist") or 0)
+            est_vivo = str(reg_it.get("estado") or "NO EN CORTE")
+            sub_v = reg_it.get("subida_real_pct")
+            v24_v = reg_it.get("subida_24h_dia_pct")
+            chk = _evaluar_checklist_3_niveles({
+                "apariciones_total": ap_v,
+                "prob_rebote_pct": reb_v,
+                "escalo_color": esc_v,
+                "estructura_actual": est_v,
+            })
+            filas.append({
+                "moneda": tk,
+                "ap": ap_v,
+                "reb": reb_v,
+                "esc": esc_v,
+                "est": est_v,
+                "col": col_v,
+                "gan_h": gan_h,
+                "pts": chk["pts"],
+                "nivel": chk["nivel"],
+                "ref": chk["ref"],
+                "est_vivo": est_vivo,
+                "sub_v": (float(sub_v) / 100.0) if sub_v is not None else None,
+                "v24_v": (float(v24_v) / 100.0) if v24_v is not None else None,
+            })
+
+    filas.sort(key=lambda x: (-x["pts"], -x["gan_h"], -x["ap"], x["moneda"]))
+    start_r = 8
+    end_r = max(start_r, start_r + len(filas) - 1)
+
+    ws["K4"] = "PRIORIDAD ALTA:"
+    ws["L4"] = f'=COUNTIF(J{start_r}:J{end_r},"🥇 PRIORIDAD ALTA (4/4)")'
+    ws["M4"] = "RADAR (3/4):"
+    ws["N4"] = f'=COUNTIF(J{start_r}:J{end_r},"👀 RADAR / VIGILAR (3/4)")'
+    ws["P4"] = "DESCARTADAS:"
+    ws["Q4"] = f'=COUNTIF(J{start_r}:J{end_r},"⛔ DESCARTAR / ESPERA")'
+    for coord, fl in [
+        ("K4", fill_card),
+        ("L4", fill_alta),
+        ("M4", fill_card),
+        ("N4", fill_radar),
+        ("P4", fill_card),
+        ("Q4", fill_no),
+    ]:
+        ws[coord].fill = fl
+        ws[coord].font = font_bold
+        ws[coord].border = border
+        ws[coord].alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[4].height = 22
+
+    headers = [
+        "Rank", "Moneda", "Apariciones", "Prob. Rebote %", "Escaló Color",
+        "Estructura Actual", "Color Actual", "Ganadoras Hist.", "Filtros OK (0-4)",
+        "Nivel / Catalogación", "Ref. Subida y Ventana", "F1: Aparic.",
+        "F2: Rebote", "F3-F4: Esc. & Est.", "Estado Registro",
+        "Sub. Desde Verde", "Var 24h"
+    ]
+    ws.row_dimensions[7].height = 24
+    for ci, h in enumerate(headers, 1):
+        c = ws.cell(7, ci, h)
+        c.fill, c.font, c.border = fill_hdr, font_hdr, border
+        c.alignment = Alignment(horizontal="center", vertical="center")
+
+    for idx, f_row in enumerate(filas):
+        r = start_r + idx
+        ws.row_dimensions[r].height = 19
+        pts_v = f_row["pts"]
+        row_fl = fill_alta if pts_v == 4 else (fill_radar if pts_v == 3 else fill_no)
+        est_vivo = f_row["est_vivo"]
+
+        ws.cell(r, 1, idx + 1)
+        ws.cell(r, 2, f_row["moneda"])
+        ws.cell(r, 3, f_row["ap"])
+        c_rb = ws.cell(r, 4, f_row["reb"])
+        ws.cell(r, 5, f_row["esc"])
+        ws.cell(r, 6, f_row["est"])
+        ws.cell(r, 7, f_row["col"])
+        ws.cell(r, 8, f_row["gan_h"])
+
+        f_ap = f"=IF(C{r}>=$C$4,1,0)"
+        f_rb = f"=IF(D{r}>=$E$4,1,0)"
+        f_es = f'=IF($G$4="SÍ",IF(ISNUMBER(SEARCH("SÍ",E{r})),1,0),1)'
+        f_st = f'=IF($I$4="SÍ",IF(ISNUMBER(SEARCH("AGOTADA",F{r})),0,1),1)'
+
+        ws.cell(r, 9, f"=L{r}+M{r}+N{r}")
+        ws.cell(r, 10, f'=IF(I{r}=4,"🥇 PRIORIDAD ALTA (4/4)",IF(I{r}=3,"👀 RADAR / VIGILAR (3/4)","⛔ DESCARTAR / ESPERA"))')
+        ws.cell(r, 11, f_row["ref"])
+        ws.cell(r, 12, f_ap)
+        ws.cell(r, 13, f_rb)
+        ws.cell(r, 14, f"={f_es[1:]}+{f_st[1:]}")
+        ws.cell(r, 15, est_vivo)
+        c_sv = ws.cell(r, 16, f_row["sub_v"])
+        c_24 = ws.cell(r, 17, f_row["v24_v"])
+
+        c_rb.number_format = "0.00"
+        if c_sv.value is not None:
+            c_sv.number_format = "+0.00%;-0.00%;0.00%"
+        if c_24.value is not None:
+            c_24.number_format = "+0.00%;-0.00%;0.00%"
+
+        for ci in range(1, 18):
+            cell = ws.cell(r, ci)
+            cell.border = border
+            cell.font = font_bold if ci in (2, 8, 9, 10, 15) else font_body
+            if ci in (1, 3, 4, 8, 9, 12, 13, 14, 15, 16, 17):
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            if ci == 10:
+                cell.fill = row_fl
+            if ci == 15 and est_vivo == "GANADORA":
+                cell.fill = fill_win
+
+    ws.freeze_panes = "C8"
+    if filas:
+        ws.auto_filter.ref = f"A7:Q{end_r}"
+
+    for ci in range(1, 18):
+        col_ltr = get_column_letter(ci)
+        ws.column_dimensions[col_ltr].width = 28 if ci in (6, 10, 11) else (16 if ci in (2, 5, 7, 8, 15) else 13)
+
 def paso_5_actualizar_excel(ctx: dict) -> dict:
     if not ctx.get("mercado_ok"):
         return ctx
-    log.info("[PASO 5/6] Generando Excel ejecutivo con gráficos, colores y hojas históricas intactas...")
+    log.info("[PASO 5/6] Generando Excel ejecutivo con gráficos, checklist 3 niveles y hojas intactas...")
     base_excel = ctx.get("base_excel", {})
     ruta_base = base_excel.get("ruta_base", "")
     ts_txt = _extraer_dt_art(ctx).strftime("%Y-%m-%d %H:%M ART")
@@ -843,7 +1102,6 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         if wb.active and wb.active.title == "Sheet":
             del wb["Sheet"]
 
-    # Paleta ejecutiva idéntica al Excel original
     fill_banner = PatternFill("solid", fgColor="0F172A")
     fill_sub = PatternFill("solid", fgColor="F1F5F9")
     fill_hdr = PatternFill("solid", fgColor="1E293B")
@@ -861,6 +1119,19 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
 
     thin = Side(style="thin", color="CBD5E1")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    styles = {
+        "fill_banner": fill_banner,
+        "fill_sub": fill_sub,
+        "fill_hdr": fill_hdr,
+        "fill_win": fill_win,
+        "font_banner": font_banner,
+        "font_sub": font_sub,
+        "font_hdr": font_hdr,
+        "font_body": font_body,
+        "font_bold": font_bold,
+        "border": border,
+    }
 
     def _preparar_banner(ws, titulo: str, subtitulo: str, n_cols: int):
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n_cols)
@@ -884,7 +1155,7 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
             c.fill, c.font, c.border = fill_hdr, font_hdr, border
             c.alignment = Alignment(horizontal="center", vertical="center")
 
-    for hn in ["7_RESUMEN_VER_AMA_ROJ", "8_CORTE_NUEVO_CRUZADO", "9_PERDEDORAS_NUEVO"]:
+    for hn in ["7_RESUMEN_VER_AMA_ROJ", "7_CHECKLIST_POTENCIAL", "8_CORTE_NUEVO_CRUZADO", "9_PERDEDORAS_NUEVO"]:
         if hn in wb.sheetnames:
             del wb[hn]
 
@@ -934,7 +1205,6 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
                     cell.alignment = Alignment(horizontal="center", vertical="center")
             r_idx += 1
 
-    # Tabla resumen de tasas históricas por color (para gráfico 2)
     r_tab = r_idx + 2
     _estilo_encabezado(ws7, r_tab, ["Color Semáforo", "Monedas Únicas", "Con Cierre Ganador", "Efectividad Real %"])
     resumen_colores = [
@@ -953,7 +1223,6 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
             ws7.cell(rr, ci).font = font_body
             ws7.cell(rr, ci).border = border
 
-    # Gráfico 1: Score / Probabilidad (%) de las 15 monedas seleccionadas
     if r_idx > 5:
         ch1 = BarChart()
         ch1.type = "col"
@@ -970,7 +1239,6 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         ch1.height = 9
         ws7.add_chart(ch1, "K4")
 
-    # Gráfico 2: Monedas Únicas vs Ganadoras por Color
     ch2 = BarChart()
     ch2.type = "col"
     ch2.grouping = "clustered"
@@ -984,6 +1252,11 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
     ch2.height = 8.5
     ws7.add_chart(ch2, "K21")
     ws7.freeze_panes = "A5"
+
+    # --------------------------------------------------------------------------
+    # HOJA 7B: CHECKLIST DE POTENCIAL EN 3 NIVELES
+    # --------------------------------------------------------------------------
+    _poblar_hoja_checklist_3_niveles(wb, ctx, ts_txt, styles)
 
     # --------------------------------------------------------------------------
     # HOJA 8: UNIVERSO ACTIVO CRUZADO CON COLORES, AUTOFILTRO Y PANEL FIJO
@@ -1085,7 +1358,6 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
 
     wb.save(EXCEL_PRE_FILE)
 
-    # Eliminar duplicados con espacio en el nombre para que el repo quede limpio con 1 solo Excel
     for dup in base_excel.get("otros_archivos_duplicados", []):
         try:
             if os.path.exists(dup) and os.path.abspath(dup) != os.path.abspath(EXCEL_PRE_FILE):
@@ -1196,7 +1468,7 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
     _enviar_documento_telegram(
         excel_path,
         f"📎 <b>{html.escape(EXCEL_PRE_FILE)}</b>\n🔄 Corte: <code>{ts_txt}</code> | "
-        f"Panel completo con gráficos, colores y hojas históricas intactas."
+        f"Panel completo con gráficos, checklist 3 niveles y hojas históricas intactas."
     )
     return ctx
 
