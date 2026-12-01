@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 628,
-  "ultima_actualizacion": "2026-11-30 22:21 ART",
+  "version_ciclo": 629,
+  "ultima_actualizacion": "2026-11-30 22:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.79,
     "min_ob_ratio": 1.26,
@@ -212,13 +212,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1796066473,
-      "precio_veto": 100.64,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
-    },
     {
       "symbol": "ENSOUSDT",
       "ts_unix": 1796069468,
@@ -526,6 +519,20 @@
       "precio_veto": 1.138,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "ANTBUSDT",
+      "ts_unix": 1796088076,
+      "precio_veto": 104.06,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "ANTBUSDT",
+      "ts_unix": 1796066473,
+      "precio_veto": 100.64,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     },
     {
       "symbol": "ZECUSDT",
@@ -918,13 +925,6 @@
       "precio_veto": 0.2409,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.80x < 1.25x"
-    },
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1796088076,
-      "precio_veto": 104.06,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     }
   ],
   "metricas_globales": {
@@ -935,7 +935,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 162,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 454
+    "ajustes_autocritica_ciclo": 455
   },
   "auditoria_base": {}
 }
