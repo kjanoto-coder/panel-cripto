@@ -1,4 +1,19 @@
-import os, json, glob, time, random, html, hashlib, requests
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+GESTOR SEMANAL EVOLUTIVO 10M + CADENA DE BOTS + CORROBORACIÓN CRUZADA
+Rol en la cadena: Etapa de Ejecución y Gestión de Riesgo (Mesa 6 Asistentes -> 3 Traders Dedicados -> Jefe Supervisor),
+alimentada por Radar Pre-Explosión (E2), Cazador Táctico (E1), Monedas Ganadoras, Cerebro Central y Datos Reales de Auditoría.
+"""
+
+import os
+import json
+import glob
+import time
+import random
+import html
+import hashlib
+import requests
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 import matplotlib
@@ -17,12 +32,14 @@ GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 # URLs ensambladas para evitar auto-conversión a Markdown al copiar/pegar
 TELEGRAM_API_BASE = "https://" + "api.telegram.org/bot"
 BASE_URL_NETLIFY = "https://" + "gregarious-frangollo-0346c5.netlify.app"
-BINANCE_TRADE_BASE = "https://" + "www.binance.com/es/trade/"
+BINANCE_TRADE_BASE = "https://" + "[www.binance.com/es/trade/](https://www.binance.com/es/trade/)"
 BINANCE_API_BASES = [
     "https://" + "api.binance.com",
     "https://" + "data-api.binance.vision"
 ]
 
+# Archivos de la cadena de bots y auditoría real
+PARAMETROS_AUDITORIA_FILE = "parametros_trading_auditoria.json"
 HISTORIAL_PERLAS_FILE = "historial_perlas.json"
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 DATOS_PRE_EXPLOSION_FILE = "datos_pre_explosion_ia.json"
@@ -30,7 +47,7 @@ EXCEL_GANADORAS_FILE = "AUDITORIA_VERDE_GANADORAS.xlsx"
 EXCEL_CAZADOR_FILE = "AUDITORIA_CAZADOR_TACTICO.xlsx"
 EXCEL_PRE_EXPLOSION_FILE = "AUDITORIA_PRE_EXPLOSION.xlsx"
 
-# Informes IA generados por los 3 motores principales + Cerebro Central
+# Informes IA generados por los motores de la cadena + Cerebro Central
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
@@ -55,18 +72,19 @@ FACTIBILIDAD_MINIMA_JEFE = 75       # Puntaje mínimo exigido por el Jefe Superv
 
 # Control de notificaciones Telegram:
 # False = Envía AL INSTANTE ante cualquier evento/operación/alerta + 1 reporte completo por hora (anti-spam)
-# True  = Envía los 3 bloques + Excel cada 10 minutos sin importar si hubo cambios
+# True  = Envía los 3 bloques + Excel cada ciclo sin importar si hubo cambios
 REPORTE_COMPLETO_CADA_CICLO = False
 INTERVALO_REPORTE_RUTINA_MIN = 55   # Latido de estado completo cada ~1 hora si no hubo novedades
+MAX_EDAD_REPORTE_HORAS = 6.0        # Frescura máxima recomendada para señales de bots previos
 
-# Parámetros base de Riesgo y Cosecha Runner en 3 Tramos (auto-calibrables por el Cerebro Evolutivo)
+# Parámetros base de Riesgo y Cosecha Runner en 3 Tramos (auto-calibrables por el Cerebro Evolutivo y auditoría real)
 COMISION_SPOT_TOTAL_PCT = 0.20      # 0.10% compra + 0.10% venta en Binance Spot (PnL Neto Real)
 STOP_LOSS_FIJO_PCT = -3.40          # Stop base de despegue (-3.40% neto)
 STOP_REBOTE_CORROBORADO_PCT = -3.50 # Stop directo cuando >=2 Asistentes de Etapa corroboran rebote/explosión
 TP1_ASEGURAR_PCT = 6.5              # Tramo 1: vende 35% al tocar +6.5% neto y mueve stop a +0.50% BE
 TP2_ASEGURAR_PCT = 15.0             # Tramo 2: vende otro 35% al tocar +15.0% neto y mueve stop a +8.0%
 TRAILING_RUNNER_PCT = 4.5           # Tramo 3 (30% Runner): trailing holgado de 4.5% desde el máximo para cazar +20% a +70%
-HORAS_MAX_SIN_ARRANQUE_VIP = 24.0   # Paciencia de 24h en acumulación para monedas confirmadas por Pre-Explosión
+HORAS_MAX_SIN_ARRANQUE_VIP = 24.0   # Paciencia de 24h en acumulación para monedas confirmadas por Pre-Explosión/Ganadoras
 HORAS_MAX_SIN_ARRANQUE_STD = 10.0   # Rotación en 10h para candidatas estándar
 MAX_REENTRADAS_SEMANA = 1           # Permite hasta 1 re-entrada semanal si vuelve a romper con volumen fuerte
 COOLDOWN_PANICO_BTC_MIN = 60        # Antispam de 60 minutos para alerta de pánico BTC 1H
@@ -88,6 +106,7 @@ MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash
 PARAMETROS_CEREBRO_DEFAULT = {
     "version_ciclo": 1,
     "ultima_actualizacion": "",
+    "auditoria_base": {},
     "umbrales": {
         "min_ratio_vol_1h": 1.80,
         "min_ob_ratio": 1.25,
@@ -135,18 +154,47 @@ def id_semana_actual(dt=None):
     return f"{iso_year}-W{iso_week:02d}"
 
 
+def safe_float(val, default=0.0):
+    if val is None or isinstance(val, bool):
+        return float(default)
+    try:
+        out = float(val)
+        return out if out == out else float(default)
+    except Exception:
+        return float(default)
+
+
+def safe_int(val, default=0):
+    if val is None or isinstance(val, bool):
+        return int(default)
+    try:
+        return int(float(val))
+    except Exception:
+        return int(default)
+
+
+def normalizar_symbol(raw_sym):
+    s = str(raw_sym or "").upper().strip().replace("/", "").replace("-", "").replace("_", "")
+    if not s:
+        return ""
+    if not s.endswith("USDT"):
+        s = f"{s}USDT"
+    return s
+
+
 def formatear_precio(p):
-    if p is None or p <= 0:
+    p_val = safe_float(p, 0.0)
+    if p_val <= 0:
         return "$0.00"
-    if p >= 100:
-        return f"${p:,.2f}"
-    if p >= 1.0:
-        return f"${p:.4f}"
-    if p >= 0.01:
-        return f"${p:.5f}"
-    if p >= 0.0001:
-        return f"${p:.6f}"
-    return f"${p:.8f}"
+    if p_val >= 100:
+        return f"${p_val:,.2f}"
+    if p_val >= 1.0:
+        return f"${p_val:.4f}"
+    if p_val >= 0.01:
+        return f"${p_val:.5f}"
+    if p_val >= 0.0001:
+        return f"${p_val:.6f}"
+    return f"${p_val:.8f}"
 
 
 def es_cripto_spot_valida(base_asset: str) -> bool:
@@ -163,10 +211,12 @@ def es_cripto_spot_valida(base_asset: str) -> bool:
 def filtrar_diccionario_cripto(dicc: dict) -> dict:
     if not isinstance(dicc, dict):
         return {}
-    return {
-        k: v for k, v in dicc.items()
-        if isinstance(k, str) and k.endswith("USDT") and es_cripto_spot_valida(k[:-4])
-    }
+    out = {}
+    for k, v in dicc.items():
+        sym = normalizar_symbol(k)
+        if sym.endswith("USDT") and es_cripto_spot_valida(sym[:-4]):
+            out[sym] = v if isinstance(v, dict) else {"valor": v}
+    return out
 
 
 def crear_sesion_binance():
@@ -195,7 +245,7 @@ def obtener_tickers_binance(session):
         return {}
     mapa = {}
     for t in data:
-        sym = t.get("symbol", "")
+        sym = str(t.get("symbol", "")).upper().strip()
         if sym.endswith("USDT"):
             base = sym[:-4]
             if not es_cripto_spot_valida(base):
@@ -232,11 +282,44 @@ def calcular_horas_entre(fecha_str, dt_ref=None):
         return 999.0
     try:
         dt_ref = dt_ref or ahora_art()
-        limpia = fecha_str.replace(" ART", "").strip()
-        dt_ev = datetime.strptime(limpia, "%Y-%m-%d %H:%M").replace(tzinfo=TZ_ART)
-        return max(0.0, (dt_ref - dt_ev).total_seconds() / 3600.0)
+        limpia = str(fecha_str).replace(" ART", "").strip()
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+            try:
+                dt_ev = datetime.strptime(limpia, fmt).replace(tzinfo=TZ_ART)
+                return max(0.0, (dt_ref - dt_ev).total_seconds() / 3600.0)
+            except ValueError:
+                continue
+        dt_iso = datetime.fromisoformat(limpia)
+        if dt_iso.tzinfo is None:
+            dt_iso = dt_iso.replace(tzinfo=TZ_ART)
+        return max(0.0, (dt_ref - dt_iso).total_seconds() / 3600.0)
     except Exception:
         return 999.0
+
+
+def cargar_auditoria_real():
+    """Carga métricas reales de la auditoría para calibrar pesos y umbrales iniciales sin inventar valores."""
+    raw = cargar_json_seguro(PARAMETROS_AUDITORIA_FILE)
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    radar = raw.get("metricas_radar_ganadoras", {}) if isinstance(raw.get("metricas_radar_ganadoras"), dict) else {}
+    setups = raw.get("setups_pre_explosion", {}) if isinstance(raw.get("setups_pre_explosion"), dict) else {}
+    sugeridos = raw.get("parametros_operativos_sugeridos", {}) if isinstance(raw.get("parametros_operativos_sugeridos"), dict) else {}
+    riesgo = sugeridos.get("gestion_riesgo_y_toma_ganancias", {}) if isinstance(sugeridos.get("gestion_riesgo_y_toma_ganancias"), dict) else {}
+
+    return {
+        "fecha_generacion_art": str(raw.get("fecha_generacion_art", "")),
+        "total_senales_radar": safe_int(radar.get("total_senales_radar", 0)),
+        "conversion_total_pct": safe_float(radar.get("conversion_total_pct", 0.0)),
+        "efectividad_cerradas_pct": safe_float(radar.get("efectividad_cerradas_pct", 0.0)),
+        "mediana_demora_dias": safe_float(radar.get("demora_aciertos_dias", {}).get("mediana", 2.0) if isinstance(radar.get("demora_aciertos_dias"), dict) else 2.0),
+        "subida_mediana_dia_ganadora_pct": safe_float(radar.get("rendimiento_aciertos", {}).get("subida_dia_ganadora_mediana_pct", 5.53) if isinstance(radar.get("rendimiento_aciertos"), dict) else 5.53),
+        "pct_aciertos_bajo_radar": safe_float(radar.get("rendimiento_aciertos", {}).get("pct_aciertos_bajo_precio_radar", 48.7) if isinstance(radar.get("rendimiento_aciertos"), dict) else 48.7),
+        "confluencia_efectividad_pct": safe_float(setups.get("🛡️ Confluencia Cazador+Pre", {}).get("efectividad_pct", 41.1) if isinstance(setups.get("🛡️ Confluencia Cazador+Pre"), dict) else 41.1),
+        "solo_pre_efectividad_pct": safe_float(setups.get("📡 Solo Pre-Explosión", {}).get("efectividad_pct", 5.7) if isinstance(setups.get("📡 Solo Pre-Explosión"), dict) else 5.7),
+        "tp_parcial_sugerido_pct": safe_float(riesgo.get("tp_parcial_dia_ganadora_pct", 5.53)),
+        "estrategia_entrada": str(riesgo.get("estrategia_entrada", ""))
+    }
 
 
 # ==============================================================================
@@ -245,6 +328,7 @@ def calcular_horas_entre(fecha_str, dt_ref=None):
 
 class CerebroEvolutivo:
     def __init__(self):
+        self.auditoria_base = cargar_auditoria_real()
         self.data = self._cargar()
 
     def _cargar(self):
@@ -259,14 +343,25 @@ class CerebroEvolutivo:
             raw["memoria_monedas"] = filtrar_diccionario_cripto(raw.get("memoria_monedas", {}))
             raw["pendientes_sombra_24h"] = [
                 x for x in raw.get("pendientes_sombra_24h", [])
-                if es_cripto_spot_valida(x.get("symbol", ""))
+                if es_cripto_spot_valida(normalizar_symbol(x.get("symbol", "")))
             ]
+            if self.auditoria_base:
+                raw["auditoria_base"] = self.auditoria_base
             return raw
-        return json.loads(json.dumps(PARAMETROS_CEREBRO_DEFAULT))
+
+        base = json.loads(json.dumps(PARAMETROS_CEREBRO_DEFAULT))
+        if self.auditoria_base:
+            base["auditoria_base"] = self.auditoria_base
+            if self.auditoria_base.get("confluencia_efectividad_pct", 0) >= 35.0:
+                base["pesos_patrones"]["CONFLUENCIA_E1_E3_MAS_PREEXPLOSION"]["bonus"] = 24.0
+                base["pesos_patrones"]["REBOTE_EXPLOSION_CORROBORADO_ETAPA"]["bonus"] = 22.0
+        return base
 
     def guardar(self):
-        self.data["version_ciclo"] = int(self.data.get("version_ciclo", 1)) + 1
+        self.data["version_ciclo"] = safe_int(self.data.get("version_ciclo", 1), 1) + 1
         self.data["ultima_actualizacion"] = ahora_art().strftime("%Y-%m-%d %H:%M ART")
+        if self.auditoria_base:
+            self.data["auditoria_base"] = self.auditoria_base
         try:
             with open(CEREBRO_EVOLUTIVO_FILE, "w", encoding="utf-8") as f:
                 json.dump(self.data, f, ensure_ascii=False, indent=2)
@@ -291,29 +386,31 @@ class CerebroEvolutivo:
         return self.data["umbrales"]
 
     def bono_evolutivo(self, symbol: str, patron: str) -> float:
+        sym = normalizar_symbol(symbol)
         p_info = self.data["pesos_patrones"].get(patron, {"bonus": 10.0})
-        b_patron = float(p_info.get("bonus", 10.0))
-        m_info = self.data["memoria_monedas"].get(symbol, {})
-        b_coin = float(m_info.get("ajuste_score", 0.0))
+        b_patron = safe_float(p_info.get("bonus", 10.0), 10.0)
+        m_info = self.data["memoria_monedas"].get(sym, {})
+        b_coin = safe_float(m_info.get("ajuste_score", 0.0), 0.0)
         return round(b_patron + b_coin, 1)
 
     def registrar_veto_sombra(self, symbol: str, precio: float, paso_fallido: str, detalle: str):
-        if precio <= 0 or not es_cripto_spot_valida(symbol):
+        sym = normalizar_symbol(symbol)
+        if precio <= 0 or not es_cripto_spot_valida(sym):
             return
         self.log_bitacora("VETO_MESA_6_ASISTENTES", {
-            "symbol": symbol,
+            "symbol": sym,
             "precio": precio,
             "paso_fallido": paso_fallido,
             "detalle": detalle
         })
         ahora_ts = int(time.time())
         ya_existe = any(
-            x.get("symbol") == symbol and (ahora_ts - x.get("ts_unix", 0)) < 21600
+            x.get("symbol") == sym and (ahora_ts - safe_int(x.get("ts_unix", 0))) < 21600
             for x in self.data["pendientes_sombra_24h"]
         )
         if not ya_existe:
             self.data["pendientes_sombra_24h"].append({
-                "symbol": symbol,
+                "symbol": sym,
                 "ts_unix": ahora_ts,
                 "precio_veto": precio,
                 "paso_fallido": paso_fallido,
@@ -321,7 +418,6 @@ class CerebroEvolutivo:
             })
 
     def auditar_sombra_y_calibrar(self, session, mapa_mkt: dict):
-        """Audita monedas rechazadas entre 6h y 24h atrás en paralelo: si subieron >= +18%, relaja el filtro exacto."""
         ahora_ts = int(time.time())
         restantes = []
         u = self.umbrales
@@ -329,20 +425,22 @@ class CerebroEvolutivo:
 
         a_consultar = []
         for item in self.data.get("pendientes_sombra_24h", []):
-            ant_h = (ahora_ts - item.get("ts_unix", ahora_ts)) / 3600.0
-            sym = item.get("symbol", "")
-            p_veto = float(item.get("precio_veto", 0))
+            ant_h = (ahora_ts - safe_int(item.get("ts_unix", ahora_ts))) / 3600.0
+            sym = normalizar_symbol(item.get("symbol", ""))
+            p_veto = safe_float(item.get("precio_veto", 0))
             if not sym or p_veto <= 0 or not es_cripto_spot_valida(sym):
                 continue
             if ant_h < 6.0:
+                item["symbol"] = sym
                 restantes.append(item)
             else:
+                item["symbol"] = sym
                 a_consultar.append((item, ant_h))
 
         def _fetch_sombra_rango(par):
             it, ant_h = par
             sym = it["symbol"]
-            p_vivo = float(mapa_mkt.get(sym, {}).get("precio", it["precio_veto"]))
+            p_vivo = safe_float(mapa_mkt.get(sym, {}).get("precio", it["precio_veto"]), it["precio_veto"])
             max_p, min_p = p_vivo, p_vivo
             try:
                 lim = min(int(ant_h) + 2, 26)
@@ -362,28 +460,28 @@ class CerebroEvolutivo:
 
         for item, ant_h, max_post, min_post in resultados_sombra:
             sym = item["symbol"]
-            p_veto = float(item["precio_veto"])
+            p_veto = safe_float(item["precio_veto"])
             sub_max = ((max_post - p_veto) / p_veto) * 100.0
             cai_max = ((min_post - p_veto) / p_veto) * 100.0
-            paso = item.get("paso_fallido", "")
+            paso = str(item.get("paso_fallido", ""))
 
             if sub_max >= 18.0:
-                m["oportunidades_perdidas_20"] += 1
+                m["oportunidades_perdidas_20"] = safe_int(m.get("oportunidades_perdidas_20", 0)) + 1
                 if "A4" in paso:
-                    u["min_ratio_vol_1h"] = round(max(1.30, u["min_ratio_vol_1h"] - 0.05), 2)
-                    u["min_pista_libre_pct"] = round(max(10.0, u["min_pista_libre_pct"] - 0.5), 1)
+                    u["min_ratio_vol_1h"] = round(max(1.30, safe_float(u["min_ratio_vol_1h"], 1.80) - 0.05), 2)
+                    u["min_pista_libre_pct"] = round(max(10.0, safe_float(u["min_pista_libre_pct"], 16.0) - 0.5), 1)
                 elif "A5" in paso:
-                    u["min_ob_ratio"] = round(max(1.05, u["min_ob_ratio"] - 0.03), 2)
-                    u["max_concentracion_muro_pct"] = round(min(44.0, u["max_concentracion_muro_pct"] + 1.0), 1)
+                    u["min_ob_ratio"] = round(max(1.05, safe_float(u["min_ob_ratio"], 1.25) - 0.03), 2)
+                    u["max_concentracion_muro_pct"] = round(min(44.0, safe_float(u["max_concentracion_muro_pct"], 32.0) + 1.0), 1)
                 elif "A6" in paso:
-                    u["min_taker_buy_pct"] = round(max(51.0, u["min_taker_buy_pct"] - 0.5), 1)
-                    u["min_whale_buy_pct"] = round(max(50.0, u["min_whale_buy_pct"] - 0.5), 1)
+                    u["min_taker_buy_pct"] = round(max(51.0, safe_float(u["min_taker_buy_pct"], 55.0) - 0.5), 1)
+                    u["min_whale_buy_pct"] = round(max(50.0, safe_float(u["min_whale_buy_pct"], 54.0) - 0.5), 1)
                 self._actualizar_moneda(sym, exito=True, var_pct=sub_max)
                 self.log_bitacora("APRENDIZAJE_FALSO_NEGATIVO_20", {
                     "symbol": sym, "subida_perdida_pct": round(sub_max, 2), "paso": paso, "umbrales": u
                 })
             elif cai_max <= -4.0 and sub_max < 6.0:
-                m["vetos_acertados"] += 1
+                m["vetos_acertados"] = safe_int(m.get("vetos_acertados", 0)) + 1
                 self.log_bitacora("APRENDIZAJE_VETO_ACERTADO", {
                     "symbol": sym, "caida_evitada_pct": round(cai_max, 2), "paso": paso
                 })
@@ -401,27 +499,27 @@ class CerebroEvolutivo:
         m = self.data["metricas_globales"]
         ajuste_txt = ""
 
-        if filtro_top == "A4_Vol_Pista" and u["min_ratio_vol_1h"] > 1.30:
-            u["min_ratio_vol_1h"] = round(max(1.30, u["min_ratio_vol_1h"] - 0.08), 2)
-            u["min_pista_libre_pct"] = round(max(10.0, u["min_pista_libre_pct"] - 1.0), 1)
+        if filtro_top == "A4_Vol_Pista" and safe_float(u["min_ratio_vol_1h"], 1.80) > 1.30:
+            u["min_ratio_vol_1h"] = round(max(1.30, safe_float(u["min_ratio_vol_1h"], 1.80) - 0.08), 2)
+            u["min_pista_libre_pct"] = round(max(10.0, safe_float(u["min_pista_libre_pct"], 16.0) - 1.0), 1)
             ajuste_txt = f"Relajado A4 -> Vol1h>={u['min_ratio_vol_1h']}x y Pista>={u['min_pista_libre_pct']}%"
-        elif filtro_top == "A5_Libro_Muros" and u["min_ob_ratio"] > 1.05:
-            u["min_ob_ratio"] = round(max(1.05, u["min_ob_ratio"] - 0.05), 2)
-            u["max_concentracion_muro_pct"] = round(min(44.0, u["max_concentracion_muro_pct"] + 2.0), 1)
+        elif filtro_top == "A5_Libro_Muros" and safe_float(u["min_ob_ratio"], 1.25) > 1.05:
+            u["min_ob_ratio"] = round(max(1.05, safe_float(u["min_ob_ratio"], 1.25) - 0.05), 2)
+            u["max_concentracion_muro_pct"] = round(min(44.0, safe_float(u["max_concentracion_muro_pct"], 32.0) + 2.0), 1)
             ajuste_txt = f"Relajado A5 -> OB>={u['min_ob_ratio']}x y MuroMax<={u['max_concentracion_muro_pct']}%"
-        elif filtro_top == "A6_Cinta_Ballenas" and u["min_taker_buy_pct"] > 51.0:
-            u["min_taker_buy_pct"] = round(max(51.0, u["min_taker_buy_pct"] - 0.8), 1)
-            u["min_whale_buy_pct"] = round(max(50.0, u["min_whale_buy_pct"] - 0.8), 1)
+        elif filtro_top == "A6_Cinta_Ballenas" and safe_float(u["min_taker_buy_pct"], 55.0) > 51.0:
+            u["min_taker_buy_pct"] = round(max(51.0, safe_float(u["min_taker_buy_pct"], 55.0) - 0.8), 1)
+            u["min_whale_buy_pct"] = round(max(50.0, safe_float(u["min_whale_buy_pct"], 54.0) - 0.8), 1)
             ajuste_txt = f"Relajado A6 -> Taker>={u['min_taker_buy_pct']}% y Ballenas>={u['min_whale_buy_pct']}%"
-        elif filtro_top == "FOMO_15m" and u["max_distancia_ma7_15m_pct"] < 4.80:
-            u["max_distancia_ma7_15m_pct"] = round(min(4.80, u["max_distancia_ma7_15m_pct"] + 0.30), 2)
+        elif filtro_top == "FOMO_15m" and safe_float(u["max_distancia_ma7_15m_pct"], 3.20) < 4.80:
+            u["max_distancia_ma7_15m_pct"] = round(min(4.80, safe_float(u["max_distancia_ma7_15m_pct"], 3.20) + 0.30), 2)
             ajuste_txt = f"Relajado Timing 15m -> DistMA7<={u['max_distancia_ma7_15m_pct']}%"
         elif filtro_top == "A3_Medias_1D":
             ajuste_txt = "Bypass A3 activo para monedas con >=2 Asistentes de Etapa; solo 1 Asistente sigue exigiendo A3."
         else:
             ajuste_txt = f"Umbrales en piso seguro; {filtro_top} protegió de señales débiles ({cant_top} vetos)."
 
-        m["ajustes_autocritica_ciclo"] = int(m.get("ajustes_autocritica_ciclo", 0)) + 1
+        m["ajustes_autocritica_ciclo"] = safe_int(m.get("ajustes_autocritica_ciclo", 0)) + 1
         self.log_bitacora("AUTOCRITICA_EMBUDO_CICLO", {
             "cuello_principal": filtro_top,
             "vetos_en_cuello": cant_top,
@@ -431,53 +529,54 @@ class CerebroEvolutivo:
         return f"Cuello principal: {filtro_top} ({cant_top} frenadas) ➔ {ajuste_txt}"
 
     def _actualizar_moneda(self, symbol: str, exito: bool, var_pct: float):
-        if not es_cripto_spot_valida(symbol):
+        sym = normalizar_symbol(symbol)
+        if not es_cripto_spot_valida(sym):
             return
-        mem = self.data["memoria_monedas"].setdefault(symbol, {
+        mem = self.data["memoria_monedas"].setdefault(sym, {
             "eventos": 0, "positivos": 0, "negativos": 0, "ajuste_score": 0.0
         })
-        mem["eventos"] += 1
+        mem["eventos"] = safe_int(mem.get("eventos", 0)) + 1
         if exito:
-            mem["positivos"] += 1
-            mem["ajuste_score"] = round(min(25.0, mem["ajuste_score"] + (4.0 if var_pct >= 18.0 else 2.0)), 1)
+            mem["positivos"] = safe_int(mem.get("positivos", 0)) + 1
+            mem["ajuste_score"] = round(min(25.0, safe_float(mem.get("ajuste_score", 0.0)) + (4.0 if var_pct >= 18.0 else 2.0)), 1)
         else:
-            mem["negativos"] += 1
-            mem["ajuste_score"] = round(max(-35.0, mem["ajuste_score"] - 5.0), 1)
+            mem["negativos"] = safe_int(mem.get("negativos", 0)) + 1
+            mem["ajuste_score"] = round(max(-35.0, safe_float(mem.get("ajuste_score", 0.0)) - 5.0), 1)
 
     def registrar_cierre_y_aprender(self, pos_cerrada: dict):
-        sym = pos_cerrada.get("symbol", "")
-        patron = pos_cerrada.get("patron_detectado", "ESCALADA_GANADORAS_24H")
-        pnl_pct = float(pos_cerrada.get("pnl_pct", 0.0))
-        p_ent = float(pos_cerrada.get("precio_entrada", 0.0))
-        p_max = float(pos_cerrada.get("precio_maximo", p_ent))
+        sym = normalizar_symbol(pos_cerrada.get("symbol", ""))
+        patron = str(pos_cerrada.get("patron_detectado", "ESCALADA_GANADORAS_24H"))
+        pnl_pct = safe_float(pos_cerrada.get("pnl_pct", 0.0))
+        p_ent = safe_float(pos_cerrada.get("precio_entrada", 0.0))
+        p_max = safe_float(pos_cerrada.get("precio_maximo", p_ent), p_ent)
         max_pct = (((p_max - p_ent) / p_ent) * 100.0 - COMISION_SPOT_TOTAL_PCT) if p_ent > 0 else pnl_pct
 
         m = self.data["metricas_globales"]
         u = self.umbrales
-        m["total_operadas"] += 1
+        m["total_operadas"] = safe_int(m.get("total_operadas", 0)) + 1
         ganada = pnl_pct > 0.4
 
         if ganada:
-            m["total_ganadas"] += 1
+            m["total_ganadas"] = safe_int(m.get("total_ganadas", 0)) + 1
         else:
-            u["min_ratio_vol_1h"] = round(min(2.60, u["min_ratio_vol_1h"] + 0.04), 2)
-            u["min_ob_ratio"] = round(min(1.65, u["min_ob_ratio"] + 0.02), 2)
-            u["min_taker_buy_pct"] = round(min(62.0, u["min_taker_buy_pct"] + 0.4), 1)
-            u["min_whale_buy_pct"] = round(min(62.0, u["min_whale_buy_pct"] + 0.4), 1)
+            u["min_ratio_vol_1h"] = round(min(2.60, safe_float(u["min_ratio_vol_1h"], 1.80) + 0.04), 2)
+            u["min_ob_ratio"] = round(min(1.65, safe_float(u["min_ob_ratio"], 1.25) + 0.02), 2)
+            u["min_taker_buy_pct"] = round(min(62.0, safe_float(u["min_taker_buy_pct"], 55.0) + 0.4), 1)
+            u["min_whale_buy_pct"] = round(min(62.0, safe_float(u["min_whale_buy_pct"], 54.0) + 0.4), 1)
 
         if max_pct >= 20.0:
-            m["runners_20_logrados"] += 1
+            m["runners_20_logrados"] = safe_int(m.get("runners_20_logrados", 0)) + 1
 
         if patron in self.data["pesos_patrones"]:
             p_data = self.data["pesos_patrones"][patron]
-            p_data["ops"] += 1
+            p_data["ops"] = safe_int(p_data.get("ops", 0)) + 1
             if ganada:
-                p_data["ganadas"] += 1
-                p_data["bonus"] = round(min(35.0, p_data["bonus"] + 1.5), 1)
+                p_data["ganadas"] = safe_int(p_data.get("ganadas", 0)) + 1
+                p_data["bonus"] = round(min(35.0, safe_float(p_data.get("bonus", 10.0)) + 1.5), 1)
             else:
-                p_data["bonus"] = round(max(-15.0, p_data["bonus"] - 2.0), 1)
+                p_data["bonus"] = round(max(-15.0, safe_float(p_data.get("bonus", 10.0)) - 2.0), 1)
             if max_pct >= 20.0:
-                p_data["runners_20"] += 1
+                p_data["runners_20"] = safe_int(p_data.get("runners_20", 0)) + 1
 
         self._actualizar_moneda(sym, exito=ganada, var_pct=max_pct)
         self.log_bitacora("CIERRE_OPERACION", {
@@ -490,11 +589,11 @@ class CerebroEvolutivo:
         u = self.umbrales
         m = self.data["metricas_globales"]
         if "STOP_PREMATURO" in veredicto and var_max_post >= 10.0:
-            m["stops_prematuros"] += 1
-            u["stop_base_pct"] = round(max(-4.50, u["stop_base_pct"] - 0.15), 2)
+            m["stops_prematuros"] = safe_int(m.get("stops_prematuros", 0)) + 1
+            u["stop_base_pct"] = round(max(-4.50, safe_float(u["stop_base_pct"], -3.40) - 0.15), 2)
         elif "STOP_SALVADOR" in veredicto:
-            m["stops_salvadores"] += 1
-            u["stop_base_pct"] = round(min(-2.40, u["stop_base_pct"] + 0.10), 2)
+            m["stops_salvadores"] = safe_int(m.get("stops_salvadores", 0)) + 1
+            u["stop_base_pct"] = round(min(-2.40, safe_float(u["stop_base_pct"], -3.40) + 0.10), 2)
         self.log_bitacora("AUTOPSIA_24H_CALIBRACION", {
             "symbol": symbol, "veredicto": veredicto, "var_max_post": var_max_post, "stop_base_pct": u["stop_base_pct"]
         })
@@ -502,11 +601,16 @@ class CerebroEvolutivo:
     def resumen_corto(self) -> str:
         m = self.data["metricas_globales"]
         u = self.umbrales
-        tasa = round((m["total_ganadas"] / m["total_operadas"]) * 100, 1) if m["total_operadas"] > 0 else 0.0
+        tot_op = safe_int(m.get("total_operadas", 0))
+        tot_ga = safe_int(m.get("total_ganadas", 0))
+        tasa = round((tot_ga / tot_op) * 100, 1) if tot_op > 0 else 0.0
+        aud_txt = ""
+        if self.auditoria_base:
+            aud_txt = f" | AudReal: {self.auditoria_base.get('efectividad_cerradas_pct', 56.6)}% ({self.auditoria_base.get('total_senales_radar', 345)}s)"
         return (
-            f"🧬 Cerebro v{self.data.get('version_ciclo', 1)} | Acierto: {tasa}% ({m['total_ganadas']}/{m['total_operadas']}) | "
-            f"Runners +20%: {m['runners_20_logrados']} | Vetos OK: {m['vetos_acertados']} | "
-            f"Vol1h>={u['min_ratio_vol_1h']}x | Taker>={u['min_taker_buy_pct']}% | Stop:{u['stop_base_pct']}%"
+            f"🧬 Cerebro v{safe_int(self.data.get('version_ciclo', 1), 1)} | Acierto: {tasa}% ({tot_ga}/{tot_op}) | "
+            f"Runners +20%: {safe_int(m.get('runners_20_logrados', 0))} | Vetos OK: {safe_int(m.get('vetos_acertados', 0))} | "
+            f"Vol1h>={u['min_ratio_vol_1h']}x | Taker>={u['min_taker_buy_pct']}% | Stop:{u['stop_base_pct']}%{aud_txt}"
         )
 
 
@@ -527,11 +631,11 @@ def _asistente_leer_excel_ganadoras():
                     mon = str(ws.cell(row=r, column=2).value or "").strip().upper()
                     if not mon:
                         continue
-                    sym = mon if mon.endswith("USDT") else f"{mon}USDT"
+                    sym = normalizar_symbol(mon)
                     if not es_cripto_spot_valida(sym):
                         continue
                     col_val = 7 if sheet_name == "DETALLE_OPERACIONES" else 8
-                    sub_max = float(ws.cell(row=r, column=col_val).value or 0.0)
+                    sub_max = safe_float(ws.cell(row=r, column=col_val).value, 0.0)
                     if sym not in aciertos_excel or sub_max > aciertos_excel[sym]:
                         aciertos_excel[sym] = round(sub_max, 2)
     except Exception:
@@ -545,7 +649,7 @@ def _extraer_diagnosticos_reporte_ia(ruta_json: str) -> tuple:
         return "", {}
 
     resumen = ""
-    for k in ("resumen_ia", "diagnostico_general", "veredicto", "resumen", "conclusion", "analisis_global"):
+    for k in ("resumen_ia", "diagnostico_general", "veredicto", "resumen", "conclusion", "analisis_global", "diagnostico_global"):
         val = data.get(k)
         if isinstance(val, str) and val.strip():
             resumen = val.strip()[:200]
@@ -553,18 +657,20 @@ def _extraer_diagnosticos_reporte_ia(ruta_json: str) -> tuple:
 
     por_moneda = {}
     for k, v in data.items():
-        if isinstance(k, str) and k.endswith("USDT") and isinstance(v, dict) and es_cripto_spot_valida(k):
-            por_moneda[k] = v
+        sym_k = normalizar_symbol(k)
+        if sym_k.endswith("USDT") and isinstance(v, dict) and es_cripto_spot_valida(sym_k):
+            por_moneda[sym_k] = v
         elif isinstance(v, dict):
             for sub_k, sub_v in v.items():
-                if isinstance(sub_k, str) and sub_k.endswith("USDT") and isinstance(sub_v, dict) and es_cripto_spot_valida(sub_k):
-                    por_moneda[sub_k] = sub_v
+                sym_sub = normalizar_symbol(sub_k)
+                if sym_sub.endswith("USDT") and isinstance(sub_v, dict) and es_cripto_spot_valida(sym_sub):
+                    por_moneda[sym_sub] = sub_v
         elif isinstance(v, list):
             for item in v:
                 if isinstance(item, dict):
-                    s_item = str(item.get("symbol") or item.get("par") or item.get("moneda") or "").upper().strip()
+                    s_item = str(item.get("symbol") or item.get("par") or item.get("moneda") or "").strip()
                     if s_item:
-                        sym_norm = s_item if s_item.endswith("USDT") else f"{s_item}USDT"
+                        sym_norm = normalizar_symbol(s_item)
                         if es_cripto_spot_valida(sym_norm):
                             por_moneda[sym_norm] = item
 
@@ -579,19 +685,19 @@ def asistente_auditar_post_cierre(mapa_mkt, plan, cerebro: CerebroEvolutivo):
     cosechas_optimas_sem = 0
 
     for c in cierres:
-        sym = c.get("symbol", "")
+        sym = normalizar_symbol(c.get("symbol", ""))
         horas_cierre = calcular_horas_entre(c.get("fecha_cierre", ""), ahora_dt)
-        p_cierre = float(c.get("precio_actual") or c.get("precio_entrada") or 0.0)
-        pnl_cierre = float(c.get("pnl_usd", 0.0))
+        p_cierre = safe_float(c.get("precio_actual") or c.get("precio_entrada") or 0.0)
+        pnl_cierre = safe_float(c.get("pnl_usd", 0.0))
 
         if p_cierre <= 0:
             continue
 
-        p_max_post = float(c.get("post_cierre_max", p_cierre))
-        p_min_post = float(c.get("post_cierre_min", p_cierre))
+        p_max_post = safe_float(c.get("post_cierre_max", p_cierre), p_cierre)
+        p_min_post = safe_float(c.get("post_cierre_min", p_cierre), p_cierre)
 
-        if sym in mapa_mkt and horas_cierre <= 24.0 and not c.get("autopsia_completada", False):
-            p_act = float(mapa_mkt[sym]["precio"])
+        if sym in mapa_mkt and horas_cierre <= 24.0 and not bool(c.get("autopsia_completada", False)):
+            p_act = safe_float(mapa_mkt[sym]["precio"], p_cierre)
             p_max_post = max(p_max_post, p_act)
             p_min_post = min(p_min_post, p_act)
             c["post_cierre_max"] = p_max_post
@@ -617,7 +723,7 @@ def asistente_auditar_post_cierre(mapa_mkt, plan, cerebro: CerebroEvolutivo):
 
             if horas_cierre >= 23.5:
                 c["autopsia_completada"] = True
-                if not c.get("calibrada_en_cerebro", False):
+                if not bool(c.get("calibrada_en_cerebro", False)):
                     c["calibrada_en_cerebro"] = True
                     cerebro.calibrar_desde_autopsia(sym, c["veredicto_autopsia"], var_max_post)
 
@@ -641,6 +747,20 @@ def asistente_auditar_post_cierre(mapa_mkt, plan, cerebro: CerebroEvolutivo):
     }
 
 
+def _verificar_frescura_fuente(data: dict) -> tuple:
+    if not isinstance(data, dict) or not data:
+        return False, "sin datos"
+    for campo in ("actualizado_art", "ultima_actualizacion", "fecha_generacion_art", "actualizado_en", "timestamp_art"):
+        val = data.get(campo)
+        if isinstance(val, str) and val.strip():
+            edad_h = calcular_horas_entre(val.strip())
+            if edad_h < 900.0:
+                if edad_h > MAX_EDAD_REPORTE_HORAS:
+                    return False, f"desactualizado ({edad_h:.1f}h)"
+                return True, f"fresco ({edad_h:.1f}h)"
+    return True, "sin timestamp"
+
+
 def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
     perlas = cargar_json_seguro(HISTORIAL_PERLAS_FILE)
     ganadoras = cargar_json_seguro(HISTORIAL_GANADORAS_FILE)
@@ -653,30 +773,30 @@ def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
     res_ia_tac, ia_tac_map = _extraer_diagnosticos_reporte_ia(REPORTE_IA_TACTICO_FILE)
     res_ia_pre, ia_pre_map = _extraer_diagnosticos_reporte_ia(REPORTE_IA_PRE_EXPLOSION_FILE)
 
-    if isinstance(cerebro_central, dict) and cerebro_central.get("stop_calibrado_pct"):
-        try:
-            stop_cc = float(cerebro_central["stop_calibrado_pct"])
-            if -4.5 <= stop_cc <= -2.4:
-                cerebro.umbrales["stop_base_pct"] = stop_cc
-        except Exception:
-            pass
+    if isinstance(cerebro_central, dict) and cerebro_central.get("stop_calibrado_pct") is not None:
+        stop_cc = safe_float(cerebro_central.get("stop_calibrado_pct"), 0.0)
+        if -4.5 <= stop_cc <= -2.4:
+            cerebro.umbrales["stop_base_pct"] = stop_cc
 
     ordenes_central_map = {}
     if isinstance(cerebro_central, dict):
         for oc in cerebro_central.get("ordenes_ejecutar", []):
-            sym_oc = str(oc.get("symbol", "")).upper().strip()
-            if sym_oc and es_cripto_spot_valida(sym_oc):
-                ordenes_central_map[sym_oc] = oc
+            if isinstance(oc, dict):
+                sym_oc = normalizar_symbol(oc.get("symbol", ""))
+                if sym_oc and es_cripto_spot_valida(sym_oc):
+                    ordenes_central_map[sym_oc] = oc
 
-    graduadas_raw = dict(perlas.get("graduadas_pre_explosion", {})) if isinstance(perlas, dict) else {}
+    graduadas_raw = dict(perlas.get("graduadas_pre_explosion", {})) if isinstance(perlas, dict) and isinstance(perlas.get("graduadas_pre_explosion"), dict) else {}
     if isinstance(pre_exp_extra, dict):
         for k, v in pre_exp_extra.items():
-            if isinstance(k, str) and k.endswith("USDT") and isinstance(v, dict):
-                graduadas_raw.setdefault(k, v)
+            sym_k = normalizar_symbol(k)
+            if sym_k.endswith("USDT") and isinstance(v, dict):
+                graduadas_raw.setdefault(sym_k, v)
             elif isinstance(v, dict):
                 for sub_k, sub_v in v.items():
-                    if isinstance(sub_k, str) and sub_k.endswith("USDT") and isinstance(sub_v, dict):
-                        graduadas_raw.setdefault(sub_k, sub_v)
+                    sym_sub = normalizar_symbol(sub_k)
+                    if sym_sub.endswith("USDT") and isinstance(sub_v, dict):
+                        graduadas_raw.setdefault(sym_sub, sub_v)
 
     graduadas = filtrar_diccionario_cripto(graduadas_raw)
     posta = filtrar_diccionario_cripto(perlas.get("posta", {}) if isinstance(perlas, dict) else {})
@@ -685,6 +805,20 @@ def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
     resumen_macro_bots = []
     notas_extra_monedas = {}
     fuentes_leidas = []
+    estado_frescura = {}
+
+    for nombre_f, obj_f in [
+        ("PreExplosiónJSON", pre_exp_extra),
+        ("CazadorPerlasJSON", perlas),
+        ("GanadorasJSON", ganadoras),
+        ("CerebroCentralJSON", cerebro_central),
+        ("IA_PreExp", cargar_json_seguro(REPORTE_IA_PRE_EXPLOSION_FILE)),
+        ("IA_Tactico", cargar_json_seguro(REPORTE_IA_TACTICO_FILE)),
+        ("IA_Ganadoras", cargar_json_seguro(REPORTE_IA_GANADORAS_FILE)),
+    ]:
+        _, f_desc = _verificar_frescura_fuente(obj_f)
+        if obj_f:
+            estado_frescura[nombre_f] = f_desc
 
     if posta:
         fuentes_leidas.append(f"Cazador E1 ({len(posta)})")
@@ -702,6 +836,8 @@ def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
         fuentes_leidas.append(f"IA Pre-Exp ({len(ia_pre_map)})")
     if ia_gan_map or res_ia_gan:
         fuentes_leidas.append(f"IA Ganadoras ({len(ia_gan_map)})")
+    if cerebro.auditoria_base:
+        fuentes_leidas.append(f"Auditoría Real ({cerebro.auditoria_base.get('total_senales_radar', 345)} señales)")
 
     for tag_ia, r_txt in [
         ("IA Ganadoras", res_ia_gan),
@@ -717,7 +853,7 @@ def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
         ("IA Pre-Explosión", ia_pre_map),
     ]:
         for sym_k, info_k in mapa_ia.items():
-            if not es_cripto_spot_valida(sym_k):
+            if not es_cripto_spot_valida(sym_k) or not isinstance(info_k, dict):
                 continue
             txt_k = (
                 info_k.get("diagnostico_ia")
@@ -732,10 +868,10 @@ def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
 
     archivos_ignorar = {
         PLAN_SEMANAL_FILE, ESTADO_DASHBOARD_FILE, CEREBRO_EVOLUTIVO_FILE, CEREBRO_FEED_JSON,
-        "package.json", "package-lock.json", "tsconfig.json", "resumen_topic_config.json",
-        "matriz_topic_config.json", HISTORIAL_PERLAS_FILE, HISTORIAL_GANADORAS_FILE,
-        DATOS_PRE_EXPLOSION_FILE, REPORTE_IA_GANADORAS_FILE, REPORTE_IA_TACTICO_FILE,
-        REPORTE_IA_PRE_EXPLOSION_FILE
+        PARAMETROS_AUDITORIA_FILE, "package.json", "package-lock.json", "tsconfig.json",
+        "resumen_topic_config.json", "matriz_topic_config.json", HISTORIAL_PERLAS_FILE,
+        HISTORIAL_GANADORAS_FILE, DATOS_PRE_EXPLOSION_FILE, REPORTE_IA_GANADORAS_FILE,
+        REPORTE_IA_TACTICO_FILE, REPORTE_IA_PRE_EXPLOSION_FILE
     }
     for ruta in sorted(glob.glob("*.json")):
         if ruta in archivos_ignorar:
@@ -756,14 +892,16 @@ def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
                     break
 
         for k, v in data.items():
-            if isinstance(k, str) and k.endswith("USDT") and isinstance(v, dict) and es_cripto_spot_valida(k):
+            sym_k = normalizar_symbol(k)
+            if sym_k.endswith("USDT") and isinstance(v, dict) and es_cripto_spot_valida(sym_k):
                 txt_nota = v.get("razon") or v.get("analisis") or v.get("motivo") or v.get("diagnostico") or ""
                 if isinstance(txt_nota, str) and txt_nota.strip():
-                    notas_extra_monedas.setdefault(k, []).append(f"{ruta}: {txt_nota.strip()[:110]}")
+                    notas_extra_monedas.setdefault(sym_k, []).append(f"{ruta}: {txt_nota.strip()[:110]}")
 
     universo_bots = set(graduadas.keys()) | set(posta.keys()) | set(reg_verdes.keys()) | set(ordenes_central_map.keys())
     boletin_asistente = {
         "fuentes_auditadas": fuentes_leidas,
+        "frescura_fuentes": estado_frescura,
         "total_monedas_rastreadas": len(universo_bots),
         "ordenes_cerebro_central": len(ordenes_central_map),
         "alertas_macro": resumen_macro_bots[:6],
@@ -803,6 +941,8 @@ def ejecutar_asistente_inteligencia(mapa_mkt, plan, cerebro: CerebroEvolutivo):
 
 
 def asistente_1_forense_cazador_preexplosion(sym, p_actual, eco, plan=None, es_inyeccion_binance=False):
+    sym = normalizar_symbol(sym)
+    p_actual = safe_float(p_actual, 0.0)
     if not es_cripto_spot_valida(sym):
         return {
             "check_a1": False, "patron_detectado": "VETADA_SINTETICO", "corroborada_etapa_2plus": False,
@@ -817,25 +957,29 @@ def asistente_1_forense_cazador_preexplosion(sym, p_actual, eco, plan=None, es_i
             "resumen_corto": "Vetado (sintético)"
         }
 
-    grad = eco["graduadas"].get(sym, {})
-    post = eco["posta"].get(sym, {})
-    verd = eco["reg_verdes"].get(sym, {})
-    ia_g = eco.get("ia_gan_map", {}).get(sym, {})
-    ia_t = eco.get("ia_tac_map", {}).get(sym, {})
-    ia_p = eco.get("ia_pre_map", {}).get(sym, {})
-    orden_cc = eco.get("ordenes_central_map", {}).get(sym, {})
-    sub_excel_gan = float(eco.get("aciertos_excel_ganadoras", {}).get(sym, 0.0))
+    grad = eco["graduadas"].get(sym, {}) if isinstance(eco.get("graduadas", {}).get(sym), dict) else {}
+    post = eco["posta"].get(sym, {}) if isinstance(eco.get("posta", {}).get(sym), dict) else {}
+    verd = eco["reg_verdes"].get(sym, {}) if isinstance(eco.get("reg_verdes", {}).get(sym), dict) else {}
+    ia_g = eco.get("ia_gan_map", {}).get(sym, {}) if isinstance(eco.get("ia_gan_map", {}).get(sym), dict) else {}
+    ia_t = eco.get("ia_tac_map", {}).get(sym, {}) if isinstance(eco.get("ia_tac_map", {}).get(sym), dict) else {}
+    ia_p = eco.get("ia_pre_map", {}).get(sym, {}) if isinstance(eco.get("ia_pre_map", {}).get(sym), dict) else {}
+    orden_cc = eco.get("ordenes_central_map", {}).get(sym, {}) if isinstance(eco.get("ordenes_central_map", {}).get(sym), dict) else {}
+    sub_excel_gan = safe_float(eco.get("aciertos_excel_ganadoras", {}).get(sym, 0.0))
 
-    p_ref = float(grad.get("precio_ref") or post.get("precio_ref") or verd.get("precio_entrada") or p_actual or 0)
+    p_ref = safe_float(
+        grad.get("precio_ref") or post.get("precio_ref") or verd.get("precio_entrada") or p_actual or 0.0,
+        p_actual
+    )
     var_desde_radar = round(((p_actual - p_ref) / p_ref) * 100, 2) if p_ref > 0 and p_actual > 0 else 0.0
 
     semaforo = str(
         ia_p.get("semaforo") or ia_t.get("semaforo") or grad.get("semaforo") or post.get("semaforo") or ("VERDE" if (verd or ia_g or orden_cc) else "N/D")
     ).upper()
-    etapa = int(post.get("etapa", grad.get("etapa", ia_t.get("etapa", 0))) or 0)
-    blindaje = int(
+    etapa = safe_int(post.get("etapa", grad.get("etapa", ia_t.get("etapa", 0))), 0)
+    blindaje = safe_int(
         ia_p.get("blindaje_pct") or grad.get("blindaje_pct") or post.get("blindaje_etapa1")
-        or grad.get("probabilidad_pct") or (88 if orden_cc else (84 if (verd or ia_g) else 72))
+        or grad.get("probabilidad_pct") or (88 if orden_cc else (84 if (verd or ia_g) else 72)),
+        72
     )
     cert_e1 = bool(grad.get("certificada_etapa1") or post.get("certificada_etapa1") or ia_t.get("certificada_ia"))
     cert_e2 = bool(grad.get("certificada_ia") or ia_p.get("certificada_ia"))
@@ -847,13 +991,13 @@ def asistente_1_forense_cazador_preexplosion(sym, p_actual, eco, plan=None, es_i
 
     tesis_textos = []
     if orden_cc:
-        tesis_textos.append(f"Cerebro Central IA {orden_cc.get('votos_ia', 2)}/3 ({orden_cc.get('orden', '')})")
+        tesis_textos.append(f"Cerebro Central IA {safe_int(orden_cc.get('votos_ia', 2), 2)}/3 ({orden_cc.get('orden', '')})")
     for fuente in (ia_p, ia_t, ia_g, grad, post, verd):
         for clave in ("diagnostico_ia", "veredicto_ia", "razon_ia", "analisis_ia", "motivo", "razon", "patron", "detalle", "estado"):
             val = fuente.get(clave)
             if isinstance(val, str) and val.strip() and val.strip() not in tesis_textos:
                 tesis_textos.append(val.strip())
-    if sym in eco["notas_extra"]:
+    if sym in eco.get("notas_extra", {}):
         for n_x in eco["notas_extra"][sym]:
             if n_x not in tesis_textos:
                 tesis_textos.append(n_x)
@@ -866,20 +1010,20 @@ def asistente_1_forense_cazador_preexplosion(sym, p_actual, eco, plan=None, es_i
     )
 
     estado_hist_verde = str(ia_g.get("estado") or verd.get("estado") or "SIN_REGISTRO").upper()
-    max_hist_verde = max(float(verd.get("max_ganancia_pct", verd.get("ganancia_pct", 0.0))), sub_excel_gan)
+    max_hist_verde = max(safe_float(verd.get("max_ganancia_pct", verd.get("ganancia_pct", 0.0))), sub_excel_gan)
     en_ganadoras_activo = bool(verd) or bool(ia_g) or (sub_excel_gan >= 5.0)
 
     stops_previos_semana = 0
     if plan:
         for c in plan.get("historial_cierres", []):
-            if c.get("semana_id") == plan.get("semana_id") and c.get("symbol") == sym and float(c.get("pnl_usd", 0)) < 0:
+            if c.get("semana_id") == plan.get("semana_id") and normalizar_symbol(c.get("symbol", "")) == sym and safe_float(c.get("pnl_usd", 0)) < 0:
                 stops_previos_semana += 1
 
     bloqueada_por_reincidencia = (stops_previos_semana > MAX_REENTRADAS_SEMANA)
     es_reentrada_habilitada = (1 <= stops_previos_semana <= MAX_REENTRADAS_SEMANA)
 
     votos_etapa_detectados = max(
-        int(orden_cc.get("votos_ia", 0) or 0),
+        safe_int(orden_cc.get("votos_ia", 0), 0),
         sum([
             1 if (bool(post) or bool(ia_t)) else 0,
             1 if confirmada_pre_explosion else 0,
@@ -898,11 +1042,12 @@ def asistente_1_forense_cazador_preexplosion(sym, p_actual, eco, plan=None, es_i
         or (tiene_etiqueta_corroborada and blindaje >= 85)
     )
 
-    stop_sugerido_etapa = float(
+    stop_sugerido_etapa = safe_float(
         orden_cc.get("stop_sugerido_pct")
         or grad.get("stop_sugerido_pct")
         or post.get("stop_sugerido_pct")
-        or STOP_REBOTE_CORROBORADO_PCT
+        or STOP_REBOTE_CORROBORADO_PCT,
+        STOP_REBOTE_CORROBORADO_PCT
     )
     if not (-4.8 <= stop_sugerido_etapa <= -2.0):
         stop_sugerido_etapa = STOP_REBOTE_CORROBORADO_PCT
@@ -947,7 +1092,7 @@ def asistente_1_forense_cazador_preexplosion(sym, p_actual, eco, plan=None, es_i
         patron = "INCOMPLETA_E1_E2"
         dictamen = f"⏳ A1 ESPERA: Señal E{etapa} sin despegue ni confirmación Pre-Explosión ({var_desde_radar:+.1f}%)."
 
-    carril_vip = ok_a1 and (-3.0 <= var_desde_radar <= 13.0) and (corroborada_etapa_2plus or confirmada_pre_explosion or es_inyeccion_binance)
+    carril_vip = ok_a1 and (-3.0 <= var_desde_radar <= 13.0) and (corroborada_etapa_2plus or confirmada_pre_explosion or es_inyeccion_binance or en_ganadoras_activo)
     resumen_corto = (
         f"Patrón:{patron} | VotosEtapa:{votos_etapa_detectados} | "
         f"BypassA3:{'SÍ' if corroborada_etapa_2plus else 'NO'} | Radar:{var_desde_radar:+.1f}%"
@@ -986,8 +1131,8 @@ def asistente_1_forense_cazador_preexplosion(sym, p_actual, eco, plan=None, es_i
 
 
 def asistente_2_confluencia_velocidad(mkt: dict, dossier_a1: dict) -> dict:
-    cambio_24h = float(mkt.get("cambio_24h", 0.0))
-    vol_24h = float(mkt.get("vol_24h", 0.0))
+    cambio_24h = safe_float(mkt.get("cambio_24h", 0.0))
+    vol_24h = safe_float(mkt.get("vol_24h", 0.0))
     corroborada_2plus = bool(dossier_a1.get("corroborada_etapa_2plus", False))
     min_chg = 0.8 if corroborada_2plus else 3.0
 
@@ -998,7 +1143,7 @@ def asistente_2_confluencia_velocidad(mkt: dict, dossier_a1: dict) -> dict:
     if cambio_24h > 28.0:
         return {"ok": False, "motivo": f"A2 VETA: Movimiento extendido (+{cambio_24h:.1f}% > +28%)"}
 
-    conf = int(dossier_a1.get("votos_etapa", dossier_a1.get("confluencia_multi_bot", 1)))
+    conf = safe_int(dossier_a1.get("votos_etapa", dossier_a1.get("confluencia_multi_bot", 1)), 1)
     return {
         "ok": True,
         "confluencia": conf,
@@ -1120,7 +1265,7 @@ def asistente_3_estructura_limpia(v15: dict, v1d: dict, v4h: dict, dossier_a1: d
         return {
             "ok": True,
             "bypass_a3": True,
-            "motivo": f"A3 BYPASS: Rebote/Explosión corroborado ({dossier_a1.get('votos_etapa', 2)} Asist. Etapa)"
+            "motivo": f"A3 BYPASS: Rebote/Explosión corroborado ({safe_int(dossier_a1.get('votos_etapa', 2), 2)} Asist. Etapa)"
         }
 
     if not v15.get("ok") or not v1d.get("ok"):
@@ -1145,11 +1290,11 @@ def asistente_3_estructura_limpia(v15: dict, v1d: dict, v4h: dict, dossier_a1: d
 
 def asistente_4_combustible_pista(precio: float, v1h: dict, v1d: dict, umbrales: dict, dossier_a1: dict) -> dict:
     corroborada_2plus = bool(dossier_a1.get("corroborada_etapa_2plus", False))
-    min_vol = 1.25 if corroborada_2plus else float(umbrales.get("min_ratio_vol_1h", 1.80))
-    min_pista = float(umbrales.get("min_pista_libre_pct", 16.0))
+    min_vol = 1.25 if corroborada_2plus else safe_float(umbrales.get("min_ratio_vol_1h", 1.80), 1.80)
+    min_pista = safe_float(umbrales.get("min_pista_libre_pct", 16.0), 16.0)
 
-    vol_1h = float(v1h.get("vol_ratio", 0.0))
-    ma99_1d = float(v1d.get("ma99", 0.0))
+    vol_1h = safe_float(v1h.get("vol_ratio", 0.0))
+    ma99_1d = safe_float(v1d.get("ma99", 0.0))
     pista_libre_pct = round(((ma99_1d - precio) / precio) * 100.0, 1) if ma99_1d > precio > 0 else 35.0
 
     if vol_1h < min_vol:
@@ -1174,8 +1319,8 @@ def asistente_5_barrido_global_binance(mapa_mkt: dict, simbolos_bots: set) -> li
     for sym, mkt in mapa_mkt.items():
         if sym in simbolos_bots or not es_cripto_spot_valida(sym):
             continue
-        chg = float(mkt.get("cambio_24h", 0.0))
-        vol = float(mkt.get("vol_24h", 0.0))
+        chg = safe_float(mkt.get("cambio_24h", 0.0))
+        vol = safe_float(mkt.get("vol_24h", 0.0))
         if 3.8 <= chg <= 22.0 and vol >= 3_500_000:
             candidatas_vivas.append((sym, vol))
     candidatas_vivas.sort(key=lambda x: x[1], reverse=True)
@@ -1183,8 +1328,8 @@ def asistente_5_barrido_global_binance(mapa_mkt: dict, simbolos_bots: set) -> li
 
 
 def asistente_5_auditar_order_book(session, symbol: str, monto_orden_usd: float, umbrales: dict) -> dict:
-    min_ob = float(umbrales.get("min_ob_ratio", 1.25))
-    max_muro_pct = float(umbrales.get("max_concentracion_muro_pct", 32.0))
+    min_ob = safe_float(umbrales.get("min_ob_ratio", 1.25), 1.25)
+    max_muro_pct = safe_float(umbrales.get("max_concentracion_muro_pct", 32.0), 32.0)
 
     d = binance_get_json(session, "depth", {"symbol": symbol, "limit": 25}, timeout=5)
     if not isinstance(d, dict) or not d.get("bids") or not d.get("asks"):
@@ -1258,9 +1403,9 @@ def asistente_5_auditar_order_book(session, symbol: str, monto_orden_usd: float,
 
 
 def asistente_6_cinta_y_ballenas_binance(session, symbol: str, umbrales: dict) -> dict:
-    min_taker = float(umbrales.get("min_taker_buy_pct", 55.0))
-    min_whale = float(umbrales.get("min_whale_buy_pct", 54.0))
-    min_tpm = float(umbrales.get("min_trades_por_min", 12.0))
+    min_taker = safe_float(umbrales.get("min_taker_buy_pct", 55.0), 55.0)
+    min_whale = safe_float(umbrales.get("min_whale_buy_pct", 54.0), 54.0)
+    min_tpm = safe_float(umbrales.get("min_trades_por_min", 12.0), 12.0)
 
     trades = binance_get_json(session, "aggTrades", {"symbol": symbol, "limit": 500}, timeout=6)
     if not isinstance(trades, list) or len(trades) < 80:
@@ -1349,10 +1494,10 @@ def asignar_traders_a_cartera(posiciones: list) -> dict:
 
 def empleado_evaluar_palanca_emergencia(pos, v1m, v15, v1h, fib, pnl_pct, dossier_asistente, cinta_a6=None):
     trader_id = pos.get("trader_asignado", "TRADER")
-    p_act = float(pos.get("precio_actual", 0))
+    p_act = safe_float(pos.get("precio_actual", 0))
     perdio_fib_618 = False
     if fib.get("ok"):
-        perdio_fib_618 = (p_act < float(fib["fib_618"]) and float(fib["ratio"]) > 0.65)
+        perdio_fib_618 = (p_act < safe_float(fib["fib_618"]) and safe_float(fib["ratio"]) > 0.65)
 
     if v1m.get("ok"):
         if (v1m["var_3velas"] <= -1.80 and v1m["vol_ratio"] >= 2.0) or (v1m["var_ultima"] <= -1.40 and v1m["vol_ratio"] >= 2.2):
@@ -1361,7 +1506,7 @@ def empleado_evaluar_palanca_emergencia(pos, v1m, v15, v1h, fib, pnl_pct, dossie
                 f"(vol {v1m['vol_ratio']}x) en {pnl_pct:+.2f}% neto."
             )
 
-    perdio_ma25_15m = v15.get("ok") and (p_act < float(v15.get("ma25", p_act)) * 0.992)
+    perdio_ma25_15m = v15.get("ok") and (p_act < safe_float(v15.get("ma25", p_act), p_act) * 0.992)
     cinta_debil = isinstance(cinta_a6, dict) and (not cinta_a6.get("ok", True))
     if pnl_pct <= -2.40 and (perdio_fib_618 or (perdio_ma25_15m and cinta_debil)):
         return True, (
@@ -1375,7 +1520,7 @@ def _evaluar_una_candidata_worker(args):
     """Worker paralelo para evaluar los 6 Asistentes y métricas de Trader de una moneda."""
     sym, mkt, es_iny_a5, excluidas, eco, plan, umbrales, cupo_est_usd, session = args
     s_loc = session or crear_sesion_binance()
-    precio = float(mkt["precio"])
+    precio = safe_float(mkt["precio"])
 
     dossier_a1 = asistente_1_forense_cazador_preexplosion(sym, precio, eco, plan, es_inyeccion_binance=es_iny_a5)
     check_a1 = bool(dossier_a1["check_a1"])
@@ -1470,7 +1615,7 @@ def mesa_asistentes_y_traders_evaluar_candidatas(session, mapa_mkt, excluidas, e
     if not universo_syms:
         return [], stats_embudo
 
-    cap_base_total = max(500.0, float(plan.get("capital_total_usd", CAPITAL_INICIAL_PRUEBA)) + float(plan.get("ganancia_realizada_usd", 0.0)))
+    cap_base_total = max(500.0, safe_float(plan.get("capital_total_usd", CAPITAL_INICIAL_PRUEBA)) + safe_float(plan.get("ganancia_realizada_usd", 0.0)))
     cupo_est_usd = round(cap_base_total / MAX_TRADERS_SEMANA, 2)
 
     tareas = [
@@ -1523,14 +1668,14 @@ def mesa_asistentes_y_traders_evaluar_candidatas(session, mapa_mkt, excluidas, e
             if check_a1 and check_a2:
                 cerebro.registrar_veto_sombra(sym, precio, paso_veto, det_veto)
 
-        ma7_15 = float(v15.get("ma7") or precio)
-        ma25_15 = float(v15.get("ma25") or precio)
+        ma7_15 = safe_float(v15.get("ma7") or precio, precio)
+        ma25_15 = safe_float(v15.get("ma25") or precio, precio)
         dist_ma7_pct = round(((precio - ma7_15) / ma7_15) * 100.0, 2) if ma7_15 > 0 else 0.0
-        max_dist_ma7 = 4.20 if corroborada_2plus else float(umbrales.get("max_distancia_ma7_15m_pct", 3.20))
+        max_dist_ma7 = 4.20 if corroborada_2plus else safe_float(umbrales.get("max_distancia_ma7_15m_pct", 3.20), 3.20)
 
         es_reentrada = dossier_a1["es_reentrada_habilitada"]
-        reentrada_ok = (not es_reentrada) or (float(v1h.get("vol_ratio", 1.0)) >= 2.0)
-        fomo_15m = (dist_ma7_pct > max_dist_ma7) or (float(v15.get("rsi", 50.0)) > 83.0)
+        reentrada_ok = (not es_reentrada) or (safe_float(v1h.get("vol_ratio", 1.0), 1.0) >= 2.0)
+        fomo_15m = (dist_ma7_pct > max_dist_ma7) or (safe_float(v15.get("rsi", 50.0), 50.0) > 83.0)
 
         if mesa_6_de_6_ok and fomo_15m and sym not in excluidas:
             stats_embudo["cuellos_botella"]["FOMO_15m"] = stats_embudo["cuellos_botella"].get("FOMO_15m", 0) + 1
@@ -1554,20 +1699,20 @@ def mesa_asistentes_y_traders_evaluar_candidatas(session, mapa_mkt, excluidas, e
             + bono_evol
             + bono_cc
             + bono_fib
-            + min(float(v1h.get("vol_ratio", 0)) * 3.0, 10.0)
+            + min(safe_float(v1h.get("vol_ratio", 0)) * 3.0, 10.0)
             + (6.0 if check_2_trader else 0.0),
             1
         )
 
         if corroborada_2plus:
-            stop_trader_pct = round(float(dossier_a1.get("stop_sugerido_etapa", STOP_REBOTE_CORROBORADO_PCT)), 2)
+            stop_trader_pct = round(safe_float(dossier_a1.get("stop_sugerido_etapa", STOP_REBOTE_CORROBORADO_PCT), STOP_REBOTE_CORROBORADO_PCT), 2)
         else:
-            stop_base = float(umbrales.get("stop_base_pct", STOP_LOSS_FIJO_PCT))
+            stop_base = safe_float(umbrales.get("stop_base_pct", STOP_LOSS_FIJO_PCT), STOP_LOSS_FIJO_PCT)
             stop_ma25 = ((ma25_15 * 0.994 - precio) / precio) * 100.0 if precio > 0 else stop_base
             stop_trader_pct = round(max(stop_base, min(-1.90, stop_ma25)), 2)
 
         if corroborada_2plus:
-            sello_txt = f"⚡🛡️ REBOTE/EXPLOSIÓN CORROBORADO ({dossier_a1.get('votos_etapa', 2)} Asist. Etapa)"
+            sello_txt = f"⚡🛡️ REBOTE/EXPLOSIÓN CORROBORADO ({safe_int(dossier_a1.get('votos_etapa', 2), 2)} Asist. Etapa)"
         elif es_iny_a5:
             sello_txt = "🛰️ INYECCIÓN EN VIVO BINANCE (A5)"
         elif dossier_a1["confirmada_pre_explosion"]:
@@ -1669,34 +1814,34 @@ def ejecutar_empleados_3_traders_ia(session, mapa_mkt, plan, clima_btc_txt, lect
         v15 = tec.get("v15") or analizar_velas_tf(session, sym, "15m", 35)
         v1h = tec.get("v1h") or analizar_velas_tf(session, sym, "1h", 36)
         fib = tec.get("fib") or {}
-        dossier = tec.get("expediente_previo") or asistente_1_forense_cazador_preexplosion(sym, float(p.get("precio_actual", 0)), eco, plan)
+        dossier = tec.get("expediente_previo") or asistente_1_forense_cazador_preexplosion(sym, safe_float(p.get("precio_actual", 0)), eco, plan)
 
         p["expediente_previo_resumen"] = dossier["resumen_corto"]
         p["asistente_dictamen"] = dossier["dictamen_asistente"]
 
-        p_ent = float(p.get("precio_entrada", 0))
-        p_max = float(p.get("precio_maximo", p_ent))
-        p_act = float(p.get("precio_actual", p_ent))
+        p_ent = safe_float(p.get("precio_entrada", 0))
+        p_max = safe_float(p.get("precio_maximo", p_ent), p_ent)
+        p_act = safe_float(p.get("precio_actual", p_ent), p_ent)
         retroceso_max = round(((p_act - p_max) / p_max) * 100, 2) if p_max > 0 else 0.0
 
-        pnl_pct = float(p.get("pnl_pct", 0.0))
-        pnl_usd = float(p.get("pnl_usd", 0.0))
-        max_dd_pct = float(p.get("max_drawdown_pct", min(0.0, pnl_pct)))
-        stop_act = float(p.get("stop_actual_pct", STOP_LOSS_FIJO_PCT))
+        pnl_pct = safe_float(p.get("pnl_pct", 0.0))
+        pnl_usd = safe_float(p.get("pnl_usd", 0.0))
+        max_dd_pct = safe_float(p.get("max_drawdown_pct", min(0.0, pnl_pct)))
+        stop_act = safe_float(p.get("stop_actual_pct", STOP_LOSS_FIJO_PCT), STOP_LOSS_FIJO_PCT)
 
         fib_resumen = "Fib N/D"
         perdio_fib_618 = False
         if fib.get("ok"):
             fib_resumen = f"{fib['zona_txt']} | Sop 0.618: {formatear_precio(fib['fib_618'])} | Ext 1.618: {formatear_precio(fib['ext_1618'])}"
-            perdio_fib_618 = (p_act < float(fib["fib_618"]) and float(fib["ratio"]) > 0.65)
+            perdio_fib_618 = (p_act < safe_float(fib["fib_618"]) and safe_float(fib["ratio"]) > 0.65)
         p["fib_lectura"] = fib_resumen
 
-        es_ruido_1m = (abs(v1m["var_3velas"]) < 0.80 and v1m["vol_ratio"] < 1.6)
-        pulso_1m_txt = f"1m: {v1m['var_3velas']:+.2f}% (3m) | RSI 1m: {v1m['rsi']} | Vol: {v1m['vol_ratio']}x"
+        es_ruido_1m = (abs(safe_float(v1m.get("var_3velas", 0.0))) < 0.80 and safe_float(v1m.get("vol_ratio", 1.0), 1.0) < 1.6)
+        pulso_1m_txt = f"1m: {safe_float(v1m.get('var_3velas', 0.0)):+.2f}% (3m) | RSI 1m: {v1m.get('rsi', 50.0)} | Vol: {safe_float(v1m.get('vol_ratio', 1.0), 1.0):.2f}x"
         if es_ruido_1m:
             pulso_1m_txt += " [Ruido normal]"
 
-        var_radar = dossier["var_desde_deteccion_radar_pct"]
+        var_radar = safe_float(dossier.get("var_desde_deteccion_radar_pct", 0.0))
         tesis_viva = (not perdio_fib_618)
 
         if p.get("tp2_ejecutado", False):
@@ -1732,16 +1877,16 @@ def ejecutar_empleados_3_traders_ia(session, mapa_mkt, plan, clima_btc_txt, lect
             "tp2_ejecutado": bool(p.get("tp2_ejecutado", False)),
             "stop_proteccion_actual_pct": stop_act,
             "retroceso_desde_max_pct": retroceso_max,
-            "rsi_15m": v15["rsi"],
-            "rsi_1h": v1h["rsi"],
+            "rsi_15m": v15.get("rsi", 50.0),
+            "rsi_1h": v1h.get("rsi", 50.0),
             "fibonacci_4h": fib_resumen,
             "propuesta_trader": orden_def
         })
 
     stats_emb = calcular_estadisticas_embudo(mapa_mkt, eco)
-    real = float(plan.get("ganancia_realizada_usd", 0.0))
-    flot = sum(float(p.get("pnl_usd", 0.0)) for p in posiciones)
-    meta = float(plan.get("meta_semanal_usd", META_SEMANAL_USD))
+    real = safe_float(plan.get("ganancia_realizada_usd", 0.0))
+    flot = sum(safe_float(p.get("pnl_usd", 0.0)) for p in posiciones)
+    meta = safe_float(plan.get("meta_semanal_usd", META_SEMANAL_USD), META_SEMANAL_USD)
     progreso_pct = round(((real + flot) / meta) * 100, 1) if meta > 0 else 0.0
 
     auditoria_res = {
@@ -1778,17 +1923,18 @@ def ejecutar_empleados_3_traders_ia(session, mapa_mkt, plan, clima_btc_txt, lect
             raw_ia = llamar_gemini_con_reintento(client, prompt)
             if raw_ia:
                 ia_json = limpiar_json_ia(raw_ia)
-                if ia_json.get("diagnostico_24h"):
+                if isinstance(ia_json, dict) and ia_json.get("diagnostico_24h"):
                     auditoria_res["semaforo_meta"] = str(ia_json.get("semaforo_meta", auditoria_res["semaforo_meta"]))[:35]
-                    auditoria_res["factibilidad_pct"] = int(ia_json.get("factibilidad_pct", auditoria_res["factibilidad_pct"]))
+                    auditoria_res["factibilidad_pct"] = safe_int(ia_json.get("factibilidad_pct", auditoria_res["factibilidad_pct"]), auditoria_res["factibilidad_pct"])
                     auditoria_res["diagnostico_24h"] = str(ia_json.get("diagnostico_24h"))[:220]
                     auditoria_res["recomendacion_auditor"] = str(ia_json.get("recomendacion_auditor", auditoria_res["recomendacion_auditor"]))[:220]
                     ordenes_ia = ia_json.get("ordenes", {})
-                    for p in posiciones:
-                        o_mon = ordenes_ia.get(p["base"])
-                        if isinstance(o_mon, dict) and o_mon.get("orden"):
-                            p["trader_ia_orden"] = str(o_mon["orden"])[:48]
-                            p["trader_ia_razon"] = str(o_mon.get("razon", p["trader_ia_razon"]))[:165]
+                    if isinstance(ordenes_ia, dict):
+                        for p in posiciones:
+                            o_mon = ordenes_ia.get(p["base"])
+                            if isinstance(o_mon, dict) and o_mon.get("orden"):
+                                p["trader_ia_orden"] = str(o_mon["orden"])[:48]
+                                p["trader_ia_razon"] = str(o_mon.get("razon", p["trader_ia_razon"]))[:165]
         except Exception as e:
             print(f"⚠️ Fallback 3 Traders IA: {e}")
 
@@ -1801,9 +1947,9 @@ def ejecutar_empleados_3_traders_ia(session, mapa_mkt, plan, clima_btc_txt, lect
 # ==============================================================================
 
 def ejecutar_jefe_supervisor_ia(plan, alternativas, posiciones_revisar, boletin_asistente, clima_btc_txt, traders_libres: list, stats_embudo: dict, cerebro: CerebroEvolutivo):
-    aprob_etapa = int(stats_embudo.get("aprobadas_etapa_a1", 0))
-    corrob_2p = int(stats_embudo.get("corroboradas_2plus", 0))
-    listas_tr = int(stats_embudo.get("listas_trader", 0))
+    aprob_etapa = safe_int(stats_embudo.get("aprobadas_etapa_a1", 0))
+    corrob_2p = safe_int(stats_embudo.get("corroboradas_2plus", 0))
+    listas_tr = safe_int(stats_embudo.get("listas_trader", 0))
     cuellos = stats_embudo.get("cuellos_botella", {})
 
     if aprob_etapa >= 3 and listas_tr == 0 and cuellos:
@@ -1834,13 +1980,13 @@ def ejecutar_jefe_supervisor_ia(plan, alternativas, posiciones_revisar, boletin_
         else:
             alt["trader_propuesto"] = "SIN_TRADER_LIBRE"
 
-    real = float(plan.get("ganancia_realizada_usd", 0.0))
-    flot = sum(float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
+    real = safe_float(plan.get("ganancia_realizada_usd", 0.0))
+    flot = sum(safe_float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
     balance_neto = round(real + flot, 2)
-    meta = float(plan.get("meta_semanal_usd", META_SEMANAL_USD))
+    meta = safe_float(plan.get("meta_semanal_usd", META_SEMANAL_USD), META_SEMANAL_USD)
 
     autopsia_info = boletin_asistente.get("autopsia_24h", {})
-    stops_prematuros_sem = int(autopsia_info.get("stops_prematuros_semana", 0))
+    stops_prematuros_sem = safe_int(autopsia_info.get("stops_prematuros_semana", 0))
 
     for alt in propuestas_compra:
         dossier = alt.get("expediente_previo", {})
@@ -1854,13 +2000,13 @@ def ejecutar_jefe_supervisor_ia(plan, alternativas, posiciones_revisar, boletin_
             fact += 12
         elif dossier.get("es_inyeccion_binance"):
             fact += 7
-        if float(ob.get("ratio_ba", 1.0)) >= 1.35 and ob.get("liquidez_real_ok") and not ob.get("muro_vendedor"):
+        if safe_float(ob.get("ratio_ba", 1.0), 1.0) >= 1.35 and ob.get("liquidez_real_ok") and not ob.get("muro_vendedor"):
             fact += 6
-        if float(cinta.get("taker_buy_pct", 0.0)) >= 56.0:
+        if safe_float(cinta.get("taker_buy_pct", 0.0)) >= 56.0:
             fact += 5
         if fib.get("en_zona_dorada") or fib.get("en_tramo_alcista"):
             fact += 4
-        if float(mom.get("vol_ratio", 1.0)) >= 1.8:
+        if safe_float(mom.get("vol_ratio", 1.0), 1.0) >= 1.8:
             fact += 4
         if balance_neto < -250.0 and not dossier.get("carril_vip_radar"):
             fact -= 12
@@ -1891,7 +2037,7 @@ def ejecutar_jefe_supervisor_ia(plan, alternativas, posiciones_revisar, boletin_
         t_id = pos.get("trader_asignado", "TRADER")
         if item_pos.get("propuesta_cierre_palanca"):
             tesis_viva = item_pos.get("tesis_viva", True)
-            pnl_p = float(pos.get("pnl_pct", 0.0))
+            pnl_p = safe_float(pos.get("pnl_pct", 0.0))
             umbral_veto_jefe = -2.90 if stops_prematuros_sem >= 1 else -2.50
             if tesis_viva and pnl_p > umbral_veto_jefe:
                 item_pos["cierre_aprobado_jefe"] = False
@@ -1905,7 +2051,7 @@ def ejecutar_jefe_supervisor_ia(plan, alternativas, posiciones_revisar, boletin_
                 pos["jefe_razon"] = f"Jefe coincide con {t_id} en cerrar ({pnl_p:+.2f}%): invalidación confirmada."
         else:
             pos["jefe_orden"] = f"✅ {t_id} SUPERVISADO OK"
-            pos["jefe_razon"] = f"Jefe valida gestión exclusiva de {t_id} rumbo a +20% (Stop {pos.get('stop_actual_pct', STOP_LOSS_FIJO_PCT):+.2f}%)."
+            pos["jefe_razon"] = f"Jefe valida gestión exclusiva de {t_id} rumbo a +20% (Stop {safe_float(pos.get('stop_actual_pct', STOP_LOSS_FIJO_PCT)):+.2f}%)."
 
     if GEMINI_API_KEY and (propuestas_compra or posiciones_revisar):
         try:
@@ -1958,32 +2104,35 @@ def ejecutar_jefe_supervisor_ia(plan, alternativas, posiciones_revisar, boletin_
             raw_jefe = llamar_gemini_con_reintento(client, prompt_jefe)
             if raw_jefe:
                 j_json = limpiar_json_ia(raw_jefe)
-                compras_j = j_json.get("compras", {})
-                for alt in propuestas_compra:
-                    dec = compras_j.get(alt["base"])
-                    if isinstance(dec, dict) and "aprobada" in dec and alt.get("trader_propuesto") in NOMBRES_TRADERS:
-                        fact_ia = int(dec.get("factibilidad_pct", alt["jefe_factibilidad_pct"]))
-                        check_3_ia = bool(dec["aprobada"]) and (fact_ia >= FACTIBILIDAD_MINIMA_JEFE)
-                        consenso_ia = bool(alt.get("check_1_asistente") and alt.get("check_2_trader") and check_3_ia)
-                        alt["jefe_factibilidad_pct"] = fact_ia
-                        alt["check_3_jefe"] = check_3_ia
-                        alt["consenso_3_de_3"] = consenso_ia
-                        alt["en_zona"] = consenso_ia
-                        txt_v = str(dec.get("veredicto", "")).strip()
-                        if txt_v:
-                            alt["jefe_veredicto"] = txt_v[:175]
+                if isinstance(j_json, dict):
+                    compras_j = j_json.get("compras", {})
+                    if isinstance(compras_j, dict):
+                        for alt in propuestas_compra:
+                            dec = compras_j.get(alt["base"])
+                            if isinstance(dec, dict) and "aprobada" in dec and alt.get("trader_propuesto") in NOMBRES_TRADERS:
+                                fact_ia = safe_int(dec.get("factibilidad_pct", alt["jefe_factibilidad_pct"]), alt["jefe_factibilidad_pct"])
+                                check_3_ia = bool(dec["aprobada"]) and (fact_ia >= FACTIBILIDAD_MINIMA_JEFE)
+                                consenso_ia = bool(alt.get("check_1_asistente") and alt.get("check_2_trader") and check_3_ia)
+                                alt["jefe_factibilidad_pct"] = fact_ia
+                                alt["check_3_jefe"] = check_3_ia
+                                alt["consenso_3_de_3"] = consenso_ia
+                                alt["en_zona"] = consenso_ia
+                                txt_v = str(dec.get("veredicto", "")).strip()
+                                if txt_v:
+                                    alt["jefe_veredicto"] = txt_v[:175]
 
-                cartera_j = j_json.get("cartera", {})
-                for it in posiciones_revisar:
-                    pos = it["pos"]
-                    dec_p = cartera_j.get(pos["base"])
-                    if isinstance(dec_p, dict):
-                        if "aprobar_cierre" in dec_p:
-                            it["cierre_aprobado_jefe"] = bool(dec_p["aprobar_cierre"])
-                        if dec_p.get("orden_jefe"):
-                            pos["jefe_orden"] = str(dec_p["orden_jefe"])[:45]
-                        if dec_p.get("razon_jefe"):
-                            pos["jefe_razon"] = str(dec_p["razon_jefe"])[:180]
+                    cartera_j = j_json.get("cartera", {})
+                    if isinstance(cartera_j, dict):
+                        for it in posiciones_revisar:
+                            pos = it["pos"]
+                            dec_p = cartera_j.get(pos["base"])
+                            if isinstance(dec_p, dict):
+                                if "aprobar_cierre" in dec_p:
+                                    it["cierre_aprobado_jefe"] = bool(dec_p["aprobar_cierre"])
+                                if dec_p.get("orden_jefe"):
+                                    pos["jefe_orden"] = str(dec_p["orden_jefe"])[:45]
+                                if dec_p.get("razon_jefe"):
+                                    pos["jefe_razon"] = str(dec_p["razon_jefe"])[:180]
         except Exception as e:
             print(f"⚠️ Fallback Jefe Supervisor IA: {e}")
 
@@ -1997,13 +2146,13 @@ def verificar_clima_y_regimen_mercado(session, mapa_mkt):
     if not btc:
         return True, False, MAX_TRADERS_SEMANA, "BTC estable | 3 Traders activos (33.3% capital c/u)"
 
-    chg_24h = float(btc["cambio_24h"])
+    chg_24h = safe_float(btc["cambio_24h"])
     mom_btc = analizar_velas_tf(session, "BTCUSDT", "1h", 24)
-    rsi_btc = float(mom_btc.get("rsi", 50.0))
-    var_1h_btc = float(mom_btc.get("var_ultima", 0.0))
+    rsi_btc = safe_float(mom_btc.get("rsi", 50.0), 50.0)
+    var_1h_btc = safe_float(mom_btc.get("var_ultima", 0.0))
 
-    liquidas = [v for k, v in mapa_mkt.items() if k != "BTCUSDT" and v.get("vol_24h", 0) >= 1_500_000]
-    verdes_mkt = sum(1 for v in liquidas if v.get("cambio_24h", 0) > 0)
+    liquidas = [v for k, v in mapa_mkt.items() if k != "BTCUSDT" and safe_float(v.get("vol_24h", 0)) >= 1_500_000]
+    verdes_mkt = sum(1 for v in liquidas if safe_float(v.get("cambio_24h", 0)) > 0)
     pct_verdes = round((verdes_mkt / len(liquidas)) * 100, 1) if liquidas else 50.0
 
     cupos_max = CUPOS_MODO_DEFENSIVO if pct_verdes < 30.0 else MAX_TRADERS_SEMANA
@@ -2032,7 +2181,7 @@ def verificar_circuit_breaker_diario(plan, ahora_dt=None):
         dt_listo = ahora_dt + timedelta(minutes=MINUTOS_CALIBRACION_SISTEMA)
         plan["warmup_hasta_iso"] = dt_listo.isoformat()
         return True, True, (
-            f"Actualización detectada (RSI Wilder + Trailing Runner Dinámico + Concurrencia). "
+            f"Actualización detectada (Cadena de Bots + Auditoría Real + Tramos 35/35/30). "
             f"Calibrando variables durante {MINUTOS_CALIBRACION_SISTEMA} min (compras habilitadas desde las {dt_listo.strftime('%H:%M ART')})."
         )
 
@@ -2057,7 +2206,7 @@ def cargar_plan_semanal():
     base = {
         "semana_id": sem,
         "fecha_inicio": ahora_art().strftime("%Y-%m-%d %H:%M"),
-        "modo": "MESA_6_ASISTENTES_3_TRADERS_JEFE_BYPASS_A3_10M",
+        "modo": "CADENA_BOTS_MESA_6_ASISTENTES_3_TRADERS_JEFE_10M",
         "capital_total_usd": CAPITAL_INICIAL_PRUEBA,
         "meta_semanal_usd": META_SEMANAL_USD,
         "ganancia_realizada_usd": 0.0,
@@ -2079,18 +2228,10 @@ def cargar_plan_semanal():
     }
     data = cargar_json_seguro(PLAN_SEMANAL_FILE)
     if data and data.get("semana_id") == sem:
-        data.setdefault("aviso_btc_enviado", False)
-        data.setdefault("ultimo_panico_btc_iso", "")
-        data.setdefault("circuit_breaker_hasta_iso", "")
-        data.setdefault("codigo_hash", "")
-        data.setdefault("warmup_hasta_iso", "")
-        data.setdefault("ultimo_reporte_hora", -1)
-        data.setdefault("ultimo_reporte_iso", "")
-        data.setdefault("boletin_asistente", {})
-        data.setdefault("auditoria_ia", {})
-        data.setdefault("historial_auditorias", [])
-        data.setdefault("alternativas_evaluadas", [])
-        data["posiciones"] = [p for p in data.get("posiciones", []) if es_cripto_spot_valida(p.get("symbol", ""))]
+        for k, v in base.items():
+            if k not in data:
+                data[k] = json.loads(json.dumps(v)) if isinstance(v, (dict, list)) else v
+        data["posiciones"] = [p for p in data.get("posiciones", []) if es_cripto_spot_valida(normalizar_symbol(p.get("symbol", "")))]
         return data
     if data:
         if data.get("historial_cierres"):
@@ -2110,9 +2251,9 @@ def guardar_plan_semanal(plan):
 
 def guardar_resumen_dashboard(plan, cerebro: CerebroEvolutivo):
     """Exporta snapshot liviano para el dashboard web (Netlify) o consumo de otros bots."""
-    flot = sum(float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
-    real = float(plan.get("ganancia_realizada_usd", 0.0))
-    meta = float(plan.get("meta_semanal_usd", META_SEMANAL_USD))
+    flot = sum(safe_float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
+    real = safe_float(plan.get("ganancia_realizada_usd", 0.0))
+    meta = safe_float(plan.get("meta_semanal_usd", META_SEMANAL_USD), META_SEMANAL_USD)
     snapshot = {
         "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
         "semana_id": plan.get("semana_id"),
@@ -2150,10 +2291,10 @@ def calcular_estadisticas_embudo(mapa_mkt, eco):
     ganadas, en_curso, perdidas = 0, 0, 0
 
     for sym, info in reg_verdes.items():
-        if not es_cripto_spot_valida(sym):
+        if not es_cripto_spot_valida(sym) or not isinstance(info, dict):
             continue
         est = str(info.get("estado", "")).upper()
-        max_pct = float(info.get("max_ganancia_pct", info.get("ganancia_pct", 0.0)))
+        max_pct = safe_float(info.get("max_ganancia_pct", info.get("ganancia_pct", 0.0)))
         if "GANADORA" in est or "EXPLOSION" in est or max_pct >= 8.0:
             ganadas += 1
         elif "PERDEDORA" in est or "STOP" in est or max_pct <= -8.0:
@@ -2162,10 +2303,10 @@ def calcular_estadisticas_embudo(mapa_mkt, eco):
             en_curso += 1
 
     for sym, info in graduadas.items():
-        if sym in reg_verdes or not es_cripto_spot_valida(sym):
+        if sym in reg_verdes or not es_cripto_spot_valida(sym) or not isinstance(info, dict):
             continue
-        p_ref = float(info.get("precio_ref", 0))
-        p_act = float(mapa_mkt.get(sym, {}).get("precio", p_ref))
+        p_ref = safe_float(info.get("precio_ref", 0))
+        p_act = safe_float(mapa_mkt.get(sym, {}).get("precio", p_ref), p_ref)
         var = ((p_act - p_ref) / p_ref) * 100 if p_ref > 0 else 0.0
         if var >= 8.0:
             ganadas += 1
@@ -2176,19 +2317,20 @@ def calcular_estadisticas_embudo(mapa_mkt, eco):
 
     resueltas = ganadas + perdidas
     total_senales = resueltas + en_curso
-    tasa_resueltas = round((ganadas / resueltas) * 100, 1) if resueltas > 0 else 80.0
+    tasa_resueltas = round((ganadas / resueltas) * 100, 1) if resueltas > 0 else 56.6
     return {"ganadas": ganadas, "perdidas": perdidas, "en_curso": en_curso, "total": total_senales, "resueltas": resueltas, "tasa_pct": tasa_resueltas}
 
 
 def limpiar_json_ia(raw_text):
-    txt = raw_text.strip()
+    txt = str(raw_text or "").strip()
     if txt.startswith("```"):
         txt = txt.strip("`").strip()
         if txt.lower().startswith("json"):
             txt = txt[4:].strip()
     if "{" in txt and "}" in txt:
         txt = txt[txt.find("{"):txt.rfind("}") + 1]
-    return json.loads(txt)
+    parsed = json.loads(txt)
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def llamar_gemini_con_reintento(client, prompt):
@@ -2207,11 +2349,11 @@ def llamar_gemini_con_reintento(client, prompt):
 
 def generar_veredicto_final_ia(plan, cerebro: CerebroEvolutivo):
     cierres = [c for c in plan.get("historial_cierres", []) if c.get("semana_id") == plan["semana_id"]]
-    ganadoras = [c for c in cierres if float(c.get("pnl_usd", 0)) > 0]
-    perdedoras = [c for c in cierres if float(c.get("pnl_usd", 0)) <= 0]
+    ganadoras = [c for c in cierres if safe_float(c.get("pnl_usd", 0)) > 0]
+    perdedoras = [c for c in cierres if safe_float(c.get("pnl_usd", 0)) <= 0]
     win_rate = round((len(ganadoras) / len(cierres)) * 100, 1) if cierres else 100.0
-    total_usd = float(plan.get("ganancia_realizada_usd", 0.0))
-    meta_usd = float(plan.get("meta_semanal_usd", META_SEMANAL_USD))
+    total_usd = safe_float(plan.get("ganancia_realizada_usd", 0.0))
+    meta_usd = safe_float(plan.get("meta_semanal_usd", META_SEMANAL_USD), META_SEMANAL_USD)
 
     veredicto_base = (
         f"✅ <b>VEREDICTO: META LOGRADA — MESA 6 ASISTENTES + 3 TRADERS + JEFE FACTIBLE</b>\n"
@@ -2249,9 +2391,9 @@ def generar_tablero_visual(plan, filename="tablero_semanal.png"):
         for sp in ["top", "right", "left", "bottom"]:
             ax.spines[sp].set_color("#1e293b")
 
-    meta = max(float(plan.get("meta_semanal_usd", META_SEMANAL_USD)), 1.0)
-    realizada = float(plan.get("ganancia_realizada_usd", 0.0))
-    flotante = sum(float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
+    meta = max(safe_float(plan.get("meta_semanal_usd", META_SEMANAL_USD), META_SEMANAL_USD), 1.0)
+    realizada = safe_float(plan.get("ganancia_realizada_usd", 0.0))
+    flotante = sum(safe_float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
     total_actual = realizada + flotante
 
     categorias = ["Cerrada\n(Caja Neta)", "Flotante\n(Neta)", "Total\nSemana"]
@@ -2278,8 +2420,8 @@ def generar_tablero_visual(plan, filename="tablero_semanal.png"):
     stop_ref_pct = STOP_LOSS_FIJO_PCT
     if posiciones:
         nombres = [f"{p['base']}\n({p.get('trader_asignado', 'T').replace('TRADER_', 'T')})" for p in posiciones]
-        pnls = [float(p.get("pnl_pct", 0.0)) for p in posiciones]
-        objs = [float(p.get("subida_necesaria_pct", 17.14)) for p in posiciones]
+        pnls = [safe_float(p.get("pnl_pct", 0.0)) for p in posiciones]
+        objs = [safe_float(p.get("subida_necesaria_pct", 17.14), 17.14) for p in posiciones]
         x = range(len(nombres))
 
         ax2.bar([i - 0.17 for i in x], objs, width=0.32, color="#334155", edgecolor="#94a3b8", label="Meta Semanal (%)", zorder=2)
@@ -2348,8 +2490,8 @@ def _poblar_hoja_matriz_central(ws, plan, eco, mapa_mkt, fill_hdr, font_hdr, fil
     filas = []
     for sym in todos_syms:
         mkt = mapa_mkt.get(sym, {})
-        p_vivo = float(mkt.get("precio", 0.0))
-        chg_24 = round(float(mkt.get("cambio_24h", 0.0)), 2)
+        p_vivo = safe_float(mkt.get("precio", 0.0))
+        chg_24 = round(safe_float(mkt.get("cambio_24h", 0.0)), 2)
 
         en_g = (sym in reg_verdes) or (sym in ia_gan)
         en_t = (sym in posta) or (sym in ia_tac)
@@ -2361,13 +2503,13 @@ def _poblar_hoja_matriz_central(ws, plan, eco, mapa_mkt, fill_hdr, font_hdr, fil
         p_txt = f"⚡ {graduadas.get(sym, {}).get('semaforo', ia_pre.get(sym, {}).get('semaforo', 'VERDE'))}" if en_p else "—"
 
         alt_info = alts_map.get(sym)
-        mesa_txt = f"{alt_info.get('asistentes_aprobados', 0)}/6" if alt_info else "En Radar"
+        mesa_txt = f"{safe_int(alt_info.get('asistentes_aprobados', 0))}/6" if alt_info else "En Radar"
         if alt_info and alt_info.get("bypass_a3"):
             mesa_txt += " (Bypass A3)"
 
         if sym in pos_map:
             p_obj = pos_map[sym]
-            est_cartera = f"🟢 {p_obj.get('trader_asignado', 'TRADER')} ({p_obj.get('pnl_pct', 0):+.2f}%)"
+            est_cartera = f"🟢 {p_obj.get('trader_asignado', 'TRADER')} ({safe_float(p_obj.get('pnl_pct', 0)):+.2f}%)"
         elif alt_info and alt_info.get("consenso_3_de_3"):
             est_cartera = f"🟡 LISTA ({alt_info.get('trader_propuesto', 'COLA')})"
         else:
@@ -2423,7 +2565,7 @@ def actualizar_excel_semanal(plan, cerebro: CerebroEvolutivo, eco=None, mapa_mkt
 
     todas = list(plan.get("historial_cierres", [])) + list(plan.get("posiciones", []))
     for row_idx, pos in enumerate(todas, start=2):
-        pnl_v = round(float(pos.get("pnl_usd", 0)), 2)
+        pnl_v = round(safe_float(pos.get("pnl_usd", 0)), 2)
         dossier_txt = pos.get("asistente_dictamen") or pos.get("expediente_previo_resumen", "Sin dossier")
         prop_tr = f"{pos.get('trader_ia_orden', '🟢 MANTENER')} — {pos.get('trader_ia_razon', '')}".strip(" —")
         ver_jefe = pos.get("jefe_veredicto_entrada") or f"{pos.get('jefe_orden', '✅ CONSENSO')} — {pos.get('jefe_razon', '')}".strip(" —")
@@ -2434,14 +2576,14 @@ def actualizar_excel_semanal(plan, cerebro: CerebroEvolutivo, eco=None, mapa_mkt
             pos.get("base", ""),
             pos.get("patron_detectado", pos.get("origen", "")),
             dossier_txt,
-            round(float(pos.get("capital_usd", 0)), 2),
-            float(pos.get("precio_entrada", 0)),
-            float(pos.get("precio_objetivo", 0)),
-            round(float(pos.get("subida_necesaria_pct", 0)), 2),
-            float(pos.get("precio_actual", 0)),
-            float(pos.get("precio_maximo", 0)),
-            round(float(pos.get("max_drawdown_pct", 0)), 2),
-            round(float(pos.get("pnl_pct", 0)), 2),
+            round(safe_float(pos.get("capital_usd", 0)), 2),
+            safe_float(pos.get("precio_entrada", 0)),
+            safe_float(pos.get("precio_objetivo", 0)),
+            round(safe_float(pos.get("subida_necesaria_pct", 0)), 2),
+            safe_float(pos.get("precio_actual", 0)),
+            safe_float(pos.get("precio_maximo", 0)),
+            round(safe_float(pos.get("max_drawdown_pct", 0)), 2),
+            round(safe_float(pos.get("pnl_pct", 0)), 2),
             pnl_v,
             pos.get("fib_lectura", "Fib N/D"),
             prop_tr,
@@ -2490,12 +2632,12 @@ def actualizar_excel_semanal(plan, cerebro: CerebroEvolutivo, eco=None, mapa_mkt
         elif alt.get("check_1_asistente"):
             estado_alt = "⏳ MESA 6/6 OK — TRADER ESPERA APOYO 15M"
         else:
-            estado_alt = f"🚫 FILTRADA MESA ({alt.get('asistentes_aprobados', 0)}/6)"
+            estado_alt = f"🚫 FILTRADA MESA ({safe_int(alt.get('asistentes_aprobados', 0))}/6)"
 
         detalle_alt = f"{alt.get('jefe_veredicto', '')} | {alt.get('plan_trader_entrada', '')} | {alt.get('motivo_tecnico', '')}"
         ws_alt.append([
             idx, alt.get("base", ""), c1, c2, c3, c4, c5, c6, tr_lbl, c3_j,
-            alt.get("jefe_factibilidad_pct", 0), float(alt.get("precio_entrada", 0)), estado_alt, detalle_alt
+            safe_int(alt.get("jefe_factibilidad_pct", 0)), safe_float(alt.get("precio_entrada", 0)), estado_alt, detalle_alt
         ])
 
     ws_aud = wb.create_sheet(title="3_AUDITORIA_IA_24H")
@@ -2516,7 +2658,7 @@ def actualizar_excel_semanal(plan, cerebro: CerebroEvolutivo, eco=None, mapa_mkt
             reg.get("fecha", ahora_art().strftime("%Y-%m-%d %H:%M ART")),
             reg.get("semana_id", plan["semana_id"]),
             reg.get("semaforo_meta", "🟢 EN CAMINO"),
-            reg.get("factibilidad_pct", 82),
+            safe_int(reg.get("factibilidad_pct", 82), 82),
             reg.get("diagnostico_24h", ""),
             reg.get("autocritica_ciclo") or reg.get("recomendacion_auditor", ""),
             reg.get("veredicto_final_semana", "En seguimiento activo...")
@@ -2531,12 +2673,12 @@ def actualizar_excel_semanal(plan, cerebro: CerebroEvolutivo, eco=None, mapa_mkt
         c.font = font_hdr
         c.alignment = Alignment(horizontal="center")
 
-    flot = sum(float(p.get("pnl_usd", 0)) for p in plan.get("posiciones", []))
-    real = float(plan.get("ganancia_realizada_usd", 0))
-    meta = float(plan.get("meta_semanal_usd", META_SEMANAL_USD))
+    flot = sum(safe_float(p.get("pnl_usd", 0)) for p in plan.get("posiciones", []))
+    real = safe_float(plan.get("ganancia_realizada_usd", 0))
+    meta = safe_float(plan.get("meta_semanal_usd", META_SEMANAL_USD), META_SEMANAL_USD)
     cump = round(((real + flot) / meta) * 100, 1) if meta > 0 else 0.0
     ws2.append([
-        plan["semana_id"], plan.get("fecha_inicio", ""), round(float(plan.get("capital_total_usd", CAPITAL_INICIAL_PRUEBA)), 2),
+        plan["semana_id"], plan.get("fecha_inicio", ""), round(safe_float(plan.get("capital_total_usd", CAPITAL_INICIAL_PRUEBA)), 2),
         round(meta, 2), round(real, 2), round(flot, 2), cump, plan.get("estado_semana", "ACTIVA")
     ])
 
@@ -2555,11 +2697,11 @@ def actualizar_excel_semanal(plan, cerebro: CerebroEvolutivo, eco=None, mapa_mkt
             c.get("trader_asignado", ""),
             c.get("base", ""),
             c.get("fecha_cierre", ""),
-            round(float(c.get("pnl_usd", 0.0)), 2),
-            float(c.get("precio_actual", 0.0)),
-            float(c.get("post_cierre_max", c.get("precio_actual", 0.0))),
-            float(c.get("post_cierre_min", c.get("precio_actual", 0.0))),
-            round(float(c.get("var_max_post_pct", 0.0)), 2),
+            round(safe_float(c.get("pnl_usd", 0.0)), 2),
+            safe_float(c.get("precio_actual", 0.0)),
+            safe_float(c.get("post_cierre_max", c.get("precio_actual", 0.0))),
+            safe_float(c.get("post_cierre_min", c.get("precio_actual", 0.0))),
+            round(safe_float(c.get("var_max_post_pct", 0.0)), 2),
             c.get("veredicto_autopsia", "⏳ Pendiente")
         ])
 
@@ -2582,9 +2724,9 @@ def actualizar_excel_semanal(plan, cerebro: CerebroEvolutivo, eco=None, mapa_mkt
         ])
 
     mg = cerebro.data.get("metricas_globales", {})
-    ws_evo.append(["METRICA_GLOBAL", "TOTAL_OPERADAS_VS_GANADAS", f"Ciclo v{cerebro.data.get('version_ciclo', 1)}", mg.get("total_operadas", 0), mg.get("total_ganadas", 0), mg.get("runners_20_logrados", 0)])
-    ws_evo.append(["METRICA_SOMBRA", "VETOS_ACERTADOS_VS_PERDIDAS_20", "-", "-", mg.get("vetos_acertados", 0), mg.get("oportunidades_perdidas_20", 0)])
-    ws_evo.append(["METRICA_AUTOCRITICA", "AJUSTES_EMBUDO_CICLO", "-", mg.get("ajustes_autocritica_ciclo", 0), "-", "-"])
+    ws_evo.append(["METRICA_GLOBAL", "TOTAL_OPERADAS_VS_GANADAS", f"Ciclo v{safe_int(cerebro.data.get('version_ciclo', 1), 1)}", safe_int(mg.get("total_operadas", 0)), safe_int(mg.get("total_ganadas", 0)), safe_int(mg.get("runners_20_logrados", 0))])
+    ws_evo.append(["METRICA_SOMBRA", "VETOS_ACERTADOS_VS_PERDIDAS_20", "-", "-", safe_int(mg.get("vetos_acertados", 0)), safe_int(mg.get("oportunidades_perdidas_20", 0))])
+    ws_evo.append(["METRICA_AUTOCRITICA", "AJUSTES_EMBUDO_CICLO", "-", safe_int(mg.get("ajustes_autocritica_ciclo", 0)), "-", "-"])
 
     for sheet in (ws_mc, ws, ws_alt, ws_aud, ws2, ws_aut, ws_evo):
         for col in sheet.columns:
@@ -2728,7 +2870,7 @@ def construir_bloque_1_alternativas(plan):
         elif a.get("check_1_asistente"):
             marca = "⏳ <i>[MESA 6/6 OK • ESPERA TRADER/JEFE]</i>"
         else:
-            marca = f"🚫 <i>[MESA {a.get('asistentes_aprobados', 0)}/6]</i>"
+            marca = f"🚫 <i>[MESA {safe_int(a.get('asistentes_aprobados', 0))}/6]</i>"
 
         msg += (
             f"<b>{idx}. {a['base']}</b> (Score: <b>{a['score']}</b>) — {marca}\n"
@@ -2741,9 +2883,9 @@ def construir_bloque_1_alternativas(plan):
 
 def construir_bloque_2_cartera(plan, evento_titulo):
     ahora_str = ahora_art().strftime("%Y-%m-%d %H:%M ART")
-    real = float(plan.get("ganancia_realizada_usd", 0.0))
-    flot = sum(float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
-    meta = float(plan.get("meta_semanal_usd", META_SEMANAL_USD))
+    real = safe_float(plan.get("ganancia_realizada_usd", 0.0))
+    flot = sum(safe_float(p.get("pnl_usd", 0.0)) for p in plan.get("posiciones", []))
+    meta = safe_float(plan.get("meta_semanal_usd", META_SEMANAL_USD), META_SEMANAL_USD)
     cump = round(((real + flot) / meta) * 100, 1) if meta > 0 else 0.0
     aud = plan.get("auditoria_ia", {})
     escritorios = asignar_traders_a_cartera(plan.get("posiciones", []))
@@ -2780,7 +2922,7 @@ def construir_bloque_2_cartera(plan, evento_titulo):
         razon_tr = html.escape(p.get("trader_ia_razon", ""))
         orden_jf = html.escape(p.get("jefe_orden", "✅ SUPERVISADO OK"))
         razon_jf = html.escape(p.get("jefe_razon", p.get("jefe_veredicto_entrada", "")))
-        stop_act = float(p.get("stop_actual_pct", STOP_LOSS_FIJO_PCT))
+        stop_act = safe_float(p.get("stop_actual_pct", STOP_LOSS_FIJO_PCT), STOP_LOSS_FIJO_PCT)
         stop_label = f"🛡️ Stop Protegido: <code>+{stop_act:.2f}%</code>" if stop_act > 0 else f"Stop Despegue: <code>{stop_act:.2f}%</code>"
 
         if p.get("tp2_ejecutado", False):
@@ -2790,11 +2932,11 @@ def construir_bloque_2_cartera(plan, evento_titulo):
         else:
             tp_tag = f"TP1 35%: <code>+{TP1_ASEGURAR_PCT}%</code> | TP2 35%: <code>+{TP2_ASEGURAR_PCT}%</code>"
 
-        dd_val = float(p.get("max_drawdown_pct", 0.0))
+        dd_val = safe_float(p.get("max_drawdown_pct", 0.0))
 
         msg += (
-            f"🖥️ <b>{tid} ➔ {p['base']}</b> — Cupo Exclusivo: <code>${p['capital_usd']:,.2f} USD</code>\n"
-            f"• <b>Entrada:</b> <code>{formatear_precio(p['precio_entrada'])}</code> ➔ <b>Actual:</b> <code>{formatear_precio(p['precio_actual'])}</code> (<b>{p['pnl_pct']:+.2f}% neto</b> | <code>${p['pnl_usd']:+.2f}</code> | MaxDD: <code>{dd_val:.2f}%</code>)\n"
+            f"🖥️ <b>{tid} ➔ {p['base']}</b> — Cupo Exclusivo: <code>${safe_float(p['capital_usd']):,.2f} USD</code>\n"
+            f"• <b>Entrada:</b> <code>{formatear_precio(p['precio_entrada'])}</code> ➔ <b>Actual:</b> <code>{formatear_precio(p['precio_actual'])}</code> (<b>{safe_float(p['pnl_pct']):+.2f}% neto</b> | <code>${safe_float(p['pnl_usd']):+.2f}</code> | MaxDD: <code>{dd_val:.2f}%</code>)\n"
             f"• <b>Plan Salida +20%:</b> {tp_tag} | {stop_label} | <code>{fib_l}</code>\n"
             f"• <b>🗂️ Mesa 6 Asistentes:</b> <i>{exp_res}</i>\n"
             f"• <b>🤖 {tid} (Dedicado):</b> <b>{orden_tr}</b> — <i>{razon_tr}</i>\n"
@@ -2846,7 +2988,7 @@ def ejecutar_gestor_semanal():
 
     if panico_btc_1h and plan["posiciones"]:
         for p_prot in plan["posiciones"]:
-            if float(p_prot.get("pnl_pct", 0.0)) >= 0.80:
+            if safe_float(p_prot.get("pnl_pct", 0.0)) >= 0.80:
                 p_prot["forzar_be_panico_btc"] = True
         if cooldown_panico_cumplido(plan.get("ultimo_panico_btc_iso", "")):
             plan["ultimo_panico_btc_iso"] = ahora_dt.isoformat()
@@ -2859,15 +3001,15 @@ def ejecutar_gestor_semanal():
 
     # PASO 2: CADA TRADER DEDICADO EVALÚA SU MONEDA ASIGNADA EN VIVO (EN PARALELO)
     posiciones_evaluadas = []
-    stop_base_cerebro = float(cerebro.umbrales.get("stop_base_pct", STOP_LOSS_FIJO_PCT))
+    stop_base_cerebro = safe_float(cerebro.umbrales.get("stop_base_pct", STOP_LOSS_FIJO_PCT), STOP_LOSS_FIJO_PCT)
 
     def _leer_tecnicos_posicion(pos_item):
         sym_p = pos_item["symbol"]
         mkt_p = mapa_mkt.get(sym_p)
         if not mkt_p:
             return sym_p, None
-        p_act_p = float(mkt_p["precio"])
-        p_ent_p = float(pos_item["precio_entrada"])
+        p_act_p = safe_float(mkt_p["precio"])
+        p_ent_p = safe_float(pos_item["precio_entrada"])
         var_bruta_p = ((p_act_p - p_ent_p) / p_ent_p) * 100 if p_ent_p > 0 else 0.0
         pnl_p = var_bruta_p - COMISION_SPOT_TOTAL_PCT
 
@@ -2902,11 +3044,11 @@ def ejecutar_gestor_semanal():
             posiciones_evaluadas.append({"pos": pos, "sin_datos": True})
             continue
 
-        p_act = float(mkt["precio"])
-        p_ent = float(pos["precio_entrada"])
-        cap = float(pos["capital_usd"])
-        cap_inicial = float(pos.setdefault("capital_inicial_usd", cap))
-        p_max = max(float(pos.get("precio_maximo", p_ent)), p_act)
+        p_act = safe_float(mkt["precio"])
+        p_ent = safe_float(pos["precio_entrada"])
+        cap = safe_float(pos["capital_usd"])
+        cap_inicial = safe_float(pos.setdefault("capital_inicial_usd", cap), cap)
+        p_max = max(safe_float(pos.get("precio_maximo", p_ent), p_ent), p_act)
 
         var_bruta_pct = ((p_act - p_ent) / p_ent) * 100 if p_ent > 0 else 0.0
         max_bruta_pct = ((p_max - p_ent) / p_ent) * 100 if p_ent > 0 else 0.0
@@ -2916,7 +3058,7 @@ def ejecutar_gestor_semanal():
         retroceso_desde_max = ((p_act - p_max) / p_max) * 100 if p_max > 0 else 0.0
         horas_abierta = calcular_horas_entre(pos.get("fecha_entrada", ""), ahora_dt)
 
-        prev_dd = float(pos.get("max_drawdown_pct", 0.0))
+        prev_dd = safe_float(pos.get("max_drawdown_pct", 0.0))
         max_dd_pct = round(min(prev_dd, pnl_pct), 2)
 
         v1m, v15, v1h, v4h = tec_p["v1m"], tec_p["v15"], tec_p["v1h"], tec_p["v4h"]
@@ -2929,11 +3071,11 @@ def ejecutar_gestor_semanal():
             "expediente_previo": dossier_a1
         }
 
-        stop_pos_inicial = float(pos.get("stop_inicial_pct", stop_base_cerebro))
+        stop_pos_inicial = safe_float(pos.get("stop_inicial_pct", stop_base_cerebro), stop_base_cerebro)
         stop_dinamico_pct = stop_pos_inicial
         if pos.get("tp2_ejecutado", False):
             trail_runner_nivel = round(max(8.0, max_pnl_pct - TRAILING_RUNNER_PCT), 2)
-            stop_dinamico_pct = max(float(pos.get("stop_actual_pct", 8.0)), trail_runner_nivel)
+            stop_dinamico_pct = max(safe_float(pos.get("stop_actual_pct", 8.0), 8.0), trail_runner_nivel)
         elif pos.get("tp1_ejecutado", False):
             stop_dinamico_pct = 4.0 if max_pnl_pct >= 11.0 else 0.50
         elif max_pnl_pct >= 5.0:
@@ -2951,15 +3093,15 @@ def ejecutar_gestor_semanal():
         pos["asistente_dictamen"] = dossier_a1["dictamen_asistente"]
 
         if not pos.get("tp1_ejecutado", False) and pnl_pct >= TP1_ASEGURAR_PCT:
-            cap_vendido_1 = round(min(cap * 0.5, cap_inicial * 0.35), 2)
+            cap_vendido_1 = round(min(cap, cap_inicial * 0.35), 2)
             ganancia_tp1 = round(cap_vendido_1 * (pnl_pct / 100.0), 2)
-            pos["capital_usd"] = round(cap - cap_vendido_1, 2)
+            pos["capital_usd"] = round(max(0.0, cap - cap_vendido_1), 2)
             cap = pos["capital_usd"]
             pos["tp1_ejecutado"] = True
             pos["stop_actual_pct"] = 0.50
             stop_dinamico_pct = 0.50
             pos["pnl_usd"] = round(cap * (pnl_pct / 100.0), 2)
-            plan["ganancia_realizada_usd"] = round(float(plan["ganancia_realizada_usd"]) + ganancia_tp1, 2)
+            plan["ganancia_realizada_usd"] = round(safe_float(plan["ganancia_realizada_usd"]) + ganancia_tp1, 2)
             alertas_parciales.append({
                 "trader": pos.get("trader_asignado", "TRADER"),
                 "tramo": "TP1 (35%)",
@@ -2971,15 +3113,15 @@ def ejecutar_gestor_semanal():
             })
 
         if pos.get("tp1_ejecutado", False) and not pos.get("tp2_ejecutado", False) and pnl_pct >= TP2_ASEGURAR_PCT:
-            cap_vendido_2 = round(min(cap * 0.60, cap_inicial * 0.35), 2)
+            cap_vendido_2 = round(min(cap, cap_inicial * 0.35), 2)
             ganancia_tp2 = round(cap_vendido_2 * (pnl_pct / 100.0), 2)
-            pos["capital_usd"] = round(cap - cap_vendido_2, 2)
+            pos["capital_usd"] = round(max(0.0, cap - cap_vendido_2), 2)
             cap = pos["capital_usd"]
             pos["tp2_ejecutado"] = True
             stop_dinamico_pct = round(max(8.0, max_pnl_pct - TRAILING_RUNNER_PCT), 2)
             pos["stop_actual_pct"] = stop_dinamico_pct
             pos["pnl_usd"] = round(cap * (pnl_pct / 100.0), 2)
-            plan["ganancia_realizada_usd"] = round(float(plan["ganancia_realizada_usd"]) + ganancia_tp2, 2)
+            plan["ganancia_realizada_usd"] = round(safe_float(plan["ganancia_realizada_usd"]) + ganancia_tp2, 2)
             alertas_parciales.append({
                 "trader": pos.get("trader_asignado", "TRADER"),
                 "tramo": "TP2 (35%)",
@@ -2993,14 +3135,14 @@ def ejecutar_gestor_semanal():
         palanca_activada, motivo_palanca = empleado_evaluar_palanca_emergencia(
             pos, v1m, v15, v1h, fib, pnl_pct, dossier_a1, cinta_a6
         )
-        perdio_618 = fib.get("ok") and (p_act < float(fib["fib_618"]) and float(fib["ratio"]) > 0.65)
+        perdio_618 = fib.get("ok") and (p_act < safe_float(fib["fib_618"]) and safe_float(fib["ratio"]) > 0.65)
         tesis_viva = (not perdio_618)
 
         posiciones_evaluadas.append({
             "pos": pos,
             "sin_datos": False,
             "pnl_pct": pnl_pct,
-            "pnl_usd": float(pos["pnl_usd"]),
+            "pnl_usd": safe_float(pos["pnl_usd"]),
             "max_pnl_pct": max_pnl_pct,
             "retroceso_desde_max": retroceso_desde_max,
             "horas_abierta": horas_abierta,
@@ -3019,8 +3161,8 @@ def ejecutar_gestor_semanal():
     cerradas_conteo = {}
     for c in plan["historial_cierres"]:
         if c.get("semana_id") == plan["semana_id"]:
-            sym_c = c.get("symbol", "")
-            if float(c.get("pnl_usd", 0.0)) >= 0:
+            sym_c = normalizar_symbol(c.get("symbol", ""))
+            if safe_float(c.get("pnl_usd", 0.0)) >= 0:
                 cerradas_conteo[sym_c] = 99
             else:
                 cerradas_conteo[sym_c] = cerradas_conteo.get(sym_c, 0) + 1
@@ -3057,10 +3199,10 @@ def ejecutar_gestor_semanal():
         horas_abierta = item["horas_abierta"]
         stop_ini_pos = item["stop_inicial_pct"]
         stop_dinamico_pct = item["stop_dinamico_pct"]
-        max_perdida_cupo_usd = round(float(pos.get("capital_inicial_usd", 1166.0)) * (abs(stop_ini_pos) / 100.0) * 1.05, 2)
+        max_perdida_cupo_usd = round(safe_float(pos.get("capital_inicial_usd", 1166.0), 1166.0) * (abs(stop_ini_pos) / 100.0) * 1.05, 2)
         t_id = pos.get("trader_asignado", "TRADER")
 
-        es_vip_pos = bool(pos.get("carril_vip_radar", False)) or ("CAZADOR" in str(pos.get("origen", "")))
+        es_vip_pos = bool(pos.get("carril_vip_radar", False)) or ("CAZADOR" in str(pos.get("origen", ""))) or ("GANADORAS" in str(pos.get("origen", "")))
         horas_limite_rotacion = HORAS_MAX_SIN_ARRANQUE_VIP if es_vip_pos else HORAS_MAX_SIN_ARRANQUE_STD
 
         motivo_cierre = None
@@ -3081,10 +3223,10 @@ def ejecutar_gestor_semanal():
             pos["estado"] = "CERRADA"
             pos["fecha_cierre"] = ahora_str
             pos["motivo_cierre"] = motivo_cierre
-            pos["post_cierre_max"] = float(pos["precio_actual"])
-            pos["post_cierre_min"] = float(pos["precio_actual"])
+            pos["post_cierre_max"] = safe_float(pos["precio_actual"])
+            pos["post_cierre_min"] = safe_float(pos["precio_actual"])
             pos["veredicto_autopsia"] = "⏳ Iniciando seguimiento 24h"
-            plan["ganancia_realizada_usd"] = round(float(plan["ganancia_realizada_usd"]) + float(pos["pnl_usd"]), 2)
+            plan["ganancia_realizada_usd"] = round(safe_float(plan["ganancia_realizada_usd"]) + safe_float(pos["pnl_usd"]), 2)
             plan["historial_cierres"].append(pos)
             alertas_venta.append(pos)
             cerebro.registrar_cierre_y_aprender(pos)
@@ -3095,21 +3237,21 @@ def ejecutar_gestor_semanal():
             elif pnl_pct > -1.20:
                 pos["prealerta_palanca_enviada"] = False
 
-            ganancia_flotante_total += float(pos["pnl_usd"])
+            ganancia_flotante_total += safe_float(pos["pnl_usd"])
             posiciones_siguen_activas.append(pos)
 
     plan["posiciones"] = posiciones_siguen_activas
 
-    total_semanal_actual = float(plan["ganancia_realizada_usd"]) + ganancia_flotante_total
-    if total_semanal_actual >= float(plan["meta_semanal_usd"]):
+    total_semanal_actual = safe_float(plan["ganancia_realizada_usd"]) + ganancia_flotante_total
+    if total_semanal_actual >= safe_float(plan["meta_semanal_usd"], META_SEMANAL_USD):
         for pos in plan["posiciones"]:
             pos["estado"] = "CERRADA_META_SEMANAL"
             pos["fecha_cierre"] = ahora_str
             pos["motivo_cierre"] = f"🏆 {pos.get('trader_asignado', 'TRADER')} CIERRA POR CUOTA SEMANAL ALCANZADA"
-            pos["post_cierre_max"] = float(pos["precio_actual"])
-            pos["post_cierre_min"] = float(pos["precio_actual"])
+            pos["post_cierre_max"] = safe_float(pos["precio_actual"])
+            pos["post_cierre_min"] = safe_float(pos["precio_actual"])
             pos["veredicto_autopsia"] = "✅ Cerrada por cumplimiento de cuota semanal"
-            plan["ganancia_realizada_usd"] = round(float(plan["ganancia_realizada_usd"]) + float(pos["pnl_usd"]), 2)
+            plan["ganancia_realizada_usd"] = round(safe_float(plan["ganancia_realizada_usd"]) + safe_float(pos["pnl_usd"]), 2)
             plan["historial_cierres"].append(pos)
             alertas_venta.append(pos)
             cerebro.registrar_cierre_y_aprender(pos)
@@ -3140,9 +3282,9 @@ def ejecutar_gestor_semanal():
             elegidas = [a for a in alternativas if a.get("consenso_3_de_3")][:cupos]
 
             if elegidas:
-                cap_base_total = max(500.0, float(plan["capital_total_usd"]) + float(plan["ganancia_realizada_usd"]))
+                cap_base_total = max(500.0, safe_float(plan["capital_total_usd"]) + safe_float(plan["ganancia_realizada_usd"]))
                 cap_por_cupo = round(cap_base_total / MAX_TRADERS_SEMANA, 2)
-                meta_restante = max(50.0, float(plan["meta_semanal_usd"]) - float(plan["ganancia_realizada_usd"]))
+                meta_restante = max(50.0, safe_float(plan["meta_semanal_usd"]) - safe_float(plan["ganancia_realizada_usd"]))
                 meta_por_cupo = meta_restante / MAX_TRADERS_SEMANA
                 subida_nec_pct = round((meta_por_cupo / cap_por_cupo) * 100.0, 2)
 
@@ -3153,9 +3295,9 @@ def ejecutar_gestor_semanal():
                     trader_asignado = prop if prop in traders_disponibles_ahora else traders_disponibles_ahora[0]
                     traders_disponibles_ahora.remove(trader_asignado)
 
-                    p_ent = float(el["precio_entrada"])
+                    p_ent = safe_float(el["precio_entrada"])
                     p_obj = p_ent * (1.0 + (subida_nec_pct / 100.0))
-                    stop_ini = float(el.get("stop_trader_pct", stop_base_cerebro))
+                    stop_ini = safe_float(el.get("stop_trader_pct", stop_base_cerebro), stop_base_cerebro)
                     dossier_el = el.get("expediente_previo", {})
                     pnl_init_pct = -COMISION_SPOT_TOTAL_PCT
                     pnl_init_usd = round(cap_por_cupo * (pnl_init_pct / 100.0), 2)
@@ -3212,7 +3354,7 @@ def ejecutar_gestor_semanal():
         enviar_telegram_texto(
             f"⚠️ <b>PRE-ALERTA RIESGO • {pre.get('trader_asignado', 'TRADER')} ({pre['base']})</b>\n"
             f"📅 <code>{ahora_str}</code>\n\n"
-            f"• <b>Rendimiento flotante neto:</b> <b>{pre['pnl_pct']:+.2f}%</b> (<b>${pre['pnl_usd']:+.2f} USD</b>) — <i>Stop: {pre.get('stop_actual_pct', STOP_LOSS_FIJO_PCT):.2f}%</i>\n"
+            f"• <b>Rendimiento flotante neto:</b> <b>{safe_float(pre['pnl_pct']):+.2f}%</b> (<b>${safe_float(pre['pnl_usd']):+.2f} USD</b>) — <i>Stop: {safe_float(pre.get('stop_actual_pct', STOP_LOSS_FIJO_PCT)):.2f}%</i>\n"
             f"• <b>🗂️ Mesa 6 Asistentes:</b> <i>{html.escape(pre.get('asistente_dictamen', ''))}</i>\n"
             f"• <b>🤖 Trader Dedicado:</b> <i>{html.escape(pre.get('trader_ia_razon', ''))}</i>\n"
             f"• <b>👔 Jefe Supervisor:</b> <i>{html.escape(pre.get('jefe_razon', ''))}</i>"
@@ -3222,8 +3364,8 @@ def ejecutar_gestor_semanal():
         enviar_telegram_texto(
             f"💰 <b>COSECHA PARCIAL {parc['tramo']} • {parc['trader']} ({parc['base']})</b>\n"
             f"📅 <code>{ahora_str}</code>\n\n"
-            f"• <b>Rendimiento neto alcanzado:</b> <b>+{parc['pnl_pct']:.2f}%</b> en <code>{formatear_precio(parc['precio_actual'])}</code>\n"
-            f"• <b>Ganancia neta en caja:</b> <b>+${parc['ganancia_tp']:.2f} USD</b>\n"
+            f"• <b>Rendimiento neto alcanzado:</b> <b>+{safe_float(parc['pnl_pct']):.2f}%</b> en <code>{formatear_precio(parc['precio_actual'])}</code>\n"
+            f"• <b>Ganancia neta en caja:</b> <b>+${safe_float(parc['ganancia_tp']):.2f} USD</b>\n"
             f"• <b>Siguiente paso:</b> {html.escape(parc['detalle_siguiente'])}"
         )
 
@@ -3272,7 +3414,7 @@ def ejecutar_gestor_semanal():
     for v in alertas_venta:
         msg_v = (
             f"🔔 <b>EJECUCIÓN DE CIERRE • {v.get('trader_asignado', 'TRADER')} ({v['base']})</b>\n"
-            f"• Resultado Neto: <b>{v['pnl_pct']:+.2f}%</b> (<b>${v['pnl_usd']:+.2f} USD</b>) | Máx: <code>{formatear_precio(v['precio_maximo'])}</code> | MaxDD: <code>{v.get('max_drawdown_pct', 0.0):.2f}%</code>\n"
+            f"• Resultado Neto: <b>{safe_float(v['pnl_pct']):+.2f}%</b> (<b>${safe_float(v['pnl_usd']):+.2f} USD</b>) | Máx: <code>{formatear_precio(v['precio_maximo'])}</code> | MaxDD: <code>{safe_float(v.get('max_drawdown_pct', 0.0)):.2f}%</code>\n"
             f"• Motivo: <i>{html.escape(v.get('motivo_cierre', ''))}</i>"
         )
         enviar_telegram_texto(msg_v)
@@ -3281,7 +3423,7 @@ def ejecutar_gestor_semanal():
         msg_m = (
             f"🏆 <b>¡CUOTA SEMANAL CUMPLIDA EN MODO PRUEBA!</b>\n"
             f"📅 Semana <code>{plan['semana_id']}</code> cerrada el <code>{ahora_str}</code>\n\n"
-            f"✅ <b>Ganancia Total Neta Simulada:</b> <code>${plan['ganancia_realizada_usd']:,.2f} USD</code> (Meta: <code>${plan['meta_semanal_usd']:,.2f} USD</code>)\n\n"
+            f"✅ <b>Ganancia Total Neta Simulada:</b> <code>${safe_float(plan['ganancia_realizada_usd']):,.2f} USD</code> (Meta: <code>${safe_float(plan['meta_semanal_usd']):,.2f} USD</code>)\n\n"
             f"{veredicto_final_txt}\n\n"
             f"🛡️ <i>El bot entra en MODO PROTECCIÓN hasta el próximo lunes para asegurar el resultado.</i>"
         )
