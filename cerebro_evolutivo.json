@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 632,
-  "ultima_actualizacion": "2026-11-30 23:01 ART",
+  "version_ciclo": 633,
+  "ultima_actualizacion": "2026-11-30 23:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.28,
@@ -542,6 +542,13 @@
       "detalle": "A5 VETA: Spread alto en vivo (0.72%)"
     },
     {
+      "symbol": "JSTUSDT",
+      "ts_unix": 1796090505,
+      "precio_veto": 0.16315,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.68x < 1.25x"
+    },
+    {
       "symbol": "ANTBUSDT",
       "ts_unix": 1796066473,
       "precio_veto": 100.64,
@@ -927,18 +934,11 @@
       "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
     },
     {
-      "symbol": "FILUSDT",
-      "ts_unix": 1796004107,
-      "precio_veto": 0.514,
+      "symbol": "XPLUSDT",
+      "ts_unix": 1796091066,
+      "precio_veto": 0.04664,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.36x < 1.25x"
-    },
-    {
-      "symbol": "JSTUSDT",
-      "ts_unix": 1796090505,
-      "precio_veto": 0.16315,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.68x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -949,7 +949,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 162,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 457
+    "ajustes_autocritica_ciclo": 458
   },
   "auditoria_base": {}
 }
