@@ -1,12 +1,12 @@
 {
-  "version_ciclo": 682,
-  "ultima_actualizacion": "2026-12-01 08:21 ART",
+  "version_ciclo": 683,
+  "ultima_actualizacion": "2026-12-01 08:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
     "max_concentracion_muro_pct": 40.0,
-    "min_taker_buy_pct": 59.8,
-    "min_whale_buy_pct": 58.8,
+    "min_taker_buy_pct": 59.3,
+    "min_whale_buy_pct": 58.3,
     "min_trades_por_min": 12.0,
     "min_pista_libre_pct": 11.5,
     "max_distancia_ma7_15m_pct": 3.2,
@@ -215,44 +215,15 @@
       "positivos": 1,
       "negativos": 0,
       "ajuste_score": 4.0
+    },
+    "BERAUSDT": {
+      "eventos": 1,
+      "positivos": 1,
+      "negativos": 0,
+      "ajuste_score": 4.0
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ZROUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 1.149,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.05x < 1.25x"
-    },
-    {
-      "symbol": "TRUMPUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.783,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
-    },
-    {
-      "symbol": "BERAUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.0829,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 53.6% < 59.8%"
-    },
-    {
-      "symbol": "HBARUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.05273,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.41x < 1.25x"
-    },
-    {
-      "symbol": "ADAUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.1513,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
     {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796103093,
@@ -588,6 +559,41 @@
       "precio_veto": 3.67e-06,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "GRAMUSDT",
+      "ts_unix": 1796124064,
+      "precio_veto": 1.007,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.93x < 1.25x"
+    },
+    {
+      "symbol": "ZROUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 1.149,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.05x < 1.25x"
+    },
+    {
+      "symbol": "TRUMPUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.783,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
+    },
+    {
+      "symbol": "HBARUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.05273,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.41x < 1.25x"
+    },
+    {
+      "symbol": "ADAUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.1513,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
       "symbol": "ZAMAUSDT",
@@ -1199,11 +1205,39 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "GRAMUSDT",
-      "ts_unix": 1796124064,
-      "precio_veto": 1.007,
+      "symbol": "ZROUSDT",
+      "ts_unix": 1796124685,
+      "precio_veto": 1.157,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.93x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.42x < 1.25x"
+    },
+    {
+      "symbol": "TRUMPUSDT",
+      "ts_unix": 1796124685,
+      "precio_veto": 0.795,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.59x < 1.25x"
+    },
+    {
+      "symbol": "BERAUSDT",
+      "ts_unix": 1796124685,
+      "precio_veto": 0.0876,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.08x < 1.25x"
+    },
+    {
+      "symbol": "HBARUSDT",
+      "ts_unix": 1796124685,
+      "precio_veto": 0.05288,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+    },
+    {
+      "symbol": "ADAUSDT",
+      "ts_unix": 1796124685,
+      "precio_veto": 0.1517,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
     }
   ],
   "metricas_globales": {
@@ -1213,8 +1247,8 @@
     "stops_prematuros": 2,
     "stops_salvadores": 2,
     "vetos_acertados": 172,
-    "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 500
+    "oportunidades_perdidas_20": 32,
+    "ajustes_autocritica_ciclo": 501
   },
   "auditoria_base": {}
 }
