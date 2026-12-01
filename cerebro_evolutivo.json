@@ -1,12 +1,12 @@
 {
-  "version_ciclo": 630,
-  "ultima_actualizacion": "2026-11-30 22:41 ART",
+  "version_ciclo": 631,
+  "ultima_actualizacion": "2026-11-30 22:51 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.79,
-    "min_ob_ratio": 1.26,
+    "min_ratio_vol_1h": 1.83,
+    "min_ob_ratio": 1.28,
     "max_concentracion_muro_pct": 39.0,
-    "min_taker_buy_pct": 59.4,
-    "min_whale_buy_pct": 58.4,
+    "min_taker_buy_pct": 59.8,
+    "min_whale_buy_pct": 58.8,
     "min_trades_por_min": 12.0,
     "min_pista_libre_pct": 11.5,
     "max_distancia_ma7_15m_pct": 3.2,
@@ -47,10 +47,10 @@
       "bonus": 7.5
     },
     "REBOTE_EXPLOSION_CORROBORADO_ETAPA": {
-      "ops": 8,
+      "ops": 9,
       "ganadas": 0,
       "runners_20": 0,
-      "bonus": 4.0
+      "bonus": 2.0
     }
   },
   "memoria_monedas": {
@@ -133,10 +133,10 @@
       "ajuste_score": 20.0
     },
     "JSTUSDT": {
-      "eventos": 1,
+      "eventos": 2,
       "positivos": 0,
-      "negativos": 1,
-      "ajuste_score": -5.0
+      "negativos": 2,
+      "ajuste_score": -10.0
     },
     "LISTAUSDT": {
       "eventos": 1,
@@ -526,6 +526,13 @@
       "precio_veto": 104.06,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "BLURUSDT",
+      "ts_unix": 1796089266,
+      "precio_veto": 0.00401,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
     },
     {
       "symbol": "ANTBUSDT",
@@ -920,29 +927,22 @@
       "detalle": "A4 VETA: Vol 1h 0.36x < 1.25x"
     },
     {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1796002866,
-      "precio_veto": 0.2409,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.80x < 1.25x"
-    },
-    {
-      "symbol": "BLURUSDT",
-      "ts_unix": 1796089266,
-      "precio_veto": 0.00401,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+      "symbol": "WLFIUSDT",
+      "ts_unix": 1796089874,
+      "precio_veto": 0.0138,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Spread alto en vivo (0.72%)"
     }
   ],
   "metricas_globales": {
-    "total_operadas": 12,
+    "total_operadas": 13,
     "total_ganadas": 1,
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
     "vetos_acertados": 162,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 455
+    "ajustes_autocritica_ciclo": 456
   },
   "auditoria_base": {}
 }
