@@ -1,14 +1,14 @@
 {
-  "version_ciclo": 685,
-  "ultima_actualizacion": "2026-12-01 08:51 ART",
+  "version_ciclo": 686,
+  "ultima_actualizacion": "2026-12-01 09:01 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.83,
+    "min_ratio_vol_1h": 1.78,
     "min_ob_ratio": 1.25,
     "max_concentracion_muro_pct": 40.0,
     "min_taker_buy_pct": 59.3,
     "min_whale_buy_pct": 58.3,
     "min_trades_por_min": 12.0,
-    "min_pista_libre_pct": 11.5,
+    "min_pista_libre_pct": 11.0,
     "max_distancia_ma7_15m_pct": 3.2,
     "stop_base_pct": -3.5,
     "tp1_pct": 6.5,
@@ -221,30 +221,15 @@
       "positivos": 1,
       "negativos": 0,
       "ajuste_score": 4.0
+    },
+    "VANAUSDT": {
+      "eventos": 1,
+      "positivos": 1,
+      "negativos": 0,
+      "ajuste_score": 4.0
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "XPLUSDT",
-      "ts_unix": 1796112680,
-      "precio_veto": 0.04612,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.27x < 1.25x"
-    },
-    {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796113271,
-      "precio_veto": 0.368,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.42x < 1.25x"
-    },
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1796113271,
-      "precio_veto": 0.09709,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.61x < 1.25x)"
-    },
     {
       "symbol": "NIGHTUSDT",
       "ts_unix": 1796114468,
@@ -566,6 +551,34 @@
       "precio_veto": 60.92,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.93x < 1.83x"
+    },
+    {
+      "symbol": "JSTUSDT",
+      "ts_unix": 1796125874,
+      "precio_veto": 0.16148,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+    },
+    {
+      "symbol": "SOPHUSDT",
+      "ts_unix": 1796125874,
+      "precio_veto": 0.00089,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.14x < 1.25x"
+    },
+    {
+      "symbol": "MSTRBUSDT",
+      "ts_unix": 1796125874,
+      "precio_veto": 87.02,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "ANTBUSDT",
+      "ts_unix": 1796125874,
+      "precio_veto": 103.3,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     },
     {
       "symbol": "PUMPUSDT",
@@ -1100,13 +1113,6 @@
       "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
     },
     {
-      "symbol": "VANAUSDT",
-      "ts_unix": 1796058103,
-      "precio_veto": 0.684,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.34x < 1.25x"
-    },
-    {
       "symbol": "ATOMUSDT",
       "ts_unix": 1796055671,
       "precio_veto": 1.189,
@@ -1205,32 +1211,25 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "JSTUSDT",
-      "ts_unix": 1796125874,
-      "precio_veto": 0.16148,
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796126506,
+      "precio_veto": 0.381,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
     },
     {
-      "symbol": "SOPHUSDT",
-      "ts_unix": 1796125874,
-      "precio_veto": 0.00089,
+      "symbol": "XPLUSDT",
+      "ts_unix": 1796126506,
+      "precio_veto": 0.04675,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.14x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
     },
     {
-      "symbol": "MSTRBUSDT",
-      "ts_unix": 1796125874,
-      "precio_veto": 87.02,
+      "symbol": "SOLUSDT",
+      "ts_unix": 1796126506,
+      "precio_veto": 73.64,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1796125874,
-      "precio_veto": 103.3,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     }
   ],
   "metricas_globales": {
@@ -1240,8 +1239,8 @@
     "stops_prematuros": 2,
     "stops_salvadores": 2,
     "vetos_acertados": 172,
-    "oportunidades_perdidas_20": 32,
-    "ajustes_autocritica_ciclo": 503
+    "oportunidades_perdidas_20": 33,
+    "ajustes_autocritica_ciclo": 504
   },
   "auditoria_base": {}
 }
