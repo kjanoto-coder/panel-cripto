@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 633,
-  "ultima_actualizacion": "2026-11-30 23:11 ART",
+  "version_ciclo": 634,
+  "ultima_actualizacion": "2026-11-30 23:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.28,
@@ -212,20 +212,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796069468,
-      "precio_veto": 0.357,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.06x < 1.25x"
-    },
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1796069468,
-      "precio_veto": 0.0977,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.20x < 1.25x"
-    },
     {
       "symbol": "QTUMUSDT",
       "ts_unix": 1796070080,
@@ -547,6 +533,27 @@
       "precio_veto": 0.16315,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.68x < 1.25x"
+    },
+    {
+      "symbol": "XPLUSDT",
+      "ts_unix": 1796091066,
+      "precio_veto": 0.04664,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
+    },
+    {
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796069468,
+      "precio_veto": 0.357,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.06x < 1.25x"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1796069468,
+      "precio_veto": 0.0977,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.20x < 1.25x"
     },
     {
       "symbol": "ANTBUSDT",
@@ -934,11 +941,18 @@
       "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
     },
     {
-      "symbol": "XPLUSDT",
-      "ts_unix": 1796091066,
-      "precio_veto": 0.04664,
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796091663,
+      "precio_veto": 0.365,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.50x < 1.25x"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1796091663,
+      "precio_veto": 0.09714,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.26x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -949,7 +963,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 162,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 458
+    "ajustes_autocritica_ciclo": 459
   },
   "auditoria_base": {}
 }
