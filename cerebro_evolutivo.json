@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 649,
-  "ultima_actualizacion": "2026-12-01 02:21 ART",
+  "version_ciclo": 650,
+  "ultima_actualizacion": "2026-12-01 02:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,13 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ADAUSDT",
-      "ts_unix": 1796080871,
-      "precio_veto": 0.1475,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
     {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796081489,
@@ -525,6 +518,55 @@
       "precio_veto": 215.5,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.42x < 1.25x"
+    },
+    {
+      "symbol": "GRAMUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.992,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
+    },
+    {
+      "symbol": "ZROUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 1.149,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.05x < 1.25x"
+    },
+    {
+      "symbol": "TRUMPUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.783,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
+    },
+    {
+      "symbol": "BERAUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.0829,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 53.6% < 59.8%"
+    },
+    {
+      "symbol": "HBARUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.05273,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.41x < 1.25x"
+    },
+    {
+      "symbol": "ADAUSDT",
+      "ts_unix": 1796102479,
+      "precio_veto": 0.1513,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "ADAUSDT",
+      "ts_unix": 1796080871,
+      "precio_veto": 0.1475,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
       "symbol": "GRAMUSDT",
@@ -1087,46 +1129,11 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "GRAMUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.992,
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796103093,
+      "precio_veto": 0.002938,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
-    },
-    {
-      "symbol": "ZROUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 1.149,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.05x < 1.25x"
-    },
-    {
-      "symbol": "TRUMPUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.783,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
-    },
-    {
-      "symbol": "BERAUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.0829,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 53.6% < 59.8%"
-    },
-    {
-      "symbol": "HBARUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.05273,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.41x < 1.25x"
-    },
-    {
-      "symbol": "ADAUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.1513,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+      "detalle": "A4 VETA: Vol 1h 0.74x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1137,7 +1144,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 163,
     "oportunidades_perdidas_20": 30,
-    "ajustes_autocritica_ciclo": 468
+    "ajustes_autocritica_ciclo": 469
   },
   "auditoria_base": {}
 }
