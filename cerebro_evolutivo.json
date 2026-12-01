@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 650,
-  "ultima_actualizacion": "2026-12-01 02:31 ART",
+  "version_ciclo": 651,
+  "ultima_actualizacion": "2026-12-01 02:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,34 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "PUMPUSDT",
-      "ts_unix": 1796081489,
-      "precio_veto": 0.002781,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.13x < 1.26x)"
-    },
-    {
-      "symbol": "MARSCOINUSDT",
-      "ts_unix": 1796082073,
-      "precio_veto": 0.0331,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.33x < 1.25x"
-    },
-    {
-      "symbol": "FILUSDT",
-      "ts_unix": 1796082073,
-      "precio_veto": 0.529,
-      "paso_fallido": "A6-Binance",
-      "detalle": "A6 VETA: Taker Buy 36.9% < 59.4%"
-    },
-    {
-      "symbol": "2ZUSDT",
-      "ts_unix": 1796082073,
-      "precio_veto": 0.01697,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.12x < 1.25x"
-    },
     {
       "symbol": "VANAUSDT",
       "ts_unix": 1796083295,
@@ -560,6 +532,41 @@
       "precio_veto": 0.1513,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796103093,
+      "precio_veto": 0.002938,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.74x < 1.25x"
+    },
+    {
+      "symbol": "PUMPUSDT",
+      "ts_unix": 1796081489,
+      "precio_veto": 0.002781,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.13x < 1.26x)"
+    },
+    {
+      "symbol": "MARSCOINUSDT",
+      "ts_unix": 1796082073,
+      "precio_veto": 0.0331,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.33x < 1.25x"
+    },
+    {
+      "symbol": "FILUSDT",
+      "ts_unix": 1796082073,
+      "precio_veto": 0.529,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 36.9% < 59.4%"
+    },
+    {
+      "symbol": "2ZUSDT",
+      "ts_unix": 1796082073,
+      "precio_veto": 0.01697,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.12x < 1.25x"
     },
     {
       "symbol": "ADAUSDT",
@@ -1129,11 +1136,25 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "PUMPUSDT",
-      "ts_unix": 1796103093,
-      "precio_veto": 0.002938,
+      "symbol": "MARSCOINUSDT",
+      "ts_unix": 1796104268,
+      "precio_veto": 0.0379,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.24x < 1.25x)"
+    },
+    {
+      "symbol": "FILUSDT",
+      "ts_unix": 1796104268,
+      "precio_veto": 0.529,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.74x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+    },
+    {
+      "symbol": "2ZUSDT",
+      "ts_unix": 1796104268,
+      "precio_veto": 0.01674,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.37x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1144,7 +1165,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 163,
     "oportunidades_perdidas_20": 30,
-    "ajustes_autocritica_ciclo": 469
+    "ajustes_autocritica_ciclo": 470
   },
   "auditoria_base": {}
 }
