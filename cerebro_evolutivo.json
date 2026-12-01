@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 652,
-  "ultima_actualizacion": "2026-12-01 03:01 ART",
+  "version_ciclo": 653,
+  "ultima_actualizacion": "2026-12-01 03:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,13 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "VANAUSDT",
-      "ts_unix": 1796083295,
-      "precio_veto": 0.685,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.13x < 1.25x"
-    },
     {
       "symbol": "ZECUSDT",
       "ts_unix": 1796084472,
@@ -560,6 +553,13 @@
       "precio_veto": 0.01674,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.37x < 1.25x"
+    },
+    {
+      "symbol": "VANAUSDT",
+      "ts_unix": 1796104899,
+      "precio_veto": 0.624,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.79x < 1.25x"
     },
     {
       "symbol": "PUMPUSDT",
@@ -1155,13 +1155,6 @@
       "precio_veto": 759.82,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "VANAUSDT",
-      "ts_unix": 1796104899,
-      "precio_veto": 0.624,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.79x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1170,9 +1163,9 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 163,
+    "vetos_acertados": 164,
     "oportunidades_perdidas_20": 30,
-    "ajustes_autocritica_ciclo": 471
+    "ajustes_autocritica_ciclo": 472
   },
   "auditoria_base": {}
 }
