@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 696,
-  "ultima_actualizacion": "2026-12-01 11:21 ART",
+  "version_ciclo": 697,
+  "ultima_actualizacion": "2026-12-01 11:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.72,
     "min_ob_ratio": 1.24,
@@ -628,6 +628,27 @@
       "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
     },
     {
+      "symbol": "DASHUSDT",
+      "ts_unix": 1796134874,
+      "precio_veto": 36.27,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "AVAXUSDT",
+      "ts_unix": 1796134874,
+      "precio_veto": 6.583,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "ts_unix": 1796134874,
+      "precio_veto": 1701.23,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796103093,
       "precio_veto": 0.002938,
@@ -1193,27 +1214,6 @@
       "precio_veto": 0.003211,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 0.94x < 1.29x)"
-    },
-    {
-      "symbol": "DASHUSDT",
-      "ts_unix": 1796134874,
-      "precio_veto": 36.27,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "AVAXUSDT",
-      "ts_unix": 1796134874,
-      "precio_veto": 6.583,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "ETHUSDT",
-      "ts_unix": 1796134874,
-      "precio_veto": 1701.23,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1224,7 +1224,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 172,
     "oportunidades_perdidas_20": 36,
-    "ajustes_autocritica_ciclo": 513
+    "ajustes_autocritica_ciclo": 514
   },
   "auditoria_base": {}
 }
