@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 698,
-  "ultima_actualizacion": "2026-12-01 11:41 ART",
+  "version_ciclo": 699,
+  "ultima_actualizacion": "2026-12-01 11:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.72,
     "min_ob_ratio": 1.24,
@@ -649,6 +649,13 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
+      "symbol": "DOTUSDT",
+      "ts_unix": 1796136072,
+      "precio_veto": 0.669,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796103093,
       "precio_veto": 0.002938,
@@ -1209,11 +1216,11 @@
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
-      "symbol": "DOTUSDT",
-      "ts_unix": 1796136072,
-      "precio_veto": 0.669,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+      "symbol": "REUSDT",
+      "ts_unix": 1796136672,
+      "precio_veto": 0.2211,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.96x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1224,7 +1231,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 172,
     "oportunidades_perdidas_20": 36,
-    "ajustes_autocritica_ciclo": 514
+    "ajustes_autocritica_ciclo": 515
   },
   "auditoria_base": {}
 }
