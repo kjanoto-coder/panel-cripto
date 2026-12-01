@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 701,
-  "ultima_actualizacion": "2026-12-01 12:11 ART",
+  "version_ciclo": 702,
+  "ultima_actualizacion": "2026-12-01 12:21 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.72,
     "min_ob_ratio": 1.24,
@@ -663,6 +663,13 @@
       "detalle": "A4 VETA: Vol 1h 0.96x < 1.25x"
     },
     {
+      "symbol": "AEROUSDT",
+      "ts_unix": 1796137868,
+      "precio_veto": 0.3974,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.85x < 1.25x"
+    },
+    {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796103093,
       "precio_veto": 0.002938,
@@ -829,13 +836,6 @@
       "precio_veto": 0.2137,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.30x < 1.25x"
-    },
-    {
-      "symbol": "MUBUSDT",
-      "ts_unix": 1796094097,
-      "precio_veto": 717.17,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.41x < 1.83x"
     },
     {
       "symbol": "SKYUSDT",
@@ -1200,13 +1200,6 @@
       "precio_veto": 290.61,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.37x < 1.79x"
-    },
-    {
-      "symbol": "AEROUSDT",
-      "ts_unix": 1796137868,
-      "precio_veto": 0.3974,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.85x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1215,7 +1208,7 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 2,
     "stops_salvadores": 2,
-    "vetos_acertados": 172,
+    "vetos_acertados": 173,
     "oportunidades_perdidas_20": 36,
     "ajustes_autocritica_ciclo": 516
   },
