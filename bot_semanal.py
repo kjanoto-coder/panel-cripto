@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-GESTOR OPERATIVO + AUDITORÍA SEMANAL CON MEMORIA ACUMULATIVA DE APRENDIZAJE
+GESTOR OPERATIVO + AUDITORÍA SEMANAL CON MEMORIA ACUMULATIVA Y ENGRANAJE HISTÓRICO
 - Mantiene: catalogación Top 10 por carril (1..5 PRIORIDAD/VERDE, 6..10 SEGUIMIENTO),
   filtros Spot válidos, TP1/TP2/Runner/Stop con fees 0.20%, lectura en vivo Binance.
-- Conserva todo el historial de operaciones, cierres, autopsias y auditorías 24h
-  (fusionando registros previos del Excel/JSON para no perder información de aprendizaje).
+- Se sincroniza con 'reporte_auditoria_pre_explosion.json' e 'historial_auditoria_pre_explosion.json'.
+- Conserva todo el historial en 'historial_aprendizaje_traders.json' y 'AUDITORIA_SEMANAL_PRUEBA.xlsx'.
 - Entrega en 3 bloques (Bloque 1/3 Carriles, Bloque 2/3 Traders + gráfico, Bloque 3/3 Excel).
 """
 
@@ -40,6 +40,9 @@ DATOS_PRE_EXPLOSION_FILE = "datos_pre_explosion_ia.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
+REPORTE_AUDITORIA_PRE_FILE = "reporte_auditoria_pre_explosion.json"
+HISTORIAL_AUDITORIA_PRE_FILE = "historial_auditoria_pre_explosion.json"
+
 PLAN_2_TRADERS_FILE = "plan_2_traders.json"
 HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
 EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
@@ -193,7 +196,7 @@ def obtener_mercado_binance(session: requests.Session) -> dict:
 
 
 # ==============================================================================
-# 1. CARGA DE ETAPAS DEL SISTEMA + MEMORIA HISTÓRICA DE APRENDIZAJE
+# 1. CARGA DE ETAPAS + AUDITORÍA HISTÓRICA + MEMORIA DE APRENDIZAJE
 # ==============================================================================
 
 def _extraer_mapa_ia(ruta_json: str) -> dict:
@@ -216,6 +219,8 @@ def recolectar_etapas_sistema() -> dict:
     perlas = cargar_json(HISTORIAL_PERLAS_FILE)
     ganadoras = cargar_json(HISTORIAL_GANADORAS_FILE)
     pre_extra = cargar_json(DATOS_PRE_EXPLOSION_FILE)
+    rep_aud = cargar_json(REPORTE_AUDITORIA_PRE_FILE)
+    hist_aud = cargar_json(HISTORIAL_AUDITORIA_PRE_FILE)
 
     e1_posta = {
         normalizar_symbol(k): v
@@ -237,6 +242,23 @@ def recolectar_etapas_sistema() -> dict:
         if es_spot_valida(k) and isinstance(v, dict)
     }
 
+    aud_por_moneda = {}
+    if isinstance(hist_aud.get("por_moneda"), dict):
+        for k, v in hist_aud["por_moneda"].items():
+            s = normalizar_symbol(k)
+            if es_spot_valida(s) and isinstance(v, dict):
+                aud_por_moneda[s] = v
+
+    if isinstance(rep_aud.get("por_fase"), dict):
+        for fase_data in rep_aud["por_fase"].values():
+            if not isinstance(fase_data, dict):
+                continue
+            for it in fase_data.get("top_items") or []:
+                if isinstance(it, dict):
+                    s = normalizar_symbol(it.get("symbol") or it.get("ticker") or "")
+                    if es_spot_valida(s):
+                        aud_por_moneda.setdefault(s, it)
+
     return {
         "e1_posta": e1_posta,
         "e2_pre": e2_pre,
@@ -244,6 +266,8 @@ def recolectar_etapas_sistema() -> dict:
         "ia_e1": _extraer_mapa_ia(REPORTE_IA_TACTICO_FILE),
         "ia_e2": _extraer_mapa_ia(REPORTE_IA_PRE_EXPLOSION_FILE),
         "ia_e3": _extraer_mapa_ia(REPORTE_IA_GANADORAS_FILE),
+        "aud_pre_monedas": aud_por_moneda,
+        "aud_pre_resumen": rep_aud.get("por_fase") if isinstance(rep_aud.get("por_fase"), dict) else {},
     }
 
 
@@ -307,7 +331,7 @@ def registrar_en_memoria(mem: dict, pos: dict, semana_id: str, es_cierre: bool =
 
 
 # ==============================================================================
-# 2. ASISTENTE + RESPALDO BINANCE VIVO + JEFE -> TOP 10 POR CARRIL
+# 2. ASISTENTE (CON CONTEXTO DE AUDITORÍA HISTÓRICA) + JEFE -> TOP 10
 # ==============================================================================
 
 def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, etapas: dict) -> dict | None:
@@ -317,6 +341,7 @@ def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, 
     ia1 = etapas["ia_e1"].get(sym, {})
     ia2 = etapas["ia_e2"].get(sym, {})
     ia3 = etapas["ia_e3"].get(sym, {})
+    aud_m = etapas.get("aud_pre_monedas", {}).get(sym, {})
 
     en_e1 = bool(post) or bool(ia1)
     en_e2 = bool(pre) or bool(ia2)
@@ -339,6 +364,9 @@ def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, 
     estado_txt = str(
         ia2.get("estado") or pre.get("estado") or pre.get("diagnostico_ia") or post.get("estado") or ""
     ).upper()
+
+    aud_invalidada = bool(aud_m.get("invalidada"))
+    aud_ganadora = bool(aud_m.get("ganadora_8"))
 
     if ("FALSO" in estado_txt) or (var_radar_pct < -4.2 and not en_e3 and "ROJO" not in semaforo):
         return None
@@ -380,19 +408,23 @@ def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, 
 
     if "ROJO" in semaforo or "COMPRIM" in estado_txt or "EXPLOS" in estado_txt:
         trader_carril = "TRADER_ROJO"
-        gatillo_ok = (vol_ratio_1h >= 1.35) and (taker_buy_pct >= 53.0)
-        motivo_corto = f"ROJO comprimido | Vol1h {vol_ratio_1h:.2f}x | Cinta {taker_buy_pct:.1f}%"
+        gatillo_ok = (vol_ratio_1h >= 1.35) and (taker_buy_pct >= 53.0) and not aud_invalidada
+        base_motivo = f"ROJO comprimido | Vol1h {vol_ratio_1h:.2f}x | Cinta {taker_buy_pct:.1f}%"
     else:
         trader_carril = "TRADER_VERDE"
-        gatillo_ok = (var_radar_pct >= -3.5) and (blindaje >= 72)
-        motivo_corto = f"VERDE maduración (~{dias_est}d) | Radar {var_radar_pct:+.1f}% | Blindaje {blindaje}%"
+        gatillo_ok = (var_radar_pct >= -3.5) and (blindaje >= 72) and not aud_invalidada
+        base_motivo = f"VERDE maduración (~{dias_est}d) | Radar {var_radar_pct:+.1f}% | Blindaje {blindaje}%"
+
+    ajuste_aud = 4.0 if (aud_ganadora and not aud_invalidada) else (-8.0 if aud_invalidada else 0.0)
+    nota_aud = " | Aud:+8%OK" if (aud_ganadora and not aud_invalidada) else (" | Aud:Inv" if aud_invalidada else "")
 
     score = round(
         blindaje
         + (10.0 if (en_e1 and en_e2) else 0.0)
         + (7.0 if en_e3 else 0.0)
         + min(vol_ratio_1h * 3.5, 10.0)
-        + (5.0 if gatillo_ok else 0.0),
+        + (5.0 if gatillo_ok else 0.0)
+        + ajuste_aud,
         1
     )
 
@@ -416,7 +448,7 @@ def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, 
         "taker_buy_pct": taker_buy_pct,
         "spread_pct": spread_pct,
         "respaldo_ganadoras": en_e3,
-        "motivo": motivo_corto
+        "motivo": f"{base_motivo}{nota_aud}"
     }
 
 
@@ -734,7 +766,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
                 cell.fill = fill_ok
         r0 += 1
 
-    # 1_CARTERA_3_TRADERS (acumulada con memoria)
+    # 1_CARTERA_3_TRADERS
     ws1 = wb.create_sheet("1_CARTERA_3_TRADERS")
     h1 = [
         "Semana", "Trader Asignado", "Fecha Entrada", "Moneda", "Patrón Origen",
@@ -837,7 +869,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
                     cell.fill = fill_ok
             r2 += 1
 
-    # 3_AUDITORIA_IA_24H (acumulada)
+    # 3_AUDITORIA_IA_24H
     ws3 = wb.create_sheet("3_AUDITORIA_IA_24H")
     h3 = [
         "Fecha Auditoría", "Semana", "Semáforo Meta", "Factibilidad (%)",
@@ -885,7 +917,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
         cell.font = Font(name="Arial", size=9.5, bold=True)
         cell.fill = fill_ok if pnl_tot >= 0 else fill_warn
 
-    # 5_AUTOPSIA_POST_CIERRE (acumulada)
+    # 5_AUTOPSIA_POST_CIERRE
     ws5 = wb.create_sheet("5_AUTOPSIA_POST_CIERRE")
     h5 = [
         "Semana", "Trader", "Moneda", "Fecha Cierre", "PnL Cierre ($)",
@@ -912,7 +944,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
             cell.border = borde
             cell.font = Font(name="Arial", size=9)
 
-    # 6_EVOLUCION_CEREBRO_IA (parámetros + métricas aprendidas acumuladas)
+    # 6_EVOLUCION_CEREBRO_IA
     ws6 = wb.create_sheet("6_EVOLUCION_CEREBRO_IA")
     h6 = [
         "Bloque Evolutivo", "Parámetro / Patrón", "Valor Calibrado / Bonus",
@@ -938,6 +970,18 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
         ("APRENDIZAJE_ACUMULADO", "cierres_auditados", total_cierres_hist, total_cierres_hist, cierres_ganados, 0),
         ("APRENDIZAJE_ACUMULADO", "salidas_tempranas_detectadas", salidas_tempranas, total_cierres_hist, "-", 0),
     ]
+
+    for fase_lbl, f_data in (etapas.get("aud_pre_resumen") or {}).items():
+        if isinstance(f_data, dict):
+            parametros.append((
+                "AUDITORIA_PRE_EXPLOSION",
+                f"fase_{fase_lbl.lower()}_exito_8pct",
+                safe_float(f_data.get("tasa_exito_8_pct")),
+                safe_int(f_data.get("total")),
+                safe_int(f_data.get("ganadoras_8")),
+                safe_int(f_data.get("super_15"))
+            ))
+
     for idx_p, row_p in enumerate(parametros, start=2):
         for ci, v in enumerate(row_p, start=1):
             cell = ws6.cell(idx_p, ci, v)
@@ -1168,7 +1212,6 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
             "auditoria_24h": list(mem.get("auditorias_historicas", []))[:300]
         }
     elif plan.get("semana_id") != sem_id:
-        # Al cambiar de semana, archiva cierres/auditorías previos en memoria sin borrarlos
         for c_prev in plan.get("cierres", []):
             registrar_en_memoria(mem, c_prev, plan.get("semana_id", sem_id), es_cierre=True)
         plan["semana_id"] = sem_id
