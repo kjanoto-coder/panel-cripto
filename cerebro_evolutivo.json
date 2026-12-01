@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 675,
-  "ultima_actualizacion": "2026-12-01 07:01 ART",
+  "version_ciclo": 676,
+  "ultima_actualizacion": "2026-12-01 07:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,13 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "牛来USDT",
-      "ts_unix": 1796097705,
-      "precio_veto": 0.04871,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.73x < 1.83x"
-    },
     {
       "symbol": "MANTRAUSDT",
       "ts_unix": 1796098273,
@@ -595,6 +588,13 @@
       "precio_veto": 0.6834,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "ASTERUSDT",
+      "ts_unix": 1796119311,
+      "precio_veto": 0.4839,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.70x < 1.25x"
     },
     {
       "symbol": "PENDLEUSDT",
@@ -1164,13 +1164,6 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "GRAMUSDT",
-      "ts_unix": 1796032904,
-      "precio_veto": 0.967,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.49x < 1.25x"
-    },
-    {
       "symbol": "ATOMUSDT",
       "ts_unix": 1796033475,
       "precio_veto": 1.171,
@@ -1192,11 +1185,11 @@
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
-      "symbol": "ASTERUSDT",
-      "ts_unix": 1796119311,
-      "precio_veto": 0.4839,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.70x < 1.25x"
+      "symbol": "DRAMBUSDT",
+      "ts_unix": 1796119872,
+      "precio_veto": 41.62,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1205,9 +1198,9 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 1,
     "stops_salvadores": 2,
-    "vetos_acertados": 166,
+    "vetos_acertados": 167,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 493
+    "ajustes_autocritica_ciclo": 494
   },
   "auditoria_base": {}
 }
