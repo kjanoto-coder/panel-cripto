@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (SINCRONIZADO + FALLBACK JSON COMPLETO)
+bot_matriz_central.py — CEREBRO CENTRAL DEL ECOSISTEMA (TIEMPO REAL + FUSIÓN EXCEL/JSON)
 - Consolida Etapa 1 (Cazador Táctico), Etapa 2 (Pre-Explosión + Auditoría Histórica),
   Etapa 3 (Monedas Ganadoras) y Etapa 4 (Gestor 2 Traders: TRADER_VERDE y TRADER_ROJO).
-- Amplía la búsqueda de fechas, precios iniciales, picos, variaciones y dictámenes IA
-  cuando se usa respaldo JSON y los Excel intermedios no están disponibles o vienen vacíos.
-- Calcula variaciones y picos cuando hay precio inicial y precio pico/vivo disponibles.
+- Fusiona datos de Excel con respaldos JSON cuando el Excel está ausente, vacío o incompleto
+  en fechas, precios iniciales, picos o dictámenes IA.
+- Detecta cambios de precio vivo, variación 24h y nuevas señales para mantener el Excel y el
+  mensaje fijado al día en todo momento.
 - Filtra pares Spot USDT válidos (sin stablecoins, fiat ni apalancados).
 - Exporta 'cerebro_matriz_central.json' y 'MATRIZ_CENTRAL_ECOSISTEMA.xlsx' (10 pestañas).
-- Actualiza mensaje fijado y adjunta Excel maestro en el tópico Matriz Central de Telegram.
 """
 
 import os
@@ -218,7 +218,10 @@ def es_hoy_y_24h(fecha_str, ahora_dt):
 def leer_hoja_tabular(ruta_xlsx, nombre_hoja):
     if not os.path.exists(ruta_xlsx):
         return [], []
-    wb = openpyxl.load_workbook(ruta_xlsx, data_only=True)
+    try:
+        wb = openpyxl.load_workbook(ruta_xlsx, data_only=True)
+    except Exception:
+        return [], []
     if nombre_hoja not in wb.sheetnames:
         return [], []
     ws = wb[nombre_hoja]
@@ -241,7 +244,10 @@ def leer_hoja_tabular(ruta_xlsx, nombre_hoja):
 def desdoblar_calendario_mensual(ruta_xlsx, hojas_candidatas, tipo="E2"):
     if not os.path.exists(ruta_xlsx):
         return []
-    wb = openpyxl.load_workbook(ruta_xlsx, data_only=True)
+    try:
+        wb = openpyxl.load_workbook(ruta_xlsx, data_only=True)
+    except Exception:
+        return []
     hoja_elegida = next((h for h in hojas_candidatas if h in wb.sheetnames), None)
     if not hoja_elegida:
         return []
@@ -481,6 +487,47 @@ def _respaldo_e2_desde_json(mapa_mkt):
     return salida
 
 
+def _fusionar_con_respaldo(lista_xls, lista_json, es_e2=False):
+    if not lista_json:
+        return lista_xls
+    if not lista_xls:
+        return lista_json
+
+    by_sym_json = {}
+    for it in lista_json:
+        by_sym_json.setdefault(it["symbol"], it)
+
+    completados = []
+    vistos = set()
+    for it in lista_xls:
+        res = by_sym_json.get(it["symbol"])
+        if res:
+            if not it.get("fecha") and res.get("fecha"):
+                it["fecha"] = res["fecha"]
+            if not it.get("precio_ini") and res.get("precio_ini"):
+                it["precio_ini"] = res["precio_ini"]
+            if not it.get("dictamen_ia") and res.get("dictamen_ia"):
+                it["dictamen_ia"] = res["dictamen_ia"]
+            if es_e2:
+                if not it.get("subida_pico_pct") and res.get("subida_pico_pct"):
+                    it["subida_pico_pct"] = res["subida_pico_pct"]
+                if not it.get("var_real_pct") and res.get("var_real_pct"):
+                    it["var_real_pct"] = res["var_real_pct"]
+            else:
+                if not it.get("max_subida_pct") and res.get("max_subida_pct"):
+                    it["max_subida_pct"] = res["max_subida_pct"]
+                if not it.get("var_act_pct") and res.get("var_act_pct"):
+                    it["var_act_pct"] = res["var_act_pct"]
+        completados.append(it)
+        vistos.add(it["symbol"])
+
+    for sym, res in by_sym_json.items():
+        if sym not in vistos:
+            completados.append(res)
+
+    return completados
+
+
 def diagnosticar_evolucion_y_mejoras(mapa_mkt, todos_syms, pos_map, ordenes_cerebro, rows_aut, traders_libres):
     mejoras = []
 
@@ -578,7 +625,6 @@ def construir_matriz_cerebro():
             }
 
     lista_e1 = []
-    map_e1_best = {}
     for r in rows_e1_raw:
         sym = normalizar_symbol(r[1] if len(r) > 1 else "")
         if not sym or not es_spot_valida(sym):
@@ -608,7 +654,7 @@ def construir_matriz_cerebro():
         res_aud = str(r[14] or "").strip() if len(r) > 14 else ""
         ia_info = ia_e1_map.get(sym, {})
 
-        reg = {
+        lista_e1.append({
             "symbol": sym,
             "moneda": sym[:-4],
             "fecha": fecha,
@@ -626,18 +672,14 @@ def construir_matriz_cerebro():
             "accion_ia": ia_info.get("accion", ""),
             "stop_sugerido": ia_info.get("stop_sugerido", -3.5),
             "dictamen_ia": ia_info.get("dictamen", "")
-        }
-        lista_e1.append(reg)
+        })
+
+    lista_e1 = _fusionar_con_respaldo(lista_e1, _respaldo_e1_desde_json(mapa_mkt), es_e2=False)
+    map_e1_best = {}
+    for reg in lista_e1:
+        sym = reg["symbol"]
         if sym not in map_e1_best or reg["fecha"] >= map_e1_best[sym]["fecha"]:
             map_e1_best[sym] = reg
-
-    if not lista_e1:
-        lista_e1 = _respaldo_e1_desde_json(mapa_mkt)
-        for reg in lista_e1:
-            sym = reg["symbol"]
-            if sym not in map_e1_best or reg["fecha"] >= map_e1_best[sym]["fecha"]:
-                map_e1_best[sym] = reg
-
     lista_e1.sort(key=lambda x: (x["fecha"], x["max_subida_pct"]), reverse=True)
 
     # 2. ETAPA 2: PRE-EXPLOSIÓN + AUDITORÍA HISTÓRICA
@@ -738,11 +780,10 @@ def construir_matriz_cerebro():
             lista_e2.append(reg)
             map_e2_best[sym] = reg
 
-    if not lista_e2:
-        lista_e2 = _respaldo_e2_desde_json(mapa_mkt)
-        for reg in lista_e2:
-            map_e2_best.setdefault(reg["symbol"], reg)
-
+    lista_e2 = _fusionar_con_respaldo(lista_e2, _respaldo_e2_desde_json(mapa_mkt), es_e2=True)
+    map_e2_best = {}
+    for reg in lista_e2:
+        map_e2_best.setdefault(reg["symbol"], reg)
     lista_e2.sort(key=lambda x: (x["fecha"], x["subida_pico_pct"]), reverse=True)
 
     # 3. ETAPA 3: MONEDAS GANADORAS
@@ -1328,12 +1369,15 @@ def actualizar_tema_matriz_telegram(ahora_str, hoy_iso, resumen_bots, filas_matr
             })
 
     hash_datos = hashlib.md5(
-        json.dumps([resumen_bots, [(f["moneda"], f["orden_cerebro"], f["estado_tr"]) for f in filas_matriz]], sort_keys=True).encode()
+        json.dumps([
+            resumen_bots,
+            [(f["moneda"], f["precio_vivo"], f["chg_24h"], f["orden_cerebro"], f["estado_tr"]) for f in filas_matriz]
+        ], sort_keys=True).encode()
     ).hexdigest()
 
-    hora_actual = ahora_art().hour
+    slot_30m = f"{ahora_art().strftime('%Y-%m-%d')} {ahora_art().hour:02d}:{0 if ahora_art().minute < 30 else 30:02d}"
     es_manual = (os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")
-    if cfg.get("ultimo_hash_excel") != hash_datos or cfg.get("ultima_hora_excel") != hora_actual or es_manual:
+    if cfg.get("ultimo_hash_excel") != hash_datos or cfg.get("ultimo_slot_excel") != slot_30m or es_manual:
         doc_data = {
             "chat_id": TELEGRAM_CHAT_ID,
             "caption": (
@@ -1352,7 +1396,7 @@ def actualizar_tema_matriz_telegram(ahora_str, hoy_iso, resumen_bots, filas_matr
                 r_doc = tg_post("sendDocument", payload=doc_data, files={"document": f_xls})
         if r_doc.get("ok"):
             cfg["ultimo_hash_excel"] = hash_datos
-            cfg["ultima_hora_excel"] = hora_actual
+            cfg["ultimo_slot_excel"] = slot_30m
 
     guardar_json_seguro(MATRIZ_CONFIG_FILE, cfg)
 
