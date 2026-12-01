@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 663,
-  "ultima_actualizacion": "2026-12-01 04:51 ART",
+  "version_ciclo": 664,
+  "ultima_actualizacion": "2026-12-01 05:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,20 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "JSTUSDT",
-      "ts_unix": 1796090505,
-      "precio_veto": 0.16315,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.68x < 1.25x"
-    },
-    {
-      "symbol": "XPLUSDT",
-      "ts_unix": 1796091066,
-      "precio_veto": 0.04664,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
-    },
     {
       "symbol": "ENSOUSDT",
       "ts_unix": 1796091663,
@@ -567,6 +553,20 @@
       "precio_veto": 84.77,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "JSTUSDT",
+      "ts_unix": 1796090505,
+      "precio_veto": 0.16315,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.68x < 1.25x"
+    },
+    {
+      "symbol": "XPLUSDT",
+      "ts_unix": 1796091066,
+      "precio_veto": 0.04664,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
     },
     {
       "symbol": "BLURUSDT",
@@ -1108,11 +1108,18 @@
       "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
     },
     {
-      "symbol": "FILUSDT",
-      "ts_unix": 1796026269,
-      "precio_veto": 0.5216,
+      "symbol": "JSTUSDT",
+      "ts_unix": 1796112680,
+      "precio_veto": 0.16074,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.72x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.28x < 1.25x"
+    },
+    {
+      "symbol": "XPLUSDT",
+      "ts_unix": 1796112680,
+      "precio_veto": 0.04612,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.27x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1123,7 +1130,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 164,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 481
+    "ajustes_autocritica_ciclo": 482
   },
   "auditoria_base": {}
 }
