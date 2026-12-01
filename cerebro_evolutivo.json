@@ -1,8 +1,8 @@
 {
-  "version_ciclo": 702,
-  "ultima_actualizacion": "2026-12-01 12:21 ART",
+  "version_ciclo": 703,
+  "ultima_actualizacion": "2026-12-01 12:31 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.72,
+    "min_ratio_vol_1h": 1.62,
     "min_ob_ratio": 1.24,
     "max_concentracion_muro_pct": 41.0,
     "min_taker_buy_pct": 59.7,
@@ -235,6 +235,12 @@
       "ajuste_score": -5.0
     },
     "QTUMUSDT": {
+      "eventos": 2,
+      "positivos": 2,
+      "negativos": 0,
+      "ajuste_score": 8.0
+    },
+    "TRUMPUSDT": {
       "eventos": 2,
       "positivos": 2,
       "negativos": 0,
@@ -684,13 +690,6 @@
       "detalle": "A4 VETA: Vol 1h 1.05x < 1.25x"
     },
     {
-      "symbol": "TRUMPUSDT",
-      "ts_unix": 1796102479,
-      "precio_veto": 0.783,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.54x < 1.25x"
-    },
-    {
       "symbol": "HBARUSDT",
       "ts_unix": 1796102479,
       "precio_veto": 0.05273,
@@ -950,13 +949,6 @@
       "detalle": "A4 VETA: Vol 1h 0.73x < 1.25x"
     },
     {
-      "symbol": "TRUMPUSDT",
-      "ts_unix": 1796080270,
-      "precio_veto": 0.757,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.39x < 1.25x"
-    },
-    {
       "symbol": "HBARUSDT",
       "ts_unix": 1796080270,
       "precio_veto": 0.05182,
@@ -1200,6 +1192,20 @@
       "precio_veto": 290.61,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.37x < 1.79x"
+    },
+    {
+      "symbol": "TAOUSDT",
+      "ts_unix": 1796139093,
+      "precio_veto": 185.1,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "ts_unix": 1796139093,
+      "precio_veto": 60964.0,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1209,7 +1215,7 @@
     "stops_prematuros": 2,
     "stops_salvadores": 2,
     "vetos_acertados": 173,
-    "oportunidades_perdidas_20": 36,
+    "oportunidades_perdidas_20": 38,
     "ajustes_autocritica_ciclo": 516
   },
   "auditoria_base": {}
