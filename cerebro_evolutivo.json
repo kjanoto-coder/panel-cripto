@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 665,
-  "ultima_actualizacion": "2026-12-01 05:21 ART",
+  "version_ciclo": 666,
+  "ultima_actualizacion": "2026-12-01 05:31 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,20 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796091663,
-      "precio_veto": 0.365,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.50x < 1.25x"
-    },
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1796091663,
-      "precio_veto": 0.09714,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.26x < 1.25x"
-    },
     {
       "symbol": "QTUMUSDT",
       "ts_unix": 1796092298,
@@ -567,6 +553,34 @@
       "precio_veto": 0.04612,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.27x < 1.25x"
+    },
+    {
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796113271,
+      "precio_veto": 0.368,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.42x < 1.25x"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1796113271,
+      "precio_veto": 0.09709,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.61x < 1.25x)"
+    },
+    {
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796091663,
+      "precio_veto": 0.365,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.50x < 1.25x"
+    },
+    {
+      "symbol": "INITUSDT",
+      "ts_unix": 1796091663,
+      "precio_veto": 0.09714,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.26x < 1.25x"
     },
     {
       "symbol": "JSTUSDT",
@@ -1120,20 +1134,6 @@
       "precio_veto": 0.05187,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
-    },
-    {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796113271,
-      "precio_veto": 0.368,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.42x < 1.25x"
-    },
-    {
-      "symbol": "INITUSDT",
-      "ts_unix": 1796113271,
-      "precio_veto": 0.09709,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.61x < 1.25x)"
     }
   ],
   "metricas_globales": {
@@ -1144,7 +1144,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 164,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 483
+    "ajustes_autocritica_ciclo": 484
   },
   "auditoria_base": {}
 }
