@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 662,
-  "ultima_actualizacion": "2026-12-01 04:41 ART",
+  "version_ciclo": 663,
+  "ultima_actualizacion": "2026-12-01 04:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,20 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "BLURUSDT",
-      "ts_unix": 1796089266,
-      "precio_veto": 0.00401,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
-    },
-    {
-      "symbol": "WLFIUSDT",
-      "ts_unix": 1796089874,
-      "precio_veto": 0.0138,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Spread alto en vivo (0.72%)"
-    },
     {
       "symbol": "JSTUSDT",
       "ts_unix": 1796090505,
@@ -560,6 +546,41 @@
       "precio_veto": 102.72,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "SOPHUSDT",
+      "ts_unix": 1796110872,
+      "precio_veto": 0.0009,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Spread alto en vivo (1.12%)"
+    },
+    {
+      "symbol": "PORTALUSDT",
+      "ts_unix": 1796110872,
+      "precio_veto": 0.01336,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.83x < 1.25x"
+    },
+    {
+      "symbol": "MSTRBUSDT",
+      "ts_unix": 1796110872,
+      "precio_veto": 84.77,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "BLURUSDT",
+      "ts_unix": 1796089266,
+      "precio_veto": 0.00401,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+    },
+    {
+      "symbol": "WLFIUSDT",
+      "ts_unix": 1796089874,
+      "precio_veto": 0.0138,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Spread alto en vivo (0.72%)"
     },
     {
       "symbol": "ANTBUSDT",
@@ -1092,34 +1113,6 @@
       "precio_veto": 0.5216,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.72x < 1.25x"
-    },
-    {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1796024476,
-      "precio_veto": 0.2429,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
-    },
-    {
-      "symbol": "SOPHUSDT",
-      "ts_unix": 1796110872,
-      "precio_veto": 0.0009,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Spread alto en vivo (1.12%)"
-    },
-    {
-      "symbol": "PORTALUSDT",
-      "ts_unix": 1796110872,
-      "precio_veto": 0.01336,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.83x < 1.25x"
-    },
-    {
-      "symbol": "MSTRBUSDT",
-      "ts_unix": 1796110872,
-      "precio_veto": 84.77,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     }
   ],
   "metricas_globales": {
@@ -1130,7 +1123,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 164,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 480
+    "ajustes_autocritica_ciclo": 481
   },
   "auditoria_base": {}
 }
