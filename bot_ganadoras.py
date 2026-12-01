@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MONEDAS GANADORAS V6 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
+BOT MONEDAS GANADORAS V6.1 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
+- Alineación horaria ART (UTC-3) en backfill mensual
+- Auditoría consistente entre PARAMETROS_RADAR y DETALLE_OPERACIONES
+- Envío seguro en Telegram con fragmentación automática (<4096 chars)
 """
 
 import os
@@ -88,6 +91,15 @@ def es_simbolo_valido(base):
     return True
 
 
+def parsear_fecha_segura(fecha_str):
+    if not fecha_str or not isinstance(fecha_str, str):
+        return None
+    try:
+        return datetime.strptime(fecha_str.strip()[:10], '%Y-%m-%d').date()
+    except Exception:
+        return None
+
+
 def formatear_precio(precio):
     if precio is None or precio <= 0:
         return "$0.00"
@@ -136,17 +148,25 @@ def cargar_historial_ganadoras():
                 dias_limpios = {}
                 hoy = ahora_art().date()
                 for f_str, lista in (data.get("dias") or {}).items():
-                    try:
-                        f_dt = datetime.strptime(f_str, '%Y-%m-%d').date()
-                        if (hoy - f_dt).days <= DIAS_RETENCION:
-                            dias_limpios[f_str] = lista
-                    except Exception:
-                        continue
+                    f_dt = parsear_fecha_segura(f_str)
+                    if f_dt and (hoy - f_dt).days <= DIAS_RETENCION:
+                        dias_limpios[f_dt.strftime('%Y-%m-%d')] = lista
                 base["dias"] = dias_limpios
                 base["ultima_actualizacion"] = data.get("ultima_actualizacion", "")
                 base["ultimo_reporte_semanal"] = data.get("ultimo_reporte_semanal", "")
                 base["ultimo_envio_excel"] = data.get("ultimo_envio_excel", "")
-                base["registro_verdes"] = data.get("registro_verdes", {}) if isinstance(data.get("registro_verdes"), dict) else {}
+
+                reg_raw = data.get("registro_verdes", {})
+                reg_limpio = {}
+                if isinstance(reg_raw, dict):
+                    for sym, info in reg_raw.items():
+                        if not isinstance(info, dict):
+                            continue
+                        f_v = parsear_fecha_segura(info.get("fecha_verde", ""))
+                        if f_v:
+                            info["fecha_verde"] = f_v.strftime('%Y-%m-%d')
+                            reg_limpio[sym] = info
+                base["registro_verdes"] = reg_limpio
         except Exception as e:
             print(f"⚠️ Error cargando {HISTORIAL_GANADORAS_FILE}: {e}")
     return base
@@ -170,7 +190,7 @@ def _fetch_klines_1d_simbolo(sym, start_ms, end_ms):
         "interval": "1d",
         "startTime": start_ms,
         "endTime": end_ms,
-        "limit": 35
+        "limit": 40
     }
     for url in urls:
         try:
@@ -204,9 +224,11 @@ def completar_historial_mes_binance(simbolos_activos, historial):
     if not fechas_faltantes:
         return False
 
-    print(f"🔄 Reconstruyendo {len(fechas_faltantes)} días faltantes del mes desde Binance: {fechas_faltantes[0]} -> {fechas_faltantes[-1]}")
-    start_ms = int(datetime(primer_dia_mes.year, primer_dia_mes.month, primer_dia_mes.day, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
-    end_ms = int(datetime(ayer_dt.year, ayer_dt.month, ayer_dt.day, 23, 59, 59, tzinfo=timezone.utc).timestamp() * 1000)
+    print(f"🔄 Reconstruyendo {len(fechas_faltantes)} días faltantes del mes (ART) desde Binance: {fechas_faltantes[0]} -> {fechas_faltantes[-1]}")
+    # Ventana ampliada en 1 día previo para cubrir el desfase horario UTC vs ART (UTC-3)
+    inicio_busqueda = primer_dia_mes - timedelta(days=1)
+    start_ms = int(datetime(inicio_busqueda.year, inicio_busqueda.month, inicio_busqueda.day, 0, 0, tzinfo=TZ_ART).timestamp() * 1000)
+    end_ms = int(datetime(ayer_dt.year, ayer_dt.month, ayer_dt.day, 23, 59, 59, tzinfo=TZ_ART).timestamp() * 1000)
 
     simbolos_filtrados = [
         s for s in sorted(simbolos_activos)
@@ -226,8 +248,9 @@ def completar_historial_mes_binance(simbolos_activos, historial):
             base = sym[:-4]
             for k in klines:
                 try:
-                    open_ts_ms = int(k[0])
-                    f_str = datetime.fromtimestamp(open_ts_ms / 1000.0, tz=timezone.utc).strftime('%Y-%m-%d')
+                    # El cierre de la vela diaria (k[6]) en hora ART define el día operativo cerrado
+                    close_ts_ms = int(k[6])
+                    f_str = datetime.fromtimestamp(close_ts_ms / 1000.0, tz=TZ_ART).strftime('%Y-%m-%d')
                     if f_str not in faltantes_set:
                         continue
                     open_p = float(k[1])
@@ -280,13 +303,14 @@ def cargar_referencia_pre_explosion():
         if "3_REGISTRO_MAESTRO" in wb.sheetnames:
             ws3 = wb["3_REGISTRO_MAESTRO"]
             for r in range(5, ws3.max_row + 1):
-                f_str = str(ws3.cell(r, 2).value or "")[:10]
+                f_dt = parsear_fecha_segura(str(ws3.cell(r, 2).value or ""))
                 mon = str(ws3.cell(r, 6).value or "").strip().upper()
                 sem_ini = str(ws3.cell(r, 7).value or "").strip()
                 p_ent = ws3.cell(r, 14).value
                 p_val = float(p_ent) if isinstance(p_ent, (int, float)) else 0.0
-                if not mon or not f_str:
+                if not mon or not f_dt:
                     continue
+                f_str = f_dt.strftime('%Y-%m-%d')
                 entry = ref.setdefault(mon, {
                     "primera_fecha": f_str,
                     "ultima_fecha": f_str,
@@ -333,9 +357,10 @@ def absorber_verdes_desde_pre_explosion(historial, mapa_actual, ref_pre_exp=None
             sym = f"{mon}USDT"
             if not es_simbolo_valido(mon):
                 continue
-            f_p = info_p.get("primera_fecha", "")
-            if not f_p:
+            f_dt = parsear_fecha_segura(info_p.get("primera_fecha", ""))
+            if not f_dt:
                 continue
+            f_p = f_dt.strftime('%Y-%m-%d')
             p_p = float(info_p.get("precio_radar") or 0.0) or float(mapa_actual.get(sym, {}).get("precio", 0.0))
             es_oro = "ORO" in str(info_p.get("sem_ini", "")).upper()
             if sym not in reg:
@@ -360,7 +385,8 @@ def absorber_verdes_desde_pre_explosion(historial, mapa_actual, ref_pre_exp=None
             with open(HISTORIAL_PERLAS_FILE, 'r', encoding='utf-8') as f:
                 perlas = json.load(f)
             if isinstance(perlas, dict):
-                fecha_perlas = perlas.get("fecha") or ahora_art().strftime('%Y-%m-%d')
+                f_perlas_dt = parsear_fecha_segura(perlas.get("fecha", "")) or ahora_art().date()
+                fecha_perlas = f_perlas_dt.strftime('%Y-%m-%d')
                 verdes = set(perlas.get("verdes_hoy", []))
                 oros = set(perlas.get("oro_hoy", []))
                 for sym in (verdes | oros):
@@ -654,12 +680,9 @@ def ejecutar_etapa_2_semanal(historial, mapa_actual):
 
     fechas_7d = []
     for f_str in sorted(dias_dict.keys()):
-        try:
-            f_dt = datetime.strptime(f_str, '%Y-%m-%d').date()
-            if 0 <= (hoy_dt - f_dt).days <= 7:
-                fechas_7d.append(f_str)
-        except Exception:
-            continue
+        f_dt = parsear_fecha_segura(f_str)
+        if f_dt and 0 <= (hoy_dt - f_dt).days <= 7:
+            fechas_7d.append(f_str)
 
     acumulado = {}
     for f_str in fechas_7d:
@@ -740,11 +763,8 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
     acum_mes = {}
     dias_mes_count = 0
     for f_str in sorted(dias_dict.keys()):
-        try:
-            d = datetime.strptime(f_str, '%Y-%m-%d').date()
-            if (d.year, d.month) != anio_mes:
-                continue
-        except Exception:
+        d = parsear_fecha_segura(f_str)
+        if not d or (d.year, d.month) != anio_mes:
             continue
         dias_mes_count += 1
         for item in dias_dict.get(f_str, []):
@@ -894,7 +914,7 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
 
     reporte_json = {
         "etapa": "MONEDAS_GANADORAS",
-        "version": "V6",
+        "version": "V6.1",
         "actualizado_art": ahora_dt.strftime('%Y-%m-%d %H:%M:%S ART'),
         "dias_mes_auditados": dias_mes_count,
         "diagnostico_global": diagnostico_global,
@@ -920,18 +940,27 @@ def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, s
     dias_dict = historial.get("dias", {})
     hoy_dt = ahora_art().date()
 
+    # Depurar registros sin fecha válida para mantener coherencia 1:1 entre KPIs y DETALLE_OPERACIONES
+    reg_depurado = {}
+    for sym, info in reg.items():
+        if not isinstance(info, dict):
+            continue
+        f_verde_dt = parsear_fecha_segura(info.get("fecha_verde", ""))
+        if not f_verde_dt:
+            continue
+        info["fecha_verde"] = f_verde_dt.strftime('%Y-%m-%d')
+        reg_depurado[sym] = info
+
+    historial["registro_verdes"] = reg_depurado
+    reg = reg_depurado
+
     fechas_ordenadas = sorted(dias_dict.keys())
     aciertos = []
     pendientes = []
 
     for sym, info in reg.items():
-        f_verde_str = info.get("fecha_verde", "")
-        if not f_verde_str:
-            continue
-        try:
-            f_verde_dt = datetime.strptime(f_verde_str, '%Y-%m-%d').date()
-        except Exception:
-            continue
+        f_verde_str = info["fecha_verde"]
+        f_verde_dt = parsear_fecha_segura(f_verde_str)
 
         if info.get("estado") != "ACIERTO":
             for f_win_str in fechas_ordenadas:
@@ -940,7 +969,7 @@ def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, s
                 ganadoras_dia = dias_dict.get(f_win_str, [])
                 match = next((g for g in ganadoras_dia if g["symbol"] == sym), None)
                 if match:
-                    f_win_dt = datetime.strptime(f_win_str, '%Y-%m-%d').date()
+                    f_win_dt = parsear_fecha_segura(f_win_str)
                     dias_demora = (f_win_dt - f_verde_dt).days
                     p_verde = float(info.get("precio_verde") or 0.0)
                     p_win = float(match.get("precio") or 0.0)
@@ -957,19 +986,22 @@ def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, s
         if info.get("estado") == "ACIERTO":
             aciertos.append(info)
         else:
-            dias_espera = (hoy_dt - f_verde_dt).days
+            dias_espera = max(0, (hoy_dt - f_verde_dt).days)
             info["dias_esperando"] = dias_espera
             if dias_espera > 10:
                 info["estado"] = "EXPIRADA (>10d)"
+            else:
+                info["estado"] = "PENDIENTE"
             pendientes.append(info)
 
     guardar_historial_ganadoras(historial)
 
     expiradas_count = len([p for p in pendientes if p.get("estado") == "EXPIRADA (>10d)"])
     pendientes_activas_count = len([p for p in pendientes if p.get("estado") == "PENDIENTE"])
+    total_auditadas = len(aciertos) + pendientes_activas_count + expiradas_count
     total_evaluadas = len(aciertos) + expiradas_count
     tasa_acierto_cerradas = round((len(aciertos) / total_evaluadas) * 100, 1) if total_evaluadas > 0 else 0.0
-    conversion_global = round((len(aciertos) / max(1, len(reg))) * 100, 1)
+    conversion_global = round((len(aciertos) / max(1, total_auditadas)) * 100, 1)
 
     demoras_aciertos = [a["dias_demora"] for a in aciertos if a.get("dias_demora") is not None]
     subidas = [a["subida_24h_dia_pct"] for a in aciertos if a.get("subida_24h_dia_pct")]
@@ -986,7 +1018,7 @@ def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, s
     subida_prom = round(sum(subidas) / len(subidas), 1) if subidas else 0.0
 
     stats = {
-        "total_registradas": len(reg),
+        "total_registradas": total_auditadas,
         "total_aciertos": len(aciertos),
         "total_pendientes": pendientes_activas_count,
         "total_expiradas": expiradas_count,
@@ -1030,12 +1062,9 @@ def construir_hoja_mensual_ganadoras(wb, anio, mes, dias_dict, reg_verdes):
 
     fechas_mes = []
     for f_str in sorted(dias_dict.keys()):
-        try:
-            d = datetime.strptime(f_str, '%Y-%m-%d').date()
-            if d.year == anio and d.month == mes:
-                fechas_mes.append(d)
-        except Exception:
-            continue
+        d = parsear_fecha_segura(f_str)
+        if d and d.year == anio and d.month == mes:
+            fechas_mes.append(d)
 
     semanas_map = {}
     for d in fechas_mes:
@@ -1208,11 +1237,9 @@ def generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial,
 
     meses_presentes = set()
     for f_str in dias_dict.keys():
-        try:
-            d = datetime.strptime(f_str, '%Y-%m-%d').date()
+        d = parsear_fecha_segura(f_str)
+        if d:
             meses_presentes.add((d.year, d.month))
-        except Exception:
-            continue
 
     if not meses_presentes:
         hoy = ahora_art().date()
@@ -1568,21 +1595,63 @@ def enviar_telegram_documento(doc_path, caption_text):
         return False
 
 
+def _dividir_mensaje_telegram(texto, max_len=3800):
+    texto = texto.strip()
+    if len(texto) <= max_len:
+        return [texto]
+    partes = []
+    actual = ""
+    for bloque in texto.split("\n\n"):
+        cand = f"{actual}\n\n{bloque}".strip() if actual else bloque
+        if len(cand) <= max_len:
+            actual = cand
+        else:
+            if actual:
+                partes.append(actual)
+            if len(bloque) <= max_len:
+                actual = bloque
+            else:
+                for linea in bloque.splitlines():
+                    cand_l = f"{actual}\n{linea}".strip() if actual else linea
+                    if len(cand_l) <= max_len:
+                        actual = cand_l
+                    else:
+                        if actual:
+                            partes.append(actual)
+                        actual = linea[:max_len]
+    if actual:
+        partes.append(actual)
+    return partes
+
+
 def enviar_texto_telegram(texto):
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not texto:
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
-    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": texto.strip(), "parse_mode": "HTML", "disable_web_page_preview": True}
-    if tid:
-        payload["message_thread_id"] = tid
-    try:
-        res = requests.post(url, json=payload, timeout=30).json()
-        if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
-            payload.pop("message_thread_id", None)
-            requests.post(url, json=payload, timeout=30)
-    except Exception as e:
-        print(f"⚠️ Error enviando texto Telegram: {e}")
+
+    for parte in _dividir_mensaje_telegram(texto, max_len=3800):
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": parte,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True
+        }
+        if tid:
+            payload["message_thread_id"] = tid
+        try:
+            res = requests.post(url, json=payload, timeout=30).json()
+            if not res.get("ok"):
+                desc = str(res.get("description", "")).lower()
+                if "thread not found" in desc:
+                    payload.pop("message_thread_id", None)
+                    res = requests.post(url, json=payload, timeout=30).json()
+                if not res.get("ok"):
+                    payload.pop("parse_mode", None)
+                    requests.post(url, json=payload, timeout=30)
+            time.sleep(0.4)
+        except Exception as e:
+            print(f"⚠️ Error enviando texto Telegram: {e}")
 
 
 def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
@@ -1698,7 +1767,7 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
 
 
 if __name__ == "__main__":
-    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.1 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
     session = crear_sesion_binance()
     simbolos_activos = obtener_simbolos_spot_activos(session)
     datos = obtener_datos_binance(session)
