@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 666,
-  "ultima_actualizacion": "2026-12-01 05:31 ART",
+  "version_ciclo": 667,
+  "ultima_actualizacion": "2026-12-01 05:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -218,13 +218,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "QTUMUSDT",
-      "ts_unix": 1796092298,
-      "precio_veto": 0.685,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
     {
       "symbol": "SKYUSDT",
       "ts_unix": 1796092875,
@@ -567,6 +560,13 @@
       "precio_veto": 0.09709,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 0.61x < 1.25x)"
+    },
+    {
+      "symbol": "QTUMUSDT",
+      "ts_unix": 1796092298,
+      "precio_veto": 0.685,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
     {
       "symbol": "ENSOUSDT",
@@ -1129,11 +1129,18 @@
       "detalle": "A4 VETA: Vol 1h 1.01x < 1.75x"
     },
     {
-      "symbol": "HBARUSDT",
-      "ts_unix": 1796027488,
-      "precio_veto": 0.05187,
+      "symbol": "NIGHTUSDT",
+      "ts_unix": 1796114468,
+      "precio_veto": 0.0521,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
+    },
+    {
+      "symbol": "QTUMUSDT",
+      "ts_unix": 1796114468,
+      "precio_veto": 0.657,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.64x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1144,7 +1151,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 164,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 484
+    "ajustes_autocritica_ciclo": 485
   },
   "auditoria_base": {}
 }
