@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 661,
-  "ultima_actualizacion": "2026-12-01 04:31 ART",
+  "version_ciclo": 662,
+  "ultima_actualizacion": "2026-12-01 04:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.25,
@@ -556,6 +556,13 @@
     },
     {
       "symbol": "ANTBUSDT",
+      "ts_unix": 1796110283,
+      "precio_veto": 102.72,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "ANTBUSDT",
       "ts_unix": 1796088076,
       "precio_veto": 104.06,
       "paso_fallido": "A3-Empresa",
@@ -1094,11 +1101,25 @@
       "detalle": "A4 VETA: Vol 1h 0.63x < 1.25x"
     },
     {
-      "symbol": "ANTBUSDT",
-      "ts_unix": 1796110283,
-      "precio_veto": 102.72,
+      "symbol": "SOPHUSDT",
+      "ts_unix": 1796110872,
+      "precio_veto": 0.0009,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Spread alto en vivo (1.12%)"
+    },
+    {
+      "symbol": "PORTALUSDT",
+      "ts_unix": 1796110872,
+      "precio_veto": 0.01336,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.83x < 1.25x"
+    },
+    {
+      "symbol": "MSTRBUSDT",
+      "ts_unix": 1796110872,
+      "precio_veto": 84.77,
       "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     }
   ],
   "metricas_globales": {
@@ -1109,7 +1130,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 164,
     "oportunidades_perdidas_20": 31,
-    "ajustes_autocritica_ciclo": 479
+    "ajustes_autocritica_ciclo": 480
   },
   "auditoria_base": {}
 }
