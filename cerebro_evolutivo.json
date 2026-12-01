@@ -1,8 +1,8 @@
 {
-  "version_ciclo": 711,
-  "ultima_actualizacion": "2026-12-01 13:41 ART",
+  "version_ciclo": 712,
+  "ultima_actualizacion": "2026-12-01 14:01 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.62,
+    "min_ratio_vol_1h": 1.57,
     "min_ob_ratio": 1.21,
     "max_concentracion_muro_pct": 42.0,
     "min_taker_buy_pct": 59.7,
@@ -245,79 +245,15 @@
       "positivos": 2,
       "negativos": 0,
       "ajuste_score": 8.0
+    },
+    "BLURUSDT": {
+      "eventos": 1,
+      "positivos": 1,
+      "negativos": 0,
+      "ajuste_score": 4.0
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "NILUSDT",
-      "ts_unix": 1796121669,
-      "precio_veto": 0.04614,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($247) o slippage 0.169%"
-    },
-    {
-      "symbol": "牛来USDT",
-      "ts_unix": 1796121669,
-      "precio_veto": 0.04774,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "SENTUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 0.02537,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
-    },
-    {
-      "symbol": "ONDOUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 0.2871,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
-    },
-    {
-      "symbol": "INJUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 6.247,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.62x < 1.25x"
-    },
-    {
-      "symbol": "QNTUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 146.37,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "NEARUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 3.283,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
-    },
-    {
-      "symbol": "ARBUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 0.1169,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
-    },
-    {
-      "symbol": "GOOGLBUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 297.0,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.70x < 1.83x"
-    },
-    {
-      "symbol": "NBISBUSDT",
-      "ts_unix": 1796122271,
-      "precio_veto": 99.37,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
     {
       "symbol": "BCHUSDT",
       "ts_unix": 1796123470,
@@ -690,6 +626,90 @@
       "detalle": "A6 VETA: Taker Buy 46.4% < 59.7%"
     },
     {
+      "symbol": "NILUSDT",
+      "ts_unix": 1796143272,
+      "precio_veto": 0.04406,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.16x < 1.25x"
+    },
+    {
+      "symbol": "牛来USDT",
+      "ts_unix": 1796143272,
+      "precio_veto": 0.0477,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "NILUSDT",
+      "ts_unix": 1796121669,
+      "precio_veto": 0.04614,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($247) o slippage 0.169%"
+    },
+    {
+      "symbol": "牛来USDT",
+      "ts_unix": 1796121669,
+      "precio_veto": 0.04774,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "SENTUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 0.02537,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
+    },
+    {
+      "symbol": "ONDOUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 0.2871,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.56x < 1.25x"
+    },
+    {
+      "symbol": "INJUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 6.247,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.62x < 1.25x"
+    },
+    {
+      "symbol": "QNTUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 146.37,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "NEARUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 3.283,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "ARBUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 0.1169,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "GOOGLBUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 297.0,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.70x < 1.83x"
+    },
+    {
+      "symbol": "NBISBUSDT",
+      "ts_unix": 1796122271,
+      "precio_veto": 99.37,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
       "symbol": "PENDLEUSDT",
       "ts_unix": 1796118670,
       "precio_veto": 1.223,
@@ -921,25 +941,11 @@
       "detalle": "A4 VETA: Vol 1h 0.50x < 1.25x"
     },
     {
-      "symbol": "JSTUSDT",
-      "ts_unix": 1796090505,
-      "precio_veto": 0.16315,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.68x < 1.25x"
-    },
-    {
       "symbol": "XPLUSDT",
       "ts_unix": 1796091066,
       "precio_veto": 0.04664,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.48x < 1.25x"
-    },
-    {
-      "symbol": "BLURUSDT",
-      "ts_unix": 1796089266,
-      "precio_veto": 0.00401,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
     },
     {
       "symbol": "ANTBUSDT",
@@ -1222,18 +1228,53 @@
       "detalle": "A4 VETA: Vol 1h 1.03x < 1.25x"
     },
     {
-      "symbol": "NILUSDT",
-      "ts_unix": 1796143272,
-      "precio_veto": 0.04406,
+      "symbol": "SENTUSDT",
+      "ts_unix": 1796144511,
+      "precio_veto": 0.02598,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.16x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.53x < 1.25x"
     },
     {
-      "symbol": "牛来USDT",
-      "ts_unix": 1796143272,
-      "precio_veto": 0.0477,
+      "symbol": "ONDOUSDT",
+      "ts_unix": 1796144511,
+      "precio_veto": 0.2848,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.44x < 1.25x"
+    },
+    {
+      "symbol": "INJUSDT",
+      "ts_unix": 1796144511,
+      "precio_veto": 6.179,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.60x < 1.25x"
+    },
+    {
+      "symbol": "QNTUSDT",
+      "ts_unix": 1796144511,
+      "precio_veto": 144.21,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "NEARUSDT",
+      "ts_unix": 1796144511,
+      "precio_veto": 3.247,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "ARBUSDT",
+      "ts_unix": 1796144511,
+      "precio_veto": 0.119,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "NBISBUSDT",
+      "ts_unix": 1796144511,
+      "precio_veto": 106.89,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
     }
   ],
   "metricas_globales": {
@@ -1242,9 +1283,9 @@
     "runners_20_logrados": 0,
     "stops_prematuros": 2,
     "stops_salvadores": 2,
-    "vetos_acertados": 173,
-    "oportunidades_perdidas_20": 39,
-    "ajustes_autocritica_ciclo": 524
+    "vetos_acertados": 174,
+    "oportunidades_perdidas_20": 40,
+    "ajustes_autocritica_ciclo": 525
   },
   "auditoria_base": {}
 }
