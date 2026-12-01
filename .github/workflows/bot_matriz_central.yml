@@ -36,11 +36,12 @@ jobs:
           TOPIC_ID_MATRIZ: ${{ secrets.TOPIC_ID_MATRIZ }}
         run: python bot_matriz_central.py
 
-      - name: Guardar Excel Matriz y configuracion de tema
+      - name: Guardar Excel Matriz, feed y configuracion de tema
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           [ -f MATRIZ_CENTRAL_ECOSISTEMA.xlsx ] && git add MATRIZ_CENTRAL_ECOSISTEMA.xlsx || true
+          [ -f cerebro_matriz_central.json ] && git add cerebro_matriz_central.json || true
           [ -f matriz_topic_config.json ] && git add matriz_topic_config.json || true
           if ! git diff --staged --quiet; then
             git commit -m "Update Matriz Central Excel Unificado y Resumen Diario"
