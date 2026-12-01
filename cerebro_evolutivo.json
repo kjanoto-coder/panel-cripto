@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 688,
-  "ultima_actualizacion": "2026-12-01 09:41 ART",
+  "version_ciclo": 689,
+  "ultima_actualizacion": "2026-12-01 09:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.77,
     "min_ob_ratio": 1.27,
@@ -236,34 +236,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "BEAMXUSDT",
-      "ts_unix": 1796115074,
-      "precio_veto": 0.003273,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.01x < 1.25x"
-    },
-    {
-      "symbol": "ETHFIUSDT",
-      "ts_unix": 1796116872,
-      "precio_veto": 0.4496,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 1.20x < 1.25x"
-    },
-    {
-      "symbol": "WLFIUSDT",
-      "ts_unix": 1796117486,
-      "precio_veto": 0.0134,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.24x < 1.25x"
-    },
-    {
-      "symbol": "FETUSDT",
-      "ts_unix": 1796117486,
-      "precio_veto": 0.1251,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.92x < 1.25x"
-    },
     {
       "symbol": "CRCLBUSDT",
       "ts_unix": 1796117486,
@@ -606,6 +578,34 @@
       "precio_veto": 0.01331,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.25x)"
+    },
+    {
+      "symbol": "SKYUSDT",
+      "ts_unix": 1796128872,
+      "precio_veto": 0.0552,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 0.67x < 1.27x)"
+    },
+    {
+      "symbol": "NIGHTUSDT",
+      "ts_unix": 1796128872,
+      "precio_veto": 0.05215,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.67x < 1.25x"
+    },
+    {
+      "symbol": "QTUMUSDT",
+      "ts_unix": 1796128872,
+      "precio_veto": 0.67,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($1,443) o slippage 0.144%"
+    },
+    {
+      "symbol": "EULUSDT",
+      "ts_unix": 1796128872,
+      "precio_veto": 1.264,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
     },
     {
       "symbol": "PUMPUSDT",
@@ -1217,32 +1217,32 @@
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     },
     {
-      "symbol": "SKYUSDT",
-      "ts_unix": 1796128872,
-      "precio_veto": 0.0552,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 0.67x < 1.27x)"
+      "symbol": "WLFIUSDT",
+      "ts_unix": 1796129479,
+      "precio_veto": 0.0138,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.43x < 1.25x"
     },
     {
-      "symbol": "NIGHTUSDT",
-      "ts_unix": 1796128872,
-      "precio_veto": 0.05215,
+      "symbol": "ETHFIUSDT",
+      "ts_unix": 1796129479,
+      "precio_veto": 0.4557,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.97x < 1.25x"
+    },
+    {
+      "symbol": "FETUSDT",
+      "ts_unix": 1796129479,
+      "precio_veto": 0.125,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.67x < 1.25x"
     },
     {
-      "symbol": "QTUMUSDT",
-      "ts_unix": 1796128872,
-      "precio_veto": 0.67,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Liquidez Ask 0.15% baja ($1,443) o slippage 0.144%"
-    },
-    {
-      "symbol": "EULUSDT",
-      "ts_unix": 1796128872,
-      "precio_veto": 1.264,
+      "symbol": "BEAMXUSDT",
+      "ts_unix": 1796129479,
+      "precio_veto": 0.003276,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.45x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 1.10x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1253,7 +1253,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 172,
     "oportunidades_perdidas_20": 34,
-    "ajustes_autocritica_ciclo": 506
+    "ajustes_autocritica_ciclo": 507
   },
   "auditoria_base": {}
 }
