@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 640,
-  "ultima_actualizacion": "2026-12-01 00:21 ART",
+  "version_ciclo": 641,
+  "ultima_actualizacion": "2026-12-01 00:41 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.28,
@@ -212,13 +212,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "AAVEUSDT",
-      "ts_unix": 1796074284,
-      "precio_veto": 93.75,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
     {
       "symbol": "ENAUSDT",
       "ts_unix": 1796074871,
@@ -561,6 +554,20 @@
       "precio_veto": 717.17,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.41x < 1.83x"
+    },
+    {
+      "symbol": "DRAMBUSDT",
+      "ts_unix": 1796095278,
+      "precio_veto": 42.37,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.63x < 1.83x"
+    },
+    {
+      "symbol": "AAVEUSDT",
+      "ts_unix": 1796074284,
+      "precio_veto": 93.75,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
       "symbol": "DRAMBUSDT",
@@ -976,18 +983,18 @@
       "detalle": "A6 VETA: Taker Buy 39.1% < 59.0%"
     },
     {
-      "symbol": "SNDKBUSDT",
-      "ts_unix": 1796008873,
-      "precio_veto": 90.32,
+      "symbol": "AAVEUSDT",
+      "ts_unix": 1796096470,
+      "precio_veto": 97.44,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
     },
     {
-      "symbol": "DRAMBUSDT",
-      "ts_unix": 1796095278,
-      "precio_veto": 42.37,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.63x < 1.83x"
+      "symbol": "SUIUSDT",
+      "ts_unix": 1796096470,
+      "precio_veto": 0.684,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
     }
   ],
   "metricas_globales": {
