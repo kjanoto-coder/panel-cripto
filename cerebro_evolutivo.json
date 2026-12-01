@@ -1,14 +1,14 @@
 {
-  "version_ciclo": 686,
-  "ultima_actualizacion": "2026-12-01 09:01 ART",
+  "version_ciclo": 687,
+  "ultima_actualizacion": "2026-12-01 09:31 ART",
   "umbrales": {
-    "min_ratio_vol_1h": 1.78,
-    "min_ob_ratio": 1.25,
+    "min_ratio_vol_1h": 1.77,
+    "min_ob_ratio": 1.27,
     "max_concentracion_muro_pct": 40.0,
-    "min_taker_buy_pct": 59.3,
-    "min_whale_buy_pct": 58.3,
+    "min_taker_buy_pct": 59.7,
+    "min_whale_buy_pct": 58.7,
     "min_trades_por_min": 12.0,
-    "min_pista_libre_pct": 11.0,
+    "min_pista_libre_pct": 10.5,
     "max_distancia_ma7_15m_pct": 3.2,
     "stop_base_pct": -3.5,
     "tp1_pct": 6.5,
@@ -47,10 +47,10 @@
       "bonus": 7.5
     },
     "REBOTE_EXPLOSION_CORROBORADO_ETAPA": {
-      "ops": 9,
+      "ops": 10,
       "ganadas": 0,
       "runners_20": 0,
-      "bonus": 2.0
+      "bonus": 0.0
     }
   },
   "memoria_monedas": {
@@ -199,10 +199,10 @@
       "ajuste_score": 8.0
     },
     "MARSCOINUSDT": {
-      "eventos": 1,
-      "positivos": 0,
+      "eventos": 2,
+      "positivos": 1,
       "negativos": 1,
-      "ajuste_score": -5.0
+      "ajuste_score": -1.0
     },
     "REUSDT": {
       "eventos": 1,
@@ -227,6 +227,12 @@
       "positivos": 1,
       "negativos": 0,
       "ajuste_score": 4.0
+    },
+    "ICPUSDT": {
+      "eventos": 1,
+      "positivos": 0,
+      "negativos": 1,
+      "ajuste_score": -5.0
     }
   },
   "pendientes_sombra_24h": [
@@ -581,6 +587,27 @@
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     },
     {
+      "symbol": "ENSOUSDT",
+      "ts_unix": 1796126506,
+      "precio_veto": 0.381,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
+    },
+    {
+      "symbol": "XPLUSDT",
+      "ts_unix": 1796126506,
+      "precio_veto": 0.04675,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
+    },
+    {
+      "symbol": "SOLUSDT",
+      "ts_unix": 1796126506,
+      "precio_veto": 73.64,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
       "symbol": "PUMPUSDT",
       "ts_unix": 1796103093,
       "precio_veto": 0.002938,
@@ -831,13 +858,6 @@
       "precio_veto": 0.002781,
       "paso_fallido": "A5-Binance",
       "detalle": "A5 VETA: Libro vendedor (OB 1.13x < 1.26x)"
-    },
-    {
-      "symbol": "MARSCOINUSDT",
-      "ts_unix": 1796082073,
-      "precio_veto": 0.0331,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.33x < 1.25x"
     },
     {
       "symbol": "FILUSDT",
@@ -1197,50 +1217,36 @@
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
     },
     {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1796040669,
-      "precio_veto": 1.172,
+      "symbol": "INITUSDT",
+      "ts_unix": 1796128289,
+      "precio_veto": 0.09273,
       "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.51x < 1.25x"
+      "detalle": "A4 VETA: Vol 1h 0.59x < 1.25x"
     },
     {
-      "symbol": "ZECUSDT",
-      "ts_unix": 1796040669,
-      "precio_veto": 761.25,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
-    {
-      "symbol": "ENSOUSDT",
-      "ts_unix": 1796126506,
-      "precio_veto": 0.381,
+      "symbol": "ACEUSDT",
+      "ts_unix": 1796128289,
+      "precio_veto": 0.0862,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
     },
     {
-      "symbol": "XPLUSDT",
-      "ts_unix": 1796126506,
-      "precio_veto": 0.04675,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.55x < 1.25x"
-    },
-    {
-      "symbol": "SOLUSDT",
-      "ts_unix": 1796126506,
-      "precio_veto": 73.64,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+      "symbol": "PORTALUSDT",
+      "ts_unix": 1796128289,
+      "precio_veto": 0.01331,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.25x)"
     }
   ],
   "metricas_globales": {
-    "total_operadas": 13,
+    "total_operadas": 14,
     "total_ganadas": 1,
     "runners_20_logrados": 0,
     "stops_prematuros": 2,
     "stops_salvadores": 2,
     "vetos_acertados": 172,
-    "oportunidades_perdidas_20": 33,
-    "ajustes_autocritica_ciclo": 504
+    "oportunidades_perdidas_20": 34,
+    "ajustes_autocritica_ciclo": 505
   },
   "auditoria_base": {}
 }
