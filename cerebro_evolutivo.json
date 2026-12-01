@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 641,
-  "ultima_actualizacion": "2026-12-01 00:41 ART",
+  "version_ciclo": 642,
+  "ultima_actualizacion": "2026-12-01 00:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.83,
     "min_ob_ratio": 1.28,
@@ -212,41 +212,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "ENAUSDT",
-      "ts_unix": 1796074871,
-      "precio_veto": 0.0998,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.72x < 1.25x"
-    },
-    {
-      "symbol": "WLDUSDT",
-      "ts_unix": 1796074871,
-      "precio_veto": 0.2414,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.43x < 1.25x"
-    },
-    {
-      "symbol": "PENDLEUSDT",
-      "ts_unix": 1796074871,
-      "precio_veto": 1.179,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.82x < 1.25x"
-    },
-    {
-      "symbol": "UNIUSDT",
-      "ts_unix": 1796074871,
-      "precio_veto": 4.677,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.59x < 1.25x"
-    },
-    {
-      "symbol": "XLMUSDT",
-      "ts_unix": 1796074871,
-      "precio_veto": 0.1224,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.95x < 1.25x"
-    },
     {
       "symbol": "MANTRAUSDT",
       "ts_unix": 1796076110,
@@ -561,6 +526,55 @@
       "precio_veto": 42.37,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 0.63x < 1.83x"
+    },
+    {
+      "symbol": "AAVEUSDT",
+      "ts_unix": 1796096470,
+      "precio_veto": 97.44,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+    },
+    {
+      "symbol": "SUIUSDT",
+      "ts_unix": 1796096470,
+      "precio_veto": 0.684,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+    },
+    {
+      "symbol": "ENAUSDT",
+      "ts_unix": 1796074871,
+      "precio_veto": 0.0998,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.72x < 1.25x"
+    },
+    {
+      "symbol": "WLDUSDT",
+      "ts_unix": 1796074871,
+      "precio_veto": 0.2414,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.43x < 1.25x"
+    },
+    {
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1796074871,
+      "precio_veto": 1.179,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.82x < 1.25x"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796074871,
+      "precio_veto": 4.677,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.59x < 1.25x"
+    },
+    {
+      "symbol": "XLMUSDT",
+      "ts_unix": 1796074871,
+      "precio_veto": 0.1224,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.95x < 1.25x"
     },
     {
       "symbol": "AAVEUSDT",
@@ -983,18 +997,25 @@
       "detalle": "A6 VETA: Taker Buy 39.1% < 59.0%"
     },
     {
-      "symbol": "AAVEUSDT",
-      "ts_unix": 1796096470,
-      "precio_veto": 97.44,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 1.233,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 1.06x < 1.25x"
     },
     {
-      "symbol": "SUIUSDT",
-      "ts_unix": 1796096470,
-      "precio_veto": 0.684,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Mechas superiores de rechazo en 15m (latigazo)"
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 5.0,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Cinta desacelerando (72%->62%)"
+    },
+    {
+      "symbol": "XLMUSDT",
+      "ts_unix": 1796097070,
+      "precio_veto": 0.1264,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.01x < 1.28x)"
     }
   ],
   "metricas_globales": {
@@ -1005,7 +1026,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 163,
     "oportunidades_perdidas_20": 29,
-    "ajustes_autocritica_ciclo": 460
+    "ajustes_autocritica_ciclo": 461
   },
   "auditoria_base": {}
 }
