@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 704,
-  "ultima_actualizacion": "2026-12-01 12:41 ART",
+  "version_ciclo": 705,
+  "ultima_actualizacion": "2026-12-01 12:51 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.62,
     "min_ob_ratio": 1.24,
@@ -248,13 +248,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "SPCXBUSDT",
-      "ts_unix": 1796118068,
-      "precio_veto": 137.94,
-      "paso_fallido": "A3-Empresa",
-      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
-    },
     {
       "symbol": "PENDLEUSDT",
       "ts_unix": 1796118670,
@@ -686,6 +679,13 @@
       "symbol": "BTCUSDT",
       "ts_unix": 1796139093,
       "precio_veto": 60964.0,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "SPCXBUSDT",
+      "ts_unix": 1796118068,
+      "precio_veto": 137.94,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     },
@@ -1206,6 +1206,41 @@
       "precio_veto": 290.61,
       "paso_fallido": "A4-Empresa",
       "detalle": "A4 VETA: Vol 1h 1.37x < 1.79x"
+    },
+    {
+      "symbol": "PENDLEUSDT",
+      "ts_unix": 1796140272,
+      "precio_veto": 1.214,
+      "paso_fallido": "A5-Binance",
+      "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.24x)"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "ts_unix": 1796140272,
+      "precio_veto": 4.938,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Taker Buy 53.4% < 59.7%"
+    },
+    {
+      "symbol": "XLMUSDT",
+      "ts_unix": 1796140272,
+      "precio_veto": 0.1263,
+      "paso_fallido": "A6-Binance",
+      "detalle": "A6 VETA: Cinta lenta (9.8 ops/min)"
+    },
+    {
+      "symbol": "AAVEUSDT",
+      "ts_unix": 1796140272,
+      "precio_veto": 97.58,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
+    },
+    {
+      "symbol": "SUIUSDT",
+      "ts_unix": 1796140272,
+      "precio_veto": 0.6782,
+      "paso_fallido": "A3-Empresa",
+      "detalle": "A3 VETA: Sin escalera MA7>MA25>MA99 en 15m"
     }
   ],
   "metricas_globales": {
@@ -1216,7 +1251,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 173,
     "oportunidades_perdidas_20": 38,
-    "ajustes_autocritica_ciclo": 517
+    "ajustes_autocritica_ciclo": 518
   },
   "auditoria_base": {}
 }
