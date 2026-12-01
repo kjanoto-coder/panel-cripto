@@ -1,6 +1,6 @@
 {
-  "version_ciclo": 717,
-  "ultima_actualizacion": "2026-12-01 15:01 ART",
+  "version_ciclo": 718,
+  "ultima_actualizacion": "2026-12-01 15:11 ART",
   "umbrales": {
     "min_ratio_vol_1h": 1.57,
     "min_ob_ratio": 1.21,
@@ -254,13 +254,6 @@
     }
   },
   "pendientes_sombra_24h": [
-    {
-      "symbol": "PORTALUSDT",
-      "ts_unix": 1796128289,
-      "precio_veto": 0.01331,
-      "paso_fallido": "A5-Binance",
-      "detalle": "A5 VETA: Libro vendedor (OB 1.11x < 1.25x)"
-    },
     {
       "symbol": "SKYUSDT",
       "ts_unix": 1796128872,
@@ -638,6 +631,13 @@
       "precio_veto": 111.38,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Sin historial suficiente de velas 15m/1D"
+    },
+    {
+      "symbol": "ACEUSDT",
+      "ts_unix": 1796148107,
+      "precio_veto": 0.0852,
+      "paso_fallido": "A4-Empresa",
+      "detalle": "A4 VETA: Vol 1h 0.11x < 1.25x"
     },
     {
       "symbol": "ANTBUSDT",
@@ -1233,13 +1233,6 @@
       "precio_veto": 778.3,
       "paso_fallido": "A3-Empresa",
       "detalle": "A3 VETA: Aplastada bajo MA7/MA25 diaria"
-    },
-    {
-      "symbol": "ACEUSDT",
-      "ts_unix": 1796148107,
-      "precio_veto": 0.0852,
-      "paso_fallido": "A4-Empresa",
-      "detalle": "A4 VETA: Vol 1h 0.11x < 1.25x"
     }
   ],
   "metricas_globales": {
@@ -1250,7 +1243,7 @@
     "stops_salvadores": 2,
     "vetos_acertados": 176,
     "oportunidades_perdidas_20": 40,
-    "ajustes_autocritica_ciclo": 530
+    "ajustes_autocritica_ciclo": 531
   },
   "auditoria_base": {}
 }
