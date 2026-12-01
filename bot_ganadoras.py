@@ -1,59 +1,59 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+BOT MONEDAS GANADORAS V6 (MES COMPLETO + ASISTENTE IA + CRUCE PRE-EXPLOSIÓN Y PATRONES)
+"""
+
 import os
+import re
+import sys
 import json
 import time
+import glob
+import random
 import html
-import statistics
-import calendar
-import requests
+import subprocess
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
+
+for mod, pkg in [
+    ("requests", "requests"),
+    ("matplotlib", "matplotlib"),
+    ("openpyxl", "openpyxl"),
+    ("google.genai", "google-genai")
+]:
+    try:
+        __import__(mod)
+    except ImportError:
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
+
+import requests
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from google import genai
 
-# ==============================================================================
-# CONFIGURACIÓN Y VARIABLES DE ENTORNO
-# ==============================================================================
 TZ_ART = timezone(timedelta(hours=-3))
-
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-# Topic específico para Monedas Ganadoras (configurable por secret/env)
 TELEGRAM_TOPIC_ID = (
     os.getenv("TOPIC_ID_GANADORAS")
-    or os.getenv("TELEGRAM_TOPIC_GANADORAS")
-    or os.getenv("TOPIC_GANADORAS")
+    or os.getenv("TELEGRAM_MESSAGE_THREAD_ID")
+    or os.getenv("TOPIC_ID_CENTRAL")
     or ""
 ).strip()
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
+BASE_URL_NETLIFY = "https://gregarious-frangollo-0346c5.netlify.app"
 
-TELEGRAM_API_BASE = "https://" + "api.telegram.org/bot"
-BINANCE_API_BASES = [
-    "https://" + "api.binance.com",
-    "https://" + "data-api.binance.vision"
-]
-
-# Archivos compartidos de la cadena de bots
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 HISTORIAL_PERLAS_FILE = "historial_perlas.json"
-DATOS_PRE_EXPLOSION_FILE = "datos_pre_explosion_ia.json"
+EXCEL_AUDITORIA_FILE = "AUDITORIA_VERDE_GANADORAS.xlsx"
+EXCEL_PRE_EXPLOSION_FILE = "AUDITORIA_PRE_EXPLOSION.xlsx"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
-PARAMETROS_AUDITORIA_FILE = "parametros_trading_auditoria.json"
-EXCEL_GANADORAS_FILE = "AUDITORIA_VERDE_GANADORAS.xlsx"
-
-# Parámetros de auditoría
-TOP_GANADORAS_DIA = 20
-UMBRAL_GANADORA_PCT = 5.0          # Subida mínima diaria para entrar al Top Ganadoras auditado
-VENTANA_MADURACION_DIAS = 10       # Ventana estándar de maduración Radar -> Ganadora (<=10d)
-VOLUMEN_MINIMO_USDT = 1_500_000.0  # Liquidez mínima 24h en Binance Spot
-
-TOKENS_NO_CRIPTO_EXACTOS = {
-    "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI", "EUR", "AEUR", "EURI",
-    "USD1", "USDE", "RLUSD", "RWUSD", "XUSD", "BFUSD", "PAXG", "XAUT", "WBTC", "WBETH",
-    "SOXLB", "SOXSB", "FLNCB", "ASTSB", "TSLAB", "NVDAB", "AAPLB", "COINB",
-    "KORUB", "SKHYB", "SNXXB", "MSTRB", "GBP", "TRY", "BRL", "ARS"
-}
-SUFIJOS_APALANCADOS = ("UP", "DOWN", "BULL", "BEAR")
-MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+DIAS_RETENCION = 365
+MODELOS_GEMINI_GANADORAS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
 
 MESES_ES = {
     1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL",
@@ -65,1039 +65,1687 @@ DIAS_SEMANA_ES = {
     4: "VIERNES", 5: "SABADO", 6: "DOMINGO"
 }
 
+EXCL_BASE = {
+    'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDP', 'EUR', 'GBP', 'AUD', 'BRL', 'ARS', 'TRY', 'BUSD',
+    'USD1', 'AEUR', 'EURI', 'USDE', 'RLUSD', 'RWUSD', 'XUSD', 'BFUSD', 'U', 'USDG', 'USDS', 'PYUSD',
+    'BTC', 'ETH', 'SOL', 'ADA', 'XRP', 'DOGE', 'TRX', 'SHIB', 'AVAX', 'LINK', 'BNB', 'DOT', 'NEAR', 'SUI', 'PEPE'
+}
 
-# ==============================================================================
-# UTILIDADES GENERALES Y BINANCE
-# ==============================================================================
-def ahora_art() -> datetime:
+
+def ahora_art():
     return datetime.now(TZ_ART)
 
 
-def safe_float(val, default=0.0) -> float:
-    if val is None or isinstance(val, bool):
-        return float(default)
-    try:
-        out = float(val)
-        return out if out == out else float(default)
-    except Exception:
-        return float(default)
-
-
-def safe_int(val, default=0) -> int:
-    if val is None or isinstance(val, bool):
-        return int(default)
-    try:
-        return int(float(val))
-    except Exception:
-        return int(default)
-
-
-def normalizar_symbol(raw_sym) -> str:
-    s = str(raw_sym or "").upper().strip().replace("/", "").replace("-", "").replace("_", "")
-    if not s:
-        return ""
-    if not s.endswith("USDT"):
-        s = f"{s}USDT"
-    return s
-
-
-def ticker_base(sym: str) -> str:
-    s = normalizar_symbol(sym)
-    return s[:-4] if s.endswith("USDT") else s
-
-
-def es_cripto_spot_valida(base_asset: str) -> bool:
-    b = str(base_asset or "").upper().strip()
-    if b.endswith("USDT"):
-        b = b[:-4]
-    if not b or b in TOKENS_NO_CRIPTO_EXACTOS:
+def es_simbolo_valido(base):
+    if not base or base in EXCL_BASE:
         return False
-    if b.endswith(SUFIJOS_APALANCADOS):
+    if not re.match(r'^[A-Z0-9]+$', base):
+        return False
+    if base.endswith('B'):
+        return False
+    if any(x in base for x in ['UP', 'DOWN', 'BULL', 'BEAR']):
         return False
     return True
 
 
-def formatear_precio(p) -> str:
-    v = safe_float(p, 0.0)
-    if v <= 0:
+def formatear_precio(precio):
+    if precio is None or precio <= 0:
         return "$0.00"
-    if v >= 100:
-        return f"${v:,.2f}"
-    if v >= 1.0:
-        return f"${v:.4f}"
-    if v >= 0.01:
-        return f"${v:.5f}"
-    if v >= 0.0001:
-        return f"${v:.6f}"
-    return f"${v:.8f}"
+    if precio >= 100:
+        return f"${precio:,.2f}"
+    if precio >= 1.0:
+        return f"${precio:.4f}"
+    if precio >= 0.01:
+        return f"${precio:.5f}"
+    if precio >= 0.0001:
+        return f"${precio:.6f}"
+    return f"${precio:.8f}"
 
 
-def cargar_json_seguro(ruta: str) -> dict:
-    if not os.path.exists(ruta):
-        return {}
-    try:
-        with open(ruta, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+def calcular_precio_base_0(precio_actual, cambio_pct, precio_base_guardado=0.0):
+    p_base = float(precio_base_guardado or 0.0)
+    if p_base > 0:
+        return round(p_base, 8)
+    p_act = float(precio_actual or 0.0)
+    factor = 1.0 + (float(cambio_pct or 0.0) / 100.0)
+    if p_act > 0 and factor > 0:
+        return round(p_act / factor, 8)
+    return p_act
 
 
-def guardar_json_seguro(ruta: str, payload: dict):
-    try:
-        with open(ruta, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"⚠️ Error guardando {ruta}: {e}")
+def buscar_archivo_repo(nombre_archivo):
+    if os.path.exists(nombre_archivo):
+        return nombre_archivo
+    encontrados = glob.glob(f"**/{nombre_archivo}", recursive=True)
+    return encontrados[0] if encontrados else ""
 
 
-def crear_sesion_binance() -> requests.Session:
-    s = requests.Session()
-    adapter = requests.adapters.HTTPAdapter(pool_connections=16, pool_maxsize=16, max_retries=2)
-    s.mount("https://", adapter)
-    s.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Cache-Control": "no-cache"})
-    return s
-
-
-def binance_get_json(session: requests.Session, endpoint: str, params=None, timeout=10):
-    params = params or {}
-    for base_url in BINANCE_API_BASES:
+def cargar_historial_ganadoras():
+    base = {
+        "ultima_actualizacion": "",
+        "dias": {},
+        "ultimo_reporte_semanal": "",
+        "ultimo_envio_excel": "",
+        "registro_verdes": {}
+    }
+    if os.path.exists(HISTORIAL_GANADORAS_FILE):
         try:
-            r = session.get(f"{base_url}/api/v3/{endpoint}", params=params, timeout=timeout)
+            with open(HISTORIAL_GANADORAS_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                dias_limpios = {}
+                hoy = ahora_art().date()
+                for f_str, lista in (data.get("dias") or {}).items():
+                    try:
+                        f_dt = datetime.strptime(f_str, '%Y-%m-%d').date()
+                        if (hoy - f_dt).days <= DIAS_RETENCION:
+                            dias_limpios[f_str] = lista
+                    except Exception:
+                        continue
+                base["dias"] = dias_limpios
+                base["ultima_actualizacion"] = data.get("ultima_actualizacion", "")
+                base["ultimo_reporte_semanal"] = data.get("ultimo_reporte_semanal", "")
+                base["ultimo_envio_excel"] = data.get("ultimo_envio_excel", "")
+                base["registro_verdes"] = data.get("registro_verdes", {}) if isinstance(data.get("registro_verdes"), dict) else {}
+        except Exception as e:
+            print(f"⚠️ Error cargando {HISTORIAL_GANADORAS_FILE}: {e}")
+    return base
+
+
+def guardar_historial_ganadoras(historial):
+    try:
+        with open(HISTORIAL_GANADORAS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(historial, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"⚠️ Error guardando {HISTORIAL_GANADORAS_FILE}: {e}")
+
+
+def _fetch_klines_1d_simbolo(sym, start_ms, end_ms):
+    urls = [
+        "https://api.binance.com/api/v3/klines",
+        "https://data-api.binance.vision/api/v3/klines"
+    ]
+    params = {
+        "symbol": sym,
+        "interval": "1d",
+        "startTime": start_ms,
+        "endTime": end_ms,
+        "limit": 35
+    }
+    for url in urls:
+        try:
+            r = requests.get(url, params=params, timeout=10)
             if r.status_code == 200:
-                return r.json()
+                data = r.json()
+                if isinstance(data, list):
+                    return sym, data
         except Exception:
             continue
-    return None
+    return sym, []
 
 
-def obtener_mercado_binance(session: requests.Session) -> dict:
-    raw = binance_get_json(session, "ticker/24hr", timeout=15)
-    if not isinstance(raw, list):
-        return {}
-    mapa = {}
-    for t in raw:
-        sym = str(t.get("symbol", "")).upper().strip()
-        if not sym.endswith("USDT"):
+def completar_historial_mes_binance(simbolos_activos, historial):
+    hoy_dt = ahora_art().date()
+    primer_dia_mes = hoy_dt.replace(day=1)
+    ayer_dt = hoy_dt - timedelta(days=1)
+
+    if ayer_dt < primer_dia_mes:
+        return False
+
+    dias_dict = historial.setdefault("dias", {})
+    fechas_faltantes = []
+    cursor = primer_dia_mes
+    while cursor <= ayer_dt:
+        f_str = cursor.strftime('%Y-%m-%d')
+        if f_str not in dias_dict or len(dias_dict.get(f_str, [])) == 0:
+            fechas_faltantes.append(f_str)
+        cursor += timedelta(days=1)
+
+    if not fechas_faltantes:
+        return False
+
+    print(f"🔄 Reconstruyendo {len(fechas_faltantes)} días faltantes del mes desde Binance: {fechas_faltantes[0]} -> {fechas_faltantes[-1]}")
+    start_ms = int(datetime(primer_dia_mes.year, primer_dia_mes.month, primer_dia_mes.day, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    end_ms = int(datetime(ayer_dt.year, ayer_dt.month, ayer_dt.day, 23, 59, 59, tzinfo=timezone.utc).timestamp() * 1000)
+
+    simbolos_filtrados = [
+        s for s in sorted(simbolos_activos)
+        if s.endswith("USDT") and es_simbolo_valido(s[:-4])
+    ]
+
+    candidatas_por_fecha = {f: [] for f in fechas_faltantes}
+    faltantes_set = set(fechas_faltantes)
+
+    with ThreadPoolExecutor(max_workers=12) as executor:
+        futuros = {
+            executor.submit(_fetch_klines_1d_simbolo, sym, start_ms, end_ms): sym
+            for sym in simbolos_filtrados
+        }
+        for fut in as_completed(futuros):
+            sym, klines = fut.result()
+            base = sym[:-4]
+            for k in klines:
+                try:
+                    open_ts_ms = int(k[0])
+                    f_str = datetime.fromtimestamp(open_ts_ms / 1000.0, tz=timezone.utc).strftime('%Y-%m-%d')
+                    if f_str not in faltantes_set:
+                        continue
+                    open_p = float(k[1])
+                    high_p = float(k[2])
+                    low_p = float(k[3])
+                    close_p = float(k[4])
+                    quote_vol = float(k[7])
+                    if open_p <= 0 or close_p <= 0:
+                        continue
+                    cambio_pct = ((close_p - open_p) / open_p) * 100.0
+                    if quote_vol >= 1_000_000 and cambio_pct >= 3.0:
+                        pos_rango = round(((close_p - low_p) / (high_p - low_p)) * 100, 1) if high_p > low_p else 50.0
+                        candidatas_por_fecha[f_str].append({
+                            "symbol": sym,
+                            "ticker": base,
+                            "precio_base": round(open_p, 8),
+                            "precio": round(close_p, 8),
+                            "cambio_24h": round(cambio_pct, 2),
+                            "vol_usdt": round(quote_vol, 2),
+                            "high": high_p,
+                            "low": low_p,
+                            "pos_rango": pos_rango
+                        })
+                except Exception:
+                    continue
+
+    dias_agregados = 0
+    for f_str in fechas_faltantes:
+        lista = candidatas_por_fecha.get(f_str, [])
+        lista.sort(key=lambda x: x["cambio_24h"], reverse=True)
+        top20 = lista[:20]
+        for idx, it in enumerate(top20, start=1):
+            it["rank"] = idx
+        dias_dict[f_str] = top20
+        if top20:
+            dias_agregados += 1
+
+    guardar_historial_ganadoras(historial)
+    print(f"✅ Backfill completado: {dias_agregados} días cargados con Top Ganadoras en {HISTORIAL_GANADORAS_FILE}.")
+    return dias_agregados > 0
+
+
+def cargar_referencia_pre_explosion():
+    ref = {}
+    path = buscar_archivo_repo(EXCEL_PRE_EXPLOSION_FILE)
+    if not path:
+        return ref
+    try:
+        wb = openpyxl.load_workbook(path, data_only=True)
+        if "3_REGISTRO_MAESTRO" in wb.sheetnames:
+            ws3 = wb["3_REGISTRO_MAESTRO"]
+            for r in range(5, ws3.max_row + 1):
+                f_str = str(ws3.cell(r, 2).value or "")[:10]
+                mon = str(ws3.cell(r, 6).value or "").strip().upper()
+                sem_ini = str(ws3.cell(r, 7).value or "").strip()
+                p_ent = ws3.cell(r, 14).value
+                p_val = float(p_ent) if isinstance(p_ent, (int, float)) else 0.0
+                if not mon or not f_str:
+                    continue
+                entry = ref.setdefault(mon, {
+                    "primera_fecha": f_str,
+                    "ultima_fecha": f_str,
+                    "sem_ini": sem_ini,
+                    "precio_radar": p_val,
+                    "precio_radar_reciente": p_val,
+                    "veces_radar": 0,
+                    "secuencia": "-",
+                    "estructura": "-",
+                    "prob_rebote": 0.0
+                })
+                entry["veces_radar"] += 1
+                if f_str < entry["primera_fecha"]:
+                    entry["primera_fecha"] = f_str
+                    entry["sem_ini"] = sem_ini
+                    if p_val > 0:
+                        entry["precio_radar"] = p_val
+                if f_str >= entry["ultima_fecha"]:
+                    entry["ultima_fecha"] = f_str
+                    if p_val > 0:
+                        entry["precio_radar_reciente"] = p_val
+
+        if "6_TRAZABILIDAD_Y_PATRONES" in wb.sheetnames:
+            ws6 = wb["6_TRAZABILIDAD_Y_PATRONES"]
+            for r in range(5, ws6.max_row + 1):
+                mon = str(ws6.cell(r, 2).value or "").strip().upper()
+                if not mon or mon not in ref:
+                    continue
+                ref[mon]["secuencia"] = str(ws6.cell(r, 8).value or "-")
+                ref[mon]["estructura"] = str(ws6.cell(r, 20).value or "-")
+                pr = ws6.cell(r, 21).value
+                if isinstance(pr, (int, float)):
+                    ref[mon]["prob_rebote"] = float(pr)
+    except Exception as e:
+        print(f"⚠️ Error leyendo referencia desde {path}: {e}")
+    return ref
+
+
+def absorber_verdes_desde_pre_explosion(historial, mapa_actual, ref_pre_exp=None):
+    reg = historial.setdefault("registro_verdes", {})
+
+    if isinstance(ref_pre_exp, dict):
+        for mon, info_p in ref_pre_exp.items():
+            sym = f"{mon}USDT"
+            if not es_simbolo_valido(mon):
+                continue
+            f_p = info_p.get("primera_fecha", "")
+            if not f_p:
+                continue
+            p_p = float(info_p.get("precio_radar") or 0.0) or float(mapa_actual.get(sym, {}).get("precio", 0.0))
+            es_oro = "ORO" in str(info_p.get("sem_ini", "")).upper()
+            if sym not in reg:
+                reg[sym] = {
+                    "symbol": sym,
+                    "ticker": mon,
+                    "fecha_verde": f_p,
+                    "ts_verde": f"{f_p} 00:00",
+                    "precio_verde": p_p,
+                    "sem_ini": info_p.get("sem_ini", "🟢 VERDE"),
+                    "es_oro": es_oro,
+                    "estado": "PENDIENTE",
+                    "fecha_ganadora": "",
+                    "precio_ganadora": 0.0,
+                    "subida_real_pct": 0.0,
+                    "subida_24h_dia_pct": 0.0,
+                    "dias_demora": None
+                }
+
+    if os.path.exists(HISTORIAL_PERLAS_FILE):
+        try:
+            with open(HISTORIAL_PERLAS_FILE, 'r', encoding='utf-8') as f:
+                perlas = json.load(f)
+            if isinstance(perlas, dict):
+                fecha_perlas = perlas.get("fecha") or ahora_art().strftime('%Y-%m-%d')
+                verdes = set(perlas.get("verdes_hoy", []))
+                oros = set(perlas.get("oro_hoy", []))
+                for sym in (verdes | oros):
+                    base = sym[:-4] if sym.endswith("USDT") else sym
+                    if not es_simbolo_valido(base):
+                        continue
+                    es_oro = sym in oros
+                    if sym not in reg:
+                        precio_in = mapa_actual.get(sym, {}).get("precio", 0.0)
+                        reg[sym] = {
+                            "symbol": sym,
+                            "ticker": base,
+                            "fecha_verde": fecha_perlas,
+                            "ts_verde": ahora_art().strftime('%Y-%m-%d %H:%M'),
+                            "precio_verde": precio_in,
+                            "sem_ini": "🏆 TOP ORO" if es_oro else "🟢 VERDE",
+                            "es_oro": es_oro,
+                            "estado": "PENDIENTE",
+                            "fecha_ganadora": "",
+                            "precio_ganadora": 0.0,
+                            "subida_real_pct": 0.0,
+                            "subida_24h_dia_pct": 0.0,
+                            "dias_demora": None
+                        }
+                    elif es_oro and not reg[sym].get("es_oro"):
+                        reg[sym]["es_oro"] = True
+        except Exception as e:
+            print(f"⚠️ Error leyendo {HISTORIAL_PERLAS_FILE}: {e}")
+
+
+def construir_tabla_cruce_y_patrones(historial, mapa_actual, ref_pre_exp):
+    dias_dict = historial.get("dias", {})
+    por_moneda = {}
+    for f_str in sorted(dias_dict.keys()):
+        for it in dias_dict.get(f_str, []):
+            mon = it.get("ticker", "")
+            if not mon:
+                continue
+            p_base = calcular_precio_base_0(it.get("precio", 0.0), it.get("cambio_24h", 0.0), it.get("precio_base", 0.0))
+            p_act = float(it.get("precio", 0.0))
+            p_hi = float(it.get("high") or p_act)
+            p_lo = float(it.get("low") or p_base)
+            rec = por_moneda.setdefault(mon, {
+                "moneda": mon,
+                "symbol": it.get("symbol", f"{mon}USDT"),
+                "veces": 0,
+                "primera_fecha": f_str,
+                "ultima_fecha": f_str,
+                "base": p_base,
+                "min": min([x for x in (p_base, p_act, p_lo) if x > 0], default=p_base),
+                "max": max([x for x in (p_base, p_act, p_hi) if x > 0], default=p_act),
+                "mejor_pct": float(it.get("cambio_24h", 0.0))
+            })
+            rec["veces"] += 1
+            rec["ultima_fecha"] = f_str
+            rec["mejor_pct"] = max(rec["mejor_pct"], float(it.get("cambio_24h", 0.0)))
+            for cand_p in (p_base, p_act, p_lo):
+                if cand_p > 0 and (rec["min"] <= 0 or cand_p < rec["min"]):
+                    rec["min"] = cand_p
+            for cand_p in (p_base, p_act, p_hi):
+                if cand_p > rec["max"]:
+                    rec["max"] = cand_p
+
+    filas = []
+    for mon, r in por_moneda.items():
+        actual_live = mapa_actual.get(r["symbol"], {})
+        p_actual = float(actual_live.get("precio") or r["max"])
+        if p_actual > r["max"]:
+            r["max"] = p_actual
+        if p_actual > 0 and (r["min"] <= 0 or p_actual < r["min"]):
+            r["min"] = p_actual
+
+        rango = r["max"] - r["min"]
+        pos_rango = ((p_actual - r["min"]) / rango) if rango > 0 else 0.5
+        pos_rango = max(0.0, min(1.0, pos_rango))
+        pct_24h = float(actual_live.get("cambio_24h", 0.0))
+
+        if pos_rango <= 0.30 and abs(pct_24h) <= 6.0:
+            estado_lat = "🔄 LATERALIZANDO EN PISO"
+        elif 0.30 < pos_rango <= 0.60 and abs(pct_24h) <= 6.0:
+            estado_lat = "🧱 LATERALIZANDO / ACUMULANDO"
+        elif pct_24h >= 15.0 or (pos_rango >= 0.70 and pct_24h > 5.0):
+            estado_lat = "🚀 IMPULSO / EXPANSIÓN"
+        elif pos_rango >= 0.70 and pct_24h <= 5.0:
+            estado_lat = "⚠️ ZONA ALTA / CONSOLIDANDO"
+        else:
+            estado_lat = "📉 EN RETROCESO"
+
+        pre = ref_pre_exp.get(mon)
+        if pre:
+            f_rad = pre.get("primera_fecha", "-")
+            f_rad_ult = pre.get("ultima_fecha", f_rad)
+            try:
+                d_ant = (datetime.strptime(r["primera_fecha"], "%Y-%m-%d").date() - datetime.strptime(f_rad, "%Y-%m-%d").date()).days
+                if d_ant > 0:
+                    ant_txt = f"{d_ant}d antes"
+                elif d_ant == 0:
+                    ant_txt = "0d (Mismo día)"
+                else:
+                    ant_txt = "Post-radar"
+            except Exception:
+                ant_txt = "-"
+            en_radar_txt = "✅ SÍ"
+            sec_raw = str(pre.get("secuencia", "-") or "-")
+            if sec_raw == "-" and f_rad != "-":
+                sec_txt = pre.get("sem_ini") or "Radar sin secuencia"
+            elif sec_raw.strip() in ("🔴", "🔴 ROJO") and ant_txt in ("0d (Mismo día)", "Post-radar", "-"):
+                sec_txt = f"{sec_raw} (Ruptura directa)"
+            else:
+                sec_txt = sec_raw if f_rad_ult == f_rad else f"{sec_raw} (Últ: {f_rad_ult[5:]})"
+            prob_txt = f"{pre.get('prob_rebote', 0.0)*100:.0f}%" if pre.get("prob_rebote") else "-"
+        else:
+            f_rad = "-"
+            ant_txt = "-"
+            en_radar_txt = "➖ NO"
+            sec_txt = "Fuera de radar previo"
+            prob_txt = "-"
+
+        filas.append({
+            "moneda": mon,
+            "veces": r["veces"],
+            "primera_fecha": r["primera_fecha"],
+            "ultima_fecha": r["ultima_fecha"],
+            "base": r["base"],
+            "min": r["min"],
+            "max": r["max"],
+            "actual": p_actual,
+            "pos_rango": round(pos_rango, 3),
+            "estado_lat": estado_lat,
+            "en_radar": en_radar_txt,
+            "fecha_radar": f_rad,
+            "anticipacion": ant_txt,
+            "secuencia": sec_txt,
+            "prob_rebote": prob_txt
+        })
+
+    filas.sort(key=lambda x: (-x["veces"], x["pos_rango"], x["moneda"]))
+    return filas
+
+
+def sincronizar_con_radar_pre_explosion(segunda_ola):
+    if not os.path.exists(HISTORIAL_PERLAS_FILE):
+        return
+    try:
+        with open(HISTORIAL_PERLAS_FILE, 'r', encoding='utf-8') as f:
+            perlas = json.load(f)
+        if not isinstance(perlas, dict):
+            return
+
+        hoy_str = ahora_art().strftime('%Y-%m-%d')
+        corta_str = ahora_art().strftime('%d/%m')
+        grad = perlas.get("graduadas_pre_explosion")
+        if not isinstance(grad, dict):
+            grad = {}
+
+        for item in segunda_ola[:5]:
+            sym = item["symbol"]
+            if sym not in grad:
+                grad[sym] = {
+                    "symbol": sym,
+                    "base": item["ticker"],
+                    "estrellas": 3,
+                    "probabilidad_pct": 80,
+                    "precio_ref": item["precio_actual"],
+                    "fecha_iso": hoy_str,
+                    "fecha_corta": corta_str,
+                    "origen": "SEGUNDA_OLA_GANADORAS"
+                }
+
+        perlas["graduadas_pre_explosion"] = grad
+        with open(HISTORIAL_PERLAS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(perlas, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"⚠️ No se pudo sincronizar con {HISTORIAL_PERLAS_FILE}: {e}")
+
+
+def crear_sesion_binance():
+    session = requests.Session()
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json",
+        "Cache-Control": "no-cache"
+    })
+    return session
+
+
+def obtener_simbolos_spot_activos(session):
+    urls = [
+        "https://api.binance.com/api/v3/exchangeInfo",
+        "https://data-api.binance.vision/api/v3/exchangeInfo"
+    ]
+    for url in urls:
+        try:
+            res = session.get(url, timeout=12)
+            if res.status_code == 200:
+                data = res.json()
+                activos = {
+                    s.get('symbol')
+                    for s in data.get('symbols', [])
+                    if s.get('status') == 'TRADING'
+                    and s.get('isSpotTradingAllowed', True)
+                    and s.get('quoteAsset') == 'USDT'
+                }
+                if activos:
+                    return activos
+        except Exception as e:
+            print(f"⚠️ Error exchangeInfo {url}: {e}")
+    return set()
+
+
+def obtener_datos_binance(session):
+    urls = [
+        "https://api.binance.com/api/v3/ticker/24hr",
+        "https://data-api.binance.vision/api/v3/ticker/24hr"
+    ]
+    for url in urls:
+        try:
+            res = session.get(url, timeout=15)
+            if res.status_code == 200:
+                data = res.json()
+                if isinstance(data, list) and len(data) > 0:
+                    return data
+        except Exception as e:
+            print(f"⚠️ Error ticker 24hr {url}: {e}")
+    return []
+
+
+def ejecutar_etapa_1_diaria(tickers, simbolos_activos, historial):
+    ahora_dt = ahora_art()
+    hoy_str = ahora_dt.strftime('%Y-%m-%d')
+    ayer_str = (ahora_dt - timedelta(days=1)).strftime('%Y-%m-%d')
+    candidatas = []
+    mapa_actual = {}
+
+    for t in tickers:
+        sym = t.get('symbol', '')
+        if sym not in simbolos_activos or not sym.endswith('USDT'):
             continue
         base = sym[:-4]
-        if not es_cripto_spot_valida(base):
+        if not es_simbolo_valido(base):
             continue
         try:
-            p_act = float(t["lastPrice"])
-            p_open = float(t.get("openPrice") or p_act)
-            chg_24h = float(t["priceChangePercent"])
-            vol_24h = float(t["quoteVolume"])
-            if p_act <= 0:
+            precio = float(t.get('lastPrice', 0))
+            cambio_24h = float(t.get('priceChangePercent', 0))
+            open_price = float(t.get('openPrice', 0))
+            vol_usdt = float(t.get('quoteVolume', 0))
+            high = float(t.get('highPrice', 0))
+            low = float(t.get('lowPrice', 0))
+            if precio <= 0:
                 continue
-            mapa[sym] = {
+
+            precio_base = calcular_precio_base_0(precio, cambio_24h, open_price)
+            pos_rango = round(((precio - low) / (high - low)) * 100, 1) if high > low else 50.0
+            info_ticker = {
                 "symbol": sym,
-                "base": base,
-                "precio": p_act,
-                "open_24h": p_open,
-                "cambio_24h": chg_24h,
-                "vol_24h": vol_24h,
-                "high": float(t.get("highPrice") or p_act),
-                "low": float(t.get("lowPrice") or p_act)
+                "ticker": base,
+                "precio_base": precio_base,
+                "precio": precio,
+                "cambio_24h": round(cambio_24h, 2),
+                "vol_usdt": round(vol_usdt, 2),
+                "high": high,
+                "low": low,
+                "pos_rango": pos_rango
             }
-        except Exception:
+            mapa_actual[sym] = info_ticker
+
+            if vol_usdt >= 1_000_000 and cambio_24h >= 3.0:
+                candidatas.append(info_ticker)
+        except (ValueError, TypeError):
             continue
-    return mapa
 
-
-def obtener_vela_diaria_hoy(session: requests.Session, symbol: str, fallback_open: float, fallback_close: float) -> tuple:
-    """Obtiene apertura (Base 0%) y cierre/actual de la vela 1D actual."""
-    k = binance_get_json(session, "klines", {"symbol": symbol, "interval": "1d", "limit": 1}, timeout=6)
-    if isinstance(k, list) and k:
-        try:
-            p_base = float(k[-1][1])
-            p_act = float(k[-1][4])
-            if p_base > 0 and p_act > 0:
-                pct = ((p_act - p_base) / p_base) * 100.0
-                return p_base, p_act, round(pct, 2)
-        except Exception:
-            pass
-    pct_fb = ((fallback_close - fallback_open) / fallback_open) * 100.0 if fallback_open > 0 else 0.0
-    return fallback_open, fallback_close, round(pct_fb, 2)
-
-
-# ==============================================================================
-# PASO 1: HIDRATACIÓN DE HISTORIAL Y DETECCIÓN DE GANADORAS DEL DÍA
-# ==============================================================================
-def cargar_historial_ganadoras() -> dict:
-    data = cargar_json_seguro(HISTORIAL_GANADORAS_FILE)
-    if not isinstance(data.get("dias"), dict):
-        data["dias"] = {}
-    if not isinstance(data.get("registro_verdes"), dict):
-        data["registro_verdes"] = {}
-    return data
-
-
-def actualizar_ganadoras_del_dia(session: requests.Session, mapa_mkt: dict, hist: dict, dt_hoy: datetime) -> list:
-    fecha_hoy = dt_hoy.strftime("%Y-%m-%d")
-    candidatas = [
-        m for m in mapa_mkt.values()
-        if m["vol_24h"] >= VOLUMEN_MINIMO_USDT and m["cambio_24h"] >= UMBRAL_GANADORA_PCT
-    ]
     candidatas.sort(key=lambda x: x["cambio_24h"], reverse=True)
-    top_cand = candidatas[:TOP_GANADORAS_DIA]
+    top_20_dia = candidatas[:20]
 
-    lista_dia = []
-    for idx, m in enumerate(top_cand, start=1):
-        sym = m["symbol"]
-        p_base, p_act, pct_subida = obtener_vela_diaria_hoy(session, sym, m["open_24h"], m["precio"])
-        # Usar el mayor entre variación de vela diaria y 24h rolling para no perder pumps intradía
-        pct_final = round(max(pct_subida, m["cambio_24h"]), 2)
-        if p_base <= 0:
-            p_base = round(p_act / (1.0 + (pct_final / 100.0)), 8) if pct_final > -99 else p_act
+    for idx, item in enumerate(top_20_dia, start=1):
+        item["rank"] = idx
 
-        item_dia = {
-            "rank": idx,
-            "symbol": sym,
-            "ticker": m["base"],
-            "base_0": p_base,
-            "precio_actual": p_act,
-            "subida_pct": pct_final,
-            "vol_24h": round(m["vol_24h"], 2)
-        }
-        lista_dia.append(item_dia)
+    if ahora_dt.hour <= 2 and ayer_str not in historial["dias"]:
+        historial["dias"][ayer_str] = [dict(x) for x in top_20_dia]
 
-        # Actualizar registro_verdes para interoperabilidad con bot_pre_explosion y gestor semanal
-        reg = hist["registro_verdes"].setdefault(sym, {
-            "symbol": sym,
-            "ticker": m["base"],
-            "fecha_deteccion": fecha_hoy,
-            "precio_entrada": p_base,
-            "precio_verde": p_base,
-            "estado": "GANADORA",
-            "veces_ganadora": 0,
-            "max_ganancia_pct": 0.0
-        })
-        reg["precio_actual"] = p_act
-        reg["ultima_ganadora"] = fecha_hoy
-        reg["estado"] = "GANADORA"
-        reg["ganancia_pct"] = pct_final
-        reg["max_ganancia_pct"] = round(max(safe_float(reg.get("max_ganancia_pct", 0.0)), pct_final), 2)
+    historial["dias"][hoy_str] = top_20_dia
+    historial["ultima_actualizacion"] = ahora_dt.strftime('%Y-%m-%d %H:%M:%S ART')
+    guardar_historial_ganadoras(historial)
 
-    # Mezclar con registros previos del mismo día si ya existían en ejecuciones anteriores
-    previos_hoy = {normalizar_symbol(x.get("symbol", "")): x for x in hist["dias"].get(fecha_hoy, []) if isinstance(x, dict)}
-    for item in lista_dia:
-        sym = item["symbol"]
-        if sym in previos_hoy:
-            prev = previos_hoy[sym]
-            if safe_float(prev.get("subida_pct", 0)) > item["subida_pct"]:
-                item["subida_pct"] = safe_float(prev["subida_pct"])
-                item["precio_actual"] = max(item["precio_actual"], safe_float(prev.get("precio_actual", 0)))
-        previos_hoy[sym] = item
-
-    consolidado_hoy = sorted(previos_hoy.values(), key=lambda x: safe_float(x.get("subida_pct", 0)), reverse=True)[:TOP_GANADORAS_DIA]
-    for i, it in enumerate(consolidado_hoy, start=1):
-        it["rank"] = i
-
-    hist["dias"][fecha_hoy] = consolidado_hoy
-    hist["actualizado_art"] = dt_hoy.strftime("%Y-%m-%d %H:%M:%S ART")
-    return consolidado_hoy
+    return top_20_dia[:10], mapa_actual
 
 
-# ==============================================================================
-# PASO 2: CRUCE RADAR PRE-EXPLOSIÓN -> MONEDAS GANADORAS + REINCIDENCIA MENSUAL
-# ==============================================================================
-def cargar_senales_radar() -> dict:
-    """Unifica señales de datos_pre_explosion_ia.json, historial_perlas.json y registro_verdes."""
-    senales = {}
+def ejecutar_etapa_2_semanal(historial, mapa_actual):
+    hoy_dt = ahora_art().date()
+    dias_dict = historial.get("dias", {})
 
-    def _absorber(fuente: dict, cat_default="🟢 VERDE"):
-        if not isinstance(fuente, dict):
-            return
-        for k, v in fuente.items():
-            sym = normalizar_symbol(k)
-            if not sym.endswith("USDT") or not es_cripto_spot_valida(sym) or not isinstance(v, dict):
-                continue
-            fecha_r = str(v.get("fecha_deteccion") or v.get("fecha_radar") or v.get("fecha") or "")[:10]
-            precio_r = safe_float(v.get("precio_ref") or v.get("precio_verde") or v.get("precio_entrada") or v.get("precio_radar"), 0.0)
-            sem = str(v.get("semaforo") or v.get("categoria") or cat_default).upper()
-            if "ROJO" in sem:
-                cat = "🔴 ROJO"
-            elif "AMARILLO" in sem:
-                cat = "🟡 AMARILLO"
-            else:
-                cat = "🟢 VERDE"
-            sec = v.get("secuencia_colores") or v.get("historial_colores") or []
-            if sym not in senales:
-                senales[sym] = {
+    fechas_7d = []
+    for f_str in sorted(dias_dict.keys()):
+        try:
+            f_dt = datetime.strptime(f_str, '%Y-%m-%d').date()
+            if 0 <= (hoy_dt - f_dt).days <= 7:
+                fechas_7d.append(f_str)
+        except Exception:
+            continue
+
+    acumulado = {}
+    for f_str in fechas_7d:
+        for item in dias_dict.get(f_str, []):
+            sym = item["symbol"]
+            if sym not in acumulado:
+                acumulado[sym] = {
                     "symbol": sym,
-                    "ticker": ticker_base(sym),
-                    "categoria": cat,
-                    "fecha_radar": fecha_r,
-                    "precio_radar": precio_r,
-                    "secuencia_colores": sec if isinstance(sec, list) else []
+                    "ticker": item["ticker"],
+                    "veces": 0,
+                    "dias": [],
+                    "gains": [],
+                    "precio_pico": item["high"] if item.get("high") else item["precio"],
+                    "ultimo_precio_win": item["precio"]
                 }
-            else:
-                if fecha_r and (not senales[sym]["fecha_radar"] or fecha_r < senales[sym]["fecha_radar"]):
-                    senales[sym]["fecha_radar"] = fecha_r
-                if precio_r > 0 and senales[sym]["precio_radar"] <= 0:
-                    senales[sym]["precio_radar"] = precio_r
-                if isinstance(sec, list) and len(sec) > len(senales[sym]["secuencia_colores"]):
-                    senales[sym]["secuencia_colores"] = sec
+            acumulado[sym]["veces"] += 1
+            if f_str not in acumulado[sym]["dias"]:
+                acumulado[sym]["dias"].append(f_str)
+            acumulado[sym]["gains"].append(item["cambio_24h"])
+            pico_cand = item["high"] if item.get("high") else item["precio"]
+            if pico_cand > acumulado[sym]["precio_pico"]:
+                acumulado[sym]["precio_pico"] = pico_cand
+            acumulado[sym]["ultimo_precio_win"] = item["precio"]
 
-    pre_ia = cargar_json_seguro(DATOS_PRE_EXPLOSION_FILE)
-    _absorber(pre_ia.get("monedas", pre_ia))
+    reinas_semanales = []
+    segunda_ola = []
 
-    perlas = cargar_json_seguro(HISTORIAL_PERLAS_FILE)
-    _absorber(perlas.get("graduadas_pre_explosion", {}), "🟢 VERDE")
-    _absorber(perlas.get("posta", {}), "🟡 AMARILLO")
+    for sym, info in acumulado.items():
+        gain_max = round(max(info["gains"]), 2)
+        gain_prom = round(sum(info["gains"]) / len(info["gains"]), 2)
+        actual = mapa_actual.get(sym)
+        precio_actual = actual["precio"] if actual else info["ultimo_precio_win"]
+        cambio_hoy = actual["cambio_24h"] if actual else 0.0
+        pos_rango_hoy = actual["pos_rango"] if actual else 50.0
+        vol_hoy = actual["vol_usdt"] if actual else 0.0
 
-    hist_g = cargar_json_seguro(HISTORIAL_GANADORAS_FILE)
-    _absorber(hist_g.get("registro_verdes", {}), "🟢 VERDE")
+        retroceso_desde_pico = 0.0
+        if info["precio_pico"] > 0:
+            retroceso_desde_pico = round(((precio_actual - info["precio_pico"]) / info["precio_pico"]) * 100, 2)
 
-    return senales
-
-
-def parse_fecha_ymd(s: str):
-    if not s or len(s) < 10:
-        return None
-    try:
-        return datetime.strptime(s[:10], "%Y-%m-%d").replace(tzinfo=TZ_ART)
-    except Exception:
-        return None
-
-
-def auditar_cruce_y_reincidencia(hist: dict, mapa_mkt: dict, dt_hoy: datetime) -> dict:
-    fecha_hoy_str = dt_hoy.strftime("%Y-%m-%d")
-    mes_prefix = dt_hoy.strftime("%Y-%m")
-    inicio_semana_dt = (dt_hoy - timedelta(days=dt_hoy.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-
-    dias_dict = hist.get("dias", {})
-    dias_mes_auditados = sorted([d for d in dias_dict.keys() if d.startswith(mes_prefix)])
-    if not dias_mes_auditados:
-        dias_mes_auditados = sorted(dias_dict.keys())[-30:]
-
-    # Mapear apariciones ganadoras por moneda en el mes y en todo el historial
-    wins_por_moneda = {}
-    for f_str, items in sorted(dias_dict.items()):
-        if not isinstance(items, list):
-            continue
-        f_dt = parse_fecha_ymd(f_str)
-        en_mes = f_str in dias_mes_auditados
-        en_sem = (f_dt is not None and f_dt >= inicio_semana_dt)
-        for it in items:
-            if not isinstance(it, dict):
-                continue
-            sym = normalizar_symbol(it.get("symbol") or it.get("ticker"))
-            if not sym or not es_cripto_spot_valida(sym):
-                continue
-            info = wins_por_moneda.setdefault(sym, {
-                "symbol": sym,
-                "ticker": ticker_base(sym),
-                "veces_total": 0,
-                "veces_mes": 0,
-                "veces_sem": 0,
-                "fechas_win": [],
-                "base_inicial": safe_float(it.get("base_0"), 0.0),
-                "min_precio": safe_float(it.get("base_0") or it.get("precio_actual"), 0.0),
-                "max_precio": safe_float(it.get("precio_actual"), 0.0),
-                "max_mes_pct": 0.0,
-                "ultima_subida_pct": 0.0,
-                "ultima_fecha": f_str,
-                "ultimo_precio_win": safe_float(it.get("precio_actual"), 0.0)
-            })
-            p_b = safe_float(it.get("base_0"), 0.0)
-            p_a = safe_float(it.get("precio_actual"), 0.0)
-            sub = safe_float(it.get("subida_pct"), 0.0)
-
-            info["veces_total"] += 1
-            if en_mes:
-                info["veces_mes"] += 1
-                info["max_mes_pct"] = max(info["max_mes_pct"], sub)
-            if en_sem:
-                info["veces_sem"] += 1
-            if f_str not in info["fechas_win"]:
-                info["fechas_win"].append(f_str)
-            if info["base_inicial"] <= 0 and p_b > 0:
-                info["base_inicial"] = p_b
-            precios_validos = [x for x in (p_b, p_a) if x > 0]
-            if precios_validos:
-                if info["min_precio"] <= 0:
-                    info["min_precio"] = min(precios_validos)
-                else:
-                    info["min_precio"] = min(info["min_precio"], min(precios_validos))
-                info["max_precio"] = max(info["max_precio"], max(precios_validos))
-            if f_str >= info["ultima_fecha"]:
-                info["ultima_fecha"] = f_str
-                info["ultima_subida_pct"] = sub
-                if p_a > 0:
-                    info["ultimo_precio_win"] = p_a
-
-    # 1. Auditoría Radar Pre-Explosión -> Ganadora (DETALLE_OPERACIONES y PARAMETROS_RADAR)
-    senales_radar = cargar_senales_radar()
-    detalle_ops = []
-    demoras_aciertos = []
-    subidas_dia_aciertos = []
-    aciertos_bajo_precio_radar = 0
-    aciertos_cnt = 0
-    pendientes_cnt = 0
-    expiradas_cnt = 0
-
-    for sym, rad in senales_radar.items():
-        f_rad_str = rad.get("fecha_radar") or fecha_hoy_str
-        dt_rad = parse_fecha_ymd(f_rad_str) or dt_hoy
-        p_rad = safe_float(rad.get("precio_radar"), 0.0)
-        mkt = mapa_mkt.get(sym, {})
-        p_vivo = safe_float(mkt.get("precio"), p_rad)
-
-        win_info = wins_por_moneda.get(sym)
-        fecha_win_match = None
-        if win_info:
-            for fw in sorted(win_info["fechas_win"]):
-                if fw >= f_rad_str:
-                    fecha_win_match = fw
-                    break
-
-        if fecha_win_match:
-            dt_win = parse_fecha_ymd(fecha_win_match) or dt_hoy
-            dias_demora = max(0, (dt_win - dt_rad).days)
-            p_win = win_info["ultimo_precio_win"] if win_info["ultimo_precio_win"] > 0 else p_vivo
-            sub_desde_rad = round(((p_win - p_rad) / p_rad) * 100.0, 2) if p_rad > 0 else 0.0
-            sub_dia_win = round(win_info["ultima_subida_pct"], 2)
-
-            aciertos_cnt += 1
-            demoras_aciertos.append(dias_demora)
-            if sub_dia_win > 0:
-                subidas_dia_aciertos.append(sub_dia_win)
-            if sub_desde_rad < 0:
-                aciertos_bajo_precio_radar += 1
-
-            detalle_ops.append({
-                "moneda": ticker_base(sym),
-                "symbol": sym,
-                "categoria": rad["categoria"],
-                "fecha_radar": f_rad_str,
-                "precio_radar": p_rad,
-                "estado": "ACIERTO",
-                "fecha_ganadora": fecha_win_match,
-                "precio_ganadora": p_win,
-                "subida_desde_radar_pct": sub_desde_rad,
-                "subida_dia_ganadora_pct": sub_dia_win,
-                "dias_demora": dias_demora,
-                "dias_espera": None
-            })
-        else:
-            dias_espera = max(0, (dt_hoy - dt_rad).days)
-            var_actual = round(((p_vivo - p_rad) / p_rad) * 100.0, 2) if p_rad > 0 and p_vivo > 0 else 0.0
-            if dias_espera <= VENTANA_MADURACION_DIAS:
-                estado_op = "PENDIENTE"
-                pendientes_cnt += 1
-            else:
-                estado_op = "EXPIRADA (>10d)"
-                expiradas_cnt += 1
-
-            detalle_ops.append({
-                "moneda": ticker_base(sym),
-                "symbol": sym,
-                "categoria": rad["categoria"],
-                "fecha_radar": f_rad_str,
-                "precio_radar": p_rad,
-                "estado": estado_op,
-                "fecha_ganadora": f"Esperando ({dias_espera}d)",
-                "precio_ganadora": p_vivo,
-                "subida_desde_radar_pct": var_actual,
-                "subida_dia_ganadora_pct": 0.0,
-                "dias_demora": None,
-                "dias_espera": dias_espera
-            })
-
-    detalle_ops.sort(key=lambda x: (0 if x["estado"] == "ACIERTO" else (1 if x["estado"] == "PENDIENTE" else 2), x["fecha_ganadora"] if x["estado"] == "ACIERTO" else x["fecha_radar"]), reverse=False)
-
-    total_universo = len(detalle_ops)
-    cerradas = aciertos_cnt + expiradas_cnt
-    efectividad_cerradas = round((aciertos_cnt / cerradas) * 100.0, 1) if cerradas > 0 else 0.0
-    conversion_total = round((aciertos_cnt / total_universo) * 100.0, 1) if total_universo > 0 else 0.0
-    prom_demora = round(statistics.mean(demoras_aciertos), 1) if demoras_aciertos else 0.0
-    mediana_demora = round(statistics.median(demoras_aciertos), 1) if demoras_aciertos else 0.0
-    prom_subida_win = round(statistics.mean(subidas_dia_aciertos), 1) if subidas_dia_aciertos else 0.0
-    mediana_subida_win = round(statistics.median(subidas_dia_aciertos), 2) if subidas_dia_aciertos else 5.5
-    pct_bajo_radar = round((aciertos_bajo_precio_radar / aciertos_cnt) * 100.0, 1) if aciertos_cnt > 0 else 0.0
-
-    # 2. Tabla ASISTENTE_IA_GANADORAS (Reincidencia Mensual + Segunda Ola)
-    filas_asistente = []
-    for sym, w in wins_por_moneda.items():
-        if w["veces_mes"] < 2 and w["veces_total"] < 2:
-            continue
-        mkt = mapa_mkt.get(sym, {})
-        p_act = safe_float(mkt.get("precio"), w["ultimo_precio_win"])
-        hoy_pct = safe_float(mkt.get("cambio_24h"), 0.0)
-        p_max = max(w["max_precio"], p_act)
-        p_min = min(w["min_precio"], p_act) if w["min_precio"] > 0 else p_act
-        retroceso_pico_pct = round(((p_act - p_max) / p_max) * 100.0, 2) if p_max > 0 else 0.0
-        pos_rango = round((p_act - p_min) / (p_max - p_min), 3) if (p_max - p_min) > 0 else 0.0
-
-        # Clasificación táctica coherente con el reporte
-        if retroceso_pico_pct <= -25.0 and pos_rango <= 0.15:
-            estado_tac = "REINCIDENTE_RETROCESO_PROFUNDO"
-            accion_sug = "VIGILAR_PISO_NO_APURAR"
-            dictamen = f"Retroceso profundo ({retroceso_pico_pct:.1f}%) desde máximo mensual; vigilar piso y volumen antes de entrar."
-            puntaje = min(35, 22 + w["veces_mes"])
-        elif -25.0 < retroceso_pico_pct <= -10.0 and w["veces_mes"] >= 4:
-            estado_tac = "SEGUNDA_OLA_SOPORTE"
-            accion_sug = "PRIORIDAD_COMPRA_RETROCESO"
-            dictamen = f"Ganadora reincidente ({w['veces_mes']}x mes) en retroceso sano ({retroceso_pico_pct:.1f}%); apta para entrada escalonada en soporte."
-            puntaje = 35
-        else:
-            estado_tac = "REINCIDENTE_EN_DESCANSO"
-            accion_sug = "VIGILAR_APOYO_SOPORTE"
-            dictamen = f"Repite {w['veces_mes']} veces en el mes (máx +{w['max_mes_pct']:.2f}%); sumar bonus de seguimiento en soporte."
-            puntaje = min(35, 28 + w["veces_mes"])
-
-        filas_asistente.append({
-            "moneda": w["ticker"],
+        resumen_coin = {
             "symbol": sym,
-            "veces_mes": w["veces_mes"],
-            "veces_sem": w["veces_sem"],
-            "max_mes_pct": round(w["max_mes_pct"], 2),
-            "actual_usd": p_act,
-            "hoy_pct": round(hoy_pct, 2),
-            "retroceso_pico_pct": retroceso_pico_pct,
-            "puntaje_matriz": puntaje,
-            "estado_tactico": estado_tac,
-            "accion_sugerida": accion_sug,
-            "dictamen_ia": dictamen
+            "ticker": info["ticker"],
+            "veces": info["veces"],
+            "dias_str": ", ".join([d[5:] for d in info["dias"]]),
+            "gain_max": gain_max,
+            "gain_prom": gain_prom,
+            "precio_pico": info["precio_pico"],
+            "precio_actual": precio_actual,
+            "cambio_hoy": cambio_hoy,
+            "pos_rango_hoy": pos_rango_hoy,
+            "retroceso_pct": retroceso_desde_pico,
+            "vol_hoy": vol_hoy
+        }
+        reinas_semanales.append(resumen_coin)
+
+        if (
+            actual
+            and vol_hoy >= 1_000_000
+            and (-22.0 <= retroceso_desde_pico <= -6.0)
+            and (pos_rango_hoy <= 38.0)
+            and (-3.0 <= cambio_hoy <= 4.0)
+        ):
+            segunda_ola.append(resumen_coin)
+
+    reinas_semanales.sort(key=lambda x: (x["veces"], x["gain_max"]), reverse=True)
+    segunda_ola.sort(key=lambda x: (x["veces"], -x["pos_rango_hoy"]), reverse=True)
+
+    return reinas_semanales[:10], segunda_ola[:5], len(fechas_7d)
+
+
+def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, segunda_ola, stats_verde):
+    ahora_dt = ahora_art()
+    anio_mes = (ahora_dt.year, ahora_dt.month)
+    dias_dict = historial.get("dias", {})
+    reg_verdes = historial.get("registro_verdes", {})
+
+    acum_mes = {}
+    dias_mes_count = 0
+    for f_str in sorted(dias_dict.keys()):
+        try:
+            d = datetime.strptime(f_str, '%Y-%m-%d').date()
+            if (d.year, d.month) != anio_mes:
+                continue
+        except Exception:
+            continue
+        dias_mes_count += 1
+        for item in dias_dict.get(f_str, []):
+            sym = item["symbol"]
+            if sym not in acum_mes:
+                acum_mes[sym] = {
+                    "symbol": sym,
+                    "ticker": item["ticker"],
+                    "veces_mes": 0,
+                    "dias_mes": [],
+                    "gains": [],
+                    "precio_pico_mes": item.get("high") or item.get("precio", 0.0)
+                }
+            acum_mes[sym]["veces_mes"] += 1
+            acum_mes[sym]["dias_mes"].append(f_str[5:])
+            acum_mes[sym]["gains"].append(float(item.get("cambio_24h", 0.0)))
+            pico_c = float(item.get("high") or item.get("precio", 0.0))
+            if pico_c > acum_mes[sym]["precio_pico_mes"]:
+                acum_mes[sym]["precio_pico_mes"] = pico_c
+
+    sem_map = {x["symbol"]: x for x in reinas_semanales}
+    ola_set = {x["symbol"] for x in segunda_ola}
+
+    candidatas_ia = []
+    for sym, info in acum_mes.items():
+        actual = mapa_actual.get(sym, {})
+        p_act = float(actual.get("precio", 0.0))
+        cambio_hoy = float(actual.get("cambio_24h", 0.0))
+        pos_rango = float(actual.get("pos_rango", 50.0))
+        vol_hoy = float(actual.get("vol_usdt", 0.0))
+        pico = float(info["precio_pico_mes"] or p_act)
+        retroceso = round(((p_act - pico) / pico) * 100, 2) if (pico > 0 and p_act > 0) else 0.0
+
+        veces_sem = sem_map[sym]["veces"] if sym in sem_map else 0
+        es_segunda_ola = sym in ola_set
+        tiene_verde = sym in reg_verdes
+
+        score_base = info["veces_mes"] * 6 + veces_sem * 5 + (12 if es_segunda_ola else 0) + (5 if tiene_verde else 0)
+        if retroceso < -35.0:
+            score_base -= 10
+        elif retroceso < -22.0:
+            score_base -= 5
+        if cambio_hoy >= 25.0 or pos_rango >= 88.0:
+            score_base -= 6
+        bonus_prioridad = max(0, min(35, score_base))
+
+        if es_segunda_ola:
+            estado_tactico = "SEGUNDA_OLA_SOPORTE"
+            accion_sugerida = "PRIORIDAD_COMPRA_RETROCESO"
+        elif cambio_hoy >= 25.0 or pos_rango >= 88.0:
+            estado_tactico = "IMPULSO_EXTENDIDO"
+            accion_sugerida = "NO_PERSEGUIR_ESPERAR_RETEST"
+        elif retroceso < -22.0 and info["veces_mes"] >= 2:
+            estado_tactico = "REINCIDENTE_RETROCESO_PROFUNDO"
+            accion_sugerida = "VIGILAR_PISO_NO_APURAR"
+        elif info["veces_mes"] >= 2 and (-22.0 <= retroceso <= -4.0) and vol_hoy >= 1_000_000:
+            estado_tactico = "REINCIDENTE_EN_DESCANSO"
+            accion_sugerida = "VIGILAR_APOYO_SOPORTE"
+        elif info["veces_mes"] >= 2:
+            estado_tactico = "LIDER_REINCIDENTE_ACTIVO"
+            accion_sugerida = "SEGUIMIENTO_CON_BONUS"
+        else:
+            estado_tactico = "GANADORA_PUNTUAL"
+            accion_sugerida = "OBSERVAR_CONTINUIDAD"
+
+        candidatas_ia.append({
+            "symbol": sym,
+            "ticker": info["ticker"],
+            "veces_mes": info["veces_mes"],
+            "veces_semana": veces_sem,
+            "dias_mes": ", ".join(info["dias_mes"][-5:]),
+            "gain_max_mes": round(max(info["gains"]), 2),
+            "gain_max_mes_dec": round(max(info["gains"]) / 100.0, 4),
+            "gain_prom_mes": round(sum(info["gains"]) / len(info["gains"]), 2),
+            "precio_actual": p_act,
+            "cambio_hoy_pct": cambio_hoy,
+            "cambio_hoy_dec": round(cambio_hoy / 100.0, 4),
+            "retroceso_pico_pct": retroceso,
+            "retroceso_pico_dec": round(retroceso / 100.0, 4),
+            "pos_rango_hoy": pos_rango,
+            "vol_hoy_m": round(vol_hoy / 1_000_000, 2),
+            "en_radar_verde": tiene_verde,
+            "segunda_ola": es_segunda_ola,
+            "bonus_matriz": bonus_prioridad,
+            "estado_tactico": estado_tactico,
+            "accion_sugerida": accion_sugerida,
+            "nota_ia": ""
         })
 
-    filas_asistente.sort(key=lambda x: (x["veces_mes"], x["puntaje_matriz"], x["max_mes_pct"]), reverse=True)
+    candidatas_ia.sort(key=lambda x: (-x["bonus_matriz"], -x["veces_mes"], -x["gain_max_mes"]))
+    top_ia = candidatas_ia[:25]
+    sep_tickers = ", "
 
-    # 3. Tabla CRUCE_Y_PATRONES
-    filas_cruce = []
-    for sym, w in wins_por_moneda.items():
-        mkt = mapa_mkt.get(sym, {})
-        p_act = safe_float(mkt.get("precio"), w["ultimo_precio_win"])
-        p_min = min(w["min_precio"], p_act) if w["min_precio"] > 0 else p_act
-        p_max = max(w["max_precio"], p_act)
-        pos_rango = round((p_act - p_min) / (p_max - p_min), 3) if (p_max - p_min) > 0 else 0.0
-
-        if pos_rango >= 0.65:
-            est_est = "⚠️ ZONA ALTA / CONSOLIDANDO"
-        elif pos_rango <= 0.12 and safe_float(mkt.get("cambio_24h"), 0.0) < -3.0:
-            est_est = "📉 EN RETROCESO"
-        elif pos_rango <= 0.25:
-            est_est = "🔄 LATERALIZANDO EN PISO"
-        else:
-            est_est = "📈 EN RECUPERACIÓN"
-
-        rad = senales_radar.get(sym)
-        en_radar = "✅ SÍ" if rad else "❌ NO"
-        f_rad_1 = rad["fecha_radar"] if rad else "—"
-        if rad and w["fechas_win"]:
-            dt_r = parse_fecha_ymd(f_rad_1)
-            dt_w1 = parse_fecha_ymd(sorted(w["fechas_win"])[0])
-            if dt_r and dt_w1:
-                diff_d = (dt_w1 - dt_r).days
-                anticip = f"{diff_d}d antes" if diff_d > 0 else ("0d (Mismo día)" if diff_d == 0 else f"{abs(diff_d)}d después")
-            else:
-                anticip = "N/D"
-        else:
-            anticip = "Directa Spot"
-
-        sec_col = " ➔ ".join(rad["secuencia_colores"][-12:]) if (rad and rad.get("secuencia_colores")) else "🟢 ➔ 🟡 ➔ 🟢"
-        sec_col += f" (Últ: {w['ultima_fecha'][5:]})"
-        prob_reb = min(92, max(42, int(52 + (w["veces_total"] * 4) + (12 if pos_rango <= 0.25 else 0))))
-
-        filas_cruce.append({
-            "moneda": w["ticker"],
-            "symbol": sym,
-            "veces_win": w["veces_total"],
-            "primera_win": sorted(w["fechas_win"])[0],
-            "ultima_win": sorted(w["fechas_win"])[-1],
-            "base_usd": w["base_inicial"],
-            "min_usd": p_min,
-            "max_usd": p_max,
-            "actual_usd": p_act,
-            "pos_rango": pos_rango,
-            "estado_estructura": est_est,
-            "en_radar": en_radar,
-            "primera_fecha_radar": f_rad_1,
-            "anticipacion": anticip,
-            "secuencia_colores": sec_col,
-            "prob_rebote": f"{prob_reb}%"
-        })
-
-    filas_cruce.sort(key=lambda x: (x["veces_win"], x["ultima_win"]), reverse=True)
-
-    lideres = ", ".join([x["moneda"] for x in filas_asistente[:6]]) or "Sin líderes aún"
-    diag_global = (
-        f"Diagnóstico Global IA ({dt_hoy.strftime('%Y-%m-%d %H:%M:%S ART')}): "
-        f"Mes con {len(dias_mes_auditados)} días auditados. Líderes reincidentes detectados: {lideres}. "
-        f"Conversión Radar->Ganadora: {aciertos_cnt} aciertos (demora aciertos: prom {prom_demora}d / mediana {mediana_demora}d)."
+    diagnostico_global = (
+        f"Mes con {dias_mes_count} días auditados. Líderes reincidentes detectados: "
+        f"{sep_tickers.join([c['ticker'] for c in top_ia if c['veces_mes'] >= 2][:6]) or 'En formación'}. "
+        f"Conversión Radar->Ganadora: {stats_verde.get('total_aciertos', 0)} aciertos "
+        f"(demora aciertos: prom {stats_verde.get('demora_prom_dias', 'N/D')}d / mediana {stats_verde.get('demora_mediana_dias', 'N/D')}d)."
     )
 
-    if GEMINI_API_KEY and filas_asistente:
+    if GEMINI_API_KEY and top_ia:
         try:
             client = genai.Client(api_key=GEMINI_API_KEY)
-            top_res = [
-                {
-                    "moneda": x["moneda"], "veces_mes": x["veces_mes"],
-                    "retroceso_pico_pct": x["retroceso_pico_pct"], "estado": x["estado_tactico"]
-                }
-                for x in filas_asistente[:8]
-            ]
+            resumen_top = "\n".join([
+                f"- {c['ticker']}: {c['veces_mes']}d en mes ({c['veces_semana']}d sem), máx +{c['gain_max_mes']}%, hoy {c['cambio_hoy_pct']:+.1f}%, retroceso pico {c['retroceso_pico_pct']:+.1f}%, estado {c['estado_tactico']}"
+                for c in top_ia[:12]
+            ])
             prompt = (
-                "Eres el Analista IA de Monedas Ganadoras en Binance Spot. "
-                "Resume en 1 oración ejecutiva en español el estado de reincidencia mensual y segunda ola:\n"
-                f"Métricas: {aciertos_cnt}/{total_universo} aciertos Radar->Ganadora, demora mediana {mediana_demora}d.\n"
-                f"Top reincidentes: {json.dumps(top_res, ensure_ascii=False)}"
+                "Sos el Asistente IA de la etapa MONEDAS GANADORAS en Binance Spot. "
+                "Analizá estas monedas líderes del mes y devolvé SOLO un JSON válido con este formato exacto:\n"
+                '{"diagnostico_global": "resumen ejecutivo de 2 oraciones sobre rotación y líderes", '
+                '"notas_monedas": {"TICKER": "recomendación táctica concreta de 1 línea para el gestor semanal"}}\n\n'
+                f"Datos reales:\n{resumen_top}"
             )
-            for mod in MODELOS_GEMINI:
+            for mod in MODELOS_GEMINI_GANADORAS:
                 try:
-                    res = client.models.generate_content(model=mod, contents=prompt)
-                    if res and res.text:
-                        diag_global = f"Diagnóstico Global IA ({dt_hoy.strftime('%Y-%m-%d %H:%M:%S ART')}): {res.text.strip()[:260]}"
+                    resp = client.models.generate_content(model=mod, contents=prompt)
+                    if resp and resp.text:
+                        raw = resp.text.strip()
+                        raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', raw).strip()
+                        parsed = json.loads(raw)
+                        if isinstance(parsed, dict):
+                            if parsed.get("diagnostico_global"):
+                                diagnostico_global = str(parsed["diagnostico_global"]).strip()
+                            notas_map = parsed.get("notas_monedas") or {}
+                            for c in top_ia:
+                                if c["ticker"] in notas_map:
+                                    c["nota_ia"] = str(notas_map[c["ticker"]]).strip()
                         break
                 except Exception:
                     continue
+        except Exception as e:
+            print(f"⚠️ Asistente IA Ganadoras fallback determinístico: {e}")
+
+    for c in top_ia:
+        if not c["nota_ia"]:
+            if c["segunda_ola"]:
+                c["nota_ia"] = f"Ganadora reincidente ({c['veces_mes']}x mes) en retroceso sano ({c['retroceso_pico_pct']:+.1f}%); apta para entrada escalonada en soporte."
+            elif c["estado_tactico"] == "IMPULSO_EXTENDIDO":
+                c["nota_ia"] = f"Subida extendida ({c['cambio_hoy_pct']:+.1f}%); no perseguir en techo, esperar apoyo."
+            elif c["estado_tactico"] == "REINCIDENTE_RETROCESO_PROFUNDO":
+                c["nota_ia"] = f"Retroceso profundo ({c['retroceso_pico_pct']:+.1f}%) desde máximo mensual; vigilar piso y volumen antes de entrar."
+            elif c["veces_mes"] >= 2:
+                c["nota_ia"] = f"Repite {c['veces_mes']} veces en el mes (máx +{c['gain_max_mes']}%); sumar bonus de seguimiento en soporte."
+            else:
+                c["nota_ia"] = f"Aparición puntual (+{c['gain_max_mes']}%); validar volumen antes de operar."
+
+    reporte_json = {
+        "etapa": "MONEDAS_GANADORAS",
+        "version": "V6",
+        "actualizado_art": ahora_dt.strftime('%Y-%m-%d %H:%M:%S ART'),
+        "dias_mes_auditados": dias_mes_count,
+        "diagnostico_global": diagnostico_global,
+        "parametros_verde_ganadora": stats_verde,
+        "lideres_reincidentes_mes": [c for c in top_ia if c["veces_mes"] >= 2 and c["estado_tactico"] != "REINCIDENTE_RETROCESO_PROFUNDO"],
+        "oportunidades_segunda_ola": [c for c in top_ia if c["segunda_ola"]],
+        "ranking_asistente_ia": top_ia
+    }
+
+    try:
+        with open(REPORTE_IA_GANADORAS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(reporte_json, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"⚠️ Error guardando {REPORTE_IA_GANADORAS_FILE}: {e}")
+
+    return reporte_json
+
+
+def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, segunda_ola):
+    ref_pre_exp = cargar_referencia_pre_explosion()
+    absorber_verdes_desde_pre_explosion(historial, mapa_actual, ref_pre_exp)
+    reg = historial.get("registro_verdes", {})
+    dias_dict = historial.get("dias", {})
+    hoy_dt = ahora_art().date()
+
+    fechas_ordenadas = sorted(dias_dict.keys())
+    aciertos = []
+    pendientes = []
+
+    for sym, info in reg.items():
+        f_verde_str = info.get("fecha_verde", "")
+        if not f_verde_str:
+            continue
+        try:
+            f_verde_dt = datetime.strptime(f_verde_str, '%Y-%m-%d').date()
         except Exception:
-            pass
+            continue
 
-    return {
-        "diagnostico_global": diag_global,
-        "dias_mes_auditados": len(dias_mes_auditados),
-        "asistente_ia": filas_asistente,
-        "cruce_patrones": filas_cruce[:200],
-        "detalle_operaciones": detalle_ops,
-        "parametros_radar": {
-            "total_radar": total_universo,
-            "aciertos": aciertos_cnt,
-            "pendientes": pendientes_cnt,
-            "expiradas": expiradas_cnt,
-            "efectividad_cerradas_pct": efectividad_cerradas,
-            "conversion_total_pct": conversion_total,
-            "prom_demora_dias": prom_demora,
-            "mediana_demora_dias": mediana_demora,
-            "prom_subida_win_pct": prom_subida_win,
-            "mediana_subida_win_pct": mediana_subida_win,
-            "pct_aciertos_bajo_radar": pct_bajo_radar
-        }
+        if info.get("estado") != "ACIERTO":
+            for f_win_str in fechas_ordenadas:
+                if f_win_str < f_verde_str:
+                    continue
+                ganadoras_dia = dias_dict.get(f_win_str, [])
+                match = next((g for g in ganadoras_dia if g["symbol"] == sym), None)
+                if match:
+                    f_win_dt = datetime.strptime(f_win_str, '%Y-%m-%d').date()
+                    dias_demora = (f_win_dt - f_verde_dt).days
+                    p_verde = float(info.get("precio_verde") or 0.0)
+                    p_win = float(match.get("precio") or 0.0)
+                    subida_real = round(((p_win - p_verde) / p_verde) * 100, 2) if p_verde > 0 else float(match.get("cambio_24h", 0.0))
+
+                    info["estado"] = "ACIERTO"
+                    info["fecha_ganadora"] = f_win_str
+                    info["precio_ganadora"] = p_win
+                    info["subida_real_pct"] = subida_real
+                    info["subida_24h_dia_pct"] = float(match.get("cambio_24h", 0.0))
+                    info["dias_demora"] = dias_demora
+                    break
+
+        if info.get("estado") == "ACIERTO":
+            aciertos.append(info)
+        else:
+            dias_espera = (hoy_dt - f_verde_dt).days
+            info["dias_esperando"] = dias_espera
+            if dias_espera > 10:
+                info["estado"] = "EXPIRADA (>10d)"
+            pendientes.append(info)
+
+    guardar_historial_ganadoras(historial)
+
+    expiradas_count = len([p for p in pendientes if p.get("estado") == "EXPIRADA (>10d)"])
+    pendientes_activas_count = len([p for p in pendientes if p.get("estado") == "PENDIENTE"])
+    total_evaluadas = len(aciertos) + expiradas_count
+    tasa_acierto_cerradas = round((len(aciertos) / total_evaluadas) * 100, 1) if total_evaluadas > 0 else 0.0
+    conversion_global = round((len(aciertos) / max(1, len(reg))) * 100, 1)
+
+    demoras_aciertos = [a["dias_demora"] for a in aciertos if a.get("dias_demora") is not None]
+    subidas = [a["subida_24h_dia_pct"] for a in aciertos if a.get("subida_24h_dia_pct")]
+
+    demora_prom_aciertos = round(sum(demoras_aciertos) / len(demoras_aciertos), 1) if demoras_aciertos else None
+    demoras_ordenadas = sorted(demoras_aciertos)
+    n_dem = len(demoras_ordenadas)
+    if n_dem == 0:
+        demora_mediana_aciertos = None
+    elif n_dem % 2 == 1:
+        demora_mediana_aciertos = demoras_ordenadas[n_dem // 2]
+    else:
+        demora_mediana_aciertos = round((demoras_ordenadas[n_dem // 2 - 1] + demoras_ordenadas[n_dem // 2]) / 2, 1)
+    subida_prom = round(sum(subidas) / len(subidas), 1) if subidas else 0.0
+
+    stats = {
+        "total_registradas": len(reg),
+        "total_aciertos": len(aciertos),
+        "total_pendientes": pendientes_activas_count,
+        "total_expiradas": expiradas_count,
+        "tasa_acierto_pct": tasa_acierto_cerradas,
+        "conversion_global_pct": conversion_global,
+        "demora_prom_dias": demora_prom_aciertos,
+        "demora_mediana_dias": demora_mediana_aciertos,
+        "subida_prom_pct": subida_prom
     }
 
-
-# ==============================================================================
-# PASO 3: EXPORTACIÓN DE JSONS PARA LA CADENA DE BOTS
-# ==============================================================================
-def exportar_jsons_cadena(auditoria: dict, dt_hoy: datetime):
-    fecha_art = dt_hoy.strftime("%Y-%m-%d %H:%M:%S ART")
-    pr = auditoria["parametros_radar"]
-
-    # 1. reporte_ia_ganadoras.json (consumido por Gestor Semanal y Cerebro Central)
-    monedas_map = {}
-    for row in auditoria["asistente_ia"]:
-        sym = row["symbol"]
-        monedas_map[sym] = {
-            "symbol": sym,
-            "moneda": row["moneda"],
-            "semaforo": "VERDE" if row["estado_tactico"] == "SEGUNDA_OLA_SOPORTE" else "AMARILLO",
-            "estado": row["estado_tactico"],
-            "accion_sugerida": row["accion_sugerida"],
-            "veces_mes": row["veces_mes"],
-            "veces_sem": row["veces_sem"],
-            "max_mes_pct": row["max_mes_pct"],
-            "retroceso_pico_pct": row["retroceso_pico_pct"],
-            "puntaje_matriz": row["puntaje_matriz"],
-            "diagnostico_ia": row["dictamen_ia"]
-        }
-
-    reporte_ia = {
-        "actualizado_art": fecha_art,
-        "diagnostico_global": auditoria["diagnostico_global"],
-        "resumen_ia": auditoria["diagnostico_global"],
-        "metricas_radar": pr,
-        "monedas": monedas_map
-    }
-    guardar_json_seguro(REPORTE_IA_GANADORAS_FILE, reporte_ia)
-
-    # 2. parametros_trading_auditoria.json (calibración real para Gestor Semanal)
-    params_prev = cargar_json_seguro(PARAMETROS_AUDITORIA_FILE)
-    params_prev["fecha_generacion_art"] = fecha_art
-    params_prev["metricas_radar_ganadoras"] = {
-        "total_senales_radar": pr["total_radar"],
-        "aciertos_confirmados": pr["aciertos"],
-        "en_seguimiento_activo": pr["pendientes"],
-        "expiradas_10d": pr["expiradas"],
-        "efectividad_cerradas_pct": pr["efectividad_cerradas_pct"],
-        "conversion_total_pct": pr["conversion_total_pct"],
-        "demora_aciertos_dias": {
-            "promedio": pr["prom_demora_dias"],
-            "mediana": pr["mediana_demora_dias"]
-        },
-        "rendimiento_aciertos": {
-            "subida_dia_ganadora_promedio_pct": pr["prom_subida_win_pct"],
-            "subida_dia_ganadora_mediana_pct": pr["mediana_subida_win_pct"],
-            "pct_aciertos_bajo_precio_radar": pr["pct_aciertos_bajo_radar"]
-        }
-    }
-    guardar_json_seguro(PARAMETROS_AUDITORIA_FILE, params_prev)
+    reporte_ia = ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, segunda_ola, stats)
+    tabla_cruce = construir_tabla_cruce_y_patrones(historial, mapa_actual, ref_pre_exp)
+    generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial, reporte_ia, tabla_cruce)
+    return aciertos, pendientes, stats, reporte_ia
 
 
-# ==============================================================================
-# PASO 4: CONSTRUCCIÓN DEL EXCEL `AUDITORIA_VERDE_GANADORAS.xlsx` (5 HOJAS)
-# ==============================================================================
-def construir_excel_ganadoras(hist: dict, auditoria: dict, dt_hoy: datetime):
+def construir_hoja_mensual_ganadoras(wb, anio, mes, dias_dict, reg_verdes):
+    nombre_mes = MESES_ES[mes]
+    ws = wb.create_sheet(f"{nombre_mes} {anio}")
+    ws.views.sheetView[0].showGridLines = True
+
+    fill_titulo = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+    fill_dia_hdr = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+    fill_res_hdr = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    fill_col_hdr = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    fill_res_col = PatternFill(start_color="78350F", end_color="78350F", fill_type="solid")
+    fill_verde = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
+
+    borde_suave = Border(
+        left=Side(style='thin', color='CBD5E1'),
+        right=Side(style='thin', color='CBD5E1'),
+        top=Side(style='thin', color='CBD5E1'),
+        bottom=Side(style='thin', color='CBD5E1')
+    )
+
+    ws["A1"] = f"MONEDAS GANADORAS • {nombre_mes} {anio} (CIERRES DIARIOS: BASE 0% VS ACTUAL + RESUMEN SEMANAL)"
+    ws["A1"].font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+    ws["A1"].fill = fill_titulo
+    ws.merge_cells("A1:AU1")
+    ws.row_dimensions[1].height = 26
+
+    fechas_mes = []
+    for f_str in sorted(dias_dict.keys()):
+        try:
+            d = datetime.strptime(f_str, '%Y-%m-%d').date()
+            if d.year == anio and d.month == mes:
+                fechas_mes.append(d)
+        except Exception:
+            continue
+
+    semanas_map = {}
+    for d in fechas_mes:
+        lunes = d - timedelta(days=d.weekday())
+        semanas_map.setdefault(lunes, {})[d.weekday()] = d
+
+    fila_base = 3
+    sub_hdrs = ["N°", "NOMBRE", "Base 0%", "$ Actual", "% subida"]
+
+    for lunes in sorted(semanas_map.keys()):
+        max_filas_bloque = 20
+
+        for w_idx in range(7):
+            col_ini = 1 + (w_idx * 6)
+            dia_dt = lunes + timedelta(days=w_idx)
+            f_str = dia_dt.strftime('%Y-%m-%d')
+            lista_dia = dias_dict.get(f_str, []) if dia_dt.month == mes else []
+
+            ws.cell(fila_base, col_ini, dia_dt.day)
+            ws.cell(fila_base, col_ini + 1, f"{MESES_ES[dia_dt.month]} - {DIAS_SEMANA_ES[w_idx]}")
+            ws.merge_cells(start_row=fila_base, start_column=col_ini + 1, end_row=fila_base, end_column=col_ini + 4)
+
+            for cc in range(col_ini, col_ini + 5):
+                cell_h = ws.cell(fila_base, cc)
+                cell_h.fill = fill_dia_hdr
+                cell_h.font = Font(name="Arial", size=9.5, bold=True, color="0F172A")
+                cell_h.border = borde_suave
+                cell_h.alignment = Alignment(horizontal="center" if cc == col_ini else "left", vertical="center")
+
+            for off, h_txt in enumerate(sub_hdrs):
+                ch = ws.cell(fila_base + 1, col_ini + off, h_txt)
+                ch.fill = fill_col_hdr
+                ch.font = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+                ch.alignment = Alignment(horizontal="center", vertical="center")
+                ch.border = borde_suave
+
+            for r_off in range(max_filas_bloque):
+                fila_actual = fila_base + 2 + r_off
+                if r_off < len(lista_dia):
+                    item = lista_dia[r_off]
+                    sym = item.get("symbol", "")
+                    es_verde = sym in reg_verdes
+                    p_act = float(item.get("precio", 0.0))
+                    gain_pct = float(item.get("cambio_24h", 0.0))
+                    p_base = calcular_precio_base_0(p_act, gain_pct, item.get("precio_base", 0.0))
+
+                    c1 = ws.cell(fila_actual, col_ini, item.get("rank", r_off + 1))
+                    c2 = ws.cell(fila_actual, col_ini + 1, item.get("ticker", ""))
+                    c3 = ws.cell(fila_actual, col_ini + 2, p_base)
+                    c4 = ws.cell(fila_actual, col_ini + 3, p_act)
+                    c5 = ws.cell(fila_actual, col_ini + 4, round(gain_pct / 100.0, 4))
+
+                    c1.alignment = Alignment(horizontal="center")
+                    c2.alignment = Alignment(horizontal="left")
+                    c3.alignment = Alignment(horizontal="right")
+                    c4.alignment = Alignment(horizontal="right")
+                    c5.alignment = Alignment(horizontal="right")
+                    c5.number_format = "0.0%"
+
+                    for cx in (c1, c2, c3, c4, c5):
+                        cx.font = Font(name="Arial", size=9, bold=es_verde)
+                        cx.border = borde_suave
+                        if es_verde:
+                            cx.fill = fill_verde
+                else:
+                    for off in range(5):
+                        ce = ws.cell(fila_actual, col_ini + off, "")
+                        ce.border = borde_suave
+
+        col_res = 1 + (7 * 6)
+        ws.cell(fila_base, col_res, "RESUMEN SEMANAL")
+        ws.merge_cells(start_row=fila_base, start_column=col_res, end_row=fila_base, end_column=col_res + 4)
+        for cc in range(col_res, col_res + 5):
+            cr = ws.cell(fila_base, cc)
+            cr.fill = fill_res_hdr
+            cr.font = Font(name="Arial", size=9.5, bold=True, color="78350F")
+            cr.alignment = Alignment(horizontal="center", vertical="center")
+            cr.border = borde_suave
+
+        for off, h_txt in enumerate(sub_hdrs):
+            ch = ws.cell(fila_base + 1, col_res + off, h_txt)
+            ch.fill = fill_res_col
+            ch.font = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+            ch.alignment = Alignment(horizontal="center", vertical="center")
+            ch.border = borde_suave
+
+        consolidado_sem = {}
+        for w_idx in range(7):
+            dia_dt = lunes + timedelta(days=w_idx)
+            if dia_dt.month != mes:
+                continue
+            f_str = dia_dt.strftime('%Y-%m-%d')
+            for item in dias_dict.get(f_str, []):
+                sym = item.get("symbol", "")
+                gain = float(item.get("cambio_24h", 0.0))
+                p_act = float(item.get("precio", 0.0))
+                p_base = calcular_precio_base_0(p_act, gain, item.get("precio_base", 0.0))
+                if sym not in consolidado_sem or gain > consolidado_sem[sym]["gain"]:
+                    consolidado_sem[sym] = {
+                        "symbol": sym,
+                        "ticker": item.get("ticker", ""),
+                        "precio_base": p_base,
+                        "precio": p_act,
+                        "gain": gain
+                    }
+
+        ranking_sem = sorted(consolidado_sem.values(), key=lambda x: x["gain"], reverse=True)[:max_filas_bloque]
+        for r_off in range(max_filas_bloque):
+            fila_actual = fila_base + 2 + r_off
+            if r_off < len(ranking_sem):
+                it = ranking_sem[r_off]
+                es_verde = it["symbol"] in reg_verdes
+                c1 = ws.cell(fila_actual, col_res, r_off + 1)
+                c2 = ws.cell(fila_actual, col_res + 1, it["ticker"])
+                c3 = ws.cell(fila_actual, col_res + 2, it["precio_base"])
+                c4 = ws.cell(fila_actual, col_res + 3, it["precio"])
+                c5 = ws.cell(fila_actual, col_res + 4, round(it["gain"] / 100.0, 4))
+
+                c1.alignment = Alignment(horizontal="center")
+                c2.alignment = Alignment(horizontal="left")
+                c3.alignment = Alignment(horizontal="right")
+                c4.alignment = Alignment(horizontal="right")
+                c5.alignment = Alignment(horizontal="right")
+                c5.number_format = "0.0%"
+
+                for cx in (c1, c2, c3, c4, c5):
+                    cx.font = Font(name="Arial", size=9, bold=es_verde)
+                    cx.border = borde_suave
+                    if es_verde:
+                        cx.fill = fill_verde
+            else:
+                for off in range(5):
+                    ce = ws.cell(fila_actual, col_res + off, "")
+                    ce.border = borde_suave
+
+        ws.row_dimensions[fila_base].height = 20
+        ws.row_dimensions[fila_base + 1].height = 19
+        fila_base += max_filas_bloque + 4
+
+    for b_idx in range(8):
+        c_start = 1 + (b_idx * 6)
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c_start)].width = 4.5
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c_start + 1)].width = 11.5
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c_start + 2)].width = 11.0
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c_start + 3)].width = 11.0
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c_start + 4)].width = 9.5
+        if b_idx < 7:
+            ws.column_dimensions[openpyxl.utils.get_column_letter(c_start + 5)].width = 2.5
+
+
+def generar_excel_auditoria(aciertos, pendientes, stats, mapa_actual, historial, reporte_ia, tabla_cruce=None):
     wb = openpyxl.Workbook()
+    wb.remove(wb.active)
 
-    fill_hdr = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
-    fill_sub = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
-    fill_verde = PatternFill(start_color="D1FAE5", end_color="D1FAE5", fill_type="solid")
-    fill_amarillo = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
-    fill_rojo = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
-    font_white = Font(color="FFFFFF", bold=True)
-    font_title = Font(color="FFFFFF", bold=True, size=11)
-    thin_side = Side(style="thin", color="CBD5E1")
-    border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    header_fill = PatternFill(start_color="0B132B", end_color="0B132B", fill_type="solid")
+    sub_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    gold_fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    green_fill = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
+    blue_soft_fill = PatternFill(start_color="E0F2FE", end_color="E0F2FE", fill_type="solid")
+    warn_fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+    thin_border = Border(
+        left=Side(style='thin', color='CBD5E1'),
+        right=Side(style='thin', color='CBD5E1'),
+        top=Side(style='thin', color='CBD5E1'),
+        bottom=Side(style='thin', color='CBD5E1')
+    )
 
-    # --------------------------------------------------------------------------
-    # HOJA 1: CALENDARIO MENSUAL + RESUMEN SEMANAL (Ej. "NOVIEMBRE 2026")
-    # --------------------------------------------------------------------------
-    mes_nombre = MESES_ES.get(dt_hoy.month, "MES")
-    ws_cal = wb.active
-    ws_cal.title = f"{mes_nombre} {dt_hoy.year}"
+    dias_dict = historial.get("dias", {})
+    reg_verdes = historial.get("registro_verdes", {})
 
-    ws_cal.cell(1, 1, f"MONEDAS GANADORAS • {mes_nombre} {dt_hoy.year} (CIERRES DIARIOS: BASE 0% VS ACTUAL + RESUMEN SEMANAL)")
-    ws_cal.cell(1, 1).fill = fill_hdr
-    ws_cal.cell(1, 1).font = font_title
+    meses_presentes = set()
+    for f_str in dias_dict.keys():
+        try:
+            d = datetime.strptime(f_str, '%Y-%m-%d').date()
+            meses_presentes.add((d.year, d.month))
+        except Exception:
+            continue
 
-    # Armar bloques semanales (Lunes a Domingo + Resumen Semanal) del mes actual
-    cal = calendar.Calendar(firstweekday=0)  # 0 = Lunes
-    semanas_mes = cal.monthdatescalendar(dt_hoy.year, dt_hoy.month)
-    dias_dict = hist.get("dias", {})
+    if not meses_presentes:
+        hoy = ahora_art().date()
+        meses_presentes.add((hoy.year, hoy.month))
 
-    fila_cursor = 3
-    for semana in semanas_mes:
-        # Encabezados de los 7 días (cols 1..41, salto de 6 cols por día) + Resumen Semanal (col 43)
-        resumen_sem_items = {}
-        for idx_d, fecha_d in enumerate(semana):
-            col_ini = (idx_d * 6) + 1
-            mes_d_nom = MESES_ES.get(fecha_d.month, "")
-            dia_d_nom = DIAS_SEMANA_ES.get(fecha_d.weekday(), "")
+    for anio, mes in sorted(meses_presentes):
+        construir_hoja_mensual_ganadoras(wb, anio, mes, dias_dict, reg_verdes)
 
-            c_num = ws_cal.cell(fila_cursor, col_ini, fecha_d.day)
-            c_tit = ws_cal.cell(fila_cursor, col_ini + 1, f"{mes_d_nom} - {dia_d_nom}")
-            for cc in (c_num, c_tit):
-                cc.fill = fill_sub
-                cc.font = font_white
+    ws_ia = wb.create_sheet("ASISTENTE_IA_GANADORAS")
+    ws_ia["A1"] = "ASISTENTE IA • ETAPA MONEDAS GANADORAS (REINCIDENCIA MENSUAL + SEGUNDA OLA + REPORTE MATRIZ)"
+    ws_ia["A1"].font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+    ws_ia["A1"].fill = header_fill
+    ws_ia.merge_cells("A1:K1")
+    ws_ia.row_dimensions[1].height = 28
 
-            sub_headers = ["N°", "NOMBRE", "Base 0%", "$ Actual", "% subida"]
-            for off, h_txt in enumerate(sub_headers):
-                ch = ws_cal.cell(fila_cursor + 1, col_ini + off, h_txt)
-                ch.fill = fill_hdr
-                ch.font = font_white
-                ch.alignment = Alignment(horizontal="center")
+    ws_ia["A2"] = f"Diagnóstico Global IA ({reporte_ia.get('actualizado_art', '')}): {reporte_ia.get('diagnostico_global', '')}"
+    ws_ia["A2"].font = Font(name="Arial", size=10, bold=True, color="0F172A")
+    ws_ia["A2"].fill = gold_fill
+    ws_ia["A2"].alignment = Alignment(wrap_text=True, vertical="center")
+    ws_ia.merge_cells("A2:K2")
+    ws_ia.row_dimensions[2].height = 34
 
-            f_key = fecha_d.strftime("%Y-%m-%d")
-            registros_dia = dias_dict.get(f_key, [])
-            for r_off, item in enumerate(registros_dia[:TOP_GANADORAS_DIA], start=2):
-                r_dest = fila_cursor + r_off
-                p_b = safe_float(item.get("base_0"), 0.0)
-                p_a = safe_float(item.get("precio_actual"), 0.0)
-                pct_dec = round(safe_float(item.get("subida_pct"), 0.0) / 100.0, 4)
-                tkr = str(item.get("ticker") or ticker_base(item.get("symbol", "")))
-
-                ws_cal.cell(r_dest, col_ini, item.get("rank", r_off - 1))
-                ws_cal.cell(r_dest, col_ini + 1, tkr)
-                ws_cal.cell(r_dest, col_ini + 2, p_b)
-                ws_cal.cell(r_dest, col_ini + 3, p_a)
-                c_pct = ws_cal.cell(r_dest, col_ini + 4, pct_dec)
-                c_pct.number_format = "0.00%"
-                c_pct.fill = fill_verde
-
-                # Acumular mejor subida semanal para la columna RESUMEN SEMANAL
-                if tkr not in resumen_sem_items or pct_dec > resumen_sem_items[tkr]["pct_dec"]:
-                    resumen_sem_items[tkr] = {"ticker": tkr, "base_0": p_b, "actual": p_a, "pct_dec": pct_dec}
-
-        # Bloque RESUMEN SEMANAL en columna 43
-        col_res = 43
-        c_rt = ws_cal.cell(fila_cursor, col_res, "RESUMEN SEMANAL")
-        c_rt.fill = fill_sub
-        c_rt.font = font_white
-        for off, h_txt in enumerate(["N°", "NOMBRE", "Base 0%", "$ Actual", "% subida"]):
-            ch = ws_cal.cell(fila_cursor + 1, col_res + off, h_txt)
-            ch.fill = fill_hdr
-            ch.font = font_white
-            ch.alignment = Alignment(horizontal="center")
-
-        top_sem = sorted(resumen_sem_items.values(), key=lambda x: x["pct_dec"], reverse=True)[:TOP_GANADORAS_DIA]
-        for idx_s, it_s in enumerate(top_sem, start=1):
-            r_dest = fila_cursor + 1 + idx_s
-            ws_cal.cell(r_dest, col_res, idx_s)
-            ws_cal.cell(r_dest, col_res + 1, it_s["ticker"])
-            ws_cal.cell(r_dest, col_res + 2, it_s["base_0"])
-            ws_cal.cell(r_dest, col_res + 3, it_s["actual"])
-            c_sp = ws_cal.cell(r_dest, col_res + 4, it_s["pct_dec"])
-            c_sp.number_format = "0.00%"
-            c_sp.fill = fill_verde
-
-        fila_cursor += (TOP_GANADORAS_DIA + 4)
-
-    # --------------------------------------------------------------------------
-    # HOJA 2: ASISTENTE_IA_GANADORAS
-    # --------------------------------------------------------------------------
-    ws_ai = wb.create_sheet(title="ASISTENTE_IA_GANADORAS")
-    ws_ai.cell(1, 1, "ASISTENTE IA • ETAPA MONEDAS GANADORAS (REINCIDENCIA MENSUAL + SEGUNDA OLA + REPORTE MATRIZ)").font = Font(bold=True, size=11)
-    ws_ai.cell(2, 1, auditoria["diagnostico_global"]).font = Font(italic=True)
-
-    headers_ai = [
-        "MONEDA", "VECES MES", "VECES SEM", "MÁX MES %", "ACTUAL $", "HOY %",
-        "RETROCESO PICO %", "PUNTAJE MATRIZ", "ESTADO TÁCTICO", "ACCIÓN SUGERIDA", "DICTAMEN ASISTENTE IA"
+    headers_ia = [
+        "MONEDA", "VECES MES", "VECES SEM", "MÁX MES %", "ACTUAL $",
+        "HOY %", "RETROCESO PICO %", "PUNTAJE MATRIZ", "ESTADO TÁCTICO",
+        "ACCIÓN SUGERIDA", "DICTAMEN ASISTENTE IA"
     ]
-    for col_i, h in enumerate(headers_ai, start=1):
-        c = ws_ai.cell(4, col_i, h)
-        c.fill = fill_hdr
-        c.font = font_white
-        c.alignment = Alignment(horizontal="center")
+    ws_ia.append([])
+    ws_ia.append(headers_ia)
+    ws_ia.row_dimensions[4].height = 24
+    for col_idx in range(1, len(headers_ia) + 1):
+        cell = ws_ia.cell(4, col_idx)
+        cell.font = Font(name="Arial", size=9.5, bold=True, color="FFFFFF")
+        cell.fill = sub_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = thin_border
 
-    for r_i, row in enumerate(auditoria["asistente_ia"], start=5):
-        ws_ai.cell(r_i, 1, row["moneda"])
-        ws_ai.cell(r_i, 2, row["veces_mes"])
-        ws_ai.cell(r_i, 3, row["veces_sem"])
-        c_mm = ws_ai.cell(r_i, 4, round(row["max_mes_pct"] / 100.0, 4))
-        c_mm.number_format = "0.00%"
-        ws_ai.cell(r_i, 5, row["actual_usd"])
-        c_hy = ws_ai.cell(r_i, 6, round(row["hoy_pct"] / 100.0, 4))
-        c_hy.number_format = "0.00%"
-        c_rp = ws_ai.cell(r_i, 7, round(row["retroceso_pico_pct"] / 100.0, 4))
-        c_rp.number_format = "0.00%"
-        ws_ai.cell(r_i, 8, row["puntaje_matriz"])
-        c_est = ws_ai.cell(r_i, 9, row["estado_tactico"])
-        ws_ai.cell(r_i, 10, row["accion_sugerida"])
-        ws_ai.cell(r_i, 11, row["dictamen_ia"])
+    for r_idx, c in enumerate(reporte_ia.get("ranking_asistente_ia", []), start=5):
+        row_vals = [
+            c["ticker"],
+            c["veces_mes"],
+            c["veces_semana"],
+            c["gain_max_mes_dec"],
+            c["precio_actual"],
+            c["cambio_hoy_dec"],
+            c["retroceso_pico_dec"],
+            c["bonus_matriz"],
+            c["estado_tactico"],
+            c["accion_sugerida"],
+            c["nota_ia"]
+        ]
+        ws_ia.append(row_vals)
+        ws_ia.row_dimensions[r_idx].height = 22
+        for col_i in range(1, len(headers_ia) + 1):
+            cell = ws_ia.cell(r_idx, col_i)
+            cell.border = thin_border
+            cell.font = Font(name="Arial", size=9.5, bold=(c["veces_mes"] >= 2 or c["segunda_ola"]))
+            if col_i in (4, 6, 7):
+                cell.number_format = "0.0%"
+            if c["segunda_ola"]:
+                cell.fill = green_fill
+            elif c["estado_tactico"] == "REINCIDENTE_RETROCESO_PROFUNDO":
+                cell.fill = warn_fill
+            elif c["veces_mes"] >= 2:
+                cell.fill = blue_soft_fill
 
-        if row["estado_tactico"] == "SEGUNDA_OLA_SOPORTE":
-            c_est.fill = fill_verde
-        elif row["estado_tactico"] == "REINCIDENTE_EN_DESCANSO":
-            c_est.fill = fill_amarillo
-        else:
-            c_est.fill = fill_rojo
+    widths_ia = [12, 11, 11, 12, 14, 10, 17, 15, 30, 26, 58]
+    for i, w in enumerate(widths_ia, start=1):
+        ws_ia.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
 
-    # --------------------------------------------------------------------------
-    # HOJA 3: PARAMETROS_RADAR
-    # --------------------------------------------------------------------------
-    ws_pr = wb.create_sheet(title="PARAMETROS_RADAR")
-    ws_pr.cell(1, 1, "AUDITORÍA REALIDAD: RADAR PRE-EXPLOSIÓN -> MONEDA GANADORA").font = Font(bold=True, size=11)
-    ws_pr.cell(2, 1, f"Actualizado: {dt_hoy.strftime('%Y-%m-%d %H:%M ART')}").font = Font(italic=True)
+    ws_res = wb.create_sheet("PARAMETROS_RADAR")
+    ws_res["A1"] = "AUDITORÍA REALIDAD: RADAR PRE-EXPLOSIÓN -> MONEDA GANADORA"
+    ws_res["A1"].font = Font(name="Arial", size=13, bold=True, color="FFFFFF")
+    ws_res["A1"].fill = header_fill
+    ws_res.merge_cells("A1:C1")
+    ws_res.row_dimensions[1].height = 28
 
-    for col_i, h in enumerate(["Parámetro Evaluado", "Valor Real", "Interpretación Táctica"], start=1):
-        c = ws_pr.cell(4, col_i, h)
-        c.fill = fill_hdr
-        c.font = font_white
-        c.alignment = Alignment(horizontal="center")
+    ws_res["A2"] = f"Actualizado: {ahora_art().strftime('%Y-%m-%d %H:%M ART')}"
+    ws_res["A2"].font = Font(name="Arial", size=9, italic=True, color="475569")
 
-    pr = auditoria["parametros_radar"]
-    filas_pr = [
-        ("Total Monedas Detectadas en Radar", pr["total_radar"], "Universo auditado desde Pre-Explosión"),
-        ("Aciertos Confirmados (Llegaron a Ganadoras)", pr["aciertos"], "Monedas que entraron al Top Ganadoras"),
-        ("En Seguimiento Activo (<= 10 días)", pr["pendientes"], "Aún dentro de la ventana de maduración"),
-        ("Expiradas (> 10 días sin ganar)", pr["expiradas"], "Señales cerradas fuera de ventana de 10d"),
-        ("Efectividad sobre Señales Cerradas", f"{pr['efectividad_cerradas_pct']}%", "Aciertos / (Aciertos + Expiradas >10d)"),
-        ("Conversión Real sobre Universo Total", f"{pr['conversion_total_pct']}%", "Aciertos / Total Monedas Auditadas"),
-        ("TIEMPO PROMEDIO DE DEMORA (Aciertos)", f"{pr['prom_demora_dias']} días", "Calculado exclusivamente sobre ACIERTO confirmados"),
-        ("MEDIANA DE DEMORA (Aciertos)", f"{pr['mediana_demora_dias']} días", "Tiempo típico hasta el pump en ACIERTO confirmados"),
-        ("Subida Promedio al Convertirse en Ganadora", f"+{pr['prom_subida_win_pct']}%", "Rendimiento promedio en el día de explosión")
+    kpis = [
+        ("Parámetro Evaluado", "Valor Real", "Interpretación Táctica"),
+        ("Total Monedas Detectadas en Radar", stats["total_registradas"], "Universo auditado desde Pre-Explosión"),
+        ("Aciertos Confirmados (Llegaron a Ganadoras)", stats["total_aciertos"], "Monedas que entraron al Top Ganadoras"),
+        ("En Seguimiento Activo (<= 10 días)", stats["total_pendientes"], "Aún dentro de la ventana de maduración"),
+        ("Expiradas (> 10 días sin ganar)", stats.get("total_expiradas", 0), "Señales cerradas fuera de ventana de 10d"),
+        ("Efectividad sobre Señales Cerradas", f"{stats['tasa_acierto_pct']}%", "Aciertos / (Aciertos + Expiradas >10d)"),
+        ("Conversión Real sobre Universo Total", f"{stats.get('conversion_global_pct', 0.0)}%", "Aciertos / Total Monedas Auditadas"),
+        ("TIEMPO PROMEDIO DE DEMORA (Aciertos)", f"{stats['demora_prom_dias']} días" if stats['demora_prom_dias'] is not None else "En acumulación", "Calculado exclusivamente sobre ACIERTO confirmados"),
+        ("MEDIANA DE DEMORA (Aciertos)", f"{stats['demora_mediana_dias']} días" if stats['demora_mediana_dias'] is not None else "En acumulación", "Tiempo típico hasta el pump en ACIERTO confirmados"),
+        ("Subida Promedio al Convertirse en Ganadora", f"+{stats['subida_prom_pct']}%", "Rendimiento promedio en el día de explosión")
     ]
-    for r_i, (p_nom, p_val, p_int) in enumerate(filas_pr, start=5):
-        ws_pr.cell(r_i, 1, p_nom)
-        ws_pr.cell(r_i, 2, p_val)
-        ws_pr.cell(r_i, 3, p_int)
 
-    # --------------------------------------------------------------------------
-    # HOJA 4: DETALLE_OPERACIONES
-    # --------------------------------------------------------------------------
-    ws_det = wb.create_sheet(title="DETALLE_OPERACIONES")
+    for idx, (k, v, desc) in enumerate(kpis, start=4):
+        c1, c2, c3 = ws_res.cell(idx, 1, k), ws_res.cell(idx, 2, v), ws_res.cell(idx, 3, desc)
+        for c in (c1, c2, c3):
+            c.border = thin_border
+            c.font = Font(name="Arial", size=10, bold=(idx in (4, 8, 9)))
+            if idx == 4:
+                c.fill = sub_fill
+                c.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+            elif idx in (8, 9):
+                c.fill = gold_fill
+
+    ws_res.column_dimensions["A"].width = 48
+    ws_res.column_dimensions["B"].width = 24
+    ws_res.column_dimensions["C"].width = 52
+
+    ws_det = wb.create_sheet("DETALLE_OPERACIONES")
     headers_det = [
-        "MONEDA", "CATEGORÍA", "FECHA RADAR", "PRECIO RADAR", "ESTADO",
-        "FECHA GANADORA", "PRECIO GANADORA", "SUBIDA DESDE RADAR %",
-        "SUBIDA DÍA GANADORA %", "DÍAS DEMORA (ACIERTO)", "DÍAS ESPERA (PEND/EXP)"
+        "MONEDA", "CATEGORÍA", "FECHA RADAR", "PRECIO RADAR",
+        "ESTADO", "FECHA GANADORA", "PRECIO GANADORA",
+        "SUBIDA DESDE RADAR %", "SUBIDA DÍA GANADORA %",
+        "DÍAS DEMORA (ACIERTO)", "DÍAS ESPERA (PEND/EXP)"
     ]
-    for col_i, h in enumerate(headers_det, start=1):
-        c = ws_det.cell(1, col_i, h)
-        c.fill = fill_hdr
-        c.font = font_white
-        c.alignment = Alignment(horizontal="center")
+    ws_det.append(headers_det)
+    ws_det.row_dimensions[1].height = 24
+    for col_idx in range(1, len(headers_det) + 1):
+        cell = ws_det.cell(1, col_idx)
+        cell.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    for r_i, op in enumerate(auditoria["detalle_operaciones"], start=2):
-        ws_det.cell(r_i, 1, op["moneda"])
-        ws_det.cell(r_i, 2, op["categoria"])
-        ws_det.cell(r_i, 3, op["fecha_radar"])
-        ws_det.cell(r_i, 4, op["precio_radar"])
-        c_est = ws_det.cell(r_i, 5, op["estado"])
-        ws_det.cell(r_i, 6, op["fecha_ganadora"])
-        ws_det.cell(r_i, 7, op["precio_ganadora"])
-        ws_det.cell(r_i, 8, op["subida_desde_radar_pct"])
-        ws_det.cell(r_i, 9, op["subida_dia_ganadora_pct"])
-        ws_det.cell(r_i, 10, op["dias_demora"])
-        ws_det.cell(r_i, 11, op["dias_espera"])
+    todas = sorted(aciertos, key=lambda x: x.get("fecha_ganadora", ""), reverse=True) + sorted(pendientes, key=lambda x: x.get("fecha_verde", ""), reverse=True)
+    for r_idx, item in enumerate(todas, start=2):
+        es_acierto = (item.get("estado") == "ACIERTO")
+        actual_p = mapa_actual.get(item["symbol"], {}).get("precio", 0.0)
+        p_verde = float(item.get("precio_verde") or 0.0)
+        var_actual = round(((actual_p - p_verde) / p_verde) * 100, 2) if (p_verde > 0 and actual_p > 0) else 0.0
 
-        if op["estado"] == "ACIERTO":
-            c_est.fill = fill_verde
-        elif op["estado"] == "PENDIENTE":
-            c_est.fill = fill_amarillo
-        else:
-            c_est.fill = fill_rojo
+        row_vals = [
+            item.get("ticker"),
+            item.get("sem_ini") or ("🏆 TOP ORO" if item.get("es_oro") else "🟢 VERDE"),
+            item.get("fecha_verde"),
+            p_verde,
+            item.get("estado"),
+            item.get("fecha_ganadora") if es_acierto else f"Esperando ({item.get('dias_esperando', 0)}d)",
+            item.get("precio_ganadora") if es_acierto else actual_p,
+            item.get("subida_real_pct") if es_acierto else var_actual,
+            item.get("subida_24h_dia_pct") if es_acierto else 0.0,
+            item.get("dias_demora") if es_acierto else "",
+            "" if es_acierto else item.get("dias_esperando", 0)
+        ]
+        ws_det.append(row_vals)
+        for c_i in range(1, len(headers_det) + 1):
+            cell = ws_det.cell(r_idx, c_i)
+            cell.border = thin_border
+            cell.font = Font(name="Arial", size=9.5)
+            if es_acierto:
+                cell.fill = green_fill
 
-    # --------------------------------------------------------------------------
-    # HOJA 5: CRUCE_Y_PATRONES
-    # --------------------------------------------------------------------------
-    ws_cr = wb.create_sheet(title="CRUCE_Y_PATRONES")
-    ws_cr.cell(1, 1, "CRUCE GANADORAS VS PRE-EXPLOSIÓN • PRECIOS BASE/MÍN/MÁX, LATERALIZACIÓN Y ANTICIPACIÓN").font = Font(bold=True, size=11)
+    widths_det = [14, 16, 15, 16, 19, 20, 18, 22, 23, 22, 22]
+    for i, w in enumerate(widths_det, start=1):
+        ws_det.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
 
-    headers_cr = [
-        "MONEDA", "VECES WIN", "1ª WIN", "ÚLT. WIN", "$ BASE", "$ MÍNIMO",
-        "$ MÁXIMO", "$ ACTUAL", "POS. RANGO", "ESTADO ESTRUCTURA",
-        "EN RADAR PRE-EXP", "1ª FECHA RADAR", "ANTICIPACIÓN", "SECUENCIA COLORES", "PROB. REBOTE"
-    ]
-    for col_i, h in enumerate(headers_cr, start=1):
-        c = ws_cr.cell(3, col_i, h)
-        c.fill = fill_hdr
-        c.font = font_white
-        c.alignment = Alignment(horizontal="center")
+    if tabla_cruce:
+        ws_cp = wb.create_sheet("CRUCE_Y_PATRONES")
+        ws_cp["A1"] = "CRUCE GANADORAS VS PRE-EXPLOSIÓN • PRECIOS BASE/MÍN/MÁX, LATERALIZACIÓN Y ANTICIPACIÓN"
+        ws_cp["A1"].font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+        ws_cp["A1"].fill = header_fill
+        ws_cp.merge_cells("A1:O1")
+        ws_cp.row_dimensions[1].height = 26
 
-    for r_i, cr in enumerate(auditoria["cruce_patrones"], start=4):
-        ws_cr.cell(r_i, 1, cr["moneda"])
-        ws_cr.cell(r_i, 2, cr["veces_win"])
-        ws_cr.cell(r_i, 3, cr["primera_win"])
-        ws_cr.cell(r_i, 4, cr["ultima_win"])
-        ws_cr.cell(r_i, 5, cr["base_usd"])
-        ws_cr.cell(r_i, 6, cr["min_usd"])
-        ws_cr.cell(r_i, 7, cr["max_usd"])
-        ws_cr.cell(r_i, 8, cr["actual_usd"])
-        ws_cr.cell(r_i, 9, cr["pos_rango"])
-        ws_cr.cell(r_i, 10, cr["estado_estructura"])
-        ws_cr.cell(r_i, 11, cr["en_radar"])
-        ws_cr.cell(r_i, 12, cr["primera_fecha_radar"])
-        ws_cr.cell(r_i, 13, cr["anticipacion"])
-        ws_cr.cell(r_i, 14, cr["secuencia_colores"])
-        ws_cr.cell(r_i, 15, cr["prob_rebote"])
+        headers_cp = [
+            "MONEDA", "VECES WIN", "1ª WIN", "ÚLT. WIN",
+            "$ BASE", "$ MÍNIMO", "$ MÁXIMO", "$ ACTUAL",
+            "POS. RANGO", "ESTADO ESTRUCTURA", "EN RADAR PRE-EXP",
+            "1ª FECHA RADAR", "ANTICIPACIÓN", "SECUENCIA COLORES", "PROB. REBOTE"
+        ]
+        ws_cp.append([])
+        ws_cp.append(headers_cp)
+        ws_cp.row_dimensions[3].height = 24
+        for col_idx in range(1, len(headers_cp) + 1):
+            cell = ws_cp.cell(3, col_idx)
+            cell.font = Font(name="Arial", size=9.5, bold=True, color="FFFFFF")
+            cell.fill = sub_fill
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.border = thin_border
 
-    for sheet in (ws_ai, ws_pr, ws_det, ws_cr):
-        for col in sheet.columns:
-            max_len = max(len(str(c.value or "")) for c in col)
-            sheet.column_dimensions[col[0].column_letter].width = min(max_len + 4, 48)
+        for r_idx, row_cp in enumerate(tabla_cruce, start=4):
+            vals_cp = [
+                row_cp["moneda"], row_cp["veces"], row_cp["primera_fecha"], row_cp["ultima_fecha"],
+                row_cp["base"], row_cp["min"], row_cp["max"], row_cp["actual"],
+                row_cp["pos_rango"], row_cp["estado_lat"], row_cp["en_radar"],
+                row_cp["fecha_radar"], row_cp["anticipacion"], row_cp["secuencia"], row_cp["prob_rebote"]
+            ]
+            ws_cp.append(vals_cp)
+            for c_i in range(1, len(headers_cp) + 1):
+                cell = ws_cp.cell(r_idx, c_i)
+                cell.border = thin_border
+                cell.font = Font(name="Arial", size=9)
+                if c_i == 9:
+                    cell.number_format = "0.0%"
+                if "LATERALIZANDO" in str(row_cp["estado_lat"]):
+                    cell.fill = green_fill
+                elif row_cp["en_radar"].startswith("✅"):
+                    cell.fill = blue_soft_fill
 
-    wb.save(EXCEL_GANADORAS_FILE)
+        widths_cp = [12, 11, 13, 13, 13, 13, 13, 13, 12, 28, 17, 15, 15, 34, 13]
+        for i, w in enumerate(widths_cp, start=1):
+            ws_cp.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
+
+    wb.save(EXCEL_AUDITORIA_FILE)
 
 
-# ==============================================================================
-# PASO 5: NOTIFICACIÓN TELEGRAM (MENSAJE + EXCEL)
-# ==============================================================================
-def enviar_telegram_texto(texto: str) -> bool:
+def generar_grafico_diario(top_10, fecha_str, filename="ganadoras_24h.png"):
+    if not top_10:
+        return None
+    tickers = [x["ticker"] for x in top_10][::-1]
+    gains = [x["cambio_24h"] for x in top_10][::-1]
+    colores = ["#00e676" if g >= 15 else ("#29b6f6" if g >= 8 else "#ffd600") for g in gains]
+
+    fig, ax = plt.subplots(figsize=(8.5, 4.6), facecolor='#0b132b')
+    ax.set_facecolor('#0b132b')
+
+    bars = ax.barh(tickers, gains, color=colores, height=0.58, zorder=3)
+    ax.grid(True, axis='x', color='#1e293b', linestyle='--', linewidth=0.8, zorder=1)
+    ax.set_axisbelow(True)
+
+    max_g = max(gains) if gains else 10
+    ax.set_xlim(0, max_g * 1.25)
+
+    for spine in ['top', 'right', 'bottom']:
+        ax.spines[spine].set_visible(False)
+    ax.spines['left'].set_color('#334155')
+
+    ax.tick_params(axis='y', colors='white', labelsize=9.5)
+    ax.tick_params(axis='x', colors='#94a3b8', labelsize=8.5)
+
+    for bar, g in zip(bars, gains):
+        w = bar.get_width()
+        y = bar.get_y() + bar.get_height() / 2.0
+        ax.text(w + (max_g * 0.02), y, f"+{g:.1f}%", va='center', ha='left', color='white', fontweight='bold', fontsize=9)
+
+    plt.title("TOP 10 MONEDAS GANADORAS (24H) • BINANCE SPOT", loc='left', color='#00e676', fontsize=11, fontweight='bold', pad=14)
+    ax.text(0.0, 1.02, f"Cierre: {fecha_str} | Filtro: Spot Activo & Vol >= $1M USDT", transform=ax.transAxes, color='#94a3b8', fontsize=8)
+
+    plt.tight_layout()
+    plt.savefig(filename, dpi=300, facecolor=fig.get_facecolor(), edgecolor='none')
+    plt.close()
+    return filename
+
+
+def generar_grafico_semanal(reinas, dias_count, filename="ganadoras_semanal.png"):
+    if not reinas:
+        return None
+    top_8 = reinas[:8][::-1]
+    labels = [f"{x['ticker']} ({x['veces']}d)" for x in top_8]
+    max_gains = [x["gain_max"] for x in top_8]
+    colores = ["#ffd700" if x["veces"] >= 3 else ("#00e676" if x["veces"] == 2 else "#38bdf8") for x in top_8]
+
+    fig, ax = plt.subplots(figsize=(8.5, 4.5), facecolor='#0b132b')
+    ax.set_facecolor('#0b132b')
+
+    bars = ax.barh(labels, max_gains, color=colores, height=0.56, zorder=3)
+    ax.grid(True, axis='x', color='#1e293b', linestyle='--', linewidth=0.8, zorder=1)
+    ax.set_axisbelow(True)
+
+    max_v = max(max_gains) if max_gains else 10
+    ax.set_xlim(0, max_v * 1.28)
+
+    for spine in ['top', 'right', 'bottom']:
+        ax.spines[spine].set_visible(False)
+    ax.spines['left'].set_color('#334155')
+
+    ax.tick_params(axis='y', colors='white', labelsize=9.5)
+    ax.tick_params(axis='x', colors='#94a3b8', labelsize=8.5)
+
+    for bar, item in zip(bars, top_8):
+        w = bar.get_width()
+        y = bar.get_y() + bar.get_height() / 2.0
+        ax.text(
+            w + (max_v * 0.02),
+            y,
+            f"Máx +{item['gain_max']:.1f}% | {item['veces']}x",
+            va='center',
+            ha='left',
+            color='white',
+            fontweight='bold',
+            fontsize=8.5
+        )
+
+    plt.title(f"CONSOLIDADO SEMANAL GANADORAS ({dias_count} DÍAS)", loc='left', color='#ffd700', fontsize=11, fontweight='bold', pad=14)
+    ax.text(0.0, 1.02, "Dorado = 3+ días en Top | Verde = 2 días | Celeste = 1 día", transform=ax.transAxes, color='#94a3b8', fontsize=8)
+
+    plt.tight_layout()
+    plt.savefig(filename, dpi=300, facecolor=fig.get_facecolor(), edgecolor='none')
+    plt.close()
+    return filename
+
+
+def generar_dictamen_ia(modo, lista_items):
+    if not lista_items:
+        return ""
+    if not GEMINI_API_KEY:
+        if modo == "DIARIO":
+            return "Lectura 24h: lideran las altcoins con mayor entrada de volumen Spot; vigilar retrocesos limpios en las próximas 48-72h."
+        return "Lectura Semanal: las monedas recurrentes concentran la rotación de liquidez Spot; buscar entradas en piso tras corrección."
+
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    if modo == "DIARIO":
+        resumen = "\n".join([f"- #{x['rank']} {x['ticker']}: +{x['cambio_24h']}% (Vol: ${x['vol_usdt']/1e6:.1f}M)" for x in lista_items[:6]])
+        prompt = f"Analista Spot Binance. Dá un dictamen breve (máximo 2 líneas) sobre las Top Ganadoras 24h de hoy:\n{resumen}"
+    else:
+        resumen = "\n".join([f"- {x['ticker']}: {x['veces']} días ganando, pico +{x['gain_max']}%, retroceso actual {x['retroceso_pct']}%" for x in lista_items[:6]])
+        prompt = f"Analista Spot Binance. Dá un dictamen breve (máximo 2 líneas) sobre las ganadoras recurrentes de la semana y oportunidades de rebote:\n{resumen}"
+
+    for mod in MODELOS_GEMINI_GANADORAS:
+        try:
+            resp = client.models.generate_content(model=mod, contents=prompt)
+            if resp and resp.text:
+                return resp.text.strip()
+        except Exception:
+            continue
+    return "Lectura Spot: foco en continuidad de volumen y retrocesos ordenados hacia soportes."
+
+
+def enviar_telegram_foto(image_path, caption_text):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        return False
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "text": texto.strip(),
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True
-    }
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption_text[:1020], "parse_mode": "HTML"}
     if TELEGRAM_TOPIC_ID.isdigit():
         payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
     try:
-        r = requests.post(url, json=payload, timeout=15).json()
-        if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-            payload.pop("message_thread_id", None)
-            r = requests.post(url, json=payload, timeout=15).json()
-        return bool(r.get("ok"))
+        with open(image_path, 'rb') as photo:
+            res = requests.post(url, data=payload, files={"photo": photo}, timeout=45).json()
+            if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
+                payload.pop("message_thread_id", None)
+                photo.seek(0)
+                requests.post(url, data=payload, files={"photo": photo}, timeout=45)
     except Exception as e:
-        print(f"⚠️ Error Telegram texto Ganadoras: {e}")
-        return False
+        print(f"❌ Error enviando foto Telegram: {e}")
 
 
-def enviar_excel_telegram(caption: str) -> bool:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(EXCEL_GANADORAS_FILE):
+def enviar_telegram_documento(doc_path, caption_text):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(doc_path):
         return False
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendDocument"
-    data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1000], "parse_mode": "HTML"}
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption_text[:1020], "parse_mode": "HTML"}
     if TELEGRAM_TOPIC_ID.isdigit():
-        data["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
     try:
-        with open(EXCEL_GANADORAS_FILE, "rb") as f:
-            r = requests.post(url, data=data, files={"document": f}, timeout=25).json()
-            if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-                data.pop("message_thread_id", None)
-                f.seek(0)
-                r = requests.post(url, data=data, files={"document": f}, timeout=25).json()
-        return bool(r.get("ok"))
+        with open(doc_path, 'rb') as doc:
+            res = requests.post(url, data=payload, files={"document": doc}, timeout=45).json()
+            if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
+                payload.pop("message_thread_id", None)
+                doc.seek(0)
+                res = requests.post(url, data=payload, files={"document": doc}, timeout=45).json()
+            return bool(res.get("ok"))
     except Exception as e:
-        print(f"⚠️ Error Telegram Excel Ganadoras: {e}")
+        print(f"❌ Error enviando documento Telegram: {e}")
         return False
 
 
-def construir_mensaje_telegram(top_hoy: list, auditoria: dict, dt_hoy: datetime) -> str:
-    ahora_str = dt_hoy.strftime("%Y-%m-%d %H:%M ART")
-    pr = auditoria["parametros_radar"]
-    seg_ola = [x for x in auditoria["asistente_ia"] if x["estado_tactico"] == "SEGUNDA_OLA_SOPORTE"][:5]
-
-    lineas = [
-        "🏆 <b>MONEDAS GANADORAS • AUDITORÍA DIARIA Y REINCIDENCIA</b>",
-        f"📅 <code>{ahora_str}</code>",
-        "",
-        f"📊 <b>Efectividad Radar ➔ Ganadora:</b> <b>{pr['efectividad_cerradas_pct']}%</b> "
-        f"(<code>{pr['aciertos']}</code> aciertos / <code>{pr['total_radar']}</code> radar | Mediana: <code>{pr['mediana_demora_dias']}d</code>)",
-        "",
-        "🔥 <b>TOP GANADORAS HOY (BINANCE SPOT):</b>"
-    ]
-    for it in top_hoy[:10]:
-        lineas.append(
-            f"<b>{it['rank']}. {html.escape(it['ticker'])}</b>: <b>+{safe_float(it['subida_pct']):.2f}%</b> "
-            f"(<code>{formatear_precio(it['base_0'])}</code> ➔ <code>{formatear_precio(it['precio_actual'])}</code>)"
-        )
-
-    if seg_ola:
-        lineas.append("")
-        lineas.append("🎯 <b>REINCIDENTES EN SEGUNDA OLA (SOPORTE):</b>")
-        for s in seg_ola:
-            lineas.append(
-                f"• <b>{html.escape(s['moneda'])}</b> ({s['veces_mes']}x mes | Pico: <code>{s['retroceso_pico_pct']:+.1f}%</code>): "
-                f"<i>{html.escape(s['accion_sugerida'])}</i>"
-            )
-
-    lineas.append("")
-    lineas.append(f"🧠 <i>{html.escape(auditoria['diagnostico_global'])}</i>")
-    return "\n".join(lineas).strip()
+def enviar_texto_telegram(texto):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": texto.strip(), "parse_mode": "HTML", "disable_web_page_preview": True}
+    if tid:
+        payload["message_thread_id"] = tid
+    try:
+        res = requests.post(url, json=payload, timeout=30).json()
+        if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
+            payload.pop("message_thread_id", None)
+            requests.post(url, json=payload, timeout=30)
+    except Exception as e:
+        print(f"⚠️ Error enviando texto Telegram: {e}")
 
 
-# ==============================================================================
-# ORQUESTADOR PRINCIPAL
-# ==============================================================================
-def ejecutar_bot_ganadoras():
-    t0 = time.time()
-    dt_hoy = ahora_art()
-    print(f"🏆 INICIANDO BOT MONEDAS GANADORAS ({dt_hoy.strftime('%Y-%m-%d %H:%M:%S ART')})...")
-
-    s = crear_sesion_binance()
-    mapa_mkt = obtener_mercado_binance(s)
-    if not mapa_mkt:
-        print("❌ Sin respuesta de Binance Spot.")
+def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
+    fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
+    if not top_10:
+        enviar_texto_telegram(f"🏆 <b>MONEDAS GANADORAS (24H)</b>\n📅 <code>{fecha_str}</code>\n\n⏳ <i>Sin monedas con subida >= +3% y liquidez suficiente hoy.</i>")
         return
 
-    hist = cargar_historial_ganadoras()
-    top_hoy = actualizar_ganadoras_del_dia(s, mapa_mkt, hist, dt_hoy)
-    guardar_json_seguro(HISTORIAL_GANADORAS_FILE, hist)
+    fname = generar_grafico_diario(top_10, fecha_str)
+    dictamen = generar_dictamen_ia("DIARIO", top_10)
 
-    auditoria = auditar_cruce_y_reincidencia(hist, mapa_mkt, dt_hoy)
-    exportar_jsons_cadena(auditoria, dt_hoy)
-    construir_excel_ganadoras(hist, auditoria, dt_hoy)
-
-    msg = construir_mensaje_telegram(top_hoy, auditoria, dt_hoy)
-    ok_msg = enviar_telegram_texto(msg)
-    time.sleep(1.0)
-    caption_xls = (
-        f"📎 <b>AUDITORÍA MONEDAS GANADORAS ({dt_hoy.strftime('%d/%m/%Y %H:%M ART')})</b>\n"
-        "📊 5 Pestañas: Calendario Mensual, Asistente IA Reincidencia, Parámetros Radar, Detalle Operaciones y Cruce Pre-Explosión."
+    caption = (
+        f"🏆 <b>ETAPA 1 • MONEDAS GANADORAS (24H)</b>\n"
+        f"📅 <code>{fecha_str}</code>\n"
+        f"💾 <i>Base acumulada: {total_dias_guardados} días registrados</i>"
     )
-    ok_xls = enviar_excel_telegram(caption_xls)
+    if fname:
+        enviar_telegram_foto(fname, caption)
+        time.sleep(1)
 
-    print(
-        f"✅ Finalizado en {round(time.time() - t0, 2)}s | "
-        f"Ganadoras hoy: {len(top_hoy)} | Aciertos Radar: {auditoria['parametros_radar']['aciertos']} | "
-        f"Telegram Msg: {ok_msg} | Excel: {ok_xls}"
+    reinc_mes = [c["ticker"] for c in reporte_ia.get("lideres_reincidentes_mes", [])[:5]]
+    reinc_txt = f"🔁 <b>Líderes reincidentes del mes:</b> <code>{', '.join(reinc_mes)}</code>\n" if reinc_mes else ""
+
+    cuerpo = f"💡 <i>{html.escape(dictamen)}</i>\n{reinc_txt}\n"
+    for item in top_10:
+        sim = item["ticker"]
+        precio_str = formatear_precio(item["precio"])
+        vol_m = item["vol_usdt"] / 1_000_000
+        uid = int(time.time() * 1000) + random.randint(1, 9999)
+        url_ia = f"{BASE_URL_NETLIFY}/?coin={sim}&price={item['precio']}&change={item['cambio_24h']}&high={item['high']}&low={item['low']}&v={sim}_{uid}"
+        url_trade = f"https://www.binance.com/es/trade/{sim}_USDT"
+
+        medalla = "🥇" if item["rank"] == 1 else ("🥈" if item["rank"] == 2 else ("🥉" if item["rank"] == 3 else f"#{item['rank']}"))
+        cuerpo += (
+            f"{medalla} <b>{sim}</b> (<b>+{item['cambio_24h']:.1f}%</b>) | <code>{precio_str}</code> | Vol: ${vol_m:.1f}M\n"
+            f"   └ <a href=\"{html.escape(url_ia)}\">📊 Resumen IA</a> | <a href=\"{html.escape(url_trade)}\">🔶 Tradear</a>\n\n"
+        )
+
+    enviar_texto_telegram(cuerpo)
+
+
+def publicar_excel_diario(stats, fecha_cierre_str):
+    caption = (
+        f"📊 <b>Planilla Excel Diaria Actualizada ({fecha_cierre_str}):</b> "
+        f"Mes Completo + Asistente IA + Cruce Pre-Explosión & Patrones ({stats['total_aciertos']} aciertos)."
+    )
+    return enviar_telegram_documento(EXCEL_AUDITORIA_FILE, caption)
+
+
+def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats):
+    fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
+    if reinas:
+        fname = generar_grafico_semanal(reinas, dias_count)
+        dictamen = generar_dictamen_ia("SEMANAL", reinas)
+
+        caption = (
+            f"👑 <b>ETAPA 2 • CONSOLIDADO SEMANAL GANADORAS</b>\n"
+            f"📅 <code>{fecha_str}</code> | Ventana: <b>{dias_count} días</b>"
+        )
+        if fname:
+            enviar_telegram_foto(fname, caption)
+            time.sleep(1)
+
+        cuerpo = f"💡 <i>{html.escape(dictamen)}</i>\n\n"
+        cuerpo += "📊 <b>RANKING DE RECURRENCIA SEMANAL:</b>\n"
+        for idx, item in enumerate(reinas[:8], start=1):
+            sim = item["ticker"]
+            precio_str = formatear_precio(item["precio_actual"])
+            cuerpo += (
+                f"{idx}. <b>{sim}</b> — <b>{item['veces']}x</b> en Top | Máx: <b>+{item['gain_max']:.1f}%</b> | Actual: <code>{precio_str}</code> ({item['retroceso_pct']:+.1f}% vs pico)\n"
+            )
+
+        cuerpo += "\n🎯 <b>OPORTUNIDADES SEGUNDA OLA (Ganadora Semanal en Retroceso):</b>\n"
+        if segunda_ola:
+            for item in segunda_ola:
+                sim = item["ticker"]
+                precio_str = formatear_precio(item["precio_actual"])
+                url_trade = f"https://www.binance.com/es/trade/{sim}_USDT"
+                cuerpo += (
+                    f"• <b>{sim}</b> ({item['veces']}d en Top) | Retroceso: <b>{item['retroceso_pct']:.1f}%</b> | Rango hoy: {item['pos_rango_hoy']:.0f}% | <code>{precio_str}</code> "
+                    f"(<a href=\"{html.escape(url_trade)}\">🔶 Tradear</a>)\n"
+                )
+        else:
+            cuerpo += "<i>Sin ganadoras semanales en zona óptima de retroceso (-6% a -22% en piso) hoy.</i>\n"
+
+        enviar_texto_telegram(cuerpo)
+        time.sleep(1.5)
+
+    demora_txt = f"{stats['demora_prom_dias']} días (Mediana aciertos: {stats['demora_mediana_dias']}d)" if stats["demora_prom_dias"] is not None else "En acumulación de datos"
+    msg_auditoria = (
+        f"📐 <b>ETAPA 3 • AUDITORÍA REALIDAD (RADAR ➔ GANADORA)</b>\n"
+        f"📅 <code>{fecha_str}</code>\n\n"
+        f"• Monedas rastreadas desde Radar: <b>{stats['total_registradas']}</b>\n"
+        f"• Convertidas en Ganadoras (Aciertos): <b>{stats['total_aciertos']}</b>\n"
+        f"• En ventana de espera activa: <b>{stats['total_pendientes']}</b>\n"
+        f"• ⏱️ <b>Demora en aciertos Radar ➔ Ganadora:</b> <code>{demora_txt}</code>\n"
+        f"• 📈 <b>Subida promedio al ganar:</b> <code>+{stats['subida_prom_pct']}%</code>\n\n"
+    )
+    if aciertos:
+        msg_auditoria += "✅ <b>Últimos aciertos confirmados (Radar ➔ Top Ganadoras):</b>\n"
+        for a in sorted(aciertos, key=lambda x: x.get("fecha_ganadora", ""), reverse=True)[:6]:
+            tag = "🏆" if a.get("es_oro") else "🟢"
+            msg_auditoria += (
+                f"{tag} <b>{a['ticker']}</b>: Radar <code>{a['fecha_verde'][5:]}</code> ➔ Ganó <code>{a['fecha_ganadora'][5:]}</code> "
+                f"(<b>{a['dias_demora']}d</b> | <b>+{a['subida_24h_dia_pct']:.1f}%</b>)\n"
+            )
+    enviar_texto_telegram(msg_auditoria)
+    time.sleep(1)
+    enviar_telegram_documento(
+        EXCEL_AUDITORIA_FILE,
+        f"📊 <b>Planilla Excel Actualizada:</b> Mes Completo + Asistente IA + Cruce Pre-Explosión & Patrones ({stats['total_aciertos']} aciertos)."
     )
 
 
 if __name__ == "__main__":
-    ejecutar_bot_ganadoras()
+    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6 - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
+    session = crear_sesion_binance()
+    simbolos_activos = obtener_simbolos_spot_activos(session)
+    datos = obtener_datos_binance(session)
+
+    if datos and simbolos_activos:
+        historial = cargar_historial_ganadoras()
+        completar_historial_mes_binance(simbolos_activos, historial)
+
+        top_10_dia, mapa_actual = ejecutar_etapa_1_diaria(datos, simbolos_activos, historial)
+        total_dias = len(historial.get("dias", {}))
+
+        reinas, segunda_ola, dias_count = ejecutar_etapa_2_semanal(historial, mapa_actual)
+        sincronizar_con_radar_pre_explosion(segunda_ola)
+
+        aciertos, pendientes, stats, reporte_ia = ejecutar_etapa_3_auditoria_verde(
+            historial, mapa_actual, reinas, segunda_ola
+        )
+
+        publicar_reporte_diario(top_10_dia, total_dias, reporte_ia)
+
+        hoy = ahora_art()
+        hoy_str = hoy.strftime('%Y-%m-%d')
+        ayer_str = (hoy - timedelta(days=1)).strftime('%Y-%m-%d')
+        forzar_semanal = os.getenv("FORZAR_SEMANAL", "").strip() == "1"
+        es_ejecucion_manual = (os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")
+        es_domingo = (hoy.weekday() == 6)
+
+        excel_ya_enviado_en_ciclo = False
+        if (es_domingo or forzar_semanal or total_dias % 7 == 0) and historial.get("ultimo_reporte_semanal") != hoy_str and dias_count >= 1:
+            time.sleep(2)
+            publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats)
+            historial["ultimo_reporte_semanal"] = hoy_str
+            historial["ultimo_envio_excel"] = hoy_str
+            guardar_historial_ganadoras(historial)
+            excel_ya_enviado_en_ciclo = True
+
+        if not excel_ya_enviado_en_ciclo:
+            ultimo_excel = historial.get("ultimo_envio_excel", "")
+            es_cierre_diario = (hoy.hour == 23 and hoy.minute >= 30 and ultimo_excel != hoy_str)
+            es_cierre_recuperado = (hoy.hour <= 2 and ultimo_excel != ayer_str)
+
+            if es_cierre_diario or es_cierre_recuperado or es_ejecucion_manual:
+                fecha_cierre_label = ayer_str if (es_cierre_recuperado and not es_cierre_diario) else hoy_str
+                time.sleep(1.5)
+                if publicar_excel_diario(stats, fecha_cierre_label):
+                    if not es_ejecucion_manual:
+                        historial["ultimo_envio_excel"] = fecha_cierre_label
+                    guardar_historial_ganadoras(historial)
+    else:
+        print("❌ ERROR: Sin datos o sin símbolos activos de Binance.")
