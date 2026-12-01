@@ -9,6 +9,7 @@ import random
 import html
 import copy
 import shutil
+import logging
 import subprocess
 from collections import Counter
 from datetime import datetime, date, timezone, timedelta
@@ -43,8 +44,11 @@ try:
 except Exception:
     genai = None
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+log = logging.getLogger("bot_tactico")
+
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
+# 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
@@ -114,6 +118,9 @@ EXCL_RADAR = {
 _CACHE_TECNICO_CICLO = {}
 
 
+# ==============================================================================
+# 2. UTILIDADES DE TIEMPO, PARSEO Y FORMATEO
+# ==============================================================================
 def ahora_art():
     return datetime.now(TZ_ART)
 
@@ -134,8 +141,22 @@ def _parsear_fecha_excel(val):
     return ahora_art().date()
 
 
+def formatear_precio(p):
+    if p is None or p <= 0:
+        return "$0.00"
+    if p >= 100:
+        return f"${p:,.2f}"
+    if p >= 1.0:
+        return f"${p:.4f}"
+    if p >= 0.01:
+        return f"${p:.5f}"
+    if p >= 0.0001:
+        return f"${p:.6f}"
+    return f"${p:.8f}"
+
+
 # ==============================================================================
-# MOTOR DE CLASIFICACIÓN POR CONVERSIÓN HISTÓRICA (FILTRO DE PRIORIDAD)
+# 3. MOTOR DE CLASIFICACIÓN, SIMILITUD TEMPORAL Y CONFLUENCIA
 # ==============================================================================
 def evaluar_senal_prioridad(
     apariciones: int,
@@ -144,16 +165,6 @@ def evaluar_senal_prioridad(
     solo_pre_explosion: bool = False,
     es_verde_limpio: bool = False,
 ) -> dict:
-    """
-    Evalúa la calidad operativa de una señal según las tasas históricas de conversión a ganadora:
-    - Recurrencia >= 3 + Escalada: 69.8% (PRIORIDAD_MAXIMA)
-    - Escalada Color (SÍ):         67.2% (OPERAR_ESCALADA)
-    - Confluencia Cazador+Pre:     65.5% (OPERAR_CONFLUENCIA)
-    - Solo Pre-Explosión:          47.3% (OBSERVAR_PRE_EXPLOSION)
-    - Verde Inicial Limpio:        43.2% (OBSERVAR_VERDE_BASE)
-    - Sin Escalada (NO):           20.6% (DESCARTAR_BAJA_CONV)
-    - 1 Aparición Sola:             6.5% (DESCARTAR_BAJA_CONV)
-    """
     rep = max(1, int(apariciones or 1))
 
     if rep >= LEYES_CONFIG["RECURRENCIA_MIN_PASE"] and escalada_color:
@@ -212,18 +223,7 @@ def evaluar_senal_prioridad(
     }
 
 
-# ==============================================================================
-# MOTOR DE SIMILITUD TEMPORAL AL DESPEGUE (2, 4, 6, 8, 10+ DÍAS)
-# ==============================================================================
 def _bucketizar_dias_subida(dias_est: float, etapa: int = 1) -> dict:
-    """
-    Clasifica los días estimados de despegue en ventanas accionables para trading:
-    - 0-2 días: Inminente (Rojo comprimido / disparo inmediato)
-    - 2-4 días: Corto Plazo (Rojo comprimido o Amarillo acelerado)
-    - 4-6 días: Planificación Semanal (Verde/Amarillo para programar semana)
-    - 6-8 días: Siembra Semanal+ (Verde en acumulación)
-    - 8-10+ días: Maduración Lenta (Radar pasivo hasta compresión)
-    """
     d = max(0.5, round(float(dias_est), 1))
     if d <= 2.2:
         return {
@@ -268,12 +268,6 @@ def estimar_ventana_tiempo_similitud(
     etapa: int = 1,
     dias_maduracion_actual: int = 0,
 ) -> dict:
-    """
-    Calcula en cuántos días (2, 4, 6, 8, 10+) puede desarrollar subida una moneda
-    comparándola por similitud contra ganadoras históricas (máx subida >= +6%) que
-    comparten etapa, estructura 1D, recurrencia o confluencia.
-    Descuenta además los días que la moneda ya lleva madurando en la posta.
-    """
     est_actual = str(tec.get("estructura_1d") or "").lower()
     pr_actual = float(tec.get("pos_rango_pct", 50.0))
     rep_actual = int(stats_rep.get("rep_efectiva", 1))
@@ -328,14 +322,7 @@ def estimar_ventana_tiempo_similitud(
     return res_bucket
 
 
-# ==============================================================================
-# CONFLUENCIA BIDIRECCIONAL CON PRE-EXPLOSIÓN (65.5% CONVERSIÓN HISTÓRICA)
-# ==============================================================================
 def cargar_mapa_pre_explosion():
-    """
-    Lee `historial_ganadoras.json` para detectar qué monedas tienen presencia
-    en el radar de Pre-Explosión (Confluencia Cazador + Pre-Explosión = 65.5% conv.).
-    """
     mapa_pre = {}
     if not os.path.exists(HISTORIAL_GANADORAS_FILE):
         return mapa_pre
@@ -378,12 +365,12 @@ def cargar_mapa_pre_explosion():
                     "subida_real_pct": max(prev.get("subida_real_pct", 0.0), float(item.get("subida_real_pct") or 0.0)),
                 }
     except Exception as e:
-        print(f"⚠️ Error leyendo confluencia Pre-Explosión: {e}")
+        log.warning(f"Error leyendo confluencia Pre-Explosión: {e}")
     return mapa_pre
 
 
 # ==============================================================================
-# GESTIÓN DE ESTADO Y MEMORIA HISTÓRICA
+# 4. GESTIÓN DE ESTADO Y MEMORIA HISTÓRICA
 # ==============================================================================
 def cargar_historial():
     hoy = ahora_art().strftime('%Y-%m-%d')
@@ -451,7 +438,7 @@ def cargar_historial():
                 base["verdes_hoy"] = data.get("verdes_hoy", [])
                 base["oro_hoy"] = data.get("oro_hoy", [])
         except Exception as e:
-            print(f"⚠️ Error cargando {HISTORIAL_FILE}: {e}")
+            log.warning(f"Error cargando {HISTORIAL_FILE}: {e}")
     return base
 
 
@@ -460,17 +447,13 @@ def guardar_historial(historial):
         with open(HISTORIAL_FILE, 'w', encoding='utf-8') as f:
             json.dump(historial, f, ensure_ascii=False, indent=2)
     except Exception as e:
-        print(f"⚠️ Error guardando historial: {e}")
+        log.warning(f"Error guardando historial: {e}")
 
 
 # ==============================================================================
-# MOTOR DE LAS 6 LEYES + FILTRO PROFUNDO DE HISTORIAL (AMARILLO)
+# 5. MOTOR DE LAS 6 LEYES, FILTROS Y CONEXIÓN BINANCE
 # ==============================================================================
 def evaluar_salud_entrada_verde(mkt, tec):
-    """
-    LEY 1 (Filtro de Origen / Anti-Maleza en Verde):
-    Bloquea de raíz monedas en caída libre o falsos verdes sin confirmación de piso.
-    """
     chg_24h = float(mkt.get("cambio_f", 0.0))
     if chg_24h <= LEYES_CONFIG["CAIDA_24H_MAX_PCT"]:
         return False, "CAIDA_LIBRE_24H"
@@ -491,11 +474,6 @@ def evaluar_salud_entrada_verde(mkt, tec):
 
 
 def auditar_historial_profundo_amarillo(hist_comp, ticker, tec, var_seq, stats_rep):
-    """
-    FILTRO PROFUNDO EN ETAPA 🟡 AMARILLO:
-    Analiza el historial completo de la moneda para dictaminar si es realmente
-    `POTENCIAL_VERDE_CONFIRMADO` o `FALSO_VERDE_DESCARTADO` (para no quedar pegado).
-    """
     t_up = str(ticker).strip().upper()
     falsos_previos = 0
     invalidaciones = 0
@@ -537,10 +515,6 @@ def auditar_historial_profundo_amarillo(hist_comp, ticker, tec, var_seq, stats_r
 
 
 def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_pre=None, escalada_activa=False, es_verde_limpio=False):
-    """
-    Evalúa la trayectoria histórica de la moneda (sin duplicar el conteo del día en curso)
-    y calcula la prioridad operativa exacta mediante `evaluar_senal_prioridad`.
-    """
     t_up = str(ticker).strip().upper()
     total_rep = 0
     veces_roja = 0
@@ -606,11 +580,6 @@ def obtener_stats_recurrencia_coin(hist_comp, ticker, fecha_hoy_iso=None, mapa_p
 
 
 def calcular_score_similitud_ley6(tec, stats_rep, dias_activa=0, escalo_activa=False):
-    """
-    LEY 6 (Similitud Histórica + Confluencia):
-    Puntúa de 0 a 100 el parecido contra ganadoras históricas usando las variables de mayor
-    impacto comprobado (Recurrencia >= 3 + Escalada = 69.8% conv.; Confluencia = 65.5% conv.).
-    """
     score = 0.0
     rep = stats_rep.get("rep_efectiva", 1)
     escalo = escalo_activa or stats_rep.get("escalo_color", False)
@@ -652,13 +621,6 @@ def calcular_score_similitud_ley6(tec, stats_rep, dias_activa=0, escalo_activa=F
 
 
 def clasificar_modo_operativo_leyes(etapa, tec, stats_rep, info_posta=None, hoy_date=None):
-    """
-    Determina la etiqueta operativa exacta según las 6 Leyes y Confluencia:
-    - MODO 2 (ROJO COMPRIMIDO / CONFLUENCIA): Etapa 3 + compresión (45%-88%) + (Rep >= 3 o Confluencia)
-    - PRIORIDAD A SEMANAL (LEY 4): Etapa 2 (Amarillo) escalado en <= 4 días con Rep >= 3 o Confluencia
-    - MODO 1 (VERDE SIEMBRA / CONFLUENCIA ELITE): Etapa 1 limpio dentro de ventana <= 20 días
-    - ROTAR_CAPITAL (LEY 5): > 20 días estancado
-    """
     info_posta = info_posta or {}
     hoy_date = hoy_date or ahora_art().date()
     rep = stats_rep.get("rep_efectiva", 1)
@@ -698,11 +660,6 @@ def clasificar_modo_operativo_leyes(etapa, tec, stats_rep, info_posta=None, hoy_
 
 
 def inyectar_prioridad_en_etapa2(sym, base, p_act, motivo, rep_hist=1, ventana_tiempo="2-4 días", dias_est=3.0, score_ley6=70.0, conv_est=69.8):
-    """
-    Puente limpio entre Etapa 1 (Cazador Táctico) y Etapa 2 (Pre-Explosión):
-    Solo recibe monedas catalogadas como RANKING DE PRIORIDAD por el Asistente IA,
-    adjuntando su ventana temporal estimada (2, 4, 6, 8, 10d) para recorrer Amarillo y Rojo en Etapa 2.
-    """
     hoy_iso = ahora_art().strftime('%Y-%m-%d')
     ts_now = ahora_art().strftime('%Y-%m-%d %H:%M')
     data_g = {
@@ -757,12 +714,9 @@ def inyectar_prioridad_en_etapa2(sym, base, p_act, motivo, rep_hist=1, ventana_t
         with open(HISTORIAL_GANADORAS_FILE, 'w', encoding='utf-8') as f:
             json.dump(data_g, f, ensure_ascii=False, indent=2)
     except Exception as e:
-        print(f"⚠️ Error inyectando en {HISTORIAL_GANADORAS_FILE}: {e}")
+        log.warning(f"Error inyectando en {HISTORIAL_GANADORAS_FILE}: {e}")
 
 
-# ==============================================================================
-# CONEXIÓN BINANCE Y ANÁLISIS TÉCNICO MULTI-TIMEFRAME (CON CACHÉ DE CICLO)
-# ==============================================================================
 def crear_sesion_binance():
     s = requests.Session()
     s.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Cache-Control": "no-cache"})
@@ -819,7 +773,6 @@ def calcular_rsi(cierres, p=14):
 
 
 def auditar_order_book_tactico(session, symbol):
-    """Verifica liquidez real en libro de órdenes (spread y proporción compra/venta)."""
     for base_url in ["https://api.binance.com", "https://data-api.binance.vision"]:
         try:
             r = session.get(f"{base_url}/api/v3/depth", params={"symbol": symbol, "limit": 20}, timeout=5)
@@ -954,15 +907,9 @@ def analizar_historia_y_tecnico(session, symbol):
 
 
 # ==============================================================================
-# CERTIFICADOR IA ETAPA 1 (CONFIRMACIÓN REAL DE SUBIDA EN ROJO)
+# 6. CERTIFICADOR IA, POSTA DE COLORES Y CONSOLIDACIÓN HISTÓRICA
 # ==============================================================================
 def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None, info_tiempo=None):
-    """
-    Triple validación antes de confirmar en ROJO (⭐⭐⭐):
-    1) Ley 1 & 3: Sin caída libre, sin vela agotada y dentro del rango comprimido (45%-88%).
-    2) Liquidez real: Order Book sano + Fibonacci no extendido.
-    3) Visto bueno cuantitativo de Gemini IA con ventana temporal estimada.
-    """
     if tec.get("estructura_1d") == "Caída Libre 1d" or var_seq < LEYES_CONFIG["DD_MAX_VERDE_PCT"]:
         return False, 30, "Bloqueada Ley 1: Caída libre / retroceso abierto sin piso"
 
@@ -1021,26 +968,7 @@ def certificar_graduacion_ia(session, sym, base, tec, var_seq, stats_rep=None, i
     return True, blindaje, nota_cert
 
 
-def formatear_precio(p):
-    if p is None or p <= 0:
-        return "$0.00"
-    if p >= 100:
-        return f"${p:,.2f}"
-    if p >= 1.0:
-        return f"${p:.4f}"
-    if p >= 0.01:
-        return f"${p:.5f}"
-    if p >= 0.0001:
-        return f"${p:.6f}"
-    return f"${p:.8f}"
-
-
 def gemini_destacar_verdes(candidatos):
-    """
-    LEY 2 (Doble Filtro 10 -> 5 en Verde):
-    Preselecciona por Prioridad de Conversión + Score Ley 6 + Ventana Semanal y pide a Gemini IA
-    destacar las mejores acumulaciones limpias en suelo/base para iniciar la posta.
-    """
     if not candidatos:
         return {}, "Sin monedas limpias en Verde en este ciclo."
 
@@ -1107,7 +1035,7 @@ def gemini_destacar_verdes(candidatos):
             except Exception:
                 continue
     except Exception as e:
-        print(f"⚠️ Fallback Gemini: {e}")
+        log.warning(f"Fallback Gemini: {e}")
     return defecto, dictamen
 
 
@@ -1139,9 +1067,6 @@ def pasa_filtro_rojo(tec, var_seq, en_confluencia=False):
     )
 
 
-# ==============================================================================
-# EJECUCIÓN DE LA POSTA DE COLORES (VERDE -> AMARILLO FILTRO HIST -> ROJO)
-# ==============================================================================
 def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
     mapa_pre = mapa_pre or {}
     menc = historial.get("mencionadas", {})
@@ -1215,7 +1140,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         en_conf = stats_rep["en_confluencia"]
         info_tiempo = estimar_ventana_tiempo_similitud(hist_comp, tec, stats_rep, etapa=etapa_prev, dias_maduracion_actual=dias_mad)
 
-        # FASE 2: 🟢 VERDE -> 🟡 AMARILLO
         if etapa_prev == 1:
             if pasa_filtro_amarillo(tec, var_seq):
                 es_pot_real, dictamen_f1, razon_f1 = auditar_historial_profundo_amarillo(
@@ -1251,7 +1175,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                         "uso_operativo": info_tiempo["uso_operativo"],
                     })
 
-        # FASE 3: 🟡 AMARILLO -> 🔴 ROJO
         elif etapa_prev == 2:
             es_pot_real, dictamen_f1, razon_f1 = auditar_historial_profundo_amarillo(
                 hist_comp, sym[:-4], tec, var_seq, stats_rep
@@ -1328,7 +1251,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         })
         posta[sym] = info
 
-    # FASE 1: 🟢 VERDE
     cand_verdes = []
     for it in sorted(cand, key=lambda x: x["presion"], reverse=True)[:30]:
         if it["symbol"] in posta:
@@ -1532,11 +1454,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
     }, historial, dictamen, alertas, mapa
 
 
-# ==============================================================================
-# HISTORIAL COMPLETO PERMANENTE + BACKFILL DE RENDIMIENTO REAL (BINANCE KLINES)
-# ==============================================================================
 def _evaluar_evolucion_historica_binance(session, sym, fecha_iso, p_inicio, p_actual_mkt):
-    """Mide drawdown mínimo previo al rebote y máxima subida real alcanzada desde la detección."""
     try:
         dt_ini = datetime.strptime(_parsear_fecha_excel(fecha_iso).strftime("%Y-%m-%d"), '%Y-%m-%d').replace(tzinfo=TZ_ART)
         start_ms = int(dt_ini.timestamp() * 1000)
@@ -1586,7 +1504,6 @@ def _evaluar_evolucion_historica_binance(session, sym, fecha_iso, p_inicio, p_ac
 
 
 def _cargar_filas_excel_en_historial(hist_comp):
-    """Carga todas las filas existentes de `3_REGISTRO_MAESTRO` en `hist_comp` sin perder datos."""
     base_source = None
     for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE, PRECISION_V3_FILE]:
         if candidate and os.path.exists(candidate):
@@ -1670,14 +1587,10 @@ def _cargar_filas_excel_en_historial(hist_comp):
                 })
                 hist_comp[key] = entry
     except Exception as e:
-        print(f"⚠️ Error cargando filas históricas desde Excel: {e}")
+        log.warning(f"Error cargando filas históricas desde Excel: {e}")
 
 
 def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre=None, grupos=None):
-    """
-    Consolida todas las alertas históricas sin borrarlas jamás (incluyendo el Top 5 Verde
-    emitido en cada ciclo para garantizar trazabilidad real de recurrencia >= 3).
-    """
     mapa_pre = mapa_pre or {}
     grupos = grupos or {}
     hist_comp = historial.setdefault("historial_completo", {})
@@ -1860,9 +1773,6 @@ def actualizar_historial_completo_tactico(session, historial, mapa_mkt, mapa_pre
     return hist_comp
 
 
-# ==============================================================================
-# ASISTENTE IA DEDICADO: RANKING DE PRIORIDAD -> ETAPA 2 VS SEGUIMIENTO VERDE
-# ==============================================================================
 def ejecutar_asistente_ia_tactico(hist_comp, grupos, historial, mapa_pre=None):
     mapa_pre = mapa_pre or {}
     registros = list(hist_comp.values())
@@ -2027,7 +1937,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, historial, mapa_pre=None):
                 except Exception:
                     continue
         except Exception as e:
-            print(f"⚠️ Fallback Asistente IA Táctico: {e}")
+            log.warning(f"Fallback Asistente IA Táctico: {e}")
 
     grad = historial.get("graduadas_pre_explosion", {})
     ranking_prioridad_etapa2 = [a for a in activas_eval if a["pasa_etapa2"]]
@@ -2090,13 +2000,13 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, historial, mapa_pre=None):
         with open(REPORTE_IA_TACTICO_FILE, 'w', encoding='utf-8') as f:
             json.dump(reporte_json, f, ensure_ascii=False, indent=2)
     except Exception as e:
-        print(f"⚠️ Error guardando {REPORTE_IA_TACTICO_FILE}: {e}")
+        log.warning(f"Error guardando {REPORTE_IA_TACTICO_FILE}: {e}")
 
     return reporte_json
 
 
 # ==============================================================================
-# CONSTRUCCIÓN / ACTUALIZACIÓN BLINDADA DEL EXCEL MAESTRO DE 6 HOJAS
+# 7. EXCEL MAESTRO DE 6 HOJAS + GRÁFICOS + NOTIFICACIÓN TELEGRAM
 # ==============================================================================
 def _map_etapa_a_cat(etiqueta_etapa: str) -> str:
     up = str(etiqueta_etapa or "").upper()
@@ -2144,8 +2054,7 @@ def _crear_libro_base_desde_cero():
 
     ws1["A4"] = "PERÍODO (AAAA-MM)"
     ws1["B4"] = ahora_art().strftime("%Y-%m")
-    hdrs1 = ["MÉTRICA", "VALOR", "DETALLE"]
-    for ci, ht in enumerate(hdrs1, 1):
+    for ci, ht in enumerate(["MÉTRICA", "VALOR", "DETALLE"], 1):
         c = ws1.cell(6, ci, ht)
         c.font = FONT_HDR
         c.fill = HDR_FILL
@@ -2415,8 +2324,7 @@ def _aplicar_formulas_leyes_excel(wb):
     ws6["A1"].font = FONT_TITLE
     ws6["A2"].font = FONT_SUB
 
-    hdrs6 = ["ETAPA DEL EMBUDO EXCLUYENTE", "SEÑALES", "% DEL UNIVERSO", "REBOTE >= +8% (REAL)", "BENCHMARK AUDITORÍA", "DESTINO OPERATIVO"]
-    for c_i, h_t in enumerate(hdrs6, 1):
+    for c_i, h_t in enumerate(["ETAPA DEL EMBUDO EXCLUYENTE", "SEÑALES", "% DEL UNIVERSO", "REBOTE >= +8% (REAL)", "BENCHMARK AUDITORÍA", "DESTINO OPERATIVO"], 1):
         c = ws6.cell(4, c_i, h_t)
         c.font = FONT_HDR
         c.fill = HDR_FILL
@@ -2533,7 +2441,7 @@ def _recalcular_cache_excel(filepath):
         if os.path.exists(recalc_path) and os.path.getsize(recalc_path) > 0:
             shutil.move(recalc_path, filepath)
     except Exception as e:
-        print(f"⚠️ Aviso recálculo caché Excel: {e}")
+        log.warning(f"Aviso recálculo caché Excel: {e}")
     finally:
         if os.path.exists(tmp_dir):
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -2784,11 +2692,9 @@ def generar_excel_tactico(hist_comp, reporte_ia):
     _recalcular_cache_excel(EXCEL_TACTICO_FILE)
     if MAESTRO_BASE_FILE and MAESTRO_BASE_FILE != EXCEL_TACTICO_FILE:
         shutil.copy2(EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE)
+    return EXCEL_TACTICO_FILE
 
 
-# ==============================================================================
-# GRÁFICOS Y TELEGRAM (CON VENTANA TEMPORAL Y RANKING DE PRIORIDAD IA)
-# ==============================================================================
 def generar_grafico_bloque(items, titulo_graf, subtitulo_graf, filename):
     if not items:
         return None
@@ -2858,7 +2764,7 @@ def enviar_texto_telegram(texto):
                 payload.pop("message_thread_id", None)
                 requests.post(url, json=payload, timeout=15)
         except Exception as e:
-            print(f"⚠️ Error Telegram: {e}")
+            log.warning(f"Error Telegram: {e}")
         time.sleep(0.5)
 
 
@@ -2878,11 +2784,11 @@ def enviar_telegram_documento(doc_path, caption_text):
                 res = requests.post(url, data=payload, files={"document": doc}, timeout=45).json()
             return bool(res.get("ok"))
     except Exception as e:
-        print(f"❌ Error enviando documento Telegram: {e}")
+        log.error(f"Error enviando documento Telegram: {e}")
         return False
 
 
-def enviar_alerta_posta(al):
+def enviar_alerta_posta(al, dt_art):
     sim, mkt, tec, etapa = al['base'], al['mkt'], al['tec'], al['etapa']
     uid = int(time.time() * 1000) + random.randint(1, 9999)
     u_ia = f"{BASE_URL_NETLIFY}/?coin={sim}&price={mkt['precio_f']}&change={mkt['cambio_f']}&high={mkt['high_f']}&low={mkt['low_f']}&v={sim}_{uid}"
@@ -2897,7 +2803,7 @@ def enviar_alerta_posta(al):
         titulo = "🛡️ <b>CONFIRMACIÓN ROJO (⭐⭐⭐) • EVALUADA POR IA</b>"
         desc = "confirmó compresión + Order Book + liquidez real y queda sometida a evaluación del Asistente IA."
     msg = (
-        f"{titulo}\n📅 <code>{ahora_art().strftime('%Y-%m-%d %H:%M ART')}</code>\n\n"
+        f"{titulo}\n📅 <code>{dt_art.strftime('%Y-%m-%d %H:%M ART')}</code>\n\n"
         f"⚡ <b>{sim}</b> ({rep_txt}) {desc}\n"
         f"• <b>Actual:</b> <code>{formatear_precio(al['p_act'])}</code> (<b>{al['var_seq']:+.2f}%</b> vs inicio)\n"
         f"• <b>Técnico:</b> <code>{tec['estructura_1d']} | {tec.get('fib_tag', '')} | 1h: {tec['var_1h']:+.2f}% | RSI: {tec['rsi_1h']}</code>\n"
@@ -2907,8 +2813,8 @@ def enviar_alerta_posta(al):
     enviar_texto_telegram(msg)
 
 
-def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""):
-    fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
+def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dt_art, dictamen=""):
+    fecha_str = dt_art.strftime('%Y-%m-%d %H:%M ART')
     if not items:
         txt = f"🔥 <b>CAZADOR TÁCTICO + 6 LEYES IA ({num_bloque}/3)</b>\n{titulo_bloque}\n📅 <code>{fecha_str}</code>\n"
         if dictamen:
@@ -2987,7 +2893,7 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
                         enviar_texto_telegram(texto_limpio)
                     return
             except Exception as e:
-                print(f"⚠️ Error bloque {num_bloque}: {e}")
+                log.warning(f"Error bloque {num_bloque}: {e}")
             time.sleep(3)
     finally:
         if os.path.exists(fname):
@@ -2997,13 +2903,13 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
                 pass
 
 
-def enviar_resumen_ranking_ia(reporte_ia):
+def enviar_resumen_ranking_ia(reporte_ia, dt_art):
     prio_list = reporte_ia.get("ranking_prioridad_etapa2", [])
     seg_list = reporte_ia.get("seguimiento_verde_amarillo", [])
     if not prio_list and not seg_list:
         return
 
-    fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
+    fecha_str = dt_art.strftime('%Y-%m-%d %H:%M ART')
     msg = (
         f"🧠 <b>ASISTENTE IA • RANKING DE PRIORIDAD & VENTANA TEMPORAL</b>\n"
         f"📅 <code>{fecha_str}</code>\n"
@@ -3035,47 +2941,132 @@ def enviar_resumen_ranking_ia(reporte_ia):
 
 
 # ==============================================================================
-# EJECUCIÓN PRINCIPAL UNIFICADA
+# 8. EJECUCIÓN EN CADENA
 # ==============================================================================
+def paso_1_cargar_estado_y_confluencia(ctx: dict) -> dict:
+    log.info("[PASO 1/7] Cargando historial y mapa de confluencia Pre-Explosión...")
+    ctx["hist"] = cargar_historial()
+    ctx["mapa_pre"] = cargar_mapa_pre_explosion()
+    return ctx
+
+
+def paso_2_obtener_mercado_binance(ctx: dict) -> dict:
+    log.info("[PASO 2/7] Consultando mercado Spot y pares activos en Binance...")
+    ctx["session"] = crear_sesion_binance()
+    activos, datos = obtener_datos_binance(ctx["session"])
+    ctx["activos"] = activos
+    ctx["datos"] = datos
+    ctx["mercado_ok"] = bool(datos and activos)
+    return ctx
+
+
+def paso_3_ejecutar_posta_colores(ctx: dict) -> dict:
+    if not ctx.get("mercado_ok"):
+        return ctx
+    log.info("[PASO 3/7] Ejecutando posta de colores (Verde -> Amarillo Filtro Hist -> Rojo)...")
+    grupos, hist, dictamen, alertas, mapa_mkt = ejecutar_posta_colores(
+        ctx["session"], ctx["datos"], ctx["activos"], ctx["hist"], ctx["mapa_pre"]
+    )
+    ctx["grupos"] = grupos
+    ctx["hist"] = hist
+    ctx["dictamen"] = dictamen
+    ctx["alertas"] = alertas
+    ctx["mapa_mkt"] = mapa_mkt
+    return ctx
+
+
+def paso_4_consolidar_historial_klines(ctx: dict) -> dict:
+    if not ctx.get("mercado_ok"):
+        return ctx
+    log.info("[PASO 4/7] Consolidando historial completo y backfilling de klines...")
+    ctx["hist_comp"] = actualizar_historial_completo_tactico(
+        ctx["session"], ctx["hist"], ctx["mapa_mkt"], ctx["mapa_pre"], ctx["grupos"]
+    )
+    return ctx
+
+
+def paso_5_asistente_ia_y_prioridad(ctx: dict) -> dict:
+    if not ctx.get("mercado_ok"):
+        return ctx
+    log.info("[PASO 5/7] Ejecutando Asistente IA y ranking de prioridad hacia Etapa 2...")
+    ctx["reporte_ia"] = ejecutar_asistente_ia_tactico(
+        ctx["hist_comp"], ctx["grupos"], ctx["hist"], ctx["mapa_pre"]
+    )
+    return ctx
+
+
+def paso_6_generar_excel_tactico(ctx: dict) -> dict:
+    if not ctx.get("mercado_ok"):
+        return ctx
+    log.info("[PASO 6/7] Generando y recalculando Excel táctico de 6 hojas...")
+    ctx["excel_path"] = generar_excel_tactico(ctx["hist_comp"], ctx["reporte_ia"])
+    return ctx
+
+
+def paso_7_notificar_telegram_y_excel(ctx: dict) -> dict:
+    if not ctx.get("mercado_ok"):
+        log.error("ERROR: Sin datos de Binance.")
+        return ctx
+
+    log.info("[PASO 7/7] Enviando alertas, bloques y reporte IA a Telegram...")
+    dt_art = ctx["dt_art"]
+    grupos = ctx["grupos"]
+    reporte_ia = ctx["reporte_ia"]
+    hist = ctx["hist"]
+
+    for al in ctx.get("alertas", []):
+        enviar_alerta_posta(al, dt_art)
+        time.sleep(1.5)
+
+    enviar_bloque_posta(1, "🔴 <b>1. ROJO • CONFIRMACIÓN REAL DE SUBIDA / COMPRIMIDAS (⭐⭐⭐)</b>", grupos["ROJO"], "Ninguna moneda completó aún la confirmación Verde -> Amarillo -> Rojo.", dt_art, ctx.get("dictamen", ""))
+    time.sleep(2)
+    enviar_bloque_posta(2, "🟡 <b>2. AMARILLO • FILTRO PROFUNDO DE HISTORIAL OK (⭐⭐)</b>", grupos["AMARILLO"], "Ninguna moneda en Verde superó aún el filtro profundo de historial hacia Amarillo.", dt_art)
+    time.sleep(2)
+    enviar_bloque_posta(3, "🟢 <b>3. VERDE • HALLAZGOS LIMPIOS PARA PROGRAMACIÓN SEMANAL (⭐)</b>", grupos["VERDE"], "Sin monedas ocultas limpias en Verde en este ciclo.", dt_art)
+    time.sleep(2)
+    enviar_resumen_ranking_ia(reporte_ia, dt_art)
+
+    hoy_str = dt_art.strftime('%Y-%m-%d')
+    es_manual = (os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")
+    es_cierre = (dt_art.hour == 23 and dt_art.minute >= 30 and hist.get("ultimo_envio_excel") != hoy_str)
+    if es_cierre or es_manual:
+        time.sleep(1.5)
+        cap_xls = (
+            f"📊 <b>Excel Histórico Cazador Táctico + Similitud Temporal ({hoy_str}):</b> "
+            f"{reporte_ia['total_senales_historicas']} señales auditadas | "
+            f"Prioridad Etapa 2: {len(reporte_ia.get('ranking_prioridad_etapa2', []))} monedas | "
+            f"Stop óptimo: <code>{reporte_ia['stop_optimo_sugerido_pct']}%</code>."
+        )
+        if enviar_telegram_documento(ctx.get("excel_path", EXCEL_TACTICO_FILE), cap_xls) and not es_manual:
+            hist["ultimo_envio_excel"] = hoy_str
+            guardar_historial(hist)
+    return ctx
+
+
+def ejecutar_cadena(pipeline: list, dt_art: datetime):
+    estado = {"dt_art": dt_art}
+    for paso in pipeline:
+        estado = paso(estado)
+        if not estado.get("mercado_ok", True):
+            break
+    return estado
+
+
+def main():
+    dt_art = ahora_art()
+    log.info(f"Iniciando cadena ETAPA 1 • CAZADOR TÁCTICO ({dt_art.strftime('%H:%M:%S')} ART)...")
+    pipeline = [
+        paso_1_cargar_estado_y_confluencia,
+        paso_2_obtener_mercado_binance,
+        paso_3_ejecutar_posta_colores,
+        paso_4_consolidar_historial_klines,
+        paso_5_asistente_ia_y_prioridad,
+        paso_6_generar_excel_tactico,
+        paso_7_notificar_telegram_y_excel,
+    ]
+    ejecutar_cadena(pipeline, dt_art)
+    log.info("Cadena Cazador Táctico finalizada.")
+
+
 if __name__ == "__main__":
-    print(f"🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO + SIMILITUD TEMPORAL + RANKING IA ({ahora_art().strftime('%H:%M:%S')} ART)...")
-    s = crear_sesion_binance()
-    activos, datos = obtener_datos_binance(s)
-    if datos and activos:
-        hist = cargar_historial()
-        mapa_pre = cargar_mapa_pre_explosion()
-        grupos, hist, dictamen, alertas, mapa_mkt = ejecutar_posta_colores(s, datos, activos, hist, mapa_pre)
-
-        hist_comp = actualizar_historial_completo_tactico(s, hist, mapa_mkt, mapa_pre, grupos)
-        reporte_ia = ejecutar_asistente_ia_tactico(hist_comp, grupos, hist, mapa_pre)
-        generar_excel_tactico(hist_comp, reporte_ia)
-
-        for al in alertas:
-            enviar_alerta_posta(al)
-            time.sleep(1.5)
-
-        enviar_bloque_posta(1, "🔴 <b>1. ROJO • CONFIRMACIÓN REAL DE SUBIDA / COMPRIMIDAS (⭐⭐⭐)</b>", grupos["ROJO"], "Ninguna moneda completó aún la confirmación Verde -> Amarillo -> Rojo.", dictamen)
-        time.sleep(2)
-        enviar_bloque_posta(2, "🟡 <b>2. AMARILLO • FILTRO PROFUNDO DE HISTORIAL OK (⭐⭐)</b>", grupos["AMARILLO"], "Ninguna moneda en Verde superó aún el filtro profundo de historial hacia Amarillo.")
-        time.sleep(2)
-        enviar_bloque_posta(3, "🟢 <b>3. VERDE • HALLAZGOS LIMPIOS PARA PROGRAMACIÓN SEMANAL (⭐)</b>", grupos["VERDE"], "Sin monedas ocultas limpias en Verde en este ciclo.")
-        time.sleep(2)
-        enviar_resumen_ranking_ia(reporte_ia)
-
-        hoy = ahora_art()
-        hoy_str = hoy.strftime('%Y-%m-%d')
-        es_manual = (os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")
-        es_cierre = (hoy.hour == 23 and hoy.minute >= 30 and hist.get("ultimo_envio_excel") != hoy_str)
-        if es_cierre or es_manual:
-            time.sleep(1.5)
-            cap_xls = (
-                f"📊 <b>Excel Histórico Cazador Táctico + Similitud Temporal ({hoy_str}):</b> "
-                f"{reporte_ia['total_senales_historicas']} señales auditadas | "
-                f"Prioridad Etapa 2: {len(reporte_ia.get('ranking_prioridad_etapa2', []))} monedas | "
-                f"Stop óptimo: <code>{reporte_ia['stop_optimo_sugerido_pct']}%</code>."
-            )
-            if enviar_telegram_documento(EXCEL_TACTICO_FILE, cap_xls) and not es_manual:
-                hist["ultimo_envio_excel"] = hoy_str
-                guardar_historial(hist)
-    else:
-        print("❌ ERROR: Sin datos de Binance.")
+    main()
