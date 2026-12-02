@@ -72,11 +72,14 @@ CHECKLIST_MIN_PROB_REBOTE = 0.60
 CHECKLIST_EXIGIR_ESCALO = "SÍ"
 CHECKLIST_EXIGIR_NO_AGOTADA = "SÍ"
 
-# Topes anti-FOMO
-MAX_SUBIDA_VERDE_BLOQUE_VERDE = 8.0
-MAX_SUBIDA_24H_BLOQUE_VERDE = 12.0
+# Topes anti-FOMO por bloque
+MAX_SUBIDA_VERDE_BLOQUE_VERDE = 7.5
+MAX_SUBIDA_24H_BLOQUE_VERDE = 10.0
+MAX_SUBIDA_VERDE_BLOQUE_AMARILLO = 12.0
+MAX_SUBIDA_24H_BLOQUE_AMARILLO = 14.0
 MAX_SUBIDA_VERDE_BLOQUE_ROJO = 15.0
 MAX_SUBIDA_24H_BLOQUE_ROJO = 18.0
+MIN_VAR_24H_OPERABLE = -5.0
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "BUSD", "AEUR", "EURI",
@@ -260,7 +263,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     return {"ok": False, "score_tecnico": 0}
 
 # ==============================================================================
-# 4. DETECCIÓN SEGURA DE EXCEL HISTÓRICO (INCLUYE ARCHIVOS CON ESPACIO)
+# 4. DETECCIÓN SEGURA DE EXCEL HISTÓRICO (INCLUYE ARCHIVOS CON ESPACIO Y FUSIÓN)
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -281,7 +284,10 @@ def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     return df.dropna(how="all").reset_index(drop=True)
 
 def cargar_base_excel_existente() -> dict:
-    """Detecta el Excel con las 6 hojas originales (incluyendo nombres con espacio) sin fallar."""
+    """
+    Detecta y fusiona la base histórica completa (6_TRAZABILIDAD_Y_PATRONES + 3_REGISTRO_MAESTRO +
+    4_RANKING_MONEDAS) con cualquier corte posterior que tenga hojas de respaldo.
+    """
     candidatos = sorted(
         glob.glob("AUDITORIA_PRE_EXPLOSION*.xlsx"),
         key=lambda p: -os.path.getmtime(p),
@@ -293,9 +299,11 @@ def cargar_base_excel_existente() -> dict:
         "ranking": pd.DataFrame(),
         "registro_maestro": pd.DataFrame(),
         "catalogo_respaldo": pd.DataFrame(),
+        "corte_respaldo": pd.DataFrame(),
         "freq_por_moneda": {},
         "otros_archivos_duplicados": [],
     }
+
     for ruta in candidatos:
         try:
             xls = pd.ExcelFile(ruta)
@@ -304,49 +312,66 @@ def cargar_base_excel_existente() -> dict:
                 h in hojas
                 for h in ("1_RESUMEN_MENSUAL_IA", "3_REGISTRO_MAESTRO", "6_TRAZABILIDAD_Y_PATRONES")
             )
-            if tiene_hist_10 or not resultado["ruta_base"]:
-                df_traz = _leer_hoja_limpia(ruta, "6_TRAZABILIDAD_Y_PATRONES") if "6_TRAZABILIDAD_Y_PATRONES" in hojas else pd.DataFrame()
-                df_rk = _leer_hoja_limpia(ruta, "4_RANKING_MONEDAS") if "4_RANKING_MONEDAS" in hojas else pd.DataFrame()
-                df_reg = _leer_hoja_limpia(ruta, "3_REGISTRO_MAESTRO") if "3_REGISTRO_MAESTRO" in hojas else pd.DataFrame()
-                df_cat = _leer_hoja_limpia(ruta, "3_CATALOGO_339_MONEDAS") if "3_CATALOGO_339_MONEDAS" in hojas else pd.DataFrame()
+            if tiene_hist_10:
+                resultado["ruta_base"] = ruta
+                resultado["tiene_hojas_10"] = True
+            elif not resultado["ruta_base"]:
+                resultado["ruta_base"] = ruta
 
-                freq_map = {}
-                if not df_reg.empty and "Moneda" in df_reg.columns and "Fecha" in df_reg.columns:
-                    tmp = df_reg.copy()
-                    tmp["sym"] = tmp["Moneda"].astype(str).str.strip().str.upper()
-                    tmp["dt"] = pd.to_datetime(tmp["Fecha"], errors="coerce")
-                    tmp["mes"] = tmp["dt"].dt.to_period("M").astype(str)
-                    for sym, grp in tmp.groupby("sym"):
-                        if sym and sym != "NAN":
-                            freq_map[sym] = {
-                                "senales_hist": int(len(grp)),
-                                "oct_2026": int((grp["mes"] == "2026-10").sum()),
-                                "nov_2026": int((grp["mes"] == "2026-11").sum()),
-                            }
-                elif not df_cat.empty and "Moneda" in df_cat.columns:
-                    for _, row in df_cat.iterrows():
-                        sym = str(row.get("Moneda") or "").strip().upper()
-                        if sym and sym != "NAN":
-                            freq_map[sym] = {
-                                "senales_hist": int(pd.to_numeric(row.get("Apariciones"), errors="coerce") or 1),
-                                "oct_2026": int(pd.to_numeric(row.get("Oct_Señales"), errors="coerce") or 0),
-                                "nov_2026": int(pd.to_numeric(row.get("Nov_Señales"), errors="coerce") or 0),
-                            }
-
-                resultado.update({
-                    "ruta_base": ruta,
-                    "tiene_hojas_10": tiene_hist_10,
-                    "trazabilidad": df_traz,
-                    "ranking": df_rk,
-                    "registro_maestro": df_reg,
-                    "catalogo_respaldo": df_cat,
-                    "freq_por_moneda": freq_map,
-                })
-                if tiene_hist_10:
-                    log.info(f"Base histórica completa con gráficos detectada: '{ruta}'")
-                    break
+            if resultado["trazabilidad"].empty and "6_TRAZABILIDAD_Y_PATRONES" in hojas:
+                resultado["trazabilidad"] = _leer_hoja_limpia(ruta, "6_TRAZABILIDAD_Y_PATRONES")
+            if resultado["ranking"].empty and "4_RANKING_MONEDAS" in hojas:
+                resultado["ranking"] = _leer_hoja_limpia(ruta, "4_RANKING_MONEDAS")
+            if resultado["registro_maestro"].empty and "3_REGISTRO_MAESTRO" in hojas:
+                resultado["registro_maestro"] = _leer_hoja_limpia(ruta, "3_REGISTRO_MAESTRO")
+            if resultado["catalogo_respaldo"].empty and "3_CATALOGO_339_MONEDAS" in hojas:
+                resultado["catalogo_respaldo"] = _leer_hoja_limpia(ruta, "3_CATALOGO_339_MONEDAS")
+            if resultado["corte_respaldo"].empty and "8_CORTE_NUEVO_CRUZADO" in hojas:
+                resultado["corte_respaldo"] = _leer_hoja_limpia(ruta, "8_CORTE_NUEVO_CRUZADO")
         except Exception as e:
             log.warning(f"No se pudo leer '{ruta}': {e}")
+
+    df_reg = resultado["registro_maestro"]
+    df_cat = resultado["catalogo_respaldo"]
+    df_corte = resultado["corte_respaldo"]
+    freq_map = {}
+
+    if not df_reg.empty and "Moneda" in df_reg.columns and "Fecha" in df_reg.columns:
+        tmp = df_reg.copy()
+        tmp["sym"] = tmp["Moneda"].astype(str).str.strip().str.upper()
+        tmp["dt"] = pd.to_datetime(tmp["Fecha"], errors="coerce")
+        tmp["mes"] = tmp["dt"].dt.to_period("M").astype(str)
+        for sym, grp in tmp.groupby("sym"):
+            if sym and sym != "NAN":
+                freq_map[sym] = {
+                    "senales_hist": int(len(grp)),
+                    "oct_2026": int((grp["mes"] == "2026-10").sum()),
+                    "nov_2026": int((grp["mes"] == "2026-11").sum()),
+                }
+    elif not df_cat.empty and "Moneda" in df_cat.columns:
+        for _, row in df_cat.iterrows():
+            sym = str(row.get("Moneda") or "").strip().upper()
+            if sym and sym != "NAN":
+                freq_map[sym] = {
+                    "senales_hist": int(pd.to_numeric(row.get("Apariciones"), errors="coerce") or 1),
+                    "oct_2026": int(pd.to_numeric(row.get("Oct_Señales"), errors="coerce") or 0),
+                    "nov_2026": int(pd.to_numeric(row.get("Nov_Señales"), errors="coerce") or 0),
+                }
+    elif not df_corte.empty and "Ticker" in df_corte.columns:
+        for _, row in df_corte.iterrows():
+            sym = str(row.get("Ticker") or "").strip().upper()
+            if sym and sym != "NAN":
+                freq_map[sym] = {
+                    "senales_hist": int(pd.to_numeric(row.get("Apariciones"), errors="coerce") or 1),
+                    "oct_2026": int(pd.to_numeric(row.get("Oct"), errors="coerce") or 0),
+                    "nov_2026": int(pd.to_numeric(row.get("Nov"), errors="coerce") or 0),
+                }
+
+    resultado["freq_por_moneda"] = freq_map
+    if resultado["tiene_hojas_10"]:
+        log.info(f"Base histórica completa con gráficos detectada: '{resultado['ruta_base']}'")
+    elif resultado["ruta_base"]:
+        log.info(f"Base Excel de respaldo detectada: '{resultado['ruta_base']}'")
 
     resultado["otros_archivos_duplicados"] = [
         p for p in candidatos if os.path.abspath(p) != os.path.abspath(EXCEL_PRE_FILE)
@@ -483,16 +508,22 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 def _evaluar_checklist_3_niveles(r: dict) -> dict:
-    """Evalúa los 4 filtros base y devuelve puntos (0-4), nivel en 3 tramos y referencia."""
+    """Evalúa los 4 filtros base con tolerancia si Escaló Color aún no está cargado."""
     app = float(r.get("apariciones_total") or 0)
     prob_reb = float(r.get("prob_rebote_pct") or 0.0)
-    esc = str(r.get("escalo_color") or "").upper()
-    est = str(r.get("estructura_actual") or "").upper()
+    esc_raw = str(r.get("escalo_color") or "").strip().upper()
+    est_raw = str(r.get("estructura_actual") or "").strip().upper()
 
     f_ap = 1 if app >= CHECKLIST_MIN_APARICIONES else 0
     f_reb = 1 if prob_reb >= CHECKLIST_MIN_PROB_REBOTE else 0
-    f_esc = 1 if ("SÍ" in esc or "🚀" in esc) else 0
-    f_est = 0 if "AGOTADA" in est else 1
+    if "SÍ" in esc_raw or "SI" in esc_raw or "🚀" in esc_raw:
+        f_esc = 1
+    elif esc_raw in ("", "NAN", "NONE") and f_ap == 1 and f_reb == 1:
+        # Si no hay columna histórica de escalamiento cargada, no castigar si cumple apariciones + rebote
+        f_esc = 1
+    else:
+        f_esc = 0
+    f_est = 0 if "AGOTADA" in est_raw else 1
     pts = f_ap + f_reb + f_esc + f_est
 
     if pts == 4:
@@ -566,23 +597,34 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     df_traz = base_excel.get("trazabilidad", pd.DataFrame())
     df_rk = base_excel.get("ranking", pd.DataFrame())
     df_cat_resp = base_excel.get("catalogo_respaldo", pd.DataFrame())
+    df_corte_resp = base_excel.get("corte_respaldo", pd.DataFrame())
     freq_map = base_excel.get("freq_por_moneda", {})
 
     traz_lookup = {}
+    if not df_corte_resp.empty and "Ticker" in df_corte_resp.columns:
+        for _, row in df_corte_resp.iterrows():
+            tk = str(row.get("Ticker") or "").strip().upper()
+            if tk and tk != "NAN":
+                traz_lookup[tk] = {
+                    "apariciones": pd.to_numeric(row.get("Apariciones"), errors="coerce"),
+                    "escalo_color": str(row.get("Escaló Color") or ""),
+                    "ganadoras_hist": pd.to_numeric(row.get("Ganadoras Hist."), errors="coerce"),
+                    "repeticiones_hist": pd.to_numeric(row.get("Apariciones"), errors="coerce"),
+                }
+
     if not df_cat_resp.empty and "Moneda" in df_cat_resp.columns:
         for _, row in df_cat_resp.iterrows():
             tk = str(row.get("Moneda") or "").strip().upper()
             if tk and tk != "NAN":
-                traz_lookup[tk] = {
-                    "apariciones": pd.to_numeric(row.get("Apariciones"), errors="coerce"),
-                    "color_actual": str(row.get("Color Actual") or ""),
-                    "escalo_color": str(row.get("Escaló Color") or ""),
-                    "pos_rango_pct": pd.to_numeric(row.get("Pos. Rango %"), errors="coerce"),
-                    "estructura_actual": str(row.get("Estructura Actual") or ""),
-                    "prob_rebote_pct": pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce"),
-                    "ganadoras_hist": pd.to_numeric(row.get("Ganadoras"), errors="coerce"),
-                    "repeticiones_hist": pd.to_numeric(row.get("Apariciones"), errors="coerce"),
-                }
+                d = traz_lookup.setdefault(tk, {})
+                d["apariciones"] = pd.to_numeric(row.get("Apariciones"), errors="coerce")
+                d["color_actual"] = str(row.get("Color Actual") or "")
+                d["escalo_color"] = str(row.get("Escaló Color") or "")
+                d["pos_rango_pct"] = pd.to_numeric(row.get("Pos. Rango %"), errors="coerce")
+                d["estructura_actual"] = str(row.get("Estructura Actual") or "")
+                d["prob_rebote_pct"] = pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce")
+                d["ganadoras_hist"] = pd.to_numeric(row.get("Ganadoras"), errors="coerce")
+                d["repeticiones_hist"] = pd.to_numeric(row.get("Apariciones"), errors="coerce")
 
     if not df_traz.empty and "Moneda" in df_traz.columns:
         for _, row in df_traz.iterrows():
@@ -655,8 +697,10 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         f_info = freq_map.get(tk, {})
         app_val = t_info.get("apariciones")
         if pd.isna(app_val):
-            app_val = f_info.get("senales_hist", info.get("recurrencia_cazador", 1))
-        gan_val = t_info.get("ganadoras_hist", 0)
+            app_val = f_info.get("senales_hist", info.get("apariciones_total", info.get("recurrencia_cazador", 1)))
+        gan_val = t_info.get("ganadoras_hist")
+        if pd.isna(gan_val):
+            gan_val = info.get("ganadoras_hist", 0)
         gan_val = 0 if pd.isna(gan_val) else int(gan_val)
         rep_val = t_info.get("repeticiones_hist")
         if pd.isna(rep_val):
@@ -665,16 +709,29 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         conv_calc = round((gan_val / rep_val) * 100.0, 2) if rep_val > 0 else 0.0
 
         prob_reb = t_info.get("prob_rebote_pct")
-        prob_reb = 0.50 if pd.isna(prob_reb) else float(prob_reb)
+        if pd.isna(prob_reb):
+            prob_reb = info.get("prob_rebote_pct")
+        if prob_reb is None or pd.isna(prob_reb):
+            # Estimación conservadora desde conversión histórica si no existe fila en 6_TRAZABILIDAD
+            prob_reb = round(min(0.88, max(0.50, 0.45 + (conv_calc / 100.0))), 3)
+        else:
+            prob_reb = float(prob_reb)
+
         pos_r = t_info.get("pos_rango_pct")
-        pos_r = 0.50 if pd.isna(pos_r) else float(pos_r)
-        escalo = t_info.get("escalo_color", "")
-        estructura = t_info.get("estructura_actual", "")
-        color_act = t_info.get("color_actual", "")
+        if pos_r is None or pd.isna(pos_r):
+            pos_r = float(mkt.get("pos_rango_24h", 0.50))
+        else:
+            pos_r = float(pos_r)
+
+        escalo = str(t_info.get("escalo_color") or info.get("escalo_color") or "")
+        estructura = str(t_info.get("estructura_actual") or info.get("estructura_actual") or "")
+        if not estructura and pos_r <= 0.35:
+            estructura = "LATERALIZANDO EN PISO"
+        color_act = str(t_info.get("color_actual") or info.get("color_actual") or "")
 
         info["apariciones_total"] = int(app_val or 1)
-        info["oct_senales"] = int(f_info.get("oct_2026", 0))
-        info["nov_senales"] = int(f_info.get("nov_2026", 0))
+        info["oct_senales"] = int(f_info.get("oct_2026", info.get("oct_senales", 0)))
+        info["nov_senales"] = int(f_info.get("nov_2026", info.get("nov_senales", 0)))
         info["ganadoras_hist"] = gan_val
         info["conv_calculada_pct"] = conv_calc
         info["prob_rebote_pct"] = round(prob_reb, 3)
@@ -730,6 +787,8 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 p_resorte += min(12.0, (vol_surge - 1.0) * 15.0)
             if info["apariciones_total"] >= 15:
                 p_resorte += 8.0
+            if subida_acum > MAX_SUBIDA_VERDE_BLOQUE_AMARILLO or pct_24h > MAX_SUBIDA_24H_BLOQUE_AMARILLO:
+                p_resorte -= 25.0
             info["evolucion_resorte_pct"] = int(max(10, min(99, round(p_resorte))))
 
             p_rojo = (prob_reb * 45.0) + (score_tec * 0.30) + min(15.0, conv_calc * 0.35)
@@ -758,14 +817,21 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         })
     data.setdefault("dias", {})[fecha_hoy] = lista_dia
 
+    # 1) VERDE (Cazador): solo PENDIENTE en zona temprana
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
         and float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_VERDE
         and float(c.get("subida_24h_dia_pct", 0.0)) <= MAX_SUBIDA_24H_BLOQUE_VERDE
+        and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
     ]
     if len(cand_verde) < 5:
-        extras_v = [c for c in activas_ranking if c not in cand_verde and float(c.get("subida_real_pct", 0.0)) <= 12.0]
+        extras_v = [
+            c for c in activas_ranking
+            if c not in cand_verde
+            and c.get("estado") == "PENDIENTE"
+            and float(c.get("subida_real_pct", 0.0)) <= 10.0
+        ]
         cand_verde.extend(sorted(extras_v, key=lambda x: x.get("prioridad_verde_pct", 0), reverse=True)[: 5 - len(cand_verde)])
 
     top_verde = sorted(
@@ -774,25 +840,45 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         reverse=True,
     )[:5]
 
-    cand_amarillo = [c for c in activas_ranking if float(c.get("subida_real_pct", 0.0)) <= 25.0]
+    # 2) AMARILLO (Resorte): excluye ya disparadas (>12% desde Verde) o en caída 24h fuerte
+    cand_amarillo = [
+        c for c in activas_ranking
+        if c.get("estado") == "PENDIENTE"
+        and float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_AMARILLO
+        and float(c.get("subida_24h_dia_pct", 0.0)) <= MAX_SUBIDA_24H_BLOQUE_AMARILLO
+        and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
+    ]
+    if len(cand_amarillo) < 5:
+        extras_a = [
+            c for c in activas_ranking
+            if c not in cand_amarillo and float(c.get("subida_real_pct", 0.0)) <= 15.0
+        ]
+        cand_amarillo.extend(sorted(extras_a, key=lambda x: x.get("evolucion_resorte_pct", 0), reverse=True)[: 5 - len(cand_amarillo)])
+
     top_amarillo = sorted(
         cand_amarillo or activas_ranking,
-        key=lambda x: (x.get("evolucion_resorte_pct", 0), x.get("apariciones_total", 0)),
+        key=lambda x: (x.get("checklist_pts", 0), x.get("evolucion_resorte_pct", 0), x.get("apariciones_total", 0)),
         reverse=True,
     )[:5]
 
+    # 3) ROJO (Trading Día): setups operables hoy sin FOMO ni caída libre
     cand_rojo = [
         c for c in activas_ranking
-        if float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_ROJO
+        if c.get("estado") == "PENDIENTE"
+        and float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_ROJO
         and float(c.get("subida_24h_dia_pct", 0.0)) <= MAX_SUBIDA_24H_BLOQUE_ROJO
+        and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
     ]
     if len(cand_rojo) < 5:
-        extras_r = [c for c in activas_ranking if c not in cand_rojo]
+        extras_r = [
+            c for c in activas_ranking
+            if c not in cand_rojo and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
+        ]
         cand_rojo.extend(sorted(extras_r, key=lambda x: x.get("prob_rojo_pct", 0), reverse=True)[: 5 - len(cand_rojo)])
 
     top_rojo = sorted(
         cand_rojo,
-        key=lambda x: (x.get("prob_rojo_pct", 0), x.get("reciente_cazador", False)),
+        key=lambda x: (x.get("checklist_pts", 0), x.get("prob_rojo_pct", 0), x.get("reciente_cazador", False)),
         reverse=True,
     )[:5]
 
@@ -950,24 +1036,27 @@ def _poblar_hoja_checklist_3_niveles(
         ws[coord].number_format = fmt
         ws[coord].alignment = Alignment(horizontal="center", vertical="center")
 
-    # Combinar trazabilidad histórica con estado actual del registro
     base_excel = ctx.get("base_excel", {})
     df_traz = base_excel.get("trazabilidad", pd.DataFrame())
     reg = ctx.get("data_ganadoras", {}).get("registro_verdes", {})
 
     filas = []
+    vistos = set()
+
+    # 1) Fuente principal: 6_TRAZABILIDAD_Y_PATRONES (339 monedas)
     if not df_traz.empty and "Moneda" in df_traz.columns:
         for _, row in df_traz.iterrows():
             tk = str(row.get("Moneda") or "").strip().upper()
-            if not tk or tk == "NAN":
+            if not tk or tk == "NAN" or tk in vistos:
                 continue
+            vistos.add(tk)
             sym = f"{tk}USDT"
             reg_it = reg.get(sym, {})
-            ap_v = int(pd.to_numeric(row.get("Apariciones"), errors="coerce") or 0)
-            reb_v = float(pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce") or 0.0)
-            esc_v = str(row.get("Escaló Color") or "")
-            est_v = str(row.get("Estructura Actual") or "")
-            col_v = str(row.get("Color Actual") or "")
+            ap_v = int(pd.to_numeric(row.get("Apariciones"), errors="coerce") or reg_it.get("apariciones_total") or 0)
+            reb_v = float(pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce") or reg_it.get("prob_rebote_pct") or 0.0)
+            esc_v = str(row.get("Escaló Color") or reg_it.get("escalo_color") or "")
+            est_v = str(row.get("Estructura Actual") or reg_it.get("estructura_actual") or "")
+            col_v = str(row.get("Color Actual") or reg_it.get("color_actual") or "")
             gan_h = int(reg_it.get("ganadoras_hist") or 0)
             est_vivo = str(reg_it.get("estado") or "NO EN CORTE")
             sub_v = reg_it.get("subida_real_pct")
@@ -993,6 +1082,43 @@ def _poblar_hoja_checklist_3_niveles(
                 "sub_v": (float(sub_v) / 100.0) if sub_v is not None else None,
                 "v24_v": (float(v24_v) / 100.0) if v24_v is not None else None,
             })
+
+    # 2) Respaldo automático con monedas vivas de registro_verdes si df_traz estaba vacío o faltaba alguna
+    for sym, reg_it in reg.items():
+        tk = str(reg_it.get("ticker") or sym.replace("USDT", "")).strip().upper()
+        if not tk or tk in vistos:
+            continue
+        vistos.add(tk)
+        ap_v = int(reg_it.get("apariciones_total") or 1)
+        reb_v = float(reg_it.get("prob_rebote_pct") or 0.50)
+        esc_v = str(reg_it.get("escalo_color") or ("🚀 SÍ (Auto)" if ap_v >= CHECKLIST_MIN_APARICIONES and reb_v >= CHECKLIST_MIN_PROB_REBOTE else "NO"))
+        est_v = str(reg_it.get("estructura_actual") or "LATERALIZANDO EN PISO")
+        col_v = str(reg_it.get("color_actual") or "VERDE")
+        gan_h = int(reg_it.get("ganadoras_hist") or 0)
+        est_vivo = str(reg_it.get("estado") or "PENDIENTE")
+        sub_v = reg_it.get("subida_real_pct")
+        v24_v = reg_it.get("subida_24h_dia_pct")
+        chk = _evaluar_checklist_3_niveles({
+            "apariciones_total": ap_v,
+            "prob_rebote_pct": reb_v,
+            "escalo_color": esc_v,
+            "estructura_actual": est_v,
+        })
+        filas.append({
+            "moneda": tk,
+            "ap": ap_v,
+            "reb": reb_v,
+            "esc": esc_v,
+            "est": est_v,
+            "col": col_v,
+            "gan_h": gan_h,
+            "pts": chk["pts"],
+            "nivel": chk["nivel"],
+            "ref": chk["ref"],
+            "est_vivo": est_vivo,
+            "sub_v": (float(sub_v) / 100.0) if sub_v is not None else None,
+            "v24_v": (float(v24_v) / 100.0) if v24_v is not None else None,
+        })
 
     filas.sort(key=lambda x: (-x["pts"], -x["gan_h"], -x["ap"], x["moneda"]))
     start_r = 8
