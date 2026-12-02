@@ -3,6 +3,7 @@ import json
 import os
 import html
 import glob
+import time
 import logging
 import subprocess
 from datetime import datetime, date, timezone, timedelta
@@ -66,20 +67,21 @@ UMBRAL_GANADORA_PCT = 8.0
 UMBRAL_STOP_INVALIDACION_PCT = -7.0
 VENTANA_MADURACION_DIAS = 20
 
-# Umbrales base de Checklist en 3 niveles (ajustables en código o fila 4 de 7_CHECKLIST_POTENCIAL)
+# Umbrales base de Checklist en 3 niveles (editables también en fila 4 de 7_CHECKLIST_POTENCIAL)
 CHECKLIST_MIN_APARICIONES = 6
 CHECKLIST_MIN_PROB_REBOTE = 0.60
 CHECKLIST_EXIGIR_ESCALO = "SÍ"
 CHECKLIST_EXIGIR_NO_AGOTADA = "SÍ"
 
-# Topes anti-FOMO por bloque
-MAX_SUBIDA_VERDE_BLOQUE_VERDE = 7.5
-MAX_SUBIDA_24H_BLOQUE_VERDE = 10.0
-MAX_SUBIDA_VERDE_BLOQUE_AMARILLO = 12.0
-MAX_SUBIDA_24H_BLOQUE_AMARILLO = 14.0
-MAX_SUBIDA_VERDE_BLOQUE_ROJO = 15.0
-MAX_SUBIDA_24H_BLOQUE_ROJO = 18.0
-MIN_VAR_24H_OPERABLE = -5.0
+# Topes anti-FOMO y liquidez por bloque
+MAX_SUBIDA_VERDE_BLOQUE_VERDE = 6.5
+MAX_SUBIDA_24H_BLOQUE_VERDE = 9.0
+MAX_SUBIDA_VERDE_BLOQUE_AMARILLO = 7.0
+MAX_SUBIDA_24H_BLOQUE_AMARILLO = 10.0
+MAX_SUBIDA_VERDE_BLOQUE_ROJO = 7.8
+MAX_SUBIDA_24H_BLOQUE_ROJO = 14.0
+MIN_VAR_24H_OPERABLE = -4.5
+MIN_VOLUMEN_24H_MILLONES = 0.50
 MAX_SOLAPAMIENTO_AMARILLO_ROJO = 2
 
 EXCL_BASE = {
@@ -204,6 +206,9 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     for base_url in ["https://api.binance.com", "https://data-api.binance.vision"]:
         try:
             r1d = session.get(f"{base_url}/api/v3/klines", params={"symbol": symbol, "interval": "1d", "limit": 90}, timeout=7)
+            if r1d.status_code == 429:
+                time.sleep(0.5)
+                continue
             r1h = session.get(f"{base_url}/api/v3/klines", params={"symbol": symbol, "interval": "1h", "limit": 25}, timeout=7)
             r15 = session.get(f"{base_url}/api/v3/klines", params={"symbol": symbol, "interval": "15m", "limit": 12}, timeout=7)
             if r1d.status_code == 200 and r1h.status_code == 200 and r15.status_code == 200:
@@ -514,8 +519,8 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
 
 def _estimar_prob_rebote_real(app: int, gan: int, pos_r: float, est_str: str, esc_str: str) -> float:
     """
-    Calcula o rescata Prob. Rebote % (0.0 a 1.0) cuando la hoja 6_TRAZABILIDAD original
-    no está presente o trae 0.50 por defecto en respaldo.
+    Calcula o rescata Prob. Rebote % (0.0 a 1.0) desde recurrencia, historial ganador,
+    posición de rango y escalamiento de color.
     """
     base = 0.44
     if app >= 25:
@@ -534,7 +539,10 @@ def _estimar_prob_rebote_real(app: int, gan: int, pos_r: float, est_str: str, es
     return round(min(0.92, max(0.35, base)), 3)
 
 def _evaluar_checklist_3_niveles(r: dict) -> dict:
-    """Evalúa los 4 filtros base con rescate automático cuando falta Escaló Color histórico."""
+    """
+    Evalúa los 4 filtros reales sin inflar artificialmente el filtro de escalamiento,
+    permitiendo distinguir claramente 4/4 (Prioridad Alta), 3/4 (Radar) y <=2/4 (Descartar).
+    """
     app = float(r.get("apariciones_total") or 0)
     prob_reb = float(r.get("prob_rebote_pct") or 0.0)
     esc_raw = str(r.get("escalo_color") or "").strip().upper()
@@ -542,12 +550,7 @@ def _evaluar_checklist_3_niveles(r: dict) -> dict:
 
     f_ap = 1 if app >= CHECKLIST_MIN_APARICIONES else 0
     f_reb = 1 if prob_reb >= CHECKLIST_MIN_PROB_REBOTE else 0
-    if "SÍ" in esc_raw or "SI" in esc_raw or "🚀" in esc_raw:
-        f_esc = 1
-    elif esc_raw in ("", "NAN", "NONE") and f_ap == 1 and f_reb == 1:
-        f_esc = 1
-    else:
-        f_esc = 0
+    f_esc = 1 if ("SÍ" in esc_raw or "SI" in esc_raw or "🚀" in esc_raw) else 0
     f_est = 0 if "AGOTADA" in est_raw else 1
     pts = f_ap + f_reb + f_esc + f_est
 
@@ -643,7 +646,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                     gan_tot = max(int(gan_h) if pd.notna(gan_h) else 0, 1 if est_r == "GANADORA" else 0)
                     d["ganadoras_hist"] = max(int(d.get("ganadoras_hist") or 0), gan_tot)
                     esc_s = str(row.get("Escaló Color") or "").strip()
-                    if esc_s and esc_s.upper() != "NAN":
+                    if esc_s and esc_s.upper() != "NAN" and "(AUTO)" not in esc_s.upper():
                         d["escalo_color"] = esc_s
 
     # 2) Respaldo desde 3_CATALOGO_339_MONEDAS
@@ -668,7 +671,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 if col_s and col_s.upper() != "NAN":
                     d["color_actual"] = col_s
                 esc_s = str(row.get("Escaló Color") or "").strip()
-                if esc_s and esc_s.upper() != "NAN":
+                if esc_s and esc_s.upper() != "NAN" and "(AUTO)" not in esc_s.upper():
                     d["escalo_color"] = esc_s
 
     # 3) Fuente original si existe: 6_TRAZABILIDAD_Y_PATRONES y 4_RANKING_MONEDAS
@@ -764,6 +767,8 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             pos_r = float(pos_r)
 
         escalo = str(t_info.get("escalo_color") or info.get("escalo_color") or "")
+        if "(AUTO)" in escalo.upper():
+            escalo = ""
         estructura = str(t_info.get("estructura_actual") or info.get("estructura_actual") or "")
         if not estructura:
             estructura = "Suelo / Base 1d" if pos_r <= 0.35 else "LATERALIZANDO EN PISO"
@@ -775,7 +780,8 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         else:
             prob_reb = float(prob_reb)
 
-        if not escalo and app_int >= CHECKLIST_MIN_APARICIONES and prob_reb >= CHECKLIST_MIN_PROB_REBOTE:
+        # Solo marca escalamiento automático si tiene historial ganador comprobado o es Oro reciente en Cazador
+        if not escalo and app_int >= CHECKLIST_MIN_APARICIONES and (gan_int >= 1 or info.get("es_oro")):
             escalo = "🚀 SÍ (Base→Resorte)"
 
         info["apariciones_total"] = app_int
@@ -808,12 +814,12 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             pct_24h = float(info.get("subida_24h_dia_pct", 0.0))
             vol_surge = float(info.get("vol_surge", 1.0))
 
-            # 1) Score Verde (Cazador temprano)
+            # 1) Score Verde (Cazador temprano en piso)
             p_verde = 35.0
             if chk["pts"] == 4:
                 p_verde += 12.0
             elif chk["pts"] == 3:
-                p_verde += 5.0
+                p_verde += 6.0
             if info.get("reciente_cazador"):
                 p_verde += 20.0
             if info.get("es_oro"):
@@ -822,7 +828,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 p_verde += 12.0
             elif dias_trans <= 7:
                 p_verde += 5.0
-            if -5.0 <= subida_acum <= MAX_SUBIDA_VERDE_BLOQUE_VERDE:
+            if -4.5 <= subida_acum <= MAX_SUBIDA_VERDE_BLOQUE_VERDE:
                 p_verde += 12.0
             elif subida_acum > MAX_SUBIDA_VERDE_BLOQUE_ROJO:
                 p_verde -= 30.0
@@ -830,7 +836,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 p_verde += 8.0
             info["prioridad_verde_pct"] = int(max(10, min(99, round(p_verde))))
 
-            # 2) Score Amarillo (Evolución Resorte calibrado)
+            # 2) Score Amarillo (Evolución Resorte calibrado sin estiramiento)
             p_resorte = (prob_reb * 62.0) + min(18.0, app_int * 0.65)
             if gan_int >= 1:
                 p_resorte += min(10.0, 5.0 + gan_int * 2.0)
@@ -839,13 +845,15 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             if vol_surge >= 1.15:
                 p_resorte += min(10.0, (vol_surge - 1.0) * 14.0)
             if subida_acum > MAX_SUBIDA_VERDE_BLOQUE_AMARILLO or pct_24h > MAX_SUBIDA_24H_BLOQUE_AMARILLO:
-                p_resorte -= 28.0
+                p_resorte -= 30.0
             info["evolucion_resorte_pct"] = int(max(15, min(96, round(p_resorte))))
 
             # 3) Score Rojo (Trading del Día: enfoque técnico intradía 1h/15m + volumen)
             p_rojo = (score_tec * 0.55) + (prob_reb * 28.0) + min(12.0, conv_calc * 0.30)
             if chk["pts"] == 4:
                 p_rojo += 6.0
+            elif chk["pts"] == 3:
+                p_rojo += 3.0
             if vol_surge >= 1.3:
                 p_rojo += 8.0
             if vol_m >= 1.5:
@@ -873,6 +881,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
+        and float(c.get("vol_24h_m", 0.0)) >= MIN_VOLUMEN_24H_MILLONES
         and float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_VERDE
         and float(c.get("subida_24h_dia_pct", 0.0)) <= MAX_SUBIDA_24H_BLOQUE_VERDE
         and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
@@ -882,7 +891,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             c for c in activas_ranking
             if c not in cand_verde
             and c.get("estado") == "PENDIENTE"
-            and float(c.get("subida_real_pct", 0.0)) <= 10.0
+            and float(c.get("subida_real_pct", 0.0)) <= 7.5
         ]
         cand_verde.extend(sorted(extras_v, key=lambda x: x.get("prioridad_verde_pct", 0), reverse=True)[: 5 - len(cand_verde)])
 
@@ -892,10 +901,11 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         reverse=True,
     )[:5]
 
-    # BLOQUE 2: AMARILLO (Resorte - exige recurrencia >= 6 apariciones y sin FOMO)
+    # BLOQUE 2: AMARILLO (Resorte - recurrencia >= 6 apariciones y antes del tramo +7.0%)
     cand_amarillo = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
+        and float(c.get("vol_24h_m", 0.0)) >= MIN_VOLUMEN_24H_MILLONES
         and int(c.get("apariciones_total", 0)) >= CHECKLIST_MIN_APARICIONES
         and float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_AMARILLO
         and float(c.get("subida_24h_dia_pct", 0.0)) <= MAX_SUBIDA_24H_BLOQUE_AMARILLO
@@ -906,7 +916,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             c for c in activas_ranking
             if c not in cand_amarillo
             and c.get("estado") == "PENDIENTE"
-            and float(c.get("subida_real_pct", 0.0)) <= 15.0
+            and float(c.get("subida_real_pct", 0.0)) <= 7.8
         ]
         cand_amarillo.extend(sorted(extras_a, key=lambda x: x.get("evolucion_resorte_pct", 0), reverse=True)[: 5 - len(cand_amarillo)])
 
@@ -916,10 +926,11 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         reverse=True,
     )[:5]
 
-    # BLOQUE 3: ROJO (Trading Día - prioriza setup técnico intradía y limita duplicados con Amarillo)
+    # BLOQUE 3: ROJO (Trading Día - setup técnico intradía y máximo 2 monedas repetidas con Amarillo)
     cand_rojo = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
+        and float(c.get("vol_24h_m", 0.0)) >= MIN_VOLUMEN_24H_MILLONES
         and float(c.get("subida_real_pct", 0.0)) <= MAX_SUBIDA_VERDE_BLOQUE_ROJO
         and float(c.get("subida_24h_dia_pct", 0.0)) <= MAX_SUBIDA_24H_BLOQUE_ROJO
         and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
@@ -927,7 +938,9 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     if len(cand_rojo) < 5:
         extras_r = [
             c for c in activas_ranking
-            if c not in cand_rojo and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
+            if c not in cand_rojo
+            and c.get("estado") == "PENDIENTE"
+            and float(c.get("subida_24h_dia_pct", 0.0)) >= MIN_VAR_24H_OPERABLE
         ]
         cand_rojo.extend(sorted(extras_r, key=lambda x: x.get("prob_rojo_pct", 0), reverse=True)[: 5 - len(cand_rojo)])
 
@@ -993,7 +1006,8 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
             lineas_resumen = [
                 f"- {x.get('ticker')}: prio_verde={x.get('prioridad_verde_pct', 0)}%, "
                 f"resorte={x.get('evolucion_resorte_pct', 0)}%, prob_rojo={x.get('prob_rojo_pct', 0)}%, "
-                f"cat={x.get('catalogo_historico', '')}, var_verde={x.get('subida_real_pct', 0):+.2f}%"
+                f"rsi1h={x.get('rsi_1h', 50)}, cat={x.get('catalogo_historico', '')}, "
+                f"var_verde={x.get('subida_real_pct', 0):+.2f}%"
                 for x in top_pre
             ]
             prompt = (
@@ -1116,7 +1130,6 @@ def _poblar_hoja_checklist_3_niveles(
     filas = []
     vistos = set()
 
-    # 1) Fuente principal: 6_TRAZABILIDAD_Y_PATRONES o 3_CATALOGO_339_MONEDAS
     df_fuente = df_traz if not df_traz.empty else df_cat_resp
     if not df_fuente.empty and "Moneda" in df_fuente.columns:
         for _, row in df_fuente.iterrows():
@@ -1135,7 +1148,7 @@ def _poblar_hoja_checklist_3_niveles(
                 int(reg_it.get("ganadoras_hist") or 0),
             )
             esc_v = str(reg_it.get("escalo_color") or row.get("Escaló Color") or "")
-            if esc_v.upper() == "NAN":
+            if esc_v.upper() == "NAN" or "(AUTO)" in esc_v.upper():
                 esc_v = ""
             est_v = str(reg_it.get("estructura_actual") or row.get("Estructura Actual") or "LATERALIZANDO EN PISO")
             if est_v.upper() == "NAN":
@@ -1152,7 +1165,7 @@ def _poblar_hoja_checklist_3_niveles(
             else:
                 reb_v = _estimar_prob_rebote_real(ap_v, gan_h, 0.30, est_v, esc_v)
 
-            if not esc_v and ap_v >= CHECKLIST_MIN_APARICIONES and reb_v >= CHECKLIST_MIN_PROB_REBOTE:
+            if not esc_v and ap_v >= CHECKLIST_MIN_APARICIONES and (gan_h >= 1 or bool(reg_it.get("es_oro"))):
                 esc_v = "🚀 SÍ (Base→Resorte)"
 
             est_vivo = str(reg_it.get("estado") or "NO EN CORTE")
@@ -1168,7 +1181,7 @@ def _poblar_hoja_checklist_3_niveles(
                 "moneda": tk,
                 "ap": ap_v,
                 "reb": reb_v,
-                "esc": esc_v,
+                "esc": esc_v if esc_v else "PENDIENTE ESCALAR",
                 "est": est_v,
                 "col": col_v,
                 "gan_h": gan_h,
@@ -1180,7 +1193,6 @@ def _poblar_hoja_checklist_3_niveles(
                 "v24_v": (float(v24_v) / 100.0) if v24_v is not None else None,
             })
 
-    # 2) Completar con monedas vivas de registro_verdes que no estuvieran en la tabla anterior
     for sym, reg_it in reg.items():
         tk = str(reg_it.get("ticker") or sym.replace("USDT", "")).strip().upper()
         if not tk or tk in vistos:
@@ -1189,7 +1201,9 @@ def _poblar_hoja_checklist_3_niveles(
         ap_v = int(reg_it.get("apariciones_total") or 1)
         gan_h = int(reg_it.get("ganadoras_hist") or 0)
         reb_v = float(reg_it.get("prob_rebote_pct") or _estimar_prob_rebote_real(ap_v, gan_h, 0.30, "LATERALIZANDO EN PISO", ""))
-        esc_v = str(reg_it.get("escalo_color") or ("🚀 SÍ (Base→Resorte)" if ap_v >= CHECKLIST_MIN_APARICIONES and reb_v >= CHECKLIST_MIN_PROB_REBOTE else "NO"))
+        esc_v = str(reg_it.get("escalo_color") or "")
+        if not esc_v and ap_v >= CHECKLIST_MIN_APARICIONES and (gan_h >= 1 or bool(reg_it.get("es_oro"))):
+            esc_v = "🚀 SÍ (Base→Resorte)"
         est_v = str(reg_it.get("estructura_actual") or "LATERALIZANDO EN PISO")
         col_v = str(reg_it.get("color_actual") or "VERDE")
         est_vivo = str(reg_it.get("estado") or "PENDIENTE")
@@ -1205,7 +1219,7 @@ def _poblar_hoja_checklist_3_niveles(
             "moneda": tk,
             "ap": ap_v,
             "reb": reb_v,
-            "esc": esc_v,
+            "esc": esc_v if esc_v else "PENDIENTE ESCALAR",
             "est": est_v,
             "col": col_v,
             "gan_h": gan_h,
@@ -1487,7 +1501,7 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
     ws8 = wb.create_sheet("8_CORTE_NUEVO_CRUZADO")
     headers_8 = [
         "Ticker", "Origen", "Fecha Verde", "Estado", "Precio Verde ($)", "Precio Actual ($)",
-        "Subida Desde Verde (%)", "Var 24h (%)", "Apariciones", "Oct", "Nov",
+        "Subida Desde Verde (%)", "Var 24h (%)", "RSI 1h", "Vol Surge", "Apariciones", "Oct", "Nov",
         "Ganadoras Hist.", "Escaló Color", "Prioridad Verde (%)",
         "Evolución Resorte (%)", "Prob. Rojo (%)", "Catálogo Histórico"
     ]
@@ -1513,21 +1527,23 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         c_pa = ws8.cell(idx, 6, float(it.get("precio_actual") or 0.0))
         c_sub = ws8.cell(idx, 7, round(float(it.get("subida_real_pct") or 0.0) / 100.0, 4))
         c_24 = ws8.cell(idx, 8, round(float(it.get("subida_24h_dia_pct") or 0.0) / 100.0, 4))
-        ws8.cell(idx, 9, int(it.get("apariciones_total") or 1))
-        ws8.cell(idx, 10, int(it.get("oct_senales") or 0))
-        ws8.cell(idx, 11, int(it.get("nov_senales") or 0))
-        ws8.cell(idx, 12, int(it.get("ganadoras_hist") or 0))
-        ws8.cell(idx, 13, it.get("escalo_color", ""))
-        ws8.cell(idx, 14, int(it.get("prioridad_verde_pct") or 50))
-        ws8.cell(idx, 15, int(it.get("evolucion_resorte_pct") or 50))
-        ws8.cell(idx, 16, int(it.get("prob_rojo_pct") or 50))
-        ws8.cell(idx, 17, it.get("catalogo_historico", ""))
+        ws8.cell(idx, 9, float(it.get("rsi_1h") or 50.0))
+        ws8.cell(idx, 10, float(it.get("vol_surge") or 1.0))
+        ws8.cell(idx, 11, int(it.get("apariciones_total") or 1))
+        ws8.cell(idx, 12, int(it.get("oct_senales") or 0))
+        ws8.cell(idx, 13, int(it.get("nov_senales") or 0))
+        ws8.cell(idx, 14, int(it.get("ganadoras_hist") or 0))
+        ws8.cell(idx, 15, it.get("escalo_color", ""))
+        ws8.cell(idx, 16, int(it.get("prioridad_verde_pct") or 50))
+        ws8.cell(idx, 17, int(it.get("evolucion_resorte_pct") or 50))
+        ws8.cell(idx, 18, int(it.get("prob_rojo_pct") or 50))
+        ws8.cell(idx, 19, it.get("catalogo_historico", ""))
 
         c_pi.number_format = "$#,##0.00000"
         c_pa.number_format = "$#,##0.00000"
         c_sub.number_format = "+0.00%;-0.00%;0.00%"
         c_24.number_format = "+0.00%;-0.00%;0.00%"
-        for ci in range(1, 18):
+        for ci in range(1, 20):
             cell = ws8.cell(idx, ci)
             if row_fill.fill_type:
                 cell.fill = row_fill
@@ -1536,7 +1552,7 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
 
     ws8.freeze_panes = "B5"
     if activas_list:
-        ws8.auto_filter.ref = f"A4:Q{4 + len(activas_list)}"
+        ws8.auto_filter.ref = f"A4:S{4 + len(activas_list)}"
 
     # --------------------------------------------------------------------------
     # HOJA 9: PERDEDORAS 24H CON COLORES DE RIESGO / REBOTE
@@ -1577,7 +1593,7 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         for col in ws.columns:
             col_idx = col[0].column
             letter = get_column_letter(col_idx)
-            ws.column_dimensions[letter].width = 22 if col_idx in (1, 9, 17) else 17
+            ws.column_dimensions[letter].width = 24 if col_idx in (1, 9, 19) else 16
 
     wb.save(EXCEL_PRE_FILE)
 
@@ -1635,7 +1651,7 @@ def _enviar_documento_telegram(ruta_archivo: str, caption: str) -> None:
     except Exception as e:
         log.warning(f"Error enviando documento Telegram: {e}")
 
-def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_pct: str) -> str:
+def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_pct: str, incluir_tec: bool = False) -> str:
     lineas = [f"{titulo}\n"]
     if not items:
         lineas.append("• <i>Sin monedas en este bloque en este ciclo.</i>\n")
@@ -1648,9 +1664,14 @@ def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_p
         v24 = float(it.get("subida_24h_dia_pct", 0.0))
         cat = html.escape(str(it.get("catalogo_historico", "")))
         u_tr = f"https://www.binance.com/es/trade/{tk}_USDT"
+        extra_tec = ""
+        if incluir_tec:
+            rsi_v = float(it.get("rsi_1h", 50.0))
+            vs_v = float(it.get("vol_surge", 1.0))
+            extra_tec = f" | RSI1h {rsi_v:.0f} · Vol x{vs_v:.1f}"
         lineas.append(
             f"{idx}. <b>{tk}</b> | {etiqueta_pct}: <b>{pct_val}%</b> | "
-            f"<code>{p_txt}</code> (Verde {sub_v:+.1f}% | 24h {v24:+.1f}%) • <a href=\"{u_tr}\">Spot</a>\n"
+            f"<code>{p_txt}</code> (Verde {sub_v:+.1f}% | 24h {v24:+.1f}%{extra_tec}) • <a href=\"{u_tr}\">Spot</a>\n"
             f"   <i>{cat}</i>"
         )
     return "\n".join(lineas) + "\n"
@@ -1669,18 +1690,21 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
         ctx.get("top_verde", []),
         "prioridad_verde_pct",
         "Prioridad",
+        incluir_tec=False,
     )
     msg_amarillo = _formatear_bloque_lista(
         f"🟡 <b>PRE-EXPLOSIÓN (2/3) • EVOLUCIÓN RESORTE (TOP 5)</b>\n🗓️ <code>{ts_txt}</code>",
         ctx.get("top_amarillo", []),
         "evolucion_resorte_pct",
         "Resorte",
+        incluir_tec=False,
     )
     msg_rojo = _formatear_bloque_lista(
         f"🔴 <b>PRE-EXPLOSIÓN (3/3) • TRADING DEL DÍA (TOP 5)</b>\n🗓️ <code>{ts_txt}</code>",
         ctx.get("top_rojo", []),
         "prob_rojo_pct",
         "Prob.",
+        incluir_tec=True,
     ) + f"\n<i>{html.escape(reporte.get('diagnostico_ia', ''))}</i>"
 
     _enviar_telegram(msg_verde)
