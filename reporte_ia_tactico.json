@@ -508,9 +508,9 @@
       "accion_matriz": "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO",
       "dictamen": "🛡️ Confirmada Rojo (3⭐⭐⭐ • 80%) [PRIORIDAD_MAXIMA 69.8%] | Fib (0.32) | OB 0.93x | Rep 1",
       "ventana_info": {
-        "dias_est": 2.5,
-        "etiqueta_excel": "2-4 días",
-        "etiqueta_tg": "🔥 Corto Plazo (2-4d • ~2.5d)"
+        "dias_est": 1.0,
+        "etiqueta_excel": "0-2 días",
+        "etiqueta_tg": "⚡ Inminente (0-2d • ~1.0d)"
       },
       "blindaje": 80,
       "precio_inicio": 0.1467,
@@ -570,11 +570,11 @@
       "accion_matriz": "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO",
       "dictamen": "🛡️ Confirmada Rojo (3⭐⭐⭐ • 80%) [PRIORIDAD_MAXIMA 69.8%] | Fib (0.32) | OB 1.09x | Rep 1",
       "ventana_info": {
-        "dias_est": 2.5,
-        "etiqueta_excel": "2-4 días",
-        "etiqueta_tg": "🔥 Corto Plazo (2-4d • ~2.5d)"
+        "dias_est": 1.0,
+        "etiqueta_excel": "0-2 días",
+        "etiqueta_tg": "⚡ Inminente (0-2d • ~1.0d)"
       },
-      "blindaje": 80,
+      "blindaje": 92,
       "precio_inicio": 182.1,
       "fecha_inicio": "2026-12-02",
       "precio_actual": 182.6,
@@ -606,7 +606,7 @@
         "etiqueta_tg": "🔥 Corto Plazo (2-4d • ~2.5d)"
       },
       "blindaje": 80,
-      "precio_inicio": 4.84,
+      "precio_inicio": 0.1467,
       "fecha_inicio": "2026-12-02",
       "precio_actual": 4.84,
       "avance_seq_pct": 0.0,
@@ -732,8 +732,8 @@
       "blindaje": 60,
       "precio_inicio": 213.1,
       "fecha_inicio": "2026-12-02",
-      "precio_actual": 214.8,
-      "avance_seq_pct": 0.8,
+      "precio_actual": 215.0,
+      "avance_seq_pct": 0.89,
       "estructura_1d": "Tramo Alto 1d",
       "fib_pos": 0.69,
       "rsi_1h": 51.6,
@@ -812,7 +812,7 @@
       "stop_sugerido": -0.035
     },
     {
-      "symbol": "GRAM",
+      "symbol": "WBTC",
       "etapa_raw": "AMARILLA",
       "etapa_final": "AMARILLO",
       "estado_cert": "RETENIDA_AMARILLO",
@@ -1146,6 +1146,37 @@
       "vol_ratio_1h": 0.12,
       "taker_buy_pct": 16.1,
       "ob_ratio": 0.21,
+      "rep_hist": 1,
+      "wins_hist": 0,
+      "en_confluencia": false,
+      "contexto_btc": "LATERAL",
+      "stop_sugerido": -0.035
+    },
+    {
+      "symbol": "SPCXB",
+      "etapa_raw": "VERDE",
+      "etapa_final": "VERDE",
+      "estado_cert": "VERDE_SEGUIMIENTO",
+      "prioridad_etapa2": false,
+      "accion_matriz": "SEGUIMIENTO_SEMANAL | VERDE_SIEMBRA",
+      "dictamen": "🌱 Verde Siembra (1⭐ • 45%) | En observación semanal (Rep: 1 | Tramo Alto 1d)",
+      "ventana_info": {
+        "dias_est": 7.0,
+        "etiqueta_excel": "6-8 días",
+        "etiqueta_tg": "🗓️ Siembra Temprana (6-8d • ~7.0d)"
+      },
+      "blindaje": 45,
+      "precio_inicio": 137.85,
+      "fecha_inicio": "2026-12-02",
+      "precio_actual": 138.24,
+      "avance_seq_pct": 0.28,
+      "estructura_1d": "Tramo Alto 1d",
+      "fib_pos": 0.72,
+      "rsi_1h": 57.5,
+      "var_1h": -0.02,
+      "vol_ratio_1h": 0.22,
+      "taker_buy_pct": 36.3,
+      "ob_ratio": 1.15,
       "rep_hist": 1,
       "wins_hist": 0,
       "en_confluencia": false,
