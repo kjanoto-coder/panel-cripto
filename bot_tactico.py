@@ -49,8 +49,21 @@ log = logging.getLogger("bot_tactico")
 # 1. CONFIGURACIÓN GLOBAL & CONSTANTES DE CALIBRACIÓN
 # ==============================================================================
 TZ_ART = timezone(timedelta(hours=-3))
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
-CHAT_ID = os.environ.get("CHAT_ID", "").strip()
+TELEGRAM_TOKEN = (
+    os.environ.get("TELEGRAM_TOKEN")
+    or os.environ.get("TELEGRAM_BOT_TOKEN")
+    or ""
+).strip()
+CHAT_ID = (
+    os.environ.get("CHAT_ID")
+    or os.environ.get("TELEGRAM_CHAT_ID")
+    or ""
+).strip()
+TOPIC_ID_TACTICO = (
+    os.environ.get("TOPIC_ID_TACTICO")
+    or os.environ.get("MESSAGE_THREAD_ID")
+    or ""
+).strip()
 GEMINI_API_KEY = (
     os.environ.get("GEMINI_API_KEY")
     or os.environ.get("GOOGLE_API_KEY")
@@ -210,12 +223,6 @@ def estimar_ventana_tiempo_similitud(
     rep_hist: int = 1,
     en_pre_explosion: bool = False,
 ) -> dict:
-    """
-    Calibra la ventana temporal esperada hasta el impulso:
-    - ROJO Comprimido (3 estrellas): 0-2 días / 2-4 días según compresión técnica.
-    - AMARILLO (2 estrellas): 0-2 días / 2-4 días si tiene confluencia o suelo 1d, sino 4-6 días.
-    - VERDE Programación Semanal (1 estrella): 4-6 días / 6-8 días (o 2-4 días si hay confluencia).
-    """
     c = normalizar_etapa_color(color_etapa)
     est = str(estructura_1d or "")
 
@@ -263,7 +270,6 @@ def estimar_ventana_tiempo_similitud(
 
 
 def cargar_mapa_pre_explosion() -> dict:
-    """Lee historial_ganadoras.json (Etapa 2 Pre-Explosión) para detectar confluencia."""
     mapa = {}
     if not os.path.exists(RUTA_GANADORAS):
         return mapa
@@ -302,7 +308,7 @@ def cargar_estado_perlas() -> dict:
     default = {
         "meta": {
             "ultima_actualizacion": "",
-            "version": "v6.2-6leyes-unificado",
+            "version": "v6.3-6leyes-unificado",
         },
         "activas": {},
         "historial": [],
@@ -372,7 +378,6 @@ def obtener_contexto_btc() -> str:
 
 
 def analizar_historia_y_tecnico(symbol: str) -> dict:
-    """Evalúa estructura 1D, Fibonacci, RSI 1h, Order Book y compresión en Binance."""
     par = f"{symbol}USDT"
     kl_1d = fetch_binance_json("/api/v3/klines", {"symbol": par, "interval": "1d", "limit": 21})
     kl_1h = fetch_binance_json("/api/v3/klines", {"symbol": par, "interval": "1h", "limit": 30})
@@ -423,7 +428,6 @@ def analizar_historia_y_tecnico(symbol: str) -> dict:
         asks = sum(safe_float(a[0]) * safe_float(a[1]) for a in depth.get("asks", [])[:15])
         ob_ratio = round(bids / max(asks, 1e-9), 2)
 
-    # Puntaje de blindaje / compresión (0 a 100)
     score = 25
     if 0.35 <= fib_pos <= 0.68:
         score += 22
@@ -439,7 +443,6 @@ def analizar_historia_y_tecnico(symbol: str) -> dict:
         score += 8
     blindaje = min(99, max(15, score))
 
-    # Detección de caída libre
     caida_libre = (var_7d <= -0.25 and var_3d <= -0.08 and fib_pos < 0.12)
 
     return {
@@ -467,10 +470,6 @@ def certificar_graduacion_ia(
     wins_hist: int,
     en_confluencia: bool,
 ) -> dict:
-    """
-    Evalúa si una moneda en AMARILLO o ROJO cumple blindaje para graduarse a ROJO
-    o queda RETENIDA en Amarillo. Devuelve dictamen limpio con una sola ventana temporal.
-    """
     blindaje = tec.get("blindaje", 0)
     fib_pos = tec.get("fib_pos", 0.5)
     ob_ratio = tec.get("ob_ratio", 1.0)
@@ -552,7 +551,6 @@ def certificar_graduacion_ia(
                 "dictamen": dictamen,
             }
 
-        # Si tiene OB ratio desbalanceado (> 2.35x), queda RETENIDA en Amarillo y NO pasa a Etapa 2
         if ob_ratio > 2.35:
             fib_lbl = f"Zona Dorada Fib ({fib_pos:.2f})" if zona_dorada else f"Fib ({fib_pos:.2f})"
             dictamen = (
@@ -626,7 +624,7 @@ def certificar_graduacion_ia(
 
 
 def gemini_destacar_verdes(candidatas_verdes: list) -> dict:
-    """Usa Gemini Flash (opcional si hay API KEY) para destacar hallazgos limpios en Verde."""
+    """Usa Gemini Flash (con fallback de modelo) para destacar hallazgos limpios en Verde."""
     if not candidatas_verdes or not GEMINI_API_KEY or genai is None:
         return {}
     try:
@@ -647,15 +645,16 @@ def gemini_destacar_verdes(candidatas_verdes: list) -> dict:
             "con clave 'destacadas' (lista de hasta 3 símbolos con mejor estructura suelo 1d y RSI sano). "
             f"Datos: {json.dumps(resumen)}"
         )
-        resp = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-        )
-        txt = resp.text or ""
-        m = re.search(r"\{.*\}", txt, re.DOTALL)
-        if m:
-            parsed = json.loads(m.group(0))
-            return {s.upper(): True for s in parsed.get("destacadas", [])}
+        for modelo in ("gemini-2.5-flash", "gemini-2.0-flash"):
+            try:
+                resp = client.models.generate_content(model=modelo, contents=prompt)
+                txt = resp.text or ""
+                m = re.search(r"\{.*\}", txt, re.DOTALL)
+                if m:
+                    parsed = json.loads(m.group(0))
+                    return {s.upper(): True for s in parsed.get("destacadas", [])}
+            except Exception:
+                continue
     except Exception as e:
         log.debug(f"Gemini opcional omitido: {e}")
     return {}
@@ -685,7 +684,6 @@ def contar_metricas_historicas(historial: list) -> tuple:
 
 
 def escanear_mercado_binance(estado: dict, mapa_pre: dict) -> list:
-    """Escanea tickers 24h en Binance y actualiza la posta de colores (Verde -> Amarillo -> Rojo)."""
     tickers = fetch_binance_json("/api/v3/ticker/24hr")
     if not isinstance(tickers, list):
         log.warning("No se pudo obtener ticker/24hr de Binance; usando activas existentes.")
@@ -801,12 +799,10 @@ def escanear_mercado_binance(estado: dict, mapa_pre: dict) -> list:
 
 
 def ejecutar_asistente_ia_tactico(resultados_ciclo: list, total_auditadas: int) -> dict:
-    """Construye el ranking de prioridad Etapa 2 y seguimiento semanal sin contradicciones."""
     prioridad_etapa2 = []
     seguimiento_semanal = []
 
     for it in resultados_ciclo:
-        # Bloqueo estricto: ninguna moneda retenida en Amarillo pasa a Prioridad Etapa 2
         if it.get("prioridad_etapa2") and it.get("estado_cert") != "RETENIDA_AMARILLO":
             prioridad_etapa2.append(it)
         else:
@@ -846,7 +842,6 @@ def ejecutar_asistente_ia_tactico(resultados_ciclo: list, total_auditadas: int) 
 # 7. GENERADOR EXCEL 6 HOJAS + MOTOR DE FÓRMULAS & CACHÉ XML EXACTO
 # ==============================================================================
 def _evaluar_criterio_excel(val, criterio) -> bool:
-    """Evalúa criterios de COUNTIF/COUNTIFS/AVERAGEIF incluyendo operadores >=, <=, >, <, <> y comodines *."""
     if criterio is None:
         return val is None
     crit_str = str(criterio).strip()
@@ -894,11 +889,6 @@ def _evaluar_criterio_excel(val, criterio) -> bool:
 
 
 def _construir_mapa_cache_formulas(registros: list, radar_rows: list, periodo_sel: str) -> dict:
-    """
-    Calcula en Python los valores exactos de todas las fórmulas del libro para inyectarlos
-    en el XML (<v>) de modo que cualquier visor (Telegram, móviles, openpyxl data_only=True)
-    muestre los números reales sin necesidad de abrir Excel Desktop.
-    """
     cache = {}
 
     periodos = ["2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"]
@@ -936,7 +926,6 @@ def _construir_mapa_cache_formulas(registros: list, radar_rows: list, periodo_se
         cache[("1_RESUMEN_MENSUAL_IA", f"O{r}")] = (ge8 / tot) if tot else 0.0
         cache[("1_RESUMEN_MENSUAL_IA", f"P{r}")] = pasaron
 
-    # Fila 17: TOTAL HISTÓRICO
     tot_all = len(registros)
     v_all = sum(1 for x in registros if x["catalogacion"] == "VERDE")
     a_all = sum(1 for x in registros if x["catalogacion"] == "AMARILLA")
@@ -965,7 +954,6 @@ def _construir_mapa_cache_formulas(registros: list, radar_rows: list, periodo_se
     cache[("1_RESUMEN_MENSUAL_IA", "O17")] = (ge8_all / tot_all) if tot_all else 0.0
     cache[("1_RESUMEN_MENSUAL_IA", "P17")] = pas_all
 
-    # Tarjetas KPI del mes seleccionado en B4
     sub_sel = [x for x in registros if x["periodo"] == periodo_sel]
     t_sel = len(sub_sel)
     v_sel = sum(1 for x in sub_sel if x["catalogacion"] == "VERDE")
@@ -985,7 +973,6 @@ def _construir_mapa_cache_formulas(registros: list, radar_rows: list, periodo_se
     cache[("1_RESUMEN_MENSUAL_IA", "M7")] = (ge8_sel / t_sel) if t_sel else 0.0
     cache[("1_RESUMEN_MENSUAL_IA", "O7")] = pas_sel
 
-    # Desglose por color del mes seleccionado (filas 21..24)
     for idx_c, cat in enumerate(["VERDE", "AMARILLA", "ROJA"]):
         rr = 21 + idx_c
         sc = [x for x in sub_sel if x["catalogacion"] == cat]
@@ -1014,7 +1001,6 @@ def _construir_mapa_cache_formulas(registros: list, radar_rows: list, periodo_se
     cache[("1_RESUMEN_MENSUAL_IA", "H24")] = ge8_sel
     cache[("1_RESUMEN_MENSUAL_IA", "I24")] = (ge8_sel / t_sel) if t_sel else 0.0
 
-    # Hoja 6_FILTRO_POTENCIAL_VERDE (Embudo excluyente)
     verdes_regs = [x for x in registros if x["catalogacion"] == "VERDE"]
     n_v = len(verdes_regs)
     v_ge8 = sum(1 for x in verdes_regs if _evaluar_criterio_excel(x.get("max_subida"), ">=0.08"))
@@ -1063,7 +1049,6 @@ def _construir_mapa_cache_formulas(registros: list, radar_rows: list, periodo_se
 
 
 def _inyectar_cache_xml(xlsx_path: str, cache_map: dict):
-    """Inyecta valores cacheados <v> dentro de celdas con fórmula <f> en el archivo .xlsx."""
     if not cache_map:
         return
     tmp_zip = xlsx_path + ".tmp.zip"
@@ -1118,11 +1103,6 @@ def _inyectar_cache_xml(xlsx_path: str, cache_map: dict):
 
 
 def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str:
-    """
-    Actualiza o crea HISTORICO_CAZADOR_TACTICO.xlsx preservando el historial completo,
-    recalculando el embudo de 6 Leyes, el Ranking de Monedas con encabezado del mes vigente
-    y la caché XML completa.
-    """
     mes_actual = ahora_art().strftime("%Y-%m")
     mes_actual_corto = mes_corto_es(mes_actual)
 
@@ -1786,7 +1766,7 @@ def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str
 
 
 # ==============================================================================
-# 8. GRÁFICOS DE SIMILITUD TEMPORAL & ENVÍO A TELEGRAM
+# 8. GRÁFICOS DE SIMILITUD TEMPORAL & ENVÍO A TELEGRAM (CON TOPIC + CHUNKING)
 # ==============================================================================
 def generar_grafico_bloque(items: list, bloque_num: int, total_bloques: int, titulo_etapa: str) -> str:
     ruta_img = f"bloque_tactico_{bloque_num}.png"
@@ -1801,31 +1781,32 @@ def generar_grafico_bloque(items: list, bloque_num: int, total_bloques: int, tit
         )
         ax.axis("off")
     else:
+        items_plot = items[:14]
         nombres = [
             f"[{'***' if x['etapa_final']=='ROJO' else ('**' if x['etapa_final']=='AMARILLO' else '*')}]"
             f"{x['symbol']}\n({x['ventana_info']['etiqueta_excel']})"
-            for x in items
+            for x in items_plot
         ]
-        valores = [x["blindaje"] for x in items]
+        valores = [x["blindaje"] for x in items_plot]
         colores = [
             "#EF4444" if x["etapa_final"] == "ROJO" else ("#EAB308" if x["etapa_final"] == "AMARILLO" else "#22C55E")
-            for x in items
+            for x in items_plot
         ]
         bars = ax.bar(nombres, valores, color=colores, width=0.45, edgecolor="#FFFFFF", linewidth=1.2)
         ax.set_ylim(0, 118)
-        ax.tick_params(axis="x", colors="#E2E8F0", labelsize=8.5)
+        ax.tick_params(axis="x", colors="#E2E8F0", labelsize=8)
         ax.tick_params(axis="y", colors="#64748B", labelsize=8)
         for spine in ("top", "right", "left"):
             ax.spines[spine].set_visible(False)
         ax.spines["bottom"].set_color("#334155")
 
-        for bar, it in zip(bars, items):
+        for bar, it in zip(bars, items_plot):
             stars = "***" if it["etapa_final"] == "ROJO" else ("**" if it["etapa_final"] == "AMARILLO" else "*")
             ax.text(
                 bar.get_x() + bar.get_width() / 2,
                 bar.get_height() + 3,
                 f"{stars}\n{it['blindaje']}%",
-                ha="center", va="bottom", color="#F8FAFC", fontsize=9, fontweight="bold"
+                ha="center", va="bottom", color="#F8FAFC", fontsize=8.5, fontweight="bold"
             )
 
     fecha_lbl = ahora_art().strftime("%Y-%m-%d %H:%M ART")
@@ -1840,19 +1821,61 @@ def generar_grafico_bloque(items: list, bloque_num: int, total_bloques: int, tit
     return ruta_img
 
 
+def _tg_base_payload(extra: dict) -> dict:
+    payload = {"chat_id": CHAT_ID}
+    if TOPIC_ID_TACTICO and TOPIC_ID_TACTICO.isdigit():
+        payload["message_thread_id"] = int(TOPIC_ID_TACTICO)
+    payload.update(extra)
+    return payload
+
+
+def _dividir_mensaje_html(text: str, max_len: int = 3800) -> list:
+    if len(text) <= max_len:
+        return [text]
+    bloques = text.split("\n\n")
+    partes = []
+    actual = ""
+    for b in bloques:
+        if len(b) > max_len:
+            for linea in b.split("\n"):
+                if len(actual) + len(linea) + 1 > max_len and actual:
+                    partes.append(actual)
+                    actual = linea
+                else:
+                    actual = f"{actual}\n{linea}" if actual else linea
+        else:
+            sep = "\n\n" if actual else ""
+            if len(actual) + len(sep) + len(b) > max_len and actual:
+                partes.append(actual)
+                actual = b
+            else:
+                actual = f"{actual}{sep}{b}"
+    if actual:
+        partes.append(actual)
+    return partes
+
+
 def tg_send_message(text: str):
     if not TELEGRAM_TOKEN or not CHAT_ID:
         log.info(f"[TG-SIM MSG]\n{text}\n")
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-    try:
-        requests.post(
-            url,
-            data={"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
-            timeout=15,
-        )
-    except Exception as e:
-        log.warning(f"Error enviando mensaje TG: {e}")
+    for parte in _dividir_mensaje_html(text, 3800):
+        try:
+            r = requests.post(
+                url,
+                data=_tg_base_payload({
+                    "text": parte,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                }),
+                timeout=15,
+            )
+            if not r.ok:
+                log.warning(f"Telegram sendMessage error {r.status_code}: {r.text}")
+            time.sleep(0.4)
+        except Exception as e:
+            log.warning(f"Error enviando mensaje TG: {e}")
 
 
 def tg_send_photo(photo_path: str, caption: str):
@@ -1862,12 +1885,17 @@ def tg_send_photo(photo_path: str, caption: str):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
     try:
         with open(photo_path, "rb") as f:
-            requests.post(
+            r = requests.post(
                 url,
-                data={"chat_id": CHAT_ID, "caption": caption[:1024], "parse_mode": "HTML"},
+                data=_tg_base_payload({
+                    "caption": caption[:1024],
+                    "parse_mode": "HTML",
+                }),
                 files={"photo": f},
                 timeout=20,
             )
+        if not r.ok:
+            log.warning(f"Telegram sendPhoto error {r.status_code}: {r.text}")
     except Exception as e:
         log.warning(f"Error enviando foto TG: {e}")
 
@@ -1879,12 +1907,17 @@ def tg_send_document(doc_path: str, caption: str):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
     try:
         with open(doc_path, "rb") as f:
-            requests.post(
+            r = requests.post(
                 url,
-                data={"chat_id": CHAT_ID, "caption": caption[:1024], "parse_mode": "HTML"},
+                data=_tg_base_payload({
+                    "caption": caption[:1024],
+                    "parse_mode": "HTML",
+                }),
                 files={"document": f},
                 timeout=30,
             )
+        if not r.ok:
+            log.warning(f"Telegram sendDocument error {r.status_code}: {r.text}")
     except Exception as e:
         log.warning(f"Error enviando documento TG: {e}")
 
@@ -2002,7 +2035,10 @@ def enviar_reportes_telegram(reporte_ia: dict, ruta_excel: str):
 # 9. PIPELINE PRINCIPAL
 # ==============================================================================
 def main():
-    log.info("Iniciando Cazador Táctico + Motor 6 Leyes IA...")
+    log.info(
+        f"Iniciando Cazador Táctico + Motor 6 Leyes IA "
+        f"(TG={'ACTIVO' if (TELEGRAM_TOKEN and CHAT_ID) else 'SIMULACIÓN'}, Topic={TOPIC_ID_TACTICO or 'General'})..."
+    )
     estado = cargar_estado_perlas()
     mapa_pre = cargar_mapa_pre_explosion()
 
