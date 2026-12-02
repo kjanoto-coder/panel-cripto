@@ -13,6 +13,7 @@ import logging
 import subprocess
 import xml.etree.ElementTree as ET
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
 for mod, pkg in [
@@ -147,9 +148,16 @@ def safe_float(val, default=0.0) -> float:
         return default
     if isinstance(val, (int, float)):
         return float(val)
-    s = str(val).strip().replace("%", "").replace("$", "").replace(",", ".")
+    s = str(val).strip()
+    if s.startswith("="):
+        return default
+    es_pct = "%" in s
+    s = s.replace("%", "").replace("$", "").replace(",", ".").strip()
     try:
-        return float(s)
+        num = float(s)
+        if es_pct and abs(num) > 1.0:
+            num = num / 100.0
+        return num
     except Exception:
         return default
 
@@ -308,7 +316,7 @@ def cargar_estado_perlas() -> dict:
     default = {
         "meta": {
             "ultima_actualizacion": "",
-            "version": "v6.3-6leyes-unificado",
+            "version": "v6.4-6leyes-unificado",
         },
         "activas": {},
         "historial": [],
@@ -470,6 +478,10 @@ def certificar_graduacion_ia(
     wins_hist: int,
     en_confluencia: bool,
 ) -> dict:
+    """
+    Dictamen limpio sin duplicar la etiqueta de ventana temporal (que ya va en VENTANA SIMILITUD
+    y en la línea de cabecera de cada tarjeta de Telegram).
+    """
     blindaje = tec.get("blindaje", 0)
     fib_pos = tec.get("fib_pos", 0.5)
     ob_ratio = tec.get("ob_ratio", 1.0)
@@ -487,7 +499,6 @@ def certificar_graduacion_ia(
         rep_hist=rep_hist,
         en_pre_explosion=en_confluencia,
     )
-    ventana_tg = ventana_info["etiqueta_tg"]
 
     if tec.get("caida_libre"):
         return {
@@ -513,7 +524,7 @@ def certificar_graduacion_ia(
         conf_lbl = f" | Rep {rep_hist} + Confluencia (65.5%)" if en_confluencia else f" | Rep {rep_hist}"
         dictamen = (
             f"🛡️ Confirmada Rojo (3⭐⭐⭐ • {blindaje}%) [PRIORIDAD_MAXIMA 69.8%] | "
-            f"{ventana_tg}: Confirmada Rojo ({fib_lbl} | OB {ob_ratio:.2f}x{conf_lbl})"
+            f"{fib_lbl} | OB {ob_ratio:.2f}x{conf_lbl}"
         )
         return {
             "estado": "CONFIRMADA_ROJO",
@@ -540,7 +551,7 @@ def certificar_graduacion_ia(
             conf_lbl = f" | Rep {rep_hist} + Confluencia (65.5%)" if en_confluencia else f" | Rep {rep_hist}"
             dictamen = (
                 f"🛡️ Graduada a Rojo (3⭐⭐⭐ • {blindaje}%) [PRIORIDAD_MAXIMA 69.8%] | "
-                f"{ventana_roja['etiqueta_tg']}: Confirmada Rojo ({fib_lbl} | OB {ob_ratio:.2f}x{conf_lbl})"
+                f"{fib_lbl} | OB {ob_ratio:.2f}x{conf_lbl}"
             )
             return {
                 "estado": "CONFIRMADA_ROJO",
@@ -569,8 +580,7 @@ def certificar_graduacion_ia(
         if (wins_hist >= 2 or rep_hist >= 5) and est_1d in ("Suelo / Base 1d", "Recuperación 1d"):
             dictamen = (
                 f"Amarillo (2⭐⭐) • POTENCIAL_VERDE_CONFIRMADO [PRIORIDAD_MAXIMA 69.8%] | "
-                f"Ventana: {ventana_tg} | Potencial Verde Confirmado "
-                f"(Wins hist: {wins_hist} | Rep: {rep_hist} | {est_1d})"
+                f"Wins hist: {wins_hist} | Rep: {rep_hist} | {est_1d}"
             )
             return {
                 "estado": "POTENCIAL_VERDE_CONFIRMADO",
@@ -583,7 +593,7 @@ def certificar_graduacion_ia(
 
         dictamen = (
             f"⏳ En seguimiento Amarillo (2⭐⭐ • {blindaje}%) | "
-            f"Ventana: {ventana_tg} | Aguardando compresión Fib/OB (Rep: {rep_hist})"
+            f"Aguardando compresión Fib/OB (Fib {fib_pos:.2f} • OB {ob_ratio:.2f}x • Rep: {rep_hist})"
         )
         return {
             "estado": "RETENIDA_AMARILLO",
@@ -597,7 +607,7 @@ def certificar_graduacion_ia(
     # Etapa VERDE
     if rep_hist >= 3 and en_confluencia and est_1d in ("Suelo / Base 1d", "Recuperación 1d"):
         dictamen = (
-            f"🌱 Verde Elite (1⭐ • {blindaje}%) | Ventana: {ventana_tg} | "
+            f"🌱 Verde Elite (1⭐ • {blindaje}%) | "
             f"Confluencia Pre-Exp (65.5%) + Rep {rep_hist} ({est_1d})"
         )
         return {
@@ -610,7 +620,7 @@ def certificar_graduacion_ia(
         }
 
     dictamen = (
-        f"🌱 Verde Siembra (1⭐ • {blindaje}%) | Ventana: {ventana_tg} | "
+        f"🌱 Verde Siembra (1⭐ • {blindaje}%) | "
         f"En observación semanal (Rep: {rep_hist} | {est_1d})"
     )
     return {
@@ -624,7 +634,6 @@ def certificar_graduacion_ia(
 
 
 def gemini_destacar_verdes(candidatas_verdes: list) -> dict:
-    """Usa Gemini Flash (con fallback de modelo) para destacar hallazgos limpios en Verde."""
     if not candidatas_verdes or not GEMINI_API_KEY or genai is None:
         return {}
     try:
@@ -712,12 +721,21 @@ def escanear_mercado_binance(estado: dict, mapa_pre: dict) -> list:
     for _, sym, _ in scored_tickers[:35]:
         candidatas_syms.add(sym)
 
-    resultados_ciclo = []
-    for sym in sorted(candidatas_syms):
-        tec = analizar_historia_y_tecnico(sym)
-        if not tec.get("ok"):
-            continue
+    tecnicos_map = {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futuros = {pool.submit(analizar_historia_y_tecnico, sym): sym for sym in sorted(candidatas_syms)}
+        for fut in as_completed(futuros):
+            sym = futuros[fut]
+            try:
+                res = fut.result()
+                if res.get("ok"):
+                    tecnicos_map[sym] = res
+            except Exception:
+                pass
 
+    resultados_ciclo = []
+    for sym in sorted(tecnicos_map.keys()):
+        tec = tecnicos_map[sym]
         prev = activas.get(sym, {})
         etapa_prev = normalizar_etapa_color(prev.get("etapa", "VERDE"))
         precio_inicio = safe_float(prev.get("precio_inicio"), tec["precio_actual"])
@@ -726,10 +744,7 @@ def escanear_mercado_binance(estado: dict, mapa_pre: dict) -> list:
         if etapa_prev == "ROJA":
             etapa_curr = "ROJA"
         elif etapa_prev == "AMARILLA":
-            if tec["blindaje"] >= 82 and tec["ob_ratio"] >= 1.10:
-                etapa_curr = "ROJA"
-            else:
-                etapa_curr = "AMARILLA"
+            etapa_curr = "ROJA" if (tec["blindaje"] >= 82 and tec["ob_ratio"] >= 1.10) else "AMARILLA"
         else:
             if tec["blindaje"] >= 86 and tec["ob_ratio"] >= 1.12:
                 etapa_curr = "ROJA"
@@ -846,9 +861,9 @@ def _evaluar_criterio_excel(val, criterio) -> bool:
         return val is None
     crit_str = str(criterio).strip()
 
-    m = re.match(r"^(>=|<=|<>|>|<)\s*(-?\d+(?:\.\d+)?)$", crit_str)
+    m = re.match(r"^(>=|<=|<>|>|<)\s*(-?\d+(?:[.,]\d+)?)$", crit_str)
     if m:
-        op, num_s = m.group(1), m.group(2)
+        op, num_s = m.group(1), m.group(2).replace(",", ".")
         if val is None or isinstance(val, bool) or str(val).strip() == "":
             return False
         try:
@@ -1049,6 +1064,7 @@ def _construir_mapa_cache_formulas(registros: list, radar_rows: list, periodo_se
 
 
 def _inyectar_cache_xml(xlsx_path: str, cache_map: dict):
+    """Inyecta valores cacheados <v> exactos dentro de celdas con fórmula <f> en el .xlsx."""
     if not cache_map:
         return
     tmp_zip = xlsx_path + ".tmp.zip"
@@ -1105,14 +1121,21 @@ def _inyectar_cache_xml(xlsx_path: str, cache_map: dict):
 def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str:
     mes_actual = ahora_art().strftime("%Y-%m")
     mes_actual_corto = mes_corto_es(mes_actual)
+    periodo_sel = "2026-11"
 
     registros = []
     fuente_prev = RUTA_EXCEL if os.path.exists(RUTA_EXCEL) else (RUTA_EXCEL_BACKUP if os.path.exists(RUTA_EXCEL_BACKUP) else None)
     if fuente_prev:
         try:
             wb_old = openpyxl.load_workbook(fuente_prev, data_only=True)
+            wb_old_frm = openpyxl.load_workbook(fuente_prev, data_only=False)
+            if "1_RESUMEN_MENSUAL_IA" in wb_old.sheetnames:
+                b4_val = str(wb_old["1_RESUMEN_MENSUAL_IA"]["B4"].value or "").strip()
+                if re.match(r"^\d{4}-\d{2}$", b4_val):
+                    periodo_sel = b4_val
             if "3_REGISTRO_MAESTRO" in wb_old.sheetnames:
                 ws_old = wb_old["3_REGISTRO_MAESTRO"]
+                ws_old_f = wb_old_frm["3_REGISTRO_MAESTRO"]
                 for r in range(5, ws_old.max_row + 1):
                     mon = ws_old.cell(r, 6).value
                     if not mon:
@@ -1126,7 +1149,10 @@ def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str
                     cat = normalizar_etapa_color(ws_old.cell(r, 7).value)
                     p_ini = safe_float(ws_old.cell(r, 9).value)
                     p_max = safe_float(ws_old.cell(r, 14).value, p_ini)
-                    sub_pct = safe_float(ws_old.cell(r, 15).value)
+                    raw_sub = ws_old.cell(r, 15).value
+                    if raw_sub is None:
+                        raw_sub = ws_old_f.cell(r, 15).value
+                    sub_pct = safe_float(raw_sub)
                     if sub_pct == 0.0 and p_ini > 0 and p_max > p_ini:
                         sub_pct = round((p_max - p_ini) / p_ini, 6)
                     registros.append({
@@ -1256,6 +1282,7 @@ def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str
         x["ventana_similitud"] = v_info["etiqueta_excel"]
 
     wb = openpyxl.Workbook()
+    wb.calculation.fullCalcOnLoad = True
     ws1 = wb.active
     ws1.title = "1_RESUMEN_MENSUAL_IA"
     ws2 = wb.create_sheet("2_RADAR_ACTIVO_IA")
@@ -1287,7 +1314,7 @@ def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str
 
     ws1["A4"] = "MES SELECCIONADO:"
     ws1["A4"].font = f_bold
-    ws1["B4"] = "2026-11"
+    ws1["B4"] = periodo_sel
     ws1["B4"].font = f_bold
     ws1["B4"].fill = fill_kpi
     ws1["C4"] = "◄ Seleccioná el período en B4 (2026-10, 2026-11, 2026-12, etc.) para actualizar dinámicamente las tarjetas KPI y el desglose por catalogación."
@@ -1420,7 +1447,7 @@ def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str
     ws2.merge_cells("A1:K1")
 
     ws2["A2"] = (
-        f"Diagnóstico Global IA ({reporte_ia['timestamp']}): Base histórica de {len(registros)} señales auditadas | "
+        f"Diagnóstico Global IA ({reporte_ia['timestamp']}): Base histórica de {len(registros):,} señales auditadas | "
         "Flujo 4 Fases (Verde -> Amarillo Filtro Hist -> Rojo -> Ranking IA) + Similitud Temporal "
         "(2d/4d Rojo Comprimido vs 4d/8d Programación Semanal Verde). Stop óptimo: -3.5%."
     )
@@ -1543,7 +1570,7 @@ def generar_excel_tactico(estado: dict, reporte_ia: dict, mapa_pre: dict) -> str
         c.fill = fill_navy
 
     monedas_unicas = sorted(rep_tot.keys(), key=lambda m: (-rep_tot[m], m))
-    cache_map = _construir_mapa_cache_formulas(registros, radar_rows, "2026-11")
+    cache_map = _construir_mapa_cache_formulas(registros, radar_rows, periodo_sel)
 
     for idx_m, mon in enumerate(monedas_unicas, start=5):
         sub_m = [x for x in registros if x["moneda"] == mon]
