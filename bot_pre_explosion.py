@@ -2003,3 +2003,495 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
     log.info("[PASO 5/6] Generando Excel ejecutivo unificado con Autopsia de Ganadoras...")
     base_excel = ctx.get("base_excel", {})
     ruta_base = base_excel.get("ruta_base", "")
+    ts_txt = _extraer_dt_art(ctx).strftime("%Y-%m-%d %H:%M ART")
+
+    if ruta_base and os.path.exists(ruta_base):
+        wb = openpyxl.load_workbook(ruta_base)
+    else:
+        wb = openpyxl.Workbook()
+        if wb.active and wb.active.title == "Sheet":
+            del wb["Sheet"]
+
+    hojas_a_limpiar = [
+        "0_TOP_OPERATIVO_MATRIZ",
+        "0_RESUMEN_VER_AMA_ROJ",
+        "1_PRE_EXPLOSION_ACTIVO",
+        "2_PERDEDORAS_CRUCE",
+        "3_CATALOGO_339_MONEDAS",
+        "7_RESUMEN_VER_AMA_ROJ",
+        "7_CHECKLIST_POTENCIAL",
+        "8_CORTE_NUEVO_CRUZADO",
+        "9_PERDEDORAS_NUEVO",
+        "10_AUTOPSIA_GANADORAS",
+    ]
+    for hn in hojas_a_limpiar:
+        if hn in wb.sheetnames:
+            del wb[hn]
+
+    fill_banner = PatternFill("solid", fgColor="0F172A")
+    fill_sub = PatternFill("solid", fgColor="F1F5F9")
+    fill_hdr = PatternFill("solid", fgColor="1E293B")
+    fill_verde = PatternFill("solid", fgColor="DCFCE7")
+    fill_amarillo = PatternFill("solid", fgColor="FEF3C7")
+    fill_rojo = PatternFill("solid", fgColor="FEE2E2")
+    fill_win = PatternFill("solid", fgColor="DBEAFE")
+    fill_zebra = PatternFill("solid", fgColor="F8FAFC")
+
+    font_banner = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
+    font_sub = Font(name="Calibri", size=10, italic=True, color="334155")
+    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    font_body = Font(name="Calibri", size=10, color="0F172A")
+    font_bold = Font(name="Calibri", size=10, bold=True, color="0F172A")
+
+    thin = Side(style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    styles = {
+        "fill_banner": fill_banner,
+        "fill_sub": fill_sub,
+        "fill_hdr": fill_hdr,
+        "fill_win": fill_win,
+        "font_banner": font_banner,
+        "font_sub": font_sub,
+        "font_hdr": font_hdr,
+        "font_body": font_body,
+        "font_bold": font_bold,
+        "border": border,
+    }
+
+    def _preparar_banner(ws, titulo: str, subtitulo: str, n_cols: int):
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n_cols)
+        c1 = ws.cell(1, 1, titulo)
+        c1.fill = fill_banner
+        c1.font = font_banner
+        c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[1].height = 28
+
+        ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=n_cols)
+        c2 = ws.cell(2, 1, subtitulo)
+        c2.fill = fill_sub
+        c2.font = font_sub
+        c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[2].height = 20
+
+    def _estilo_encabezado(ws, row_num: int, headers: list):
+        ws.row_dimensions[row_num].height = 24
+        for ci, h in enumerate(headers, 1):
+            c = ws.cell(row_num, ci, h)
+            c.fill, c.font, c.border = fill_hdr, font_hdr, border
+            c.alignment = Alignment(horizontal="center", vertical="center")
+
+    # HOJA 0: CONTRATO OPERATIVO TOP 10 -> TOP 5
+    _poblar_hoja_top_operativo_matriz(wb, ctx, ts_txt, styles)
+
+    # HOJA 7: PANEL VISUAL VERDE / AMARILLO / ROJO
+    ws7 = wb.create_sheet("7_RESUMEN_VER_AMA_ROJ")
+    ws7.views.sheetView[0].showGridLines = True
+    headers_7 = [
+        "Bloque", "Rank", "Moneda", "Ruta Colores", "Precio Actual ($)",
+        "Retorno Desde Verde (%)", "Var 24h (%)", "Score / Prob. (%)", "Señal 15m / Catálogo"
+    ]
+    _preparar_banner(
+        ws7,
+        f"PRE-EXPLOSIÓN • PANEL VISUAL VERDE / AMARILLO / ROJO ({ts_txt})",
+        "Cada moneda cumple su etapa viva sin duplicados. Efectividad real calculada desde el historial.",
+        len(headers_7),
+    )
+    _estilo_encabezado(ws7, 4, headers_7)
+
+    r_idx = 5
+    for bloque_nom, lista_b, campo_pct, fila_fill in [
+        ("🟢 VERDE (Recién Graduada)", ctx.get("top_verde", []), "prioridad_verde_pct", fill_verde),
+        ("🟡 AMARILLO (Resorte Piso)", ctx.get("top_amarillo", []), "evolucion_resorte_pct", fill_amarillo),
+        ("🔴 ROJO (Top 5 Operar)", ctx.get("top_rojo", []), "prob_rojo_pct", fill_rojo),
+    ]:
+        for rk, it in enumerate(lista_b[:5], 1):
+            ws7.row_dimensions[r_idx].height = 20
+            ws7.cell(r_idx, 1, bloque_nom)
+            ws7.cell(r_idx, 2, rk)
+            ws7.cell(r_idx, 3, it.get("ticker"))
+            ws7.cell(r_idx, 4, it.get("ruta_colores_txt", "🟢"))
+            c_p = ws7.cell(r_idx, 5, _a_float_seguro(it.get("precio_actual"), 0.0))
+            c_sv = ws7.cell(r_idx, 6, round(_a_float_seguro(it.get("retorno_actual_pct"), 0.0) / 100.0, 4))
+            c_v24 = ws7.cell(r_idx, 7, round(_a_float_seguro(it.get("subida_24h_dia_pct"), 0.0) / 100.0, 4))
+            ws7.cell(r_idx, 8, _a_int_seguro(it.get(campo_pct), 0))
+            detalle_txt = it.get("motivo_15m") if bloque_nom.startswith("🔴") and it.get("motivo_15m") else it.get("catalogo_historico", "")
+            ws7.cell(r_idx, 9, detalle_txt)
+            c_p.number_format = "$#,##0.00000"
+            c_sv.number_format = "+0.00%;-0.00%;0.00%"
+            c_v24.number_format = "+0.00%;-0.00%;0.00%"
+            for ci in range(1, 10):
+                cell = ws7.cell(r_idx, ci)
+                cell.fill = fila_fill
+                cell.font = font_bold if ci in (1, 3, 8) else font_body
+                cell.border = border
+                if ci in (2, 4, 8):
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+            r_idx += 1
+
+    reg_all = list(ctx.get("data_ganadoras", {}).get("registro_verdes", {}).values())
+    stats_col = {"VERDE": [0, 0], "AMARILLO": [0, 0], "ROJO": [0, 0]}
+    for item_r in reg_all:
+        if not isinstance(item_r, dict):
+            continue
+        col_k = str(item_r.get("color_actual") or "VERDE").upper()
+        if col_k not in stats_col:
+            col_k = "VERDE"
+        stats_col[col_k][0] += 1
+        if str(item_r.get("estado") or "").upper() == "GANADORA":
+            stats_col[col_k][1] += 1
+
+    r_tab = r_idx + 2
+    _estilo_encabezado(ws7, r_tab, ["Color Semáforo", "Monedas Auditadas", "Con Cierre Ganador (+8%)", "Efectividad Real %"])
+    for offset, (lbl_c, m_uni, m_win) in enumerate([
+        ("🟢 VERDE (Entrada)", stats_col["VERDE"][0], stats_col["VERDE"][1]),
+        ("🟡 AMARILLO (Resorte)", stats_col["AMARILLO"][0], stats_col["AMARILLO"][1]),
+        ("🔴 ROJO (Disparo)", stats_col["ROJO"][0], stats_col["ROJO"][1]),
+    ], 1):
+        rr = r_tab + offset
+        ef_r = round((m_win / m_uni), 4) if m_uni > 0 else 0.0
+        ws7.cell(rr, 1, lbl_c)
+        ws7.cell(rr, 2, m_uni)
+        ws7.cell(rr, 3, m_win)
+        c_ef = ws7.cell(rr, 4, ef_r)
+        c_ef.number_format = "0.0%"
+        for ci in range(1, 5):
+            ws7.cell(rr, ci).font = font_body
+            ws7.cell(rr, ci).border = border
+
+    if r_idx > 5:
+        ch1 = BarChart()
+        ch1.type = "col"
+        ch1.style = 10
+        ch1.title = "Score / Probabilidad (%) por Moneda (Verde / Amarillo / Rojo)"
+        ch1.y_axis.title = "Score (%)"
+        ch1.x_axis.title = "Moneda"
+        data_ref1 = Reference(ws7, min_col=8, min_row=4, max_row=r_idx - 1)
+        cats_ref1 = Reference(ws7, min_col=3, min_row=5, max_row=r_idx - 1)
+        ch1.add_data(data_ref1, titles_from_data=True)
+        ch1.set_categories(cats_ref1)
+        ch1.legend = None
+        ch1.width = 18
+        ch1.height = 9
+        ws7.add_chart(ch1, "K4")
+    ws7.freeze_panes = "A5"
+
+    # HOJA 7B: CHECKLIST EN 3 NIVELES
+    _poblar_hoja_checklist_3_niveles(wb, ctx, ts_txt, styles)
+
+    # HOJA 8: UNIVERSO ACTIVO CRUZADO
+    ws8 = wb.create_sheet("8_CORTE_NUEVO_CRUZADO")
+    headers_8 = [
+        "Ticker", "Ruta Colores", "Fecha Verde", "Estado", "Precio Verde ($)", "Precio Actual ($)",
+        "Retorno Desde Verde (%)", "Var 24h (%)", "RSI 1h", "Vol Surge", "OB Ratio Vivo",
+        "Apariciones", "Ganadoras Hist.", "Señal Gatillo 15m", "Prioridad Verde (%)",
+        "Evolución Resorte (%)", "Prob. Rojo (%)", "Catálogo Histórico"
+    ]
+    _preparar_banner(
+        ws8,
+        f"UNIVERSO ACTIVO PRE-EXPLOSIÓN CRUZADO CON HISTORIAL ({ts_txt})",
+        "Cruce completo entre señales nacidas en Cazador Táctico y su evolución técnica en tiempo real.",
+        len(headers_8),
+    )
+    _estilo_encabezado(ws8, 4, headers_8)
+
+    activas_list = ctx.get("activas_ranking", [])[:200]
+    for idx, it in enumerate(activas_list, 5):
+        ws8.row_dimensions[idx].height = 19
+        est_str = str(it.get("estado") or "")
+        row_fill = fill_win if est_str == "GANADORA" else (fill_zebra if idx % 2 == 0 else PatternFill(fill_type=None))
+
+        ws8.cell(idx, 1, it.get("ticker"))
+        ws8.cell(idx, 2, it.get("ruta_colores_txt", "🟢"))
+        ws8.cell(idx, 3, it.get("fecha_verde"))
+        ws8.cell(idx, 4, est_str)
+        c_pi = ws8.cell(idx, 5, _a_float_seguro(it.get("precio_verde"), 0.0))
+        c_pa = ws8.cell(idx, 6, _a_float_seguro(it.get("precio_actual"), 0.0))
+        c_sub = ws8.cell(idx, 7, round(_a_float_seguro(it.get("retorno_actual_pct"), 0.0) / 100.0, 4))
+        c_24 = ws8.cell(idx, 8, round(_a_float_seguro(it.get("subida_24h_dia_pct"), 0.0) / 100.0, 4))
+        ws8.cell(idx, 9, _a_float_seguro(it.get("rsi_1h"), 50.0))
+        ws8.cell(idx, 10, _a_float_seguro(it.get("vol_surge"), 1.0))
+        ws8.cell(idx, 11, _a_float_seguro(it.get("ob_ratio_real"), 1.0))
+        ws8.cell(idx, 12, _a_int_seguro(it.get("apariciones_total"), 1))
+        ws8.cell(idx, 13, _a_int_seguro(it.get("ganadoras_hist"), 0))
+        ws8.cell(idx, 14, it.get("motivo_15m", ""))
+        ws8.cell(idx, 15, _a_int_seguro(it.get("prioridad_verde_pct"), 50))
+        ws8.cell(idx, 16, _a_int_seguro(it.get("evolucion_resorte_pct"), 50))
+        ws8.cell(idx, 17, _a_int_seguro(it.get("prob_rojo_pct"), 50))
+        ws8.cell(idx, 18, it.get("catalogo_historico", ""))
+
+        c_pi.number_format = "$#,##0.00000"
+        c_pa.number_format = "$#,##0.00000"
+        c_sub.number_format = "+0.00%;-0.00%;0.00%"
+        c_24.number_format = "+0.00%;-0.00%;0.00%"
+        for ci in range(1, 19):
+            cell = ws8.cell(idx, ci)
+            if row_fill.fill_type:
+                cell.fill = row_fill
+            cell.font = font_bold if ci == 1 else font_body
+            cell.border = border
+
+    ws8.freeze_panes = "B5"
+    if activas_list:
+        ws8.auto_filter.ref = f"A4:R{4 + len(activas_list)}"
+
+    # HOJA 9: PERDEDORAS 24H
+    ws9 = wb.create_sheet("9_PERDEDORAS_NUEVO")
+    headers_9 = ["Ticker", "Precio Actual ($)", "Var 24h (%)", "Pos. Rango 24h (%)", "Clasificación", "Volumen Total ($)"]
+    _preparar_banner(
+        ws9,
+        f"RADAR DE PERDEDORAS 24H • FILTRO ANTI-CAÍDA LIBRE ({ts_txt})",
+        "Clasifica retrocesos sanos en piso frente a caídas libres que invalidan entradas (sin bStocks).",
+        len(headers_9),
+    )
+    _estilo_encabezado(ws9, 4, headers_9)
+
+    for idx, p in enumerate(ctx.get("perdedoras", []), 5):
+        ws9.row_dimensions[idx].height = 20
+        clasif = str(p.get("estado_perd") or "")
+        p_fill = fill_rojo if "CAÍDA LIBRE" in clasif else (fill_verde if "REBOTE" in clasif else fill_amarillo)
+        ws9.cell(idx, 1, p.get("base"))
+        c_p = ws9.cell(idx, 2, _a_float_seguro(p.get("precio_f"), 0.0))
+        c_v = ws9.cell(idx, 3, round(_a_float_seguro(p.get("pct_24h"), 0.0) / 100.0, 4))
+        c_r = ws9.cell(idx, 4, round(_a_float_seguro(p.get("pos_rango_24h"), 0.5), 4))
+        ws9.cell(idx, 5, clasif)
+        c_vol = ws9.cell(idx, 6, _a_float_seguro(p.get("vol_total"), 0.0))
+        c_p.number_format = "$#,##0.00000"
+        c_v.number_format = "+0.00%;-0.00%;0.00%"
+        c_r.number_format = "0.0%"
+        c_vol.number_format = "$#,##0"
+        for ci in range(1, 7):
+            cell = ws9.cell(idx, ci)
+            cell.fill = p_fill
+            cell.font = font_bold if ci in (1, 5) else font_body
+            cell.border = border
+
+    ws9.freeze_panes = "A5"
+
+    # HOJA 10: AUTOPSIA HACIA ATRÁS DE LAS GANADORAS REALES DE BINANCE (24H)
+    ws10 = wb.create_sheet("10_AUTOPSIA_GANADORAS")
+    ws10.sheet_properties.tabColor = "16A34A"
+    headers_10 = [
+        "Rank Binance", "Moneda Spot", "Precio Actual ($)", "Subida 24h (%)", "Volumen 24h (M$)",
+        "Diagnóstico de Cobertura", "1ª Detección Cazador", "Precio 1ª Detección ($)",
+        "Apariciones Previas", "Ruta Colores Recorrida", "Entrada a Rojo (TS)", "Retorno Desde Detección (%)"
+    ]
+    _preparar_banner(
+        ws10,
+        f"AUTOPSIA HACIA ATRÁS • TOP GANADORAS BINANCE SPOT 24H ({ts_txt})",
+        "Verifica cada ganadora real de Binance contra nuestra base: ¿cuándo nació en Cazador, pasó por Verde->Amarillo->Rojo y cuánto rindió?",
+        len(headers_10),
+    )
+    _estilo_encabezado(ws10, 4, headers_10)
+
+    for idx, au in enumerate(ctx.get("autopsia_ganadoras", []), 5):
+        ws10.row_dimensions[idx].height = 20
+        es_anticipada = "ANTICIPADA" in str(au.get("diagnostico") or "")
+        row_fl = fill_verde if es_anticipada else fill_amarillo
+
+        ws10.cell(idx, 1, _a_int_seguro(au.get("rank_binance"), idx - 4))
+        ws10.cell(idx, 2, au.get("ticker"))
+        c_pa = ws10.cell(idx, 3, _a_float_seguro(au.get("precio_actual"), 0.0))
+        c_s24 = ws10.cell(idx, 4, round(_a_float_seguro(au.get("subida_24h_pct"), 0.0) / 100.0, 4))
+        c_vm = ws10.cell(idx, 5, _a_float_seguro(au.get("vol_24h_m"), 0.0))
+        ws10.cell(idx, 6, au.get("diagnostico"))
+        ws10.cell(idx, 7, au.get("fecha_1ra_deteccion"))
+        c_pd = ws10.cell(idx, 8, _a_float_seguro(au.get("precio_1ra_deteccion"), 0.0))
+        ws10.cell(idx, 9, _a_int_seguro(au.get("apariciones_previas"), 0))
+        ws10.cell(idx, 10, au.get("ruta_colores"))
+        ws10.cell(idx, 11, au.get("ts_entrada_rojo"))
+        c_rd = ws10.cell(idx, 12, round(_a_float_seguro(au.get("retorno_desde_deteccion_pct"), 0.0) / 100.0, 4))
+
+        c_pa.number_format = "$#,##0.00000"
+        c_s24.number_format = "+0.00%;-0.00%;0.00%"
+        c_vm.number_format = "$#,##0.00"
+        c_pd.number_format = "$#,##0.00000"
+        c_rd.number_format = "+0.00%;-0.00%;0.00%"
+
+        for ci in range(1, len(headers_10) + 1):
+            cell = ws10.cell(idx, ci)
+            cell.fill = row_fl
+            cell.font = font_bold if ci in (1, 2, 4, 6, 10, 12) else font_body
+            cell.border = border
+            if ci in (1, 7, 9, 10, 11):
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    ws10.freeze_panes = "C5"
+
+    for ws in [ws7, ws8, ws9, ws10]:
+        for col in ws.columns:
+            col_idx = col[0].column
+            letter = get_column_letter(col_idx)
+            ws.column_dimensions[letter].width = 34 if col_idx in (6, 9, 14, 18) else 17
+
+    wb.save(EXCEL_PRE_FILE)
+
+    for dup in base_excel.get("otros_archivos_duplicados", []):
+        try:
+            if os.path.exists(dup) and os.path.abspath(dup) != os.path.abspath(EXCEL_PRE_FILE):
+                os.remove(dup)
+                log.info(f"Archivo duplicado limpiado: '{dup}'")
+        except Exception:
+            pass
+
+    ctx["excel_pre_path"] = EXCEL_PRE_FILE
+    return ctx
+
+def _enviar_telegram(texto: str) -> None:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": texto[:4000],
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if tid:
+        payload["message_thread_id"] = tid
+    try:
+        r = requests.post(url, json=payload, timeout=15).json()
+        if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
+            payload.pop("message_thread_id", None)
+            requests.post(url, json=payload, timeout=15)
+    except Exception as e:
+        log.warning(f"Error enviando Telegram: {e}")
+
+def _enviar_documento_telegram(ruta_archivo: str, caption: str) -> None:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(ruta_archivo):
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
+    data = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "caption": caption[:1020],
+        "parse_mode": "HTML",
+    }
+    if tid:
+        data["message_thread_id"] = tid
+    try:
+        with open(ruta_archivo, "rb") as f:
+            r = requests.post(url, data=data, files={"document": f}, timeout=25).json()
+            if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
+                data.pop("message_thread_id", None)
+                f.seek(0)
+                requests.post(url, data=data, files={"document": f}, timeout=25)
+    except Exception as e:
+        log.warning(f"Error enviando documento Telegram: {e}")
+
+def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_pct: str, incluir_tec: bool = False) -> str:
+    lineas = [f"{titulo}\n"]
+    if not items:
+        lineas.append("• <i>Sin monedas que cumplan gatillo estricto en este ciclo.</i>\n")
+        return "\n".join(lineas)
+    for idx, it in enumerate(items[:5], 1):
+        tk = html.escape(str(it.get("ticker", "")))
+        p_txt = formatear_precio(it.get("precio_actual"))
+        pct_val = _a_int_seguro(it.get(campo_pct), 0)
+        ret_v = _a_float_seguro(it.get("retorno_actual_pct"), 0.0)
+        v24 = _a_float_seguro(it.get("subida_24h_dia_pct"), 0.0)
+        ruta_c = html.escape(str(it.get("ruta_colores_txt", "🟢")))
+        u_tr = f"https://www.binance.com/es/trade/{tk}_USDT"
+        extra_tec = ""
+        if incluir_tec:
+            rsi_v = _a_float_seguro(it.get("rsi_1h"), 50.0)
+            vs_v = _a_float_seguro(it.get("vol_surge"), 1.0)
+            ob_v = _a_float_seguro(it.get("ob_ratio_real"), 1.0)
+            mot_15 = html.escape(str(it.get("motivo_15m") or ""))
+            extra_tec = f" | RSI1h {rsi_v:.0f} · Vol {_formatear_ratio_vol(vs_v)} · OB {ob_v:.2f}x\n   <i>{mot_15}</i>"
+        else:
+            cat = html.escape(str(it.get("catalogo_historico", "")))
+            extra_tec = f"\n   <i>{cat}</i>"
+        lineas.append(
+            f"{idx}. <b>{tk}</b> [{ruta_c}] | {etiqueta_pct}: <b>{pct_val}%</b> | "
+            f"<code>{p_txt}</code> (Verde {ret_v:+.1f}% | 24h {v24:+.1f}%) • <a href=\"{u_tr}\">Spot</a>{extra_tec}"
+        )
+    return "\n".join(lineas) + "\n"
+
+def paso_6_notificar_telegram(ctx: dict) -> dict:
+    if not ctx.get("mercado_ok"):
+        log.error("Sin datos de mercado de Binance; se omite notificación.")
+        return ctx
+    log.info("[PASO 6/6] Enviando bloques ordenados, alertas de gatillo 15m y Excel a Telegram...")
+    dt_art = _extraer_dt_art(ctx)
+    reporte = ctx.get("reporte_pre", {})
+    ts_txt = dt_art.strftime("%Y-%m-%d %H:%M ART")
+
+    # Alerta prioritaria inmediata si alguna moneda en Rojo activó el Gatillo 15m (MA7>25>99 + MACD)
+    gatillos = ctx.get("alertas_gatillo_15m", [])
+    if gatillos:
+        lineas_g = [f"⚡ <b>ALERTA GATILLO 15M ACTIVADO (MA7/25/99 + MACD)</b>\n🗓️ <code>{ts_txt}</code>\n"]
+        for g in gatillos[:5]:
+            tk = html.escape(str(g.get("ticker", "")))
+            p_txt = formatear_precio(g.get("precio_actual"))
+            ruta_c = html.escape(str(g.get("ruta_colores_txt", "🟢->🟡->🔴")))
+            mot = html.escape(str(g.get("motivo_15m", "")))
+            u_tr = f"https://www.binance.com/es/trade/{tk}_USDT"
+            lineas_g.append(
+                f"🚀 <b>{tk}</b> [{ruta_c}] en <code>{p_txt}</code> • <a href=\"{u_tr}\">Abrir Spot</a>\n"
+                f"   <i>{mot}</i>"
+            )
+        _enviar_telegram("\n".join(lineas_g))
+
+    msg_verde = _formatear_bloque_lista(
+        f"🟢 <b>PRE-EXPLOSIÓN (1/3) • INICIO CAZADOR / GRADUADAS</b>\n🗓️ <code>{ts_txt}</code>",
+        ctx.get("top_verde", []),
+        "prioridad_verde_pct",
+        "Prioridad",
+        incluir_tec=False,
+    )
+    msg_amarillo = _formatear_bloque_lista(
+        f"🟡 <b>PRE-EXPLOSIÓN (2/3) • MADURACIÓN RESORTE</b>\n🗓️ <code>{ts_txt}</code>",
+        ctx.get("top_amarillo", []),
+        "evolucion_resorte_pct",
+        "Resorte",
+        incluir_tec=False,
+    )
+    msg_rojo = _formatear_bloque_lista(
+        f"🔴 <b>PRE-EXPLOSIÓN (3/3) • TOP 5 ROJAS COMPRIMIDAS (OPERAR)</b>\n🗓️ <code>{ts_txt}</code>",
+        ctx.get("top_5_operar", []),
+        "prob_rojo_pct",
+        "Prob.",
+        incluir_tec=True,
+    ) + f"\n<i>{html.escape(reporte.get('diagnostico_ia', ''))}</i>"
+
+    _enviar_telegram(msg_verde)
+    _enviar_telegram(msg_amarillo)
+    _enviar_telegram(msg_rojo)
+
+    excel_path = ctx.get("excel_pre_path") or EXCEL_PRE_FILE
+    _enviar_documento_telegram(
+        excel_path,
+        f"📎 <b>{html.escape(EXCEL_PRE_FILE)}</b>\n🔄 Corte: <code>{ts_txt}</code> | "
+        f"Incluye <code>0_TOP_OPERATIVO_MATRIZ</code> (Gatillo 15m) y <code>10_AUTOPSIA_GANADORAS</code>."
+    )
+    return ctx
+
+# ==============================================================================
+# 7. ORQUESTADOR EN CADENA
+# ==============================================================================
+def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
+    estado = {"dt_art": dt_art, "mercado_ok": True}
+    for paso in pipeline:
+        estado = paso(estado)
+        if not estado.get("mercado_ok", True):
+            break
+    return estado
+
+def main():
+    dt_art = ahora_art()
+    log.info(f"Iniciando cadena bot_pre_explosion V7.3 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    pipeline = [
+        paso_1_hidratar_registro,
+        paso_2_obtener_mercado,
+        paso_3_evaluar_verdes_y_perdedoras,
+        paso_4_dictamen_ia,
+        paso_5_actualizar_excel,
+        paso_6_notificar_telegram,
+    ]
+    ejecutar_cadena(pipeline, dt_art)
+    log.info("Cadena bot_pre_explosion V7.3 finalizada correctamente.")
+
+if __name__ == "__main__":
+    main()
