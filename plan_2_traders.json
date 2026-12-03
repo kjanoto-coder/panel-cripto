@@ -24,6 +24,29 @@
       "dias_objetivo": 1,
       "motivo_entrada": "Fuera de Radar (⚡ Inminente (0-2d • ~1.0d)) | 24h +3.8% | ⛔ DESCARTAR / ESPERA | EN_BASE_PISO",
       "estado": "ABIERTA"
+    },
+    {
+      "op_id": "TRADER_1|FETUSDT|2026-12-03 12:24 ART",
+      "trader": "TRADER_1",
+      "carril": "ETAPA 1 • CAZADOR TÁCTICO",
+      "symbol": "FETUSDT",
+      "base": "FET",
+      "capital_usd": 1166.67,
+      "precio_entrada": 0.1221,
+      "precio_objetivo": 0.14652,
+      "precio_actual": 0.1233,
+      "max_precio": 0.1234,
+      "min_cierre": 0.1211,
+      "max_drawdown_pct": -1.02,
+      "rend_neto_pct": 0.78,
+      "pnl_neto_usd": 9.1,
+      "stop_pct": -3.5,
+      "tp1_alcanzado": false,
+      "tp2_alcanzado": false,
+      "fecha_entrada": "2026-12-03 12:24 ART",
+      "dias_objetivo": 1,
+      "motivo_entrada": "Respaldo 100% (ETAPA 1 • CAZADOR TÁCTICO) | Táctico E1 (85% | 24h +1.6% | VIGILAR)",
+      "estado": "ABIERTA"
     }
   ],
   "cierres": [],
@@ -102,11 +125,12 @@
     }
   ],
   "bandejas_oro": {
-    "TRADER_1": [],
+    "TRADER_1": [
+      "FET"
+    ],
     "TRADER_2": [],
     "TRADER_3": [
-      "LINK",
-      "SUSHI"
+      "LINK"
     ]
   }
 }
