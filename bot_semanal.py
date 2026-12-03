@@ -27,7 +27,12 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-TELEGRAM_TOPIC_ID = (os.getenv("TOPIC_ID_SEMANAL") or os.getenv("TOPIC_ID_CENTRAL") or "18574").strip()
+TELEGRAM_TOPIC_ID = (
+    os.getenv("TOPIC_ID_SEMANAL")
+    or os.getenv("TELEGRAM_TOPIC_ID")
+    or os.getenv("TOPIC_ID_CENTRAL")
+    or "18574"
+).strip()
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 BINANCE_API_BASES = [
@@ -706,7 +711,6 @@ def actualizar_cuaderno_aprendizaje(plan: dict, mem: dict, info_mesa: dict, mapa
     abiertas_syms = {normalizar_symbol(p.get("symbol")) for p in (plan.get("posiciones") or []) if p.get("estado") == "ABIERTA"}
     hist_syms = {normalizar_symbol(o.get("moneda")) for o in (mem.get("operaciones_historicas") or [])}
 
-    # Radar adelantado desde `seguimiento_compresion` del plan
     radar = []
     for item in (plan.get("seguimiento_compresion") or []):
         radar.append({
@@ -722,7 +726,6 @@ def actualizar_cuaderno_aprendizaje(plan: dict, mem: dict, info_mesa: dict, mapa
         })
     cuaderno["radar_adelantado"] = radar[:25]
 
-    # Autopsia de los mayores movimientos 24h en spot
     top_movers = sorted(mapa_mkt.values(), key=lambda x: safe_float(x.get("cambio_24h")), reverse=True)[:10]
     en_mesa = set()
     for grupo in ("mesa_roja", "mesa_tactico", "mesa_ganadoras", "mesa_verde"):
@@ -753,12 +756,13 @@ def actualizar_cuaderno_aprendizaje(plan: dict, mem: dict, info_mesa: dict, mapa
         })
 
         if var24 >= 20.0 and sym not in abiertas_syms:
-            clave = f"{row['base']}|{diag}"
-            if not any(f"{n.get('moneda','')}|{n.get('hallazgo','')}" == f"{row['base']}|Subida {var24:+.1f}% en 24h sin entrar ({diag})." for n in notas):
+            hallazgo_txt = f"Subida {var24:+.1f}% en 24h sin entrar ({diag})."
+            clave = f"{row['base']}|{hallazgo_txt}"
+            if not any(f"{n.get('moneda','')}|{n.get('hallazgo','')}" == clave for n in notas):
                 notas.insert(0, {
                     "fecha_art": ts,
                     "moneda": row["base"],
-                    "hallazgo": f"Subida {var24:+.1f}% en 24h sin entrar ({diag}).",
+                    "hallazgo": hallazgo_txt,
                     "accion_futura": "Revisar si el filtro de compresión/exclusión bloqueó la etapa previa o si el movimiento arrancó sin señal previa.",
                 })
 
@@ -1186,6 +1190,20 @@ def generar_grafico_semanal(plan: dict, m: dict, filename: str = GRAFICO_SEMANAL
 # 6. ENTREGA EN TELEGRAM + ORQUESTADOR PRINCIPAL
 # ==============================================================================
 
+def _credenciales_telegram() -> tuple[str, str, int | None]:
+    token = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or TELEGRAM_BOT_TOKEN or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or TELEGRAM_CHAT_ID or "").strip()
+    raw_tid = (
+        os.getenv("TOPIC_ID_SEMANAL")
+        or os.getenv("TELEGRAM_TOPIC_ID")
+        or os.getenv("TOPIC_ID_CENTRAL")
+        or TELEGRAM_TOPIC_ID
+        or ""
+    ).strip()
+    tid = int(raw_tid) if raw_tid.isdigit() else None
+    return token, chat_id, tid
+
+
 def _dividir_texto(texto: str, max_len: int = 3800) -> list[str]:
     texto = (texto or "").strip()
     if len(texto) <= max_len:
@@ -1205,56 +1223,83 @@ def _dividir_texto(texto: str, max_len: int = 3800) -> list[str]:
 
 
 def _enviar_mensaje_telegram(texto: str):
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not texto:
+    token, chat_id, thread_id = _credenciales_telegram()
+    if not token or not chat_id or not texto:
+        print(f"[TG WARN] sendMessage omitido (token={bool(token)}, chat_id={bool(chat_id)}, texto={bool(texto)})")
         return
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendMessage"
+    url = f"{TELEGRAM_API_BASE}{token}/sendMessage"
     for parte in _dividir_texto(texto, max_len=3800):
-        payload = {"chat_id": TELEGRAM_CHAT_ID, "text": parte, "parse_mode": "HTML", "disable_web_page_preview": True}
-        if TELEGRAM_TOPIC_ID.isdigit():
-            payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+        payload = {"chat_id": chat_id, "text": parte, "parse_mode": "HTML", "disable_web_page_preview": True}
+        if thread_id is not None:
+            payload["message_thread_id"] = thread_id
         try:
-            r = requests.post(url, json=payload, timeout=15).json()
-            if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-                payload.pop("message_thread_id", None)
-                requests.post(url, json=payload, timeout=15)
-        except Exception:
-            pass
+            resp = requests.post(url, json=payload, timeout=15)
+            r = resp.json() if resp.content else {}
+            if r.get("ok"):
+                print(f"[TG OK] sendMessage thread={thread_id}")
+            else:
+                desc = str(r.get("description", ""))
+                print(f"[TG ERR] sendMessage thread={thread_id}: {desc}")
+                if thread_id is not None and ("thread not found" in desc.lower() or "topic" in desc.lower()):
+                    payload.pop("message_thread_id", None)
+                    resp2 = requests.post(url, json=payload, timeout=15)
+                    print(f"[TG RETRY] sendMessage sin thread -> {resp2.status_code}")
+        except Exception as e:
+            print(f"[TG EXC] sendMessage: {e}")
 
 
 def _enviar_foto_telegram(ruta_img: str, caption: str):
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not ruta_img or not os.path.exists(ruta_img):
+    token, chat_id, thread_id = _credenciales_telegram()
+    if not token or not chat_id or not ruta_img or not os.path.exists(ruta_img):
+        print(f"[TG WARN] sendPhoto omitido (img_exists={os.path.exists(ruta_img) if ruta_img else False})")
         return
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendPhoto"
-    data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020], "parse_mode": "HTML"}
-    if TELEGRAM_TOPIC_ID.isdigit():
-        data["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    url = f"{TELEGRAM_API_BASE}{token}/sendPhoto"
+    data = {"chat_id": chat_id, "caption": caption[:1020], "parse_mode": "HTML"}
+    if thread_id is not None:
+        data["message_thread_id"] = thread_id
     try:
         with open(ruta_img, "rb") as f:
-            r = requests.post(url, data=data, files={"photo": f}, timeout=30).json()
-            if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-                data.pop("message_thread_id", None)
-                f.seek(0)
-                requests.post(url, data=data, files={"photo": f}, timeout=30)
-    except Exception:
-        pass
+            resp = requests.post(url, data=data, files={"photo": f}, timeout=30)
+            r = resp.json() if resp.content else {}
+            if r.get("ok"):
+                print(f"[TG OK] sendPhoto thread={thread_id}")
+            else:
+                desc = str(r.get("description", ""))
+                print(f"[TG ERR] sendPhoto thread={thread_id}: {desc}")
+                if thread_id is not None and ("thread not found" in desc.lower() or "topic" in desc.lower()):
+                    data.pop("message_thread_id", None)
+                    f.seek(0)
+                    resp2 = requests.post(url, data=data, files={"photo": f}, timeout=30)
+                    print(f"[TG RETRY] sendPhoto sin thread -> {resp2.status_code}")
+    except Exception as e:
+        print(f"[TG EXC] sendPhoto: {e}")
 
 
 def _enviar_documento_telegram(ruta_doc: str, caption: str):
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not ruta_doc or not os.path.exists(ruta_doc):
+    token, chat_id, thread_id = _credenciales_telegram()
+    if not token or not chat_id or not ruta_doc or not os.path.exists(ruta_doc):
+        print(f"[TG WARN] sendDocument omitido (doc_exists={os.path.exists(ruta_doc) if ruta_doc else False})")
         return
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendDocument"
-    data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020], "parse_mode": "HTML"}
-    if TELEGRAM_TOPIC_ID.isdigit():
-        data["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    url = f"{TELEGRAM_API_BASE}{token}/sendDocument"
+    data = {"chat_id": chat_id, "caption": caption[:1020], "parse_mode": "HTML"}
+    if thread_id is not None:
+        data["message_thread_id"] = thread_id
     try:
         with open(ruta_doc, "rb") as f:
-            r = requests.post(url, data=data, files={"document": f}, timeout=40).json()
-            if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-                data.pop("message_thread_id", None)
-                f.seek(0)
-                requests.post(url, data=data, files={"document": f}, timeout=40)
-    except Exception:
-        pass
+            resp = requests.post(url, data=data, files={"document": f}, timeout=40)
+            r = resp.json() if resp.content else {}
+            if r.get("ok"):
+                print(f"[TG OK] sendDocument thread={thread_id}")
+            else:
+                desc = str(r.get("description", ""))
+                print(f"[TG ERR] sendDocument thread={thread_id}: {desc}")
+                if thread_id is not None and ("thread not found" in desc.lower() or "topic" in desc.lower()):
+                    data.pop("message_thread_id", None)
+                    f.seek(0)
+                    resp2 = requests.post(url, data=data, files={"document": f}, timeout=40)
+                    print(f"[TG RETRY] sendDocument sin thread -> {resp2.status_code}")
+    except Exception as e:
+        print(f"[TG EXC] sendDocument: {e}")
 
 
 def construir_bloque_1_bandejas(plan: dict, estado_traders: dict, m: dict) -> str:
