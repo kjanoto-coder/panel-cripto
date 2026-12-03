@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-GESTOR OPERATIVO + AUDITORÍA SEMANAL (MODO ESTABLE Y SINCRONIZADO)
+GESTOR OPERATIVO + AUDITORÍA SEMANAL (SINCRONIZADO + COMPRESIÓN + GATILLO)
 - Una sola fuente de estado por trader y un solo cálculo de totales.
-- Ciclo ágil por defecto (3 ciclos x 15s) para no esperar 14 minutos.
-- Bloque 1/3, Bloque 2/3, gráfico, Excel y JSON siempre alineados.
+- Distingue `LISTA_PARA_EXPLOTAR` vs `GATILLO_COMPRA_ACTIVO` con métricas claras.
+- Guarda `seguimiento_compresion` en `plan_2_traders.json` y actualiza
+  `cuaderno_aprendizaje_operativo.json` (radar adelantado, autopsia y notas).
 """
 
 import os
@@ -40,6 +41,7 @@ REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
 
 PLAN_2_TRADERS_FILE = "plan_2_traders.json"
 HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
+CUADERNO_APRENDIZAJE_FILE = "cuaderno_aprendizaje_operativo.json"
 EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
 GRAFICO_SEMANAL_FILE = "resumen_cuota_semanal.png"
 
@@ -54,7 +56,6 @@ CAPITAL_BASE_USD = 3500.0
 META_SEMANAL_USD = 600.0
 COMISION_SPOT_PCT = 0.20
 
-# Por defecto corre rápido (~45-60s) para pruebas y cron ágil
 CICLOS_OBSERVACION_1M = int(os.getenv("CICLOS_OBSERVACION_1M", "3"))
 PAUSA_OBSERVACION_SEG = int(os.getenv("PAUSA_OBSERVACION_SEG", "15"))
 
@@ -69,7 +70,9 @@ MIN_VOL_24H_USD = 500_000.0
 MAX_DESVIO_ENTRADA_PCT = 2.8
 MAX_SUBIDA_24H_VERDE_PCT = 7.5
 MAX_SUBIDA_24H_OPERABLE_PCT = 12.0
+MAX_COMPRESION_24H_PCT = 6.5
 MIN_VAR_24H_OPERABLE_PCT = -4.5
+MIN_PULSO_1M_GATILLO_PCT = 0.0
 
 TOKENS_EXCLUIDOS = {
     "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI",
@@ -222,7 +225,63 @@ def obtener_mercado_binance(session: requests.Session) -> dict:
 
 
 # ==============================================================================
-# 1. BANDEJAS Y ESTADO ÚNICO POR TRADER
+# 1. MÉTRICAS DE MADURACIÓN ("LISTA PARA EXPLOTAR") Y GATILLO DE COMPRA
+# ==============================================================================
+
+def evaluar_metricas_entrada(
+    item: dict,
+    vol_24h: float,
+    cambio_24h: float,
+    pulso_1m_pct: float,
+    min_vol_usd: float = MIN_VOL_24H_USD,
+    min_var_24h: float = MIN_VAR_24H_OPERABLE_PCT,
+    max_var_24h: float = MAX_SUBIDA_24H_OPERABLE_PCT,
+    max_compresion_24h: float = MAX_COMPRESION_24H_PCT,
+    min_pulso_1m: float = MIN_PULSO_1M_GATILLO_PCT,
+) -> dict:
+    if vol_24h < min_vol_usd:
+        return {
+            "estado_senal": "NO_APTA",
+            "puede_comprar": False,
+            "motivo": f"Volumen 24h bajo ({vol_24h:,.0f} < {min_vol_usd:,.0f})",
+        }
+    if cambio_24h > max_var_24h:
+        return {
+            "estado_senal": "NO_APTA",
+            "puede_comprar": False,
+            "motivo": f"Suba 24h ya estirada ({cambio_24h:+.2f}% > {max_var_24h:+.2f}%)",
+        }
+    if cambio_24h < min_var_24h:
+        return {
+            "estado_senal": "NO_APTA",
+            "puede_comprar": False,
+            "motivo": f"Caída 24h fuera de rango ({cambio_24h:+.2f}% < {min_var_24h:+.2f}%)",
+        }
+
+    en_compresion = min_var_24h <= cambio_24h <= max_compresion_24h
+    gatillo_ok = bool(item.get("operable", False)) and (pulso_1m_pct >= min_pulso_1m)
+
+    if gatillo_ok:
+        return {
+            "estado_senal": "GATILLO_COMPRA_ACTIVO",
+            "puede_comprar": True,
+            "motivo": f"Gatillo OK | 24h {cambio_24h:+.2f}% | Pulso 1m {pulso_1m_pct:+.2f}%",
+        }
+    if en_compresion:
+        return {
+            "estado_senal": "LISTA_PARA_EXPLOTAR",
+            "puede_comprar": False,
+            "motivo": f"En compresión/maduración (24h {cambio_24h:+.2f}% | Pulso 1m {pulso_1m_pct:+.2f}%)",
+        }
+    return {
+        "estado_senal": "NO_APTA",
+        "puede_comprar": False,
+        "motivo": f"Sin gatillo activo (24h {cambio_24h:+.2f}% | Pulso 1m {pulso_1m_pct:+.2f}%)",
+    }
+
+
+# ==============================================================================
+# 2. BANDEJAS Y ESTADO ÚNICO POR TRADER
 # ==============================================================================
 
 def _extraer_dias_ventana(ventana_txt: str) -> int:
@@ -264,6 +323,7 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
             "base": sym[:-4],
             "precio": p_act,
             "cambio_24h": var24,
+            "vol_24h": safe_float(mkt.get("vol_24h")),
             "score": safe_float(it.get("score_potencial_99"), 92.0),
             "origen": "ETAPA 2 • COMPRA REAL 100%",
             "ruta_colores": str(it.get("ruta_colores_txt") or "🟢->🟡->🔴"),
@@ -304,6 +364,7 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
             "base": sym[:-4],
             "precio": p_act,
             "cambio_24h": var24,
+            "vol_24h": safe_float(mkt.get("vol_24h")),
             "score": score_e1,
             "origen": "ETAPA 1 • CAZADOR TÁCTICO",
             "ruta_colores": "⚡ TÁCTICO E1",
@@ -336,6 +397,7 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
             "base": sym[:-4],
             "precio": p_act,
             "cambio_24h": var24,
+            "vol_24h": safe_float(mkt.get("vol_24h")),
             "score": safe_float(it.get("score_potencial_99"), 84.0),
             "origen": "ETAPA 2 • URGENCIA ROJA",
             "ruta_colores": str(it.get("ruta_colores_txt") or "🟢->🟡->🔴"),
@@ -377,6 +439,7 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
             "base": sym[:-4],
             "precio": p_act,
             "cambio_24h": var24,
+            "vol_24h": safe_float(mkt.get("vol_24h")),
             "score": score_g,
             "origen": "MOTOR GANADORAS • 2ª OLA",
             "ruta_colores": "🚀 GANADORA 2ª OLA",
@@ -418,6 +481,7 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
             "base": sym[:-4],
             "precio": p_act,
             "cambio_24h": var24,
+            "vol_24h": safe_float(mkt.get("vol_24h")),
             "score": float(prio_v),
             "origen": f"ETAPA 2 • FUERA RADAR ({ventana_txt})",
             "ruta_colores": str(it.get("ruta_colores_txt") or "🟢"),
@@ -496,7 +560,7 @@ def calcular_metricas_plan(plan: dict) -> dict:
 
 
 # ==============================================================================
-# 2. MEMORIA Y SINCRONIZACIÓN DE PLAN
+# 3. MEMORIA Y CUADERNO DE APRENDIZAJE
 # ==============================================================================
 
 def cargar_memoria_aprendizaje() -> dict:
@@ -517,6 +581,7 @@ def sanitizar_y_reconstruir_plan(plan: dict, mem: dict, sem_id: str) -> dict:
             "posiciones": [],
             "cierres": [],
             "bandejas_oro": {},
+            "seguimiento_compresion": [],
             "auditoria_24h": list(mem.get("auditorias_historicas", []))[:300],
         }
 
@@ -631,8 +696,80 @@ def registrar_en_memoria(mem: dict, pos: dict, semana_id: str, es_cierre: bool =
             })
 
 
+def actualizar_cuaderno_aprendizaje(plan: dict, mem: dict, info_mesa: dict, mapa_mkt: dict):
+    cuaderno = cargar_json(CUADERNO_APRENDIZAJE_FILE)
+    cuaderno.setdefault("radar_adelantado", [])
+    cuaderno.setdefault("autopsia_movimientos", [])
+    cuaderno.setdefault("notas_aprendizaje", [])
+
+    ts = ahora_art().strftime("%Y-%m-%d %H:%M ART")
+    abiertas_syms = {normalizar_symbol(p.get("symbol")) for p in (plan.get("posiciones") or []) if p.get("estado") == "ABIERTA"}
+    hist_syms = {normalizar_symbol(o.get("moneda")) for o in (mem.get("operaciones_historicas") or [])}
+
+    # Radar adelantado desde `seguimiento_compresion` del plan
+    radar = []
+    for item in (plan.get("seguimiento_compresion") or []):
+        radar.append({
+            "fecha_art": ts,
+            "trader": item.get("trader"),
+            "symbol": item.get("symbol"),
+            "base": item.get("base"),
+            "precio": item.get("precio"),
+            "cambio_24h": item.get("cambio_24h"),
+            "pulso_1m_pct": item.get("pulso_1m_pct"),
+            "estado_senal": item.get("estado_senal"),
+            "motivo": item.get("motivo"),
+        })
+    cuaderno["radar_adelantado"] = radar[:25]
+
+    # Autopsia de los mayores movimientos 24h en spot
+    top_movers = sorted(mapa_mkt.values(), key=lambda x: safe_float(x.get("cambio_24h")), reverse=True)[:10]
+    en_mesa = set()
+    for grupo in ("mesa_roja", "mesa_tactico", "mesa_ganadoras", "mesa_verde"):
+        for x in (info_mesa.get(grupo) or []):
+            en_mesa.add(x.get("symbol"))
+
+    autopsias = []
+    notas = cuaderno["notas_aprendizaje"]
+    for row in top_movers:
+        sym = row["symbol"]
+        var24 = round(safe_float(row.get("cambio_24h")), 2)
+        if sym in abiertas_syms:
+            diag = "CAPTURADA_EN_CARTERA"
+        elif sym in en_mesa:
+            diag = "VISTA_EN_MESA_NO_EJECUTADA"
+        elif sym in hist_syms:
+            diag = "CON_HISTORIAL_PREVIO_SIN_SENAL_HOY"
+        else:
+            diag = "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+
+        autopsias.append({
+            "fecha_art": ts,
+            "symbol": sym,
+            "base": row["base"],
+            "precio": safe_float(row.get("precio")),
+            "cambio_24h": var24,
+            "diagnostico": diag,
+        })
+
+        if var24 >= 20.0 and sym not in abiertas_syms:
+            clave = f"{row['base']}|{diag}"
+            if not any(f"{n.get('moneda','')}|{n.get('hallazgo','')}" == f"{row['base']}|Subida {var24:+.1f}% en 24h sin entrar ({diag})." for n in notas):
+                notas.insert(0, {
+                    "fecha_art": ts,
+                    "moneda": row["base"],
+                    "hallazgo": f"Subida {var24:+.1f}% en 24h sin entrar ({diag}).",
+                    "accion_futura": "Revisar si el filtro de compresión/exclusión bloqueó la etapa previa o si el movimiento arrancó sin señal previa.",
+                })
+
+    cuaderno["autopsia_movimientos"] = (autopsias + cuaderno["autopsia_movimientos"])[:100]
+    cuaderno["notas_aprendizaje"] = notas[:200]
+    cuaderno["ultima_actualizacion_art"] = ts
+    guardar_json(CUADERNO_APRENDIZAJE_FILE, cuaderno)
+
+
 # ==============================================================================
-# 3. EJECUCIÓN Y GESTIÓN DE POSICIONES
+# 4. EJECUCIÓN Y GESTIÓN DE POSICIONES
 # ==============================================================================
 
 def elegir_y_ejecutar_3_traders(plan: dict, mem: dict, bandejas: dict, precios_previos: dict, mapa_mkt: dict) -> list:
@@ -643,10 +780,9 @@ def elegir_y_ejecutar_3_traders(plan: dict, mem: dict, bandejas: dict, precios_p
 
     cap_desk = round(safe_float(plan.get("capital_total_usd", CAPITAL_BASE_USD)) / len(TRADERS_OPERATIVOS), 2)
     nuevas_entradas = []
+    compresion_ciclo = []
 
     for tr in TRADERS_OPERATIVOS:
-        if tr in traders_ocupados:
-            continue
         opciones_oro = [c for c in bandejas.get(tr, []) if c["symbol"] not in simbolos_activos]
         if not opciones_oro:
             continue
@@ -655,16 +791,41 @@ def elegir_y_ejecutar_3_traders(plan: dict, mem: dict, bandejas: dict, precios_p
         mejor_puntaje = -9999.0
         for op in opciones_oro:
             sym = op["symbol"]
-            p_act = safe_float(mapa_mkt.get(sym, {}).get("precio"), op["precio"])
+            mkt_row = mapa_mkt.get(sym, {})
+            p_act = safe_float(mkt_row.get("precio"), op["precio"])
             p_ant = safe_float(precios_previos.get(sym), p_act)
             pulso_1m = ((p_act - p_ant) / p_ant) * 100.0 if p_ant > 0 else 0.0
+            var24 = safe_float(mkt_row.get("cambio_24h"), op.get("cambio_24h", 0.0))
+            vol24 = safe_float(mkt_row.get("vol_24h"), op.get("vol_24h", MIN_VOL_24H_USD))
+
+            eval_m = evaluar_metricas_entrada(op, vol24, var24, pulso_1m)
+            op_eval = dict(op)
+            op_eval["precio"] = p_act
+            op_eval["pulso_1m_pct"] = round(pulso_1m, 2)
+            op_eval["estado_senal"] = eval_m["estado_senal"]
+            op_eval["motivo_senal"] = eval_m["motivo"]
+
+            if eval_m["estado_senal"] == "LISTA_PARA_EXPLOTAR":
+                compresion_ciclo.append({
+                    "trader": tr,
+                    "symbol": sym,
+                    "base": op["base"],
+                    "precio": p_act,
+                    "cambio_24h": round(var24, 2),
+                    "pulso_1m_pct": round(pulso_1m, 2),
+                    "estado_senal": eval_m["estado_senal"],
+                    "motivo": eval_m["motivo"],
+                })
+
+            if not eval_m["puede_comprar"]:
+                continue
+
             puntaje = safe_float(op.get("score"), 80.0) + (pulso_1m * 15.0)
             if puntaje > mejor_puntaje:
                 mejor_puntaje = puntaje
-                mejor = dict(op)
-                mejor["precio"] = p_act
+                mejor = op_eval
 
-        if not mejor:
+        if tr in traders_ocupados or not mejor:
             continue
 
         p_ent = mejor["precio"]
@@ -690,7 +851,7 @@ def elegir_y_ejecutar_3_traders(plan: dict, mem: dict, bandejas: dict, precios_p
             "tp2_alcanzado": False,
             "fecha_entrada": ts_ent,
             "dias_objetivo": mejor.get("dias_est", 1),
-            "motivo_entrada": f"Respaldo 100% ({mejor['origen']}) | {mejor['motivo']}",
+            "motivo_entrada": f"{mejor['motivo_senal']} ({mejor['origen']}) | {mejor['motivo']}",
             "estado": "ABIERTA",
         }
         posiciones.append(pos_nueva)
@@ -700,6 +861,7 @@ def elegir_y_ejecutar_3_traders(plan: dict, mem: dict, bandejas: dict, precios_p
         registrar_en_memoria(mem, pos_nueva, plan["semana_id"], es_cierre=False)
 
     plan["posiciones"] = posiciones
+    plan["seguimiento_compresion"] = compresion_ciclo[:15]
     return nuevas_entradas
 
 
@@ -802,7 +964,7 @@ def registrar_auditoria_24h(plan: dict, mem: dict, eventos: list, m: dict):
 
 
 # ==============================================================================
-# 4. EXCEL EJECUTIVO (7 PESTAÑAS) + GRÁFICO
+# 5. EXCEL EJECUTIVO (7 PESTAÑAS) + GRÁFICO
 # ==============================================================================
 
 def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict, estado_traders: dict, m: dict) -> str:
@@ -960,9 +1122,9 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict, esta
     parametros = [
         ("PARAMETRO_OPERATIVO", "capital_base_usd", CAPITAL_BASE_USD, "3 Traders x $1,166.67 en equipo"),
         ("PARAMETRO_OPERATIVO", "meta_semanal_usd", META_SEMANAL_USD, "Objetivo semanal neto conjunto"),
-        ("RELOJ_OBSERVACION", "frecuencia_interna_seg", PAUSA_OBSERVACION_SEG, "Pausa entre observaciones de 1 min"),
-        ("REGLA_CERO_AZAR", "fuentes_autorizadas", "Etapa 2 + Etapa 1 + Motor Ganadoras", "Prohibido operar monedas sin respaldo técnico"),
-        ("FILTRO_VERDE_E2", "prioridad_alta_4_4", "prio_v >= 55 con (4/4)", "Habilita Monedas Resorte / Historial Ganador en base sana"),
+        ("RELOJ_OBSERVACION", "frecuencia_interna_seg", PAUSA_OBSERVACION_SEG, "Pausa entre observaciones"),
+        ("GATILLO_COMPRA", "max_compresion_24h_pct", MAX_COMPRESION_24H_PCT, "Ventana de compresión/maduración previa"),
+        ("GATILLO_COMPRA", "min_pulso_1m_pct", MIN_PULSO_1M_GATILLO_PCT, "Pulso mínimo de corto plazo para gatillo"),
     ]
     for idx_p, row_p in enumerate(parametros, start=2):
         for ci, v in enumerate(row_p, start=1):
@@ -1021,7 +1183,7 @@ def generar_grafico_semanal(plan: dict, m: dict, filename: str = GRAFICO_SEMANAL
 
 
 # ==============================================================================
-# 5. ENTREGA EN TELEGRAM
+# 6. ENTREGA EN TELEGRAM + ORQUESTADOR PRINCIPAL
 # ==============================================================================
 
 def _dividir_texto(texto: str, max_len: int = 3800) -> list[str]:
@@ -1125,6 +1287,12 @@ def construir_bloque_1_bandejas(plan: dict, estado_traders: dict, m: dict) -> st
             else:
                 lineas.append("   • En guardia (sin moneda con respaldo 100% confirmado).")
         lineas.append("")
+
+    comp = plan.get("seguimiento_compresion") or []
+    if comp:
+        resumen_comp = ", ".join(f"{html.escape(c['base'])} ({c['cambio_24h']:+.1f}%)" for c in comp[:6])
+        lineas.append(f"🔎 <b>Lista para explotar (compresión):</b> <code>{resumen_comp}</code>")
+
     return "\n".join(lineas).strip()
 
 
@@ -1177,10 +1345,6 @@ def entregar_reporte_completo_3_bloques(plan: dict, estado_traders: dict, evento
     )
 
 
-# ==============================================================================
-# 6. ORQUESTADOR PRINCIPAL
-# ==============================================================================
-
 def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
     sem_id = id_semana_actual()
     mem = cargar_memoria_aprendizaje()
@@ -1198,6 +1362,7 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
     precios_previos = {}
     eventos_acumulados = []
     info_mesa = {"bandejas": {}, "mesa_roja": [], "mesa_tactico": [], "mesa_ganadoras": [], "mesa_verde": []}
+    ultimo_mkt = {}
 
     total_ciclos = max(1, CICLOS_OBSERVACION_1M)
     for minuto_idx in range(1, total_ciclos + 1):
@@ -1207,6 +1372,7 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
                 time.sleep(PAUSA_OBSERVACION_SEG)
             continue
 
+        ultimo_mkt = mapa_mkt
         info_mesa = construir_bandejas_3_traders(mapa_mkt)
         plan["bandejas_oro"] = {
             tr: [x["base"] for x in info_mesa["bandejas"].get(tr, [])]
@@ -1239,6 +1405,7 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
     registrar_auditoria_24h(plan, mem, eventos_acumulados, m)
     guardar_json(PLAN_2_TRADERS_FILE, plan)
     guardar_json(HISTORIAL_APRENDIZAJE_FILE, mem)
+    actualizar_cuaderno_aprendizaje(plan, mem, info_mesa, ultimo_mkt)
 
     ruta_excel = generar_excel_auditoria_semanal(plan, mem, info_mesa, estado_traders, m)
 
