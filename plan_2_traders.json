@@ -4,19 +4,19 @@
   "posiciones": [
     {
       "op_id": "TRADER_VERDE|NEARUSDT|2026-12-03 10:43 ART",
-      "trader": "TRADER_VERDE",
+      "trader": "TRADER_3",
       "carril": "VERDE",
       "symbol": "NEARUSDT",
       "base": "NEAR",
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.385,
-      "max_precio": 3.385,
+      "precio_actual": 3.445,
+      "max_precio": 3.445,
       "min_cierre": 3.233,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 4.5,
-      "pnl_neto_usd": 78.75,
+      "rend_neto_pct": 6.36,
+      "pnl_neto_usd": 111.3,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -28,6 +28,15 @@
   ],
   "cierres": [],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-03 11:28 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟢 EN CAMINO A META",
+      "factibilidad": 87,
+      "diagnostico": "3 Traders (1/3 con respaldo 100%) | TRADER_3(NEAR +6.4%) | Neto: $+111.30 (+18.6% de $600)",
+      "autocritica": "Observación minuto a minuto activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-03 11:11 ART",
       "semana": "2026-W49",
@@ -73,5 +82,12 @@
       "autocritica": "Nueva entrada TRADER_VERDE: NEAR @ $3.2330",
       "veredicto": "En seguimiento activo..."
     }
-  ]
+  ],
+  "bandejas_oro": {
+    "TRADER_1": [],
+    "TRADER_2": [],
+    "TRADER_3": [
+      "LINK"
+    ]
+  }
 }
