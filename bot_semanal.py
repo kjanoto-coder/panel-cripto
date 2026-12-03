@@ -27,11 +27,11 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
+TOPIC_SEMANAL_OBJETIVO = 18574
 TELEGRAM_TOPIC_ID = (
     os.getenv("TOPIC_ID_SEMANAL")
     or os.getenv("TELEGRAM_TOPIC_ID")
-    or os.getenv("TOPIC_ID_CENTRAL")
-    or "18574"
+    or str(TOPIC_SEMANAL_OBJETIVO)
 ).strip()
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
@@ -1190,17 +1190,15 @@ def generar_grafico_semanal(plan: dict, m: dict, filename: str = GRAFICO_SEMANAL
 # 6. ENTREGA EN TELEGRAM + ORQUESTADOR PRINCIPAL
 # ==============================================================================
 
-def _credenciales_telegram() -> tuple[str, str, int | None]:
+def _credenciales_telegram() -> tuple[str, str, int]:
     token = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or TELEGRAM_BOT_TOKEN or "").strip()
     chat_id = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or TELEGRAM_CHAT_ID or "").strip()
     raw_tid = (
         os.getenv("TOPIC_ID_SEMANAL")
         or os.getenv("TELEGRAM_TOPIC_ID")
-        or os.getenv("TOPIC_ID_CENTRAL")
-        or TELEGRAM_TOPIC_ID
-        or ""
+        or str(TOPIC_SEMANAL_OBJETIVO)
     ).strip()
-    tid = int(raw_tid) if raw_tid.isdigit() else None
+    tid = int(raw_tid) if raw_tid.isdigit() else TOPIC_SEMANAL_OBJETIVO
     return token, chat_id, tid
 
 
@@ -1227,11 +1225,16 @@ def _enviar_mensaje_telegram(texto: str):
     if not token or not chat_id or not texto:
         print(f"[TG WARN] sendMessage omitido (token={bool(token)}, chat_id={bool(chat_id)}, texto={bool(texto)})")
         return
+    print(f"[TG DEBUG] sendMessage -> chat_id={chat_id} | thread_id={thread_id}")
     url = f"{TELEGRAM_API_BASE}{token}/sendMessage"
     for parte in _dividir_texto(texto, max_len=3800):
-        payload = {"chat_id": chat_id, "text": parte, "parse_mode": "HTML", "disable_web_page_preview": True}
-        if thread_id is not None:
-            payload["message_thread_id"] = thread_id
+        payload = {
+            "chat_id": chat_id,
+            "text": parte,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+            "message_thread_id": thread_id,
+        }
         try:
             resp = requests.post(url, json=payload, timeout=15)
             r = resp.json() if resp.content else {}
@@ -1240,10 +1243,6 @@ def _enviar_mensaje_telegram(texto: str):
             else:
                 desc = str(r.get("description", ""))
                 print(f"[TG ERR] sendMessage thread={thread_id}: {desc}")
-                if thread_id is not None and ("thread not found" in desc.lower() or "topic" in desc.lower()):
-                    payload.pop("message_thread_id", None)
-                    resp2 = requests.post(url, json=payload, timeout=15)
-                    print(f"[TG RETRY] sendMessage sin thread -> {resp2.status_code}")
         except Exception as e:
             print(f"[TG EXC] sendMessage: {e}")
 
@@ -1253,10 +1252,14 @@ def _enviar_foto_telegram(ruta_img: str, caption: str):
     if not token or not chat_id or not ruta_img or not os.path.exists(ruta_img):
         print(f"[TG WARN] sendPhoto omitido (img_exists={os.path.exists(ruta_img) if ruta_img else False})")
         return
+    print(f"[TG DEBUG] sendPhoto -> chat_id={chat_id} | thread_id={thread_id}")
     url = f"{TELEGRAM_API_BASE}{token}/sendPhoto"
-    data = {"chat_id": chat_id, "caption": caption[:1020], "parse_mode": "HTML"}
-    if thread_id is not None:
-        data["message_thread_id"] = thread_id
+    data = {
+        "chat_id": chat_id,
+        "caption": caption[:1020],
+        "parse_mode": "HTML",
+        "message_thread_id": thread_id,
+    }
     try:
         with open(ruta_img, "rb") as f:
             resp = requests.post(url, data=data, files={"photo": f}, timeout=30)
@@ -1266,11 +1269,6 @@ def _enviar_foto_telegram(ruta_img: str, caption: str):
             else:
                 desc = str(r.get("description", ""))
                 print(f"[TG ERR] sendPhoto thread={thread_id}: {desc}")
-                if thread_id is not None and ("thread not found" in desc.lower() or "topic" in desc.lower()):
-                    data.pop("message_thread_id", None)
-                    f.seek(0)
-                    resp2 = requests.post(url, data=data, files={"photo": f}, timeout=30)
-                    print(f"[TG RETRY] sendPhoto sin thread -> {resp2.status_code}")
     except Exception as e:
         print(f"[TG EXC] sendPhoto: {e}")
 
@@ -1280,10 +1278,14 @@ def _enviar_documento_telegram(ruta_doc: str, caption: str):
     if not token or not chat_id or not ruta_doc or not os.path.exists(ruta_doc):
         print(f"[TG WARN] sendDocument omitido (doc_exists={os.path.exists(ruta_doc) if ruta_doc else False})")
         return
+    print(f"[TG DEBUG] sendDocument -> chat_id={chat_id} | thread_id={thread_id}")
     url = f"{TELEGRAM_API_BASE}{token}/sendDocument"
-    data = {"chat_id": chat_id, "caption": caption[:1020], "parse_mode": "HTML"}
-    if thread_id is not None:
-        data["message_thread_id"] = thread_id
+    data = {
+        "chat_id": chat_id,
+        "caption": caption[:1020],
+        "parse_mode": "HTML",
+        "message_thread_id": thread_id,
+    }
     try:
         with open(ruta_doc, "rb") as f:
             resp = requests.post(url, data=data, files={"document": f}, timeout=40)
@@ -1293,11 +1295,6 @@ def _enviar_documento_telegram(ruta_doc: str, caption: str):
             else:
                 desc = str(r.get("description", ""))
                 print(f"[TG ERR] sendDocument thread={thread_id}: {desc}")
-                if thread_id is not None and ("thread not found" in desc.lower() or "topic" in desc.lower()):
-                    data.pop("message_thread_id", None)
-                    f.seek(0)
-                    resp2 = requests.post(url, data=data, files={"document": f}, timeout=40)
-                    print(f"[TG RETRY] sendDocument sin thread -> {resp2.status_code}")
     except Exception as e:
         print(f"[TG EXC] sendDocument: {e}")
 
