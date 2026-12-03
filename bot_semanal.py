@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-GESTOR OPERATIVO + AUDITORÍA SEMANAL CON MEMORIA ACUMULATIVA Y ENGRANAJE HISTÓRICO
-- Mantiene: catalogación Top 10 por carril (1..5 PRIORIDAD/VERDE, 6..10 SEGUIMIENTO),
-  filtros Spot válidos, TP1/TP2/Runner/Stop con fees 0.20%, lectura en vivo Binance.
-- Se sincroniza con 'reporte_auditoria_pre_explosion.json' e 'historial_auditoria_pre_explosion.json'.
-- Conserva todo el historial en 'historial_aprendizaje_traders.json' y 'AUDITORIA_SEMANAL_PRUEBA.xlsx'.
-- Entrega en 3 bloques (Bloque 1/3 Carriles, Bloque 2/3 Traders + gráfico, Bloque 3/3 Excel).
+GESTOR OPERATIVO + AUDITORÍA SEMANAL V5.0 (CONECTADO A MATRIZ CENTRAL + E1 + E2 + E3)
+- Consume directamente 'cerebro_matriz_central.json' (Top 5 Operar + Top 10 Potencial + Segunda Ola),
+  junto con 'reporte_ia_pre_explosion.json', 'reporte_ia_ganadoras.json', 'reporte_ia_tactico.json'
+  y 'historial_perlas.json'.
+- Valida en vivo en Binance Spot (liquidez 0.50%, spread <= 0.65%, control anti-persecución <= +4.5%).
+- Opera 2 Traders dedicados (TRADER_ROJO = Top 5 Explosión | TRADER_VERDE = Maduración / Segunda Ola)
+  con Stop Loss dinámico, TP1 (+6.5% -> BE +0.5%), TP2 (+15% -> Trailing +8%) y Runner (+20%).
+- Conserva historial sin duplicados en 'historial_aprendizaje_traders.json' y 'AUDITORIA_SEMANAL_PRUEBA.xlsx'.
+- Entrega en 3 bloques en Telegram (Bloque 1/3 Carriles, Gráfico + Bloque 2/3 Traders, Bloque 3/3 Excel).
 """
 
 import os
+import re
 import json
+import glob
 import html
 import requests
 from concurrent.futures import ThreadPoolExecutor
@@ -28,21 +33,22 @@ TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOK
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
 TELEGRAM_TOPIC_ID = (os.getenv("TOPIC_ID_SEMANAL") or "18574").strip()
 
-TELEGRAM_API_BASE = "https://" + "api.telegram.org/bot"
+TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 BINANCE_API_BASES = [
-    "https://" + "api.binance.com",
-    "https://" + "data-api.binance.vision"
+    "https://api.binance.com",
+    "https://data-api.binance.vision"
 ]
 
+# Fuentes conectadas del ecosistema
+CEREBRO_MATRIZ_FILE = "cerebro_matriz_central.json"
 HISTORIAL_PERLAS_FILE = "historial_perlas.json"
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
-DATOS_PRE_EXPLOSION_FILE = "datos_pre_explosion_ia.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
-REPORTE_AUDITORIA_PRE_FILE = "reporte_auditoria_pre_explosion.json"
-HISTORIAL_AUDITORIA_PRE_FILE = "historial_auditoria_pre_explosion.json"
+EXCEL_PRE_EXPLOSION_FILE = "AUDITORIA_PRE_EXPLOSION.xlsx"
 
+# Archivos propios del Gestor Semanal
 PLAN_2_TRADERS_FILE = "plan_2_traders.json"
 HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
 EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
@@ -55,19 +61,23 @@ COMISION_SPOT_PCT = 0.20
 
 TOP_CATALOGACION = 10
 TOP_PRIORIDAD_CORTE = 5
-SCORE_MINIMO_JEFE = 75.0
+SCORE_MINIMO_JEFE = 74.0
 
 STOP_TRADER_VERDE_PCT = -4.20
-STOP_TRADER_ROJO_PCT = -3.00
+STOP_TRADER_ROJO_PCT = -3.20
 TP1_PCT = 6.5
 TP2_PCT = 15.0
 RUNNER_OBJETIVO_PCT = 20.0
-MIN_LIQUIDEZ_ASK_USD = 2000.0
-MAX_SPREAD_PCT = 0.35
+
+MIN_VOL_24H_USD = 1_000_000.0
+MIN_LIQUIDEZ_ASK_USD = 800.0
+MAX_SPREAD_PCT = 0.65
+MAX_DESVIO_ENTRADA_PCT = 4.5
 
 TOKENS_EXCLUIDOS = {
-    "USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI",
-    "EUR", "AEUR", "EURI", "PAXG", "XAUT", "WBTC", "WBETH"
+    "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI",
+    "EUR", "AEUR", "EURI", "PAXG", "XAUT", "WBTC", "WBETH",
+    "USD1", "USDE", "RLUSD", "RWUSD", "XUSD", "BFUSD", "U", "USDG", "USDS", "PYUSD"
 }
 SUFIJOS_APALANCADOS = ("UP", "DOWN", "BULL", "BEAR")
 
@@ -85,20 +95,21 @@ def id_semana_actual(dt=None):
 def safe_float(val, default=0.0):
     if val is None or isinstance(val, bool):
         return float(default)
-    try:
+    if isinstance(val, (int, float)):
         out = float(val)
         return out if out == out else float(default)
-    except Exception:
-        return float(default)
+    s = str(val).replace("%", "").replace("+", "").replace("$", "").replace(",", ".").strip()
+    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    if m:
+        try:
+            return float(m.group(0))
+        except Exception:
+            return float(default)
+    return float(default)
 
 
 def safe_int(val, default=0):
-    if val is None or isinstance(val, bool):
-        return int(default)
-    try:
-        return int(float(val))
-    except Exception:
-        return int(default)
+    return int(round(safe_float(val, default)))
 
 
 def normalizar_symbol(raw):
@@ -115,7 +126,11 @@ def es_spot_valida(sym: str) -> bool:
     if not s.endswith("USDT"):
         return False
     base = s[:-4]
-    if not base or base in TOKENS_EXCLUIDOS or base.endswith(SUFIJOS_APALANCADOS):
+    if not base or base in TOKENS_EXCLUIDOS:
+        return False
+    if not re.match(r"^[A-Z0-9]+$", base):
+        return False
+    if len(base) > 4 and base.endswith(SUFIJOS_APALANCADOS):
         return False
     return True
 
@@ -135,11 +150,22 @@ def formatear_precio(p: float) -> str:
     return f"${v:.8f}"
 
 
+def buscar_archivo(ruta: str) -> str:
+    if os.path.exists(ruta):
+        return ruta
+    encontrados = glob.glob(f"**/{os.path.basename(ruta)}", recursive=True)
+    if encontrados:
+        encontrados.sort(key=lambda p: -os.path.getmtime(p))
+        return encontrados[0]
+    return ""
+
+
 def cargar_json(ruta: str) -> dict:
-    if not os.path.exists(ruta):
+    path = buscar_archivo(ruta)
+    if not path:
         return {}
     try:
-        with open(ruta, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
             return data if isinstance(data, dict) else {}
     except Exception:
@@ -196,78 +222,162 @@ def obtener_mercado_binance(session: requests.Session) -> dict:
 
 
 # ==============================================================================
-# 1. CARGA DE ETAPAS + AUDITORÍA HISTÓRICA + MEMORIA DE APRENDIZAJE
+# 1. INGESTA UNIFICADA DESDE MATRIZ CENTRAL + E1 + E2 + E3
 # ==============================================================================
 
-def _extraer_mapa_ia(ruta_json: str) -> dict:
-    data = cargar_json(ruta_json)
+def _leer_contrato_excel_e2() -> dict:
+    ruta = buscar_archivo(EXCEL_PRE_EXPLOSION_FILE)
+    if not ruta:
+        return {}
     out = {}
-    for k, v in data.items():
-        sym = normalizar_symbol(k)
-        if sym.endswith("USDT") and isinstance(v, dict) and es_spot_valida(sym):
-            out[sym] = v
-        elif isinstance(v, list):
-            for item in v:
-                if isinstance(item, dict):
-                    s = normalizar_symbol(item.get("symbol") or item.get("par") or item.get("moneda") or "")
-                    if es_spot_valida(s):
-                        out[s] = item
+    try:
+        wb = openpyxl.load_workbook(ruta, data_only=True)
+        if "0_TOP_OPERATIVO_MATRIZ" not in wb.sheetnames:
+            return {}
+        ws = wb["0_TOP_OPERATIVO_MATRIZ"]
+        for r in range(5, ws.max_row + 1):
+            sym = normalizar_symbol(ws.cell(r, 3).value)
+            if not es_spot_valida(sym):
+                continue
+            rk10 = safe_int(ws.cell(r, 1).value, 0)
+            rk5_raw = str(ws.cell(r, 2).value or "").strip()
+            rk5 = safe_int(rk5_raw, 0) if rk5_raw.isdigit() else 0
+            out[sym] = {
+                "symbol": sym,
+                "rank_top10": rk10,
+                "rank_top5": rk5,
+                "semaforo": str(ws.cell(r, 4).value or "ROJO").upper(),
+                "estado": str(ws.cell(r, 5).value or ""),
+                "accion_matriz": str(ws.cell(r, 6).value or ""),
+                "score_potencial_99": safe_float(ws.cell(r, 7).value, 80.0),
+                "prob_rojo_pct": safe_int(ws.cell(r, 8).value, 75),
+                "blindaje_pct": safe_float(ws.cell(r, 9).value, 80.0),
+                "precio_ref": safe_float(ws.cell(r, 10).value, 0.0),
+                "estructura_1d": str(ws.cell(r, 17).value or "Suelo / Base 1d"),
+                "dias_estimados": safe_int(ws.cell(r, 18).value, 2) or 2
+            }
+    except Exception:
+        pass
     return out
 
 
 def recolectar_etapas_sistema() -> dict:
+    cerebro = cargar_json(CEREBRO_MATRIZ_FILE)
     perlas = cargar_json(HISTORIAL_PERLAS_FILE)
     ganadoras = cargar_json(HISTORIAL_GANADORAS_FILE)
-    pre_extra = cargar_json(DATOS_PRE_EXPLOSION_FILE)
-    rep_aud = cargar_json(REPORTE_AUDITORIA_PRE_FILE)
-    hist_aud = cargar_json(HISTORIAL_AUDITORIA_PRE_FILE)
+    rep_e1 = cargar_json(REPORTE_IA_TACTICO_FILE)
+    rep_e2 = cargar_json(REPORTE_IA_PRE_EXPLOSION_FILE)
+    rep_e3 = cargar_json(REPORTE_IA_GANADORAS_FILE)
 
-    e1_posta = {
-        normalizar_symbol(k): v
-        for k, v in (perlas.get("posta") or {}).items()
-        if es_spot_valida(k) and isinstance(v, dict)
-    }
-
-    e2_pre = {}
-    for k, v in (perlas.get("graduadas_pre_explosion") or {}).items():
-        if es_spot_valida(k) and isinstance(v, dict):
-            e2_pre[normalizar_symbol(k)] = v
-    for k, v in pre_extra.items():
-        if es_spot_valida(k) and isinstance(v, dict):
-            e2_pre.setdefault(normalizar_symbol(k), v)
-
-    e3_gan = {
-        normalizar_symbol(k): v
-        for k, v in (ganadoras.get("registro_verdes") or {}).items()
-        if es_spot_valida(k) and isinstance(v, dict)
-    }
-
-    aud_por_moneda = {}
-    if isinstance(hist_aud.get("por_moneda"), dict):
-        for k, v in hist_aud["por_moneda"].items():
-            s = normalizar_symbol(k)
-            if es_spot_valida(s) and isinstance(v, dict):
-                aud_por_moneda[s] = v
-
-    if isinstance(rep_aud.get("por_fase"), dict):
-        for fase_data in rep_aud["por_fase"].values():
-            if not isinstance(fase_data, dict):
+    # 1. Etapa 1 (Cazador Táctico: posta + activas + graduadas + reporte_ia_tactico)
+    e1_map = {}
+    for bloque_k, def_sem in [("posta", "ROJO"), ("activas", "VERDE"), ("graduadas_pre_explosion", "AMARILLO")]:
+        bloque = perlas.get(bloque_k)
+        if not isinstance(bloque, dict):
+            continue
+        for k, v in bloque.items():
+            if not isinstance(v, dict):
                 continue
-            for it in fase_data.get("top_items") or []:
-                if isinstance(it, dict):
-                    s = normalizar_symbol(it.get("symbol") or it.get("ticker") or "")
-                    if es_spot_valida(s):
-                        aud_por_moneda.setdefault(s, it)
+            sym = normalizar_symbol(v.get("symbol") or v.get("base") or k)
+            if not es_spot_valida(sym):
+                continue
+            e1_map.setdefault(sym, {}).update(v)
+            e1_map[sym].setdefault("semaforo", str(v.get("etapa") or v.get("fase") or def_sem).upper())
+
+    for lista_k in ("prioridad_etapa2", "seguimiento_semanal"):
+        for it in rep_e1.get(lista_k) or []:
+            if not isinstance(it, dict):
+                continue
+            sym = normalizar_symbol(it.get("symbol") or it.get("base"))
+            if not es_spot_valida(sym):
+                continue
+            e1_map.setdefault(sym, {}).update(it)
+            e1_map[sym].setdefault("semaforo", str(it.get("etapa") or "ROJO").upper())
+
+    # 2. Etapa 2 (Pre-Explosión: reporte_ia_pre_explosion + Excel 0_TOP_OPERATIVO_MATRIZ)
+    e2_map = _leer_contrato_excel_e2()
+    for lista_k in ("top_10_potencial", "top_5_operar", "top_rojo", "top_amarillo", "top_verde"):
+        for it in rep_e2.get(lista_k) or []:
+            if not isinstance(it, dict):
+                continue
+            sym = normalizar_symbol(it.get("symbol") or it.get("ticker"))
+            if not es_spot_valida(sym):
+                continue
+            entry = e2_map.setdefault(sym, {})
+            entry.update(it)
+            if it.get("precio_entrada_sug") or it.get("precio_actual"):
+                entry["precio_ref"] = safe_float(it.get("precio_entrada_sug") or it.get("precio_actual"))
+            if it.get("color_actual"):
+                entry["semaforo"] = str(it.get("color_actual")).upper()
+
+    caida_libre_set = {
+        normalizar_symbol(x) for x in (rep_e2.get("perdedoras_caida_libre") or [])
+        if es_spot_valida(x)
+    }
+
+    # 3. Etapa 3 (Ganadoras: ranking_asistente_ia + segunda_ola + registro_verdes)
+    e3_map = {}
+    segunda_ola_map = {}
+    for k, v in (ganadoras.get("registro_verdes") or {}).items():
+        if isinstance(v, dict):
+            sym = normalizar_symbol(v.get("symbol") or k)
+            if es_spot_valida(sym):
+                e3_map[sym] = dict(v)
+
+    for it in rep_e3.get("ranking_asistente_ia") or []:
+        if not isinstance(it, dict):
+            continue
+        sym = normalizar_symbol(it.get("symbol") or it.get("ticker"))
+        if not es_spot_valida(sym):
+            continue
+        e3_map.setdefault(sym, {}).update(it)
+        if it.get("segunda_ola"):
+            segunda_ola_map[sym] = dict(it)
+
+    for it in rep_e3.get("oportunidades_segunda_ola") or []:
+        if isinstance(it, dict):
+            sym = normalizar_symbol(it.get("symbol") or it.get("ticker"))
+            if es_spot_valida(sym):
+                segunda_ola_map[sym] = dict(it)
+
+    # 4. Cerebro Matriz Central (Top 5 Operar + Top 10 Potencial + Vigilancia Asistentes)
+    matriz_top5_map = {}
+    matriz_top10_map = {}
+
+    for idx, it in enumerate(cerebro.get("top_5_operar") or [], start=1):
+        if not isinstance(it, dict):
+            continue
+        sym = normalizar_symbol(it.get("symbol") or it.get("ticker"))
+        if es_spot_valida(sym):
+            d = dict(it)
+            d.setdefault("rank_top5", idx)
+            matriz_top5_map[sym] = d
+            matriz_top10_map[sym] = d
+
+    for idx, it in enumerate(cerebro.get("top_10_potencial") or [], start=1):
+        if not isinstance(it, dict):
+            continue
+        sym = normalizar_symbol(it.get("symbol") or it.get("ticker"))
+        if es_spot_valida(sym):
+            d = dict(it)
+            d.setdefault("rank_top10", idx)
+            matriz_top10_map.setdefault(sym, d)
+
+    for it in cerebro.get("vigilancia_asistente_2") or []:
+        if isinstance(it, dict):
+            sym = normalizar_symbol(it.get("symbol") or it.get("ticker"))
+            if es_spot_valida(sym):
+                segunda_ola_map.setdefault(sym, dict(it))
 
     return {
-        "e1_posta": e1_posta,
-        "e2_pre": e2_pre,
-        "e3_gan": e3_gan,
-        "ia_e1": _extraer_mapa_ia(REPORTE_IA_TACTICO_FILE),
-        "ia_e2": _extraer_mapa_ia(REPORTE_IA_PRE_EXPLOSION_FILE),
-        "ia_e3": _extraer_mapa_ia(REPORTE_IA_GANADORAS_FILE),
-        "aud_pre_monedas": aud_por_moneda,
-        "aud_pre_resumen": rep_aud.get("por_fase") if isinstance(rep_aud.get("por_fase"), dict) else {},
+        "e1_map": e1_map,
+        "e2_map": e2_map,
+        "e3_map": e3_map,
+        "segunda_ola_map": segunda_ola_map,
+        "matriz_top5": matriz_top5_map,
+        "matriz_top10": matriz_top10_map,
+        "caida_libre": caida_libre_set,
+        "matriz_ok": bool(matriz_top5_map or matriz_top10_map)
     }
 
 
@@ -282,7 +392,8 @@ def cargar_memoria_aprendizaje() -> dict:
 
 
 def registrar_en_memoria(mem: dict, pos: dict, semana_id: str, es_cierre: bool = False):
-    op_id = f"{pos.get('trader')}|{pos.get('symbol')}|{pos.get('fecha_entrada')}"
+    op_id = pos.get("op_id") or f"{pos.get('trader')}|{pos.get('symbol')}|{pos.get('fecha_entrada')}"
+    pos["op_id"] = op_id
     existente = next((x for x in mem["operaciones_historicas"] if x.get("op_id") == op_id), None)
     registro = {
         "op_id": op_id,
@@ -331,58 +442,73 @@ def registrar_en_memoria(mem: dict, pos: dict, semana_id: str, es_cierre: bool =
 
 
 # ==============================================================================
-# 2. ASISTENTE (CON CONTEXTO DE AUDITORÍA HISTÓRICA) + JEFE -> TOP 10
+# 2. ASISTENTE DE EJECUCIÓN EN VIVO + JEFE -> TOP 10 Y ASIGNACIÓN DE 2 TRADERS
 # ==============================================================================
 
 def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, etapas: dict) -> dict | None:
-    post = etapas["e1_posta"].get(sym, {})
-    pre = etapas["e2_pre"].get(sym, {})
-    gan = etapas["e3_gan"].get(sym, {})
-    ia1 = etapas["ia_e1"].get(sym, {})
-    ia2 = etapas["ia_e2"].get(sym, {})
-    ia3 = etapas["ia_e3"].get(sym, {})
-    aud_m = etapas.get("aud_pre_monedas", {}).get(sym, {})
+    if sym in etapas["caida_libre"]:
+        return None
 
-    en_e1 = bool(post) or bool(ia1)
-    en_e2 = bool(pre) or bool(ia2)
-    en_e3 = bool(gan) or bool(ia3)
+    m_top5 = etapas["matriz_top5"].get(sym, {})
+    m_top10 = etapas["matriz_top10"].get(sym, {})
+    e1 = etapas["e1_map"].get(sym, {})
+    e2 = etapas["e2_map"].get(sym, {})
+    e3 = etapas["e3_map"].get(sym, {})
+    s_ola = etapas["segunda_ola_map"].get(sym, {})
 
-    if not (en_e1 or en_e2):
+    en_matriz_top5 = bool(m_top5)
+    en_matriz_top10 = bool(m_top10)
+    en_e1 = bool(e1)
+    en_e2 = bool(e2)
+    en_e3 = bool(e3) or bool(s_ola)
+
+    if not (en_matriz_top10 or en_e1 or en_e2 or s_ola):
         return None
 
     precio = safe_float(mkt.get("precio"))
     vol_24h = safe_float(mkt.get("vol_24h"))
-    if precio <= 0 or vol_24h < 2_500_000:
+    if precio <= 0 or vol_24h < MIN_VOL_24H_USD:
         return None
 
-    p_ref = safe_float(pre.get("precio_ref") or post.get("precio_ref") or precio, precio)
-    var_radar_pct = round(((precio - p_ref) / p_ref) * 100.0, 2) if p_ref > 0 else 0.0
+    p_ref = safe_float(
+        m_top5.get("precio_entrada")
+        or m_top10.get("precio_entrada")
+        or e2.get("precio_ref")
+        or e1.get("precio_entrada")
+        or precio,
+        precio
+    )
+    desvio_entrada_pct = round(((precio - p_ref) / p_ref) * 100.0, 2) if p_ref > 0 else 0.0
+
+    # Evitar perseguir si ya se disparó > +4.5% desde la señal de Matriz Central (salvo Segunda Ola)
+    if desvio_entrada_pct > MAX_DESVIO_ENTRADA_PCT and not s_ola:
+        return None
 
     semaforo = str(
-        ia2.get("semaforo") or pre.get("semaforo") or ia1.get("semaforo") or post.get("semaforo") or "VERDE"
+        m_top5.get("etapa_e1")
+        or m_top10.get("etapa_e1")
+        or e2.get("semaforo")
+        or e1.get("semaforo")
+        or ("VERDE" if s_ola else "AMARILLO")
     ).upper().strip()
-    estado_txt = str(
-        ia2.get("estado") or pre.get("estado") or pre.get("diagnostico_ia") or post.get("estado") or ""
-    ).upper()
-
-    aud_invalidada = bool(aud_m.get("invalidada"))
-    aud_ganadora = bool(aud_m.get("ganadora_8"))
-
-    if ("FALSO" in estado_txt) or (var_radar_pct < -4.2 and not en_e3 and "ROJO" not in semaforo):
-        return None
 
     blindaje = safe_int(
-        ia2.get("blindaje_pct") or pre.get("blindaje_pct") or post.get("blindaje_etapa1")
-        or pre.get("probabilidad_pct") or (85 if en_e3 else 74),
-        74
+        m_top5.get("score_final_matriz")
+        or m_top10.get("score_final_matriz")
+        or e2.get("score_potencial_99")
+        or e2.get("blindaje_pct")
+        or e1.get("blindaje_pct")
+        or (84 if s_ola else 75),
+        75
     )
-    dias_est = safe_int(ia2.get("dias_estimados") or pre.get("dias_estimados") or 5, 5)
+    dias_est = safe_int(e2.get("dias_estimados") or 2, 2)
 
-    k1h = binance_get(session, "klines", {"symbol": sym, "interval": "1h", "limit": 20}, timeout=6)
+    # Lectura en vivo 1H + Order Book (profundidad realista 0.50%)
+    k1h = binance_get(session, "klines", {"symbol": sym, "interval": "1h", "limit": 16}, timeout=6)
     depth = binance_get(session, "depth", {"symbol": sym, "limit": 20}, timeout=5)
-    trades = binance_get(session, "aggTrades", {"symbol": sym, "limit": 250}, timeout=5)
+    trades = binance_get(session, "aggTrades", {"symbol": sym, "limit": 200}, timeout=5)
 
-    if not isinstance(k1h, list) or len(k1h) < 10 or not isinstance(depth, dict):
+    if not isinstance(k1h, list) or len(k1h) < 8 or not isinstance(depth, dict):
         return None
     bids = depth.get("bids") or []
     asks = depth.get("asks") or []
@@ -391,40 +517,52 @@ def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, 
 
     b0, a0 = float(bids[0][0]), float(asks[0][0])
     spread_pct = round(((a0 - b0) / b0) * 100.0, 3) if b0 > 0 else 99.0
-    liq_ask_015 = sum(float(x[0]) * float(x[1]) for x in asks if float(x[0]) <= a0 * 1.0015)
-    if spread_pct > MAX_SPREAD_PCT or liq_ask_015 < MIN_LIQUIDEZ_ASK_USD:
+    liq_ask_050 = sum(float(x[0]) * float(x[1]) for x in asks if float(x[0]) <= a0 * 1.0050)
+    if spread_pct > MAX_SPREAD_PCT or liq_ask_050 < MIN_LIQUIDEZ_ASK_USD:
         return None
 
     vols = [float(x[7]) for x in k1h]
-    minimos = [float(x[3]) for x in k1h]
-    maximos = [float(x[2]) for x in k1h]
-    vol_ratio_1h = round((sum(vols[-2:]) / 2.0) / max(sum(vols[-10:-2]) / 8.0, 1e-9), 2)
+    vol_ratio_1h = round((sum(vols[-2:]) / 2.0) / max(sum(vols[:-2]) / max(len(vols) - 2, 1), 1e-9), 2)
 
     taker_buy_pct = 50.0
-    if isinstance(trades, list) and len(trades) >= 30:
+    if isinstance(trades, list) and len(trades) >= 25:
         buys = sum(float(t["p"]) * float(t["q"]) for t in trades if not t["m"])
         sells = sum(float(t["p"]) * float(t["q"]) for t in trades if t["m"])
         taker_buy_pct = round((buys / max(buys + sells, 1e-9)) * 100.0, 1)
 
-    if "ROJO" in semaforo or "COMPRIM" in estado_txt or "EXPLOS" in estado_txt:
+    # Clasificación de carril:
+    # - TRADER_ROJO: Top 5 Operar de Matriz Central o setups ROJO comprimidos listos para ruptura.
+    # - TRADER_VERDE: Maduración (VERDE/AMARILLO en Top 10) o Segunda Ola de Ganadoras.
+    es_carril_rojo = en_matriz_top5 or ("ROJ" in semaforo and not s_ola)
+
+    if es_carril_rojo:
         trader_carril = "TRADER_ROJO"
-        gatillo_ok = (vol_ratio_1h >= 1.35) and (taker_buy_pct >= 53.0) and not aud_invalidada
-        base_motivo = f"ROJO comprimido | Vol1h {vol_ratio_1h:.2f}x | Cinta {taker_buy_pct:.1f}%"
+        # Si viene aprobada en Top 5 de Matriz Central, basta que no esté cayendo fuerte ni tenga cinta muerta
+        if en_matriz_top5:
+            gatillo_ok = (desvio_entrada_pct >= -2.5) and (taker_buy_pct >= 46.0)
+            rk_m = m_top5.get("rank_top5", 1)
+            base_motivo = f"Matriz Top#{rk_m} ROJO | Pot {blindaje}% | Vol1h {vol_ratio_1h:.2f}x | Cinta {taker_buy_pct:.1f}%"
+        else:
+            gatillo_ok = (vol_ratio_1h >= 1.20) and (taker_buy_pct >= 51.0)
+            base_motivo = f"ROJO comprimido | Vol1h {vol_ratio_1h:.2f}x | Cinta {taker_buy_pct:.1f}%"
     else:
         trader_carril = "TRADER_VERDE"
-        gatillo_ok = (var_radar_pct >= -3.5) and (blindaje >= 72) and not aud_invalidada
-        base_motivo = f"VERDE maduración (~{dias_est}d) | Radar {var_radar_pct:+.1f}% | Blindaje {blindaje}%"
+        if s_ola:
+            gatillo_ok = (taker_buy_pct >= 47.0) and (desvio_entrada_pct >= -3.5)
+            base_motivo = f"2da Ola Ganadora ({s_ola.get('veces_mes', 1)}x mes) | Cinta {taker_buy_pct:.1f}% | Blindaje {blindaje}%"
+        else:
+            gatillo_ok = (desvio_entrada_pct >= -3.5) and (blindaje >= 72)
+            base_motivo = f"VERDE/AMA maduración (~{dias_est}d) | Desvío {desvio_entrada_pct:+.1f}% | Blindaje {blindaje}%"
 
-    ajuste_aud = 4.0 if (aud_ganadora and not aud_invalidada) else (-8.0 if aud_invalidada else 0.0)
-    nota_aud = " | Aud:+8%OK" if (aud_ganadora and not aud_invalidada) else (" | Aud:Inv" if aud_invalidada else "")
+    bonus_matriz = 14.0 if en_matriz_top5 else (8.0 if en_matriz_top10 else 0.0)
+    bonus_ola = 7.0 if s_ola else (4.0 if en_e3 else 0.0)
 
     score = round(
         blindaje
-        + (10.0 if (en_e1 and en_e2) else 0.0)
-        + (7.0 if en_e3 else 0.0)
-        + min(vol_ratio_1h * 3.5, 10.0)
-        + (5.0 if gatillo_ok else 0.0)
-        + ajuste_aud,
+        + bonus_matriz
+        + bonus_ola
+        + min(vol_ratio_1h * 2.5, 8.0)
+        + (4.0 if gatillo_ok else 0.0),
         1
     )
 
@@ -438,17 +576,17 @@ def asistente_evaluar_candidata(session: requests.Session, sym: str, mkt: dict, 
         "blindaje": blindaje,
         "dias_estimados": dias_est,
         "gatillo_ok": gatillo_ok,
+        "en_matriz_top5": en_matriz_top5,
+        "en_matriz_top10": en_matriz_top10,
         "en_e1": en_e1,
         "en_e2": en_e2,
         "en_e3": en_e3,
-        "var_radar_pct": var_radar_pct,
-        "soporte": round(min(minimos[-10:]), 8),
-        "objetivo_base": round(max(maximos[-15:]) * 1.05, 8),
+        "es_segunda_ola": bool(s_ola),
+        "var_radar_pct": desvio_entrada_pct,
         "vol_ratio_1h": vol_ratio_1h,
         "taker_buy_pct": taker_buy_pct,
         "spread_pct": spread_pct,
-        "respaldo_ganadoras": en_e3,
-        "motivo": f"{base_motivo}{nota_aud}"
+        "motivo": base_motivo
     }
 
 
@@ -458,7 +596,7 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, mem: dict, candidatas_verde: 
         out = []
         for idx, item in enumerate(top10, start=1):
             en_top5 = idx <= TOP_PRIORIDAD_CORTE
-            if en_top5 and item["score"] >= SCORE_MINIMO_JEFE and (item["gatillo_ok"] or es_verde):
+            if en_top5 and item["score"] >= SCORE_MINIMO_JEFE and (item["gatillo_ok"] or item["en_matriz_top5"]):
                 etiqueta = "🟢 VERDE" if (es_verde and not item["gatillo_ok"]) else "✅ PRIORIDAD"
                 aprobada = True
             else:
@@ -481,40 +619,6 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, mem: dict, candidatas_verde: 
     cap_por_trader = round(safe_float(plan.get("capital_total_usd", CAPITAL_BASE_USD)) / 2.0, 2)
     nuevas_entradas = []
 
-    if "TRADER_VERDE" not in traders_ocupados:
-        elegida_v = next(
-            (c for c in top10_verde if c["aprobada_jefe"] and c["symbol"] not in simbolos_activos),
-            None
-        )
-        if elegida_v:
-            p_ent = elegida_v["precio"]
-            pos_v = {
-                "trader": "TRADER_VERDE",
-                "carril": "VERDE",
-                "symbol": elegida_v["symbol"],
-                "base": elegida_v["base"],
-                "capital_usd": cap_por_trader,
-                "precio_entrada": p_ent,
-                "precio_objetivo": round(p_ent * (1.0 + RUNNER_OBJETIVO_PCT / 100.0), 8),
-                "precio_actual": p_ent,
-                "max_precio": p_ent,
-                "min_cierre": p_ent,
-                "max_drawdown_pct": 0.0,
-                "rend_neto_pct": round(-COMISION_SPOT_PCT, 2),
-                "pnl_neto_usd": round(-cap_por_trader * (COMISION_SPOT_PCT / 100.0), 2),
-                "stop_pct": STOP_TRADER_VERDE_PCT,
-                "tp1_alcanzado": False,
-                "tp2_alcanzado": False,
-                "fecha_entrada": ahora_art().strftime("%Y-%m-%d %H:%M ART"),
-                "dias_objetivo": elegida_v["dias_estimados"],
-                "motivo_entrada": elegida_v["motivo"],
-                "estado": "ABIERTA"
-            }
-            posiciones.append(pos_v)
-            simbolos_activos.add(elegida_v["symbol"])
-            nuevas_entradas.append(pos_v)
-            registrar_en_memoria(mem, pos_v, plan["semana_id"], es_cierre=False)
-
     if "TRADER_ROJO" not in traders_ocupados:
         elegida_r = next(
             (c for c in top10_rojo if c["aprobada_jefe"] and c["symbol"] not in simbolos_activos),
@@ -522,7 +626,9 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, mem: dict, candidatas_verde: 
         )
         if elegida_r:
             p_ent = elegida_r["precio"]
+            ts_ent = ahora_art().strftime("%Y-%m-%d %H:%M ART")
             pos_r = {
+                "op_id": f"TRADER_ROJO|{elegida_r['symbol']}|{ts_ent}",
                 "trader": "TRADER_ROJO",
                 "carril": "ROJO",
                 "symbol": elegida_r["symbol"],
@@ -539,7 +645,7 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, mem: dict, candidatas_verde: 
                 "stop_pct": STOP_TRADER_ROJO_PCT,
                 "tp1_alcanzado": False,
                 "tp2_alcanzado": False,
-                "fecha_entrada": ahora_art().strftime("%Y-%m-%d %H:%M ART"),
+                "fecha_entrada": ts_ent,
                 "dias_objetivo": 1,
                 "motivo_entrada": elegida_r["motivo"],
                 "estado": "ABIERTA"
@@ -548,6 +654,42 @@ def jefe_armar_top10_y_asignar_traders(plan: dict, mem: dict, candidatas_verde: 
             simbolos_activos.add(elegida_r["symbol"])
             nuevas_entradas.append(pos_r)
             registrar_en_memoria(mem, pos_r, plan["semana_id"], es_cierre=False)
+
+    if "TRADER_VERDE" not in traders_ocupados:
+        elegida_v = next(
+            (c for c in top10_verde if c["aprobada_jefe"] and c["symbol"] not in simbolos_activos),
+            None
+        )
+        if elegida_v:
+            p_ent = elegida_v["precio"]
+            ts_ent = ahora_art().strftime("%Y-%m-%d %H:%M ART")
+            pos_v = {
+                "op_id": f"TRADER_VERDE|{elegida_v['symbol']}|{ts_ent}",
+                "trader": "TRADER_VERDE",
+                "carril": "VERDE",
+                "symbol": elegida_v["symbol"],
+                "base": elegida_v["base"],
+                "capital_usd": cap_por_trader,
+                "precio_entrada": p_ent,
+                "precio_objetivo": round(p_ent * (1.0 + RUNNER_OBJETIVO_PCT / 100.0), 8),
+                "precio_actual": p_ent,
+                "max_precio": p_ent,
+                "min_cierre": p_ent,
+                "max_drawdown_pct": 0.0,
+                "rend_neto_pct": round(-COMISION_SPOT_PCT, 2),
+                "pnl_neto_usd": round(-cap_por_trader * (COMISION_SPOT_PCT / 100.0), 2),
+                "stop_pct": STOP_TRADER_VERDE_PCT,
+                "tp1_alcanzado": False,
+                "tp2_alcanzado": False,
+                "fecha_entrada": ts_ent,
+                "dias_objetivo": elegida_v["dias_estimados"],
+                "motivo_entrada": elegida_v["motivo"],
+                "estado": "ABIERTA"
+            }
+            posiciones.append(pos_v)
+            simbolos_activos.add(elegida_v["symbol"])
+            nuevas_entradas.append(pos_v)
+            registrar_en_memoria(mem, pos_v, plan["semana_id"], es_cierre=False)
 
     plan["posiciones"] = posiciones
     return {
@@ -724,8 +866,8 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
     ws0 = wb.create_sheet("0_MATRIZ_CENTRAL_IA")
     h0 = [
         "Moneda", "Precio Vivo ($)", "Var 24h (%)", "Confluencia Motores",
-        "Motor 1: Ganadoras 24h", "Motor 2: Cazador Táctico (E1)",
-        "Motor 3: Pre-Explosión (E2)", "Mesa / Carril",
+        "Motor 1: Ganadoras / 2da Ola", "Motor 2: Cazador Táctico (E1)",
+        "Motor 3: Pre-Explosión / Matriz", "Mesa / Carril",
         "Estado en Cartera / Trader", "Dictamen Combinado IA"
     ]
     _estilar_encabezado(ws0, h0)
@@ -735,9 +877,10 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
     rojo_map = {x["symbol"]: x for x in top10_rojo}
 
     todos_syms = sorted(
-        set(etapas["e1_posta"].keys())
-        | set(etapas["e2_pre"].keys())
-        | set(etapas["e3_gan"].keys())
+        set(etapas["matriz_top10"].keys())
+        | set(etapas["e1_map"].keys())
+        | set(etapas["e2_map"].keys())
+        | set(etapas["segunda_ola_map"].keys())
         | set(verde_map.keys())
         | set(rojo_map.keys())
     )
@@ -746,13 +889,13 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
         if sym not in mapa_mkt or not es_spot_valida(sym):
             continue
         mkt = mapa_mkt[sym]
-        m1 = "✅ ACTIVA" if sym in etapas["e3_gan"] else "—"
-        m2 = "✅ E1" if sym in etapas["e1_posta"] else "—"
-        m3 = "⚡ E2" if sym in etapas["e2_pre"] else "—"
+        m1 = "🔄 2DA OLA" if sym in etapas["segunda_ola_map"] else ("✅ WIN" if sym in etapas["e3_map"] else "—")
+        m2 = "✅ E1" if sym in etapas["e1_map"] else "—"
+        m3 = "🔥 TOP5 MATRIZ" if sym in etapas["matriz_top5"] else ("⚡ E2/TOP10" if (sym in etapas["e2_map"] or sym in etapas["matriz_top10"]) else "—")
         cnt = sum(1 for x in (m1, m2, m3) if x != "—")
-        carril = "CARRIL VERDE" if sym in verde_map else ("CARRIL ROJO" if sym in rojo_map else "RADAR")
+        carril = "CARRIL ROJO" if sym in rojo_map else ("CARRIL VERDE" if sym in verde_map else "RADAR")
         estado_tr = f"ABIERTA ({abiertas_map[sym]['trader']})" if sym in abiertas_map else "OBSERVACIÓN"
-        dictamen = (verde_map.get(sym) or rojo_map.get(sym) or {}).get("motivo", "Monitoreo Spot")
+        dictamen = (rojo_map.get(sym) or verde_map.get(sym) or {}).get("motivo", "Monitoreo Spot")
 
         vals = [
             mkt["base"], mkt["precio"], round(mkt["cambio_24h"], 2), f"{cnt}/3 Motores",
@@ -761,9 +904,11 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
         for ci, v in enumerate(vals, start=1):
             cell = ws0.cell(r0, ci, v)
             cell.border = borde
-            cell.font = Font(name="Arial", size=9, bold=(sym in abiertas_map))
+            cell.font = Font(name="Arial", size=9, bold=(sym in abiertas_map or sym in etapas["matriz_top5"]))
             if sym in abiertas_map:
                 cell.fill = fill_ok
+            elif sym in etapas["matriz_top5"]:
+                cell.fill = fill_warn
         r0 += 1
 
     # 1_CARTERA_3_TRADERS
@@ -782,27 +927,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
         clave = f"{row_prev[1]}|{row_prev[3]}|{row_prev[2]}"
         filas_cartera_map[clave] = row_prev
 
-    fuente_ops = mem.get("operaciones_historicas") or [
-        {
-            "semana": plan["semana_id"],
-            "trader": p.get("trader"),
-            "fecha_entrada": p.get("fecha_entrada"),
-            "moneda": p.get("base"),
-            "patron_origen": p.get("carril"),
-            "dictamen": p.get("motivo_entrada", ""),
-            "capital_usd": safe_float(p.get("capital_usd")),
-            "precio_entrada": safe_float(p.get("precio_entrada")),
-            "precio_objetivo": safe_float(p.get("precio_objetivo")),
-            "precio_actual": safe_float(p.get("precio_actual")),
-            "max_precio": safe_float(p.get("max_precio")),
-            "max_drawdown_pct": safe_float(p.get("max_drawdown_pct")),
-            "rend_neto_pct": safe_float(p.get("rend_neto_pct")),
-            "pnl_neto_usd": safe_float(p.get("pnl_neto_usd")),
-            "estado": p.get("estado", "ABIERTA")
-        }
-        for p in list(plan.get("posiciones", [])) + list(plan.get("cierres", []))
-    ]
-
+    fuente_ops = mem.get("operaciones_historicas") or []
     for op in fuente_ops:
         p_ent = safe_float(op.get("precio_entrada"))
         p_obj = safe_float(op.get("precio_objetivo"), p_ent * 1.20)
@@ -852,7 +977,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
     ]
     _estilar_encabezado(ws2, h2)
     r2 = 2
-    for carril_lbl, lista_c in [("VERDE", top10_verde), ("ROJO", top10_rojo)]:
+    for carril_lbl, lista_c in [("ROJO", top10_rojo), ("VERDE", top10_verde)]:
         for item in lista_c:
             vals = [
                 item["rank"], carril_lbl, item["base"], item["etiqueta"],
@@ -967,20 +1092,11 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, etapa
         ("PARAMETRO_OPERATIVO", "tp2_pct", TP2_PCT, "-", "-", "-"),
         ("PARAMETRO_OPERATIVO", "runner_objetivo_pct", RUNNER_OBJETIVO_PCT, "-", "-", "-"),
         ("PARAMETRO_OPERATIVO", "score_minimo_jefe", SCORE_MINIMO_JEFE, "-", "-", "-"),
+        ("CONEXION_MATRIZ", "top5_matriz_central", len(etapas["matriz_top5"]), "-", "-", "-"),
+        ("CONEXION_MATRIZ", "top10_matriz_central", len(etapas["matriz_top10"]), "-", "-", "-"),
         ("APRENDIZAJE_ACUMULADO", "cierres_auditados", total_cierres_hist, total_cierres_hist, cierres_ganados, 0),
         ("APRENDIZAJE_ACUMULADO", "salidas_tempranas_detectadas", salidas_tempranas, total_cierres_hist, "-", 0),
     ]
-
-    for fase_lbl, f_data in (etapas.get("aud_pre_resumen") or {}).items():
-        if isinstance(f_data, dict):
-            parametros.append((
-                "AUDITORIA_PRE_EXPLOSION",
-                f"fase_{fase_lbl.lower()}_exito_8pct",
-                safe_float(f_data.get("tasa_exito_8_pct")),
-                safe_int(f_data.get("total")),
-                safe_int(f_data.get("ganadoras_8")),
-                safe_int(f_data.get("super_15"))
-            ))
 
     for idx_p, row_p in enumerate(parametros, start=2):
         for ci, v in enumerate(row_p, start=1):
@@ -1124,18 +1240,8 @@ def construir_bloque_1_mesa(plan: dict, top10_verde: list, top10_rojo: list) -> 
         "<b>MESA ASISTENTES + CARRILES VERDE/ROJO • BLOQUE 1/3</b>",
         f"<code>{ts}</code> | Semana <code>{html.escape(plan['semana_id'])}</code> | Fees: <b>{COMISION_SPOT_PCT:.2f}%</b>",
         "",
-        "<b>TOP 10 CARRIL VERDE (Maduración días)</b>"
+        "<b>TOP 10 CARRIL ROJO (Top 5 Matriz + Explosión del día)</b>"
     ]
-    if top10_verde:
-        for item in top10_verde:
-            lineas.append(
-                f"{item['rank']}. <b>{html.escape(item['base'])}</b> [{item['etiqueta']}] — "
-                f"{formatear_precio(item['precio'])} | {html.escape(item['motivo'])}"
-            )
-    else:
-        lineas.append("• Sin candidatas verdes activas en este ciclo.")
-
-    lineas.append("\n<b>TOP 10 CARRIL ROJO (Explosión del día)</b>")
     if top10_rojo:
         for item in top10_rojo:
             lineas.append(
@@ -1144,6 +1250,16 @@ def construir_bloque_1_mesa(plan: dict, top10_verde: list, top10_rojo: list) -> 
             )
     else:
         lineas.append("• Sin candidatas rojas comprimidas en este ciclo.")
+
+    lineas.append("\n<b>TOP 10 CARRIL VERDE (Maduración + Segunda Ola)</b>")
+    if top10_verde:
+        for item in top10_verde:
+            lineas.append(
+                f"{item['rank']}. <b>{html.escape(item['base'])}</b> [{item['etiqueta']}] — "
+                f"{formatear_precio(item['precio'])} | {html.escape(item['motivo'])}"
+            )
+    else:
+        lineas.append("• Sin candidatas verdes activas en este ciclo.")
 
     return "\n".join(lineas)
 
@@ -1208,7 +1324,7 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
             "semana_id": sem_id,
             "capital_total_usd": CAPITAL_BASE_USD,
             "posiciones": [],
-            "cierres": list(mem.get("cierres_historicos", [])),
+            "cierres": [],
             "auditoria_24h": list(mem.get("auditorias_historicas", []))[:300]
         }
     elif plan.get("semana_id") != sem_id:
@@ -1223,7 +1339,13 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
     etapas = recolectar_etapas_sistema()
 
     universo = [
-        sym for sym in dict.fromkeys(list(etapas["e2_pre"].keys()) + list(etapas["e1_posta"].keys()))
+        sym for sym in dict.fromkeys(
+            list(etapas["matriz_top5"].keys())
+            + list(etapas["matriz_top10"].keys())
+            + list(etapas["e2_map"].keys())
+            + list(etapas["segunda_ola_map"].keys())
+            + list(etapas["e1_map"].keys())
+        )
         if sym in mapa_mkt and es_spot_valida(sym)
     ]
 
@@ -1244,7 +1366,7 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
                     rojos_raw.append(res)
 
     verdes_raw.sort(key=lambda x: (x["gatillo_ok"], x["score"]), reverse=True)
-    rojos_raw.sort(key=lambda x: (x["gatillo_ok"], x["score"]), reverse=True)
+    rojos_raw.sort(key=lambda x: (x["en_matriz_top5"], x["gatillo_ok"], x["score"]), reverse=True)
 
     eventos_pos = gestionar_posiciones_2_traders(plan, mem, mapa_mkt)
     asignacion = jefe_armar_top10_y_asignar_traders(plan, mem, verdes_raw, rojos_raw)
@@ -1277,4 +1399,4 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
 
 if __name__ == "__main__":
     resultado = ejecutar_ciclo_2_traders(enviar_a_telegram=True)
-    print(f"Excel generado: {resultado['excel']}")
+    print(f"Gestor Semanal V5.0 completado | Excel generado: {resultado['excel']}")
