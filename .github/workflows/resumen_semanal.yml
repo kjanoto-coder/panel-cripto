@@ -9,11 +9,12 @@ concurrency:
   group: bot-resumen-semanal
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
   enviar_resumen:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - name: Clonar repositorio
         uses: actions/checkout@v4
@@ -26,7 +27,7 @@ jobs:
       - name: Instalar dependencias
         run: pip install requests openpyxl
 
-      - name: Generar y enviar resumen semanal
+      - name: Generar y enviar resumen semanal V2.0
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -43,7 +44,7 @@ jobs:
             git add resumen_topic_config.json
             if ! git diff --staged --quiet; then
               git commit -m "Guardar ID tema Resumen Telegram"
-              git pull --rebase origin main || true
+              git pull --rebase -X ours origin main || true
               git push
             fi
           fi
