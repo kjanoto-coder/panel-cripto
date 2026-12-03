@@ -11,12 +11,12 @@
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.506,
+      "precio_actual": 3.479,
       "max_precio": 3.538,
       "min_cierre": 3.233,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 8.24,
-      "pnl_neto_usd": 144.2,
+      "rend_neto_pct": 7.41,
+      "pnl_neto_usd": 129.68,
       "stop_pct": 0.5,
       "tp1_alcanzado": true,
       "tp2_alcanzado": false,
@@ -54,6 +54,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-03 20:31 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟢 EN CAMINO A META",
+      "factibilidad": 85,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +7.4%) | Neto: $+84.30 (+14.0% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-03 20:21 ART",
       "semana": "2026-W49",
@@ -504,5 +513,16 @@
       "RAY"
     ]
   },
-  "seguimiento_compresion": []
+  "seguimiento_compresion": [
+    {
+      "trader": "TRADER_3",
+      "symbol": "TRUMPUSDT",
+      "base": "TRUMP",
+      "precio": 0.814,
+      "cambio_24h": 4.9,
+      "pulso_1m_pct": -0.12,
+      "estado_senal": "LISTA_PARA_EXPLOTAR",
+      "motivo": "En compresión/maduración (24h +4.90% | Pulso 1m -0.12%)"
+    }
+  ]
 }
