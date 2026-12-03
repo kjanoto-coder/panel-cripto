@@ -11,12 +11,12 @@
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.488,
+      "precio_actual": 3.446,
       "max_precio": 3.522,
       "min_cierre": 3.233,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 7.69,
-      "pnl_neto_usd": 134.58,
+      "rend_neto_pct": 6.39,
+      "pnl_neto_usd": 111.83,
       "stop_pct": 0.5,
       "tp1_alcanzado": true,
       "tp2_alcanzado": false,
@@ -54,6 +54,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-03 18:41 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟢 EN CAMINO A META",
+      "factibilidad": 84,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +6.4%) | Neto: $+66.45 (+11.1% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-03 18:31 ART",
       "semana": "2026-W49",
@@ -405,16 +414,5 @@
       "BEAMX"
     ]
   },
-  "seguimiento_compresion": [
-    {
-      "trader": "TRADER_3",
-      "symbol": "RAYUSDT",
-      "base": "RAY",
-      "precio": 1.3221,
-      "cambio_24h": -0.43,
-      "pulso_1m_pct": -0.02,
-      "estado_senal": "LISTA_PARA_EXPLOTAR",
-      "motivo": "En compresión/maduración (24h -0.43% | Pulso 1m -0.02%)"
-    }
-  ]
+  "seguimiento_compresion": []
 }
