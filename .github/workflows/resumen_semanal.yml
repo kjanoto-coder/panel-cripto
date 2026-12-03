@@ -2,7 +2,7 @@ name: Bot Resumen Semanal
 
 on:
   schedule:
-    - cron: "11 * * * *"
+    - cron: "3,18,33,48 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -27,7 +27,7 @@ jobs:
       - name: Instalar dependencias
         run: pip install requests openpyxl
 
-      - name: Generar y enviar resumen semanal V2.0
+      - name: Generar y enviar resumen semanal V3.1
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
