@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT RESUMEN SEMANAL V3.1
-- Sincronizado 100% con Gestor Semanal V7.2 (TRADER_1, TRADER_2, TRADER_3 + 2 Monedas de Oro).
-- Diferencia Trading en Fase Verde (anticipación por plazo) vs Fase Roja (explosión día a día).
-- Audita calidad de decisiones y cruza posiciones contra Monedas Ganadoras del día.
-- Reporta estado y aprendizaje del Cerebro IA Evolutivo.
+BOT RESUMEN SEMANAL V3.2 (SINCRONIZADO)
+- Prioriza los archivos del directorio actual (evita tomar copias viejas de otras rutas).
+- Calcula cerrado, flotante y neto desde `plan_2_traders.json` (con respaldo en historial/Excel).
+- Mantiene el estado de cada trader y el ritmo diario alineados en un solo cálculo.
 """
 
 import os
@@ -122,7 +121,6 @@ def obtener_o_crear_topic_resumen():
 
 
 def obtener_universo_ganadoras() -> dict:
-    """Extrae monedas validadas por los motores de Ganadoras, Pre-Explosión y Táctico."""
     rep_gan = cargar_json(REPORTE_IA_GANADORAS_FILE)
     rep_e2 = cargar_json(REPORTE_IA_PRE_EXPLOSION_FILE)
     rep_e1 = cargar_json(REPORTE_IA_TACTICO_FILE)
@@ -159,7 +157,6 @@ def obtener_universo_ganadoras() -> dict:
 
 
 def _cargar_respaldo_excel(sem_id: str) -> list:
-    """Respaldo por si aún no existe plan_2_traders.json en el runner."""
     xl_path = buscar_archivo(EXCEL_AUDITORIA_SEMANAL_FILE)
     if not xl_path:
         return []
@@ -203,8 +200,8 @@ def _cargar_respaldo_excel(sem_id: str) -> list:
 def generar_texto_resumen() -> str:
     dt = ahora_art()
     sem_id = id_semana_actual(dt)
-    dia_semana = dt.isoweekday()  # 1=Lun .. 7=Dom
-    dias_restantes = max(1, 7 - dia_semana + 1)
+    dia_semana = dt.isoweekday()
+    dias_restantes = max(1, 8 - dia_semana)
 
     plan = cargar_json(PLAN_2_TRADERS_FILE)
     mem = cargar_json(HISTORIAL_APRENDIZAJE_FILE)
@@ -215,37 +212,55 @@ def generar_texto_resumen() -> str:
         abiertas = _cargar_respaldo_excel(sem_id)
 
     bandejas_oro = plan.get("bandejas_oro") or {}
-    cierres_sem = [
+
+    # Prioriza cierres del plan actual; si está vacío, toma los de la semana en historial
+    cierres_plan = list(plan.get("cierres") or [])
+    cierres_hist_sem = [
         c for c in (mem.get("cierres_historicos") or [])
         if str(c.get("semana") or "") == sem_id
     ]
+    cierres_sem = cierres_plan if cierres_plan else cierres_hist_sem
+
     ops_sem = [
         o for o in (mem.get("operaciones_historicas") or [])
         if str(o.get("semana") or "") == sem_id
     ]
 
-    pnl_cerrado = round(sum(safe_float(c.get("pnl_cierre_usd")) for c in cierres_sem), 2)
+    def _pnl_cierre(item: dict) -> float:
+        if "pnl_neto_usd" in item and item.get("pnl_neto_usd") is not None:
+            return safe_float(item.get("pnl_neto_usd"))
+        return safe_float(item.get("pnl_cierre_usd"))
+
+    pnl_cerrado = round(sum(_pnl_cierre(c) for c in cierres_sem), 2)
     pnl_flotante = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
     pnl_total = round(pnl_cerrado + pnl_flotante, 2)
     avance_pct = round((pnl_total / META_SEMANAL_USD) * 100.0, 1) if META_SEMANAL_USD > 0 else 0.0
     faltante_usd = max(0.0, round(META_SEMANAL_USD - pnl_total, 2))
     ritmo_diario = round(faltante_usd / dias_restantes, 2)
 
-    # --- Evaluación de calidad de decisiones ---
     coinciden_ganadoras = []
     con_respaldo_motor = []
     tp1_logrados = 0
     for p in abiertas:
         b = normalizar_base(p.get("base") or p.get("symbol"))
+        motivo = str(p.get("motivo_entrada") or p.get("carril") or "").upper()
         if b in universo["ganadoras_dia"]:
             coinciden_ganadoras.append(b)
-        if b in universo["respaldo_e2"] or b in universo["respaldo_e1"] or b in universo["ganadoras_dia"]:
+        if (
+            b in universo["respaldo_e2"]
+            or b in universo["respaldo_e1"]
+            or b in universo["ganadoras_dia"]
+            or "RESPALDO" in motivo
+            or "FUERA DE RADAR" in motivo
+            or "ETAPA" in motivo
+            or "GANADORAS" in motivo
+        ):
             con_respaldo_motor.append(b)
         if p.get("tp1_alcanzado"):
             tp1_logrados += 1
 
-    cierres_positivos = sum(1 for c in cierres_sem if safe_float(c.get("pnl_cierre_usd")) > 0)
-    salidas_tempranas = sum(1 for c in cierres_sem if "TEMPRANA" in str(c.get("dictamen_autopsia", "")).upper())
+    cierres_positivos = sum(1 for c in cierres_sem if _pnl_cierre(c) > 0)
+    salidas_tempranas = sum(1 for c in cierres_hist_sem if "TEMPRANA" in str(c.get("dictamen_autopsia", "")).upper())
 
     if pnl_total >= META_SEMANAL_USD:
         juicio_global = "🏆 EXCELENTE: Meta semanal cumplida con disciplina."
@@ -259,9 +274,10 @@ def generar_texto_resumen() -> str:
         juicio_global = "🟡 GESTIÓN DEFENSIVA: Stops protegiendo capital ante retroceso del mercado."
 
     ops_operadas_count = max(len(ops_sem), len(abiertas) + len(cierres_sem))
+    hist_total_count = max(len(mem.get("operaciones_historicas") or []), ops_operadas_count)
 
     lineas = [
-        "📊 <b>RESUMEN SEMANAL • AUDITORÍA DE DECISIONES (V3.1)</b>",
+        "📊 <b>RESUMEN SEMANAL • AUDITORÍA DE DECISIONES (V3.2)</b>",
         f"🗓️ Semana: <code>{sem_id}</code> | Día <b>{dia_semana} de 7</b> ({ops_operadas_count} operadas / {dias_restantes}d restantes)",
         f"🎯 Meta semanal: <b>${META_SEMANAL_USD:.2f} USD</b> (Base: ${CAPITAL_BASE_USD:,.0f})",
         f"📈 Avance actual: <b>{avance_pct:+.1f}%</b> | Neto: <b>${pnl_total:+.2f}</b> (Falta: ${faltante_usd:.2f})",
@@ -296,10 +312,10 @@ def generar_texto_resumen() -> str:
     lineas.extend([
         "",
         "🤖 <b>CEREBRO IA EVOLUTIVO (MEMORIA & AUTOPSIA)</b>",
-        f"• Historial acumulado: <b>{len(mem.get('operaciones_historicas') or [])}</b> operaciones | <b>{len(cierres_sem)}</b> cierres en {sem_id}",
+        f"• Historial acumulado: <b>{hist_total_count}</b> operaciones | <b>{len(cierres_sem)}</b> cierres en {sem_id}",
         f"• Cerrado neto: <b>${pnl_cerrado:+.2f}</b> | Flotante neto: <b>${pnl_flotante:+.2f}</b>",
         f"• Ritmo requerido días restantes: <b>${ritmo_diario:.2f} USD/día</b>",
-        f"📎 Sincronizado con <code>{PLAN_2_TRADERS_FILE}</code> y <code>{EXCEL_AUDITORIA_SEMANAL_FILE}</code> • <code>{dt.strftime('%Y-%m-%d %H:%M ART')}</code>"
+        f"📎 Sincronizado con <code>{PLAN_2_TRADERS_FILE}</code> y <code>{EXCEL_AUDITORIA_SEMANAL_FILE}</code> • <code>{dt.strftime('%Y-%m-%d %H:%M ART')}</code>",
     ])
 
     return "\n".join(lineas)
@@ -324,7 +340,7 @@ def enviar_telegram(texto: str, topic_id=None):
             payload.pop("message_thread_id", None)
             requests.post(url, json=payload, timeout=15)
         elif r.get("ok"):
-            print("✅ Resumen semanal V3.1 enviado correctamente a Telegram.")
+            print("✅ Resumen semanal V3.2 enviado correctamente a Telegram.")
     except Exception as e:
         print("Error enviando resumen:", e)
 
