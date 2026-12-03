@@ -1,29 +1,98 @@
 {
   "radar_adelantado": [
     {
-      "fecha_art": "2026-12-03 18:21 ART",
+      "fecha_art": "2026-12-03 18:31 ART",
       "trader": "TRADER_3",
       "symbol": "RAYUSDT",
       "base": "RAY",
-      "precio": 1.3206,
-      "cambio_24h": -0.79,
-      "pulso_1m_pct": -0.18,
+      "precio": 1.3221,
+      "cambio_24h": -0.43,
+      "pulso_1m_pct": -0.02,
       "estado_senal": "LISTA_PARA_EXPLOTAR",
-      "motivo": "En compresión/maduración (24h -0.79% | Pulso 1m -0.18%)"
-    },
-    {
-      "fecha_art": "2026-12-03 18:21 ART",
-      "trader": "TRADER_3",
-      "symbol": "TRUMPUSDT",
-      "base": "TRUMP",
-      "precio": 0.826,
-      "cambio_24h": 5.76,
-      "pulso_1m_pct": -0.12,
-      "estado_senal": "LISTA_PARA_EXPLOTAR",
-      "motivo": "En compresión/maduración (24h +5.76% | Pulso 1m -0.12%)"
+      "motivo": "En compresión/maduración (24h -0.43% | Pulso 1m -0.02%)"
     }
   ],
   "autopsia_movimientos": [
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "HYPERFDUSD",
+      "base": "HYPERF",
+      "precio": 0.3535,
+      "cambio_24h": 242.54,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "OPNBNB",
+      "base": "OP",
+      "precio": 0.00042728,
+      "cambio_24h": 65.58,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "CREAMUSDT",
+      "base": "CREAM",
+      "precio": 2.1,
+      "cambio_24h": 65.35,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "KAITOBRL",
+      "base": "KAIT",
+      "precio": 7.524,
+      "cambio_24h": 52.93,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "MASKBNB",
+      "base": "MAS",
+      "precio": 0.002727,
+      "cambio_24h": 51.84,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "KITEBNB",
+      "base": "KIT",
+      "precio": 0.0001252,
+      "cambio_24h": 51.56,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "XAIFDUSD",
+      "base": "XAIF",
+      "precio": 0.0613,
+      "cambio_24h": 50.98,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "STRKUSDC",
+      "base": "STRK",
+      "precio": 0.0372,
+      "cambio_24h": 45.88,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "HOMEFDUSD",
+      "base": "HOMEF",
+      "precio": 0.02962,
+      "cambio_24h": 45.55,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
+    {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "symbol": "SNTBTC",
+      "base": "SN",
+      "precio": 3.2e-07,
+      "cambio_24h": 45.45,
+      "diagnostico": "EXPLOSION_SIN_SENAL_EN_JSON_HOY"
+    },
     {
       "fecha_art": "2026-12-03 18:21 ART",
       "symbol": "HYPERFDUSD",
@@ -747,6 +816,12 @@
   ],
   "notas_aprendizaje": [
     {
+      "fecha_art": "2026-12-03 18:31 ART",
+      "moneda": "STRK",
+      "hallazgo": "Subida +45.9% en 24h sin entrar (EXPLOSION_SIN_SENAL_EN_JSON_HOY).",
+      "accion_futura": "Revisar si el filtro de compresión/exclusión bloqueó la etapa previa o si el movimiento arrancó sin señal previa."
+    },
+    {
       "fecha_art": "2026-12-03 18:21 ART",
       "moneda": "STRK",
       "hallazgo": "Subida +47.7% en 24h sin entrar (EXPLOSION_SIN_SENAL_EN_JSON_HOY).",
@@ -873,5 +948,5 @@
       "accion_futura": "Revisar si el filtro de compresión/exclusión bloqueó la etapa previa o si el movimiento arrancó sin señal previa."
     }
   ],
-  "ultima_actualizacion_art": "2026-12-03 18:21 ART"
+  "ultima_actualizacion_art": "2026-12-03 18:31 ART"
 }

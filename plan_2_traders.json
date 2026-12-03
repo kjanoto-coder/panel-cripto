@@ -11,12 +11,12 @@
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.483,
+      "precio_actual": 3.488,
       "max_precio": 3.522,
       "min_cierre": 3.233,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 7.53,
-      "pnl_neto_usd": 131.78,
+      "rend_neto_pct": 7.69,
+      "pnl_neto_usd": 134.58,
       "stop_pct": 0.5,
       "tp1_alcanzado": true,
       "tp2_alcanzado": false,
@@ -54,6 +54,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-03 18:31 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟢 EN CAMINO A META",
+      "factibilidad": 86,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +7.7%) | Neto: $+89.20 (+14.9% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-03 18:21 ART",
       "semana": "2026-W49",
@@ -393,7 +402,7 @@
     "TRADER_2": [],
     "TRADER_3": [
       "RAY",
-      "TRUMP"
+      "BEAMX"
     ]
   },
   "seguimiento_compresion": [
@@ -401,21 +410,11 @@
       "trader": "TRADER_3",
       "symbol": "RAYUSDT",
       "base": "RAY",
-      "precio": 1.3206,
-      "cambio_24h": -0.79,
-      "pulso_1m_pct": -0.18,
+      "precio": 1.3221,
+      "cambio_24h": -0.43,
+      "pulso_1m_pct": -0.02,
       "estado_senal": "LISTA_PARA_EXPLOTAR",
-      "motivo": "En compresión/maduración (24h -0.79% | Pulso 1m -0.18%)"
-    },
-    {
-      "trader": "TRADER_3",
-      "symbol": "TRUMPUSDT",
-      "base": "TRUMP",
-      "precio": 0.826,
-      "cambio_24h": 5.76,
-      "pulso_1m_pct": -0.12,
-      "estado_senal": "LISTA_PARA_EXPLOTAR",
-      "motivo": "En compresión/maduración (24h +5.76% | Pulso 1m -0.12%)"
+      "motivo": "En compresión/maduración (24h -0.43% | Pulso 1m -0.02%)"
     }
   ]
 }
