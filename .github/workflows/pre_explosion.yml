@@ -2,7 +2,7 @@ name: Criptos Pre-Explosion IA
 
 on:
   schedule:
-    # Se ejecuta cada 15 minutos continuos (desplazado para evitar colas)
+    # Se ejecuta cada 15 minutos continuos (desplazado para evitar colas con Etapa 1)
     - cron: '9,24,39,54 * * * *'
   workflow_dispatch:
 
@@ -27,11 +27,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: Instalar Dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install requests matplotlib openpyxl google-genai
+          pip install requests pandas numpy openpyxl google-genai
 
       - name: Ejecutar Bot de Pre-Explosión
         env:
@@ -51,12 +52,14 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="estado_pre_explosion.json AUDITORIA_PRE_EXPLOSION.xlsx"
-          for extra in historial_perlas.json reporte_ia_pre_explosion.json datos_pre_explosion_ia.json; do
-            [ -f "$extra" ] && ARCHIVOS="$ARCHIVOS $extra"
+          ARCHIVOS=""
+          for f in historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION.xlsx; do
+            [ -f "$f" ] && ARCHIVOS="$ARCHIVOS $f"
           done
 
-          git add -f $ARCHIVOS || true
+          if [ -n "$ARCHIVOS" ]; then
+            git add -f $ARCHIVOS || true
+          fi
 
           if ! git diff --staged --quiet; then
             git commit -m "chore: actualizar estado Pre-Explosion IA y Excel [skip ci]"
@@ -69,7 +72,7 @@ jobs:
                 git rebase --abort || true
                 git fetch origin main
                 git reset --soft origin/main
-                git add -f $ARCHIVOS || true
+                [ -n "$ARCHIVOS" ] && git add -f $ARCHIVOS || true
                 git commit -m "chore: actualizar estado Pre-Explosion IA y Excel [skip ci]" || true
               fi
               sleep 4
