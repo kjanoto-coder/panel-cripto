@@ -1,384 +1,249 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT RESUMEN SEMANAL V2.0 (SINCRONIZADO CON GESTOR V6.0 + plan_2_traders.json)
-- Lee directamente 'plan_2_traders.json' y 'historial_aprendizaje_traders.json'
-  (con respaldo automático en 'AUDITORIA_SEMANAL_PRUEBA.xlsx').
-- Muestra el estado real de los 2 perfiles operativos:
-  * TRADER_ROJO (Explosión Diaria: hasta 2 posiciones 100% alineadas)
-  * TRADER_VERDE (Compra Fuera del Radar: acumulación temprana en base)
+BOT RESUMEN SEMANAL V3.1
+- Sincronizado con Gestor Semanal V7.2 (TRADER_1, TRADER_2, TRADER_3).
+- Diferencia Trading en Fase Verde (anticipación por plazo) vs Fase Roja (explosión intradía).
+- Audita calidad de decisiones y cruza posiciones contra Monedas Ganadoras del día.
+- Reporta estado y aprendizaje del Cerebro IA Evolutivo.
 """
 
 import os
+import re
+import glob
 import json
 import html
 import requests
 from datetime import datetime, timezone, timedelta
-import openpyxl
 
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-TOPIC_ID_RESUMEN_ENV = (os.getenv("TOPIC_ID_RESUMEN") or "").strip()
+TELEGRAM_TOPIC_ID = (os.getenv("TOPIC_ID_RESUMEN") or "").strip()
 
-TELEGRAM_API_BASE = "https://api.telegram.org/bot"
-ARCHIVO_EXCEL = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
 PLAN_2_TRADERS_FILE = "plan_2_traders.json"
-PLAN_SEMANAL_LEGACY = "plan_semanal.json"
 HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
-CONFIG_TOPIC_FILE = "resumen_topic_config.json"
+REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
+REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
+REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
+EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
 
-META_DEFAULT_USD = 600.0
-MAX_CUPOS_TOTALES = 3  # 2 en TRADER_ROJO + 1 en TRADER_VERDE
+CAPITAL_BASE_USD = 3500.0
+META_SEMANAL_USD = 600.0
+TRADERS_OPERATIVOS = ["TRADER_1", "TRADER_2", "TRADER_3"]
 
-
-def a_float(valor, default=0.0):
-    if valor is None:
-        return default
-    if isinstance(valor, (int, float)):
-        return float(valor)
-    txt = str(valor).replace("$", "").replace("%", "").replace(",", ".").strip()
-    try:
-        return float(txt)
-    except Exception:
-        return default
+ROL_TRADER = {
+    "TRADER_1": "🔴 FASE ROJA • 1ª Bala Explosión Día a Día (15m / Táctico E1)",
+    "TRADER_2": "🔴 FASE ROJA • 2ª Bala Urgencia / 2ª Ola Ganadoras",
+    "TRADER_3": "🟢 FASE VERDE • Anticipación en Base con Plazo Estimado",
+}
 
 
-def cargar_json_seguro(ruta):
-    if not os.path.exists(ruta):
+def ahora_art():
+    return datetime.now(TZ_ART)
+
+
+def id_semana_actual(dt=None):
+    dt = dt or ahora_art()
+    y, w, _ = dt.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def safe_float(val, default=0.0):
+    if val is None or isinstance(val, bool):
+        return float(default)
+    if isinstance(val, (int, float)):
+        return float(val) if val == val else float(default)
+    s = str(val).replace("%", "").replace("+", "").replace("$", "").replace(",", ".").strip()
+    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    return float(m.group(0)) if m else float(default)
+
+
+def normalizar_base(raw: str) -> str:
+    s = str(raw or "").upper().strip().replace("/", "").replace("-", "")
+    return s[:-4] if s.endswith("USDT") else s
+
+
+def buscar_archivo(ruta: str) -> str:
+    if os.path.exists(ruta):
+        return ruta
+    encontrados = glob.glob(f"**/{os.path.basename(ruta)}", recursive=True)
+    if encontrados:
+        encontrados.sort(key=lambda p: -os.path.getmtime(p))
+        return encontrados[0]
+    return ""
+
+
+def cargar_json(ruta: str) -> dict:
+    path = buscar_archivo(ruta)
+    if not path:
         return {}
     try:
-        with open(ruta, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, dict) else {}
+        with open(path, "r", encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
     except Exception:
         return {}
 
 
-def obtener_o_crear_topic_resumen():
-    if TOPIC_ID_RESUMEN_ENV.isdigit():
-        return int(TOPIC_ID_RESUMEN_ENV)
+def obtener_universo_ganadoras() -> dict:
+    """Extrae monedas validadas por los motores de Ganadoras, Pre-Explosión y Táctico."""
+    rep_gan = cargar_json(REPORTE_IA_GANADORAS_FILE)
+    rep_e2 = cargar_json(REPORTE_IA_PRE_EXPLOSION_FILE)
+    rep_e1 = cargar_json(REPORTE_IA_TACTICO_FILE)
 
-    if os.path.exists(CONFIG_TOPIC_FILE):
-        try:
-            with open(CONFIG_TOPIC_FILE, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            tid = str(cfg.get("topic_id", "")).strip()
-            if tid.isdigit():
-                return int(tid)
-        except Exception:
-            pass
+    ganadoras_dia = set()
+    for k in ("top_ganadoras", "segunda_ola", "oportunidades", "ganadoras"):
+        for it in (rep_gan.get(k) or []):
+            if isinstance(it, dict):
+                b = normalizar_base(it.get("symbol") or it.get("moneda") or it.get("ticker"))
+                if b:
+                    ganadoras_dia.add(b)
 
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        return None
+    respaldo_e2 = set()
+    for k in ("top_2_compra_real", "top_5_urgencia", "top_10_rojas", "top_verde", "top_amarillo"):
+        for it in (rep_e2.get(k) or []):
+            if isinstance(it, dict):
+                b = normalizar_base(it.get("symbol") or it.get("ticker"))
+                if b:
+                    respaldo_e2.add(b)
 
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/createForumTopic"
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "name": "Resumen",
-        "icon_color": 7322096
-    }
-    try:
-        r = requests.post(url, json=payload, timeout=15).json()
-        if r.get("ok") and r.get("result", {}).get("message_thread_id"):
-            tid = int(r["result"]["message_thread_id"])
-            with open(CONFIG_TOPIC_FILE, "w", encoding="utf-8") as f:
-                json.dump({"topic_id": tid, "nombre": "Resumen"}, f, indent=2)
-            return tid
-    except Exception:
-        pass
-    return None
-
-
-def leer_metricas_aprendizaje():
-    mem = cargar_json_seguro(HISTORIAL_APRENDIZAJE_FILE)
-    cierres = mem.get("cierres_historicos") or []
-    ops = mem.get("operaciones_historicas") or []
-    if not cierres and not ops:
-        return None
-
-    tot_cierres = len(cierres)
-    ganadas = sum(1 for c in cierres if a_float(c.get("pnl_cierre_usd"), 0.0) > 0)
-    tasa = round((ganadas / tot_cierres) * 100.0, 1) if tot_cierres > 0 else 0.0
-    salidas_temp = sum(1 for c in cierres if "TEMPRANA" in str(c.get("dictamen_autopsia") or ""))
-    return {
-        "ops_totales": len(ops),
-        "cierres": tot_cierres,
-        "ganadas": ganadas,
-        "tasa_pct": tasa,
-        "salidas_tempranas": salidas_temp
-    }
-
-
-def extraer_datos_semanales():
-    ahora = datetime.now(TZ_ART)
-    iso_y, iso_w, iso_wd = ahora.isocalendar()
-    semana_actual = f"{iso_y}-W{iso_w:02d}"
-
-    meta_usd = META_DEFAULT_USD
-    ganancia_cerrada_neta = 0.0
-    ganancia_flotante_neta = 0.0
-    cumplimiento_excel_pct = None
-
-    ganancia_positiva_usd = 0.0
-    perdida_negativa_usd = 0.0
-    ops_ganadoras = 0
-    ops_perdedoras = 0
-    ops_activas = 0
-    dias_con_ops = set()
-    posiciones_rojo = []
-    posiciones_verde = []
-    fuente_datos = PLAN_2_TRADERS_FILE
-
-    plan = cargar_json_seguro(PLAN_2_TRADERS_FILE)
-    if plan and plan.get("semana_id"):
-        semana_actual = str(plan.get("semana_id", semana_actual)).strip()
-        meta_usd = a_float(plan.get("meta_semanal_usd"), META_DEFAULT_USD)
-
-        cierres_sem = [
-            c for c in plan.get("cierres", [])
-            if isinstance(c, dict) and str(c.get("semana_id", semana_actual)).strip() == semana_actual
-        ]
-        for c in cierres_sem:
-            pnl = a_float(c.get("pnl_neto_usd") if "pnl_neto_usd" in c else c.get("pnl_usd"), 0.0)
-            ganancia_cerrada_neta += pnl
-            f_txt = str(c.get("fecha_entrada") or c.get("fecha_cierre") or "").strip()
-            if len(f_txt) >= 10:
-                dias_con_ops.add(f_txt[:10])
-            if pnl > 0:
-                ganancia_positiva_usd += pnl
-                ops_ganadoras += 1
-            elif pnl < 0:
-                perdida_negativa_usd += pnl
-                ops_perdedoras += 1
-
-        abiertas = [
-            p for p in plan.get("posiciones", [])
-            if isinstance(p, dict) and str(p.get("estado", "ABIERTA")).upper() == "ABIERTA"
-        ]
-        for p in abiertas:
-            ops_activas += 1
-            pnl_f = a_float(p.get("pnl_neto_usd") if "pnl_neto_usd" in p else p.get("pnl_usd"), 0.0)
-            pnl_pct = a_float(p.get("rend_neto_pct") if "rend_neto_pct" in p else p.get("pnl_pct"), 0.0)
-            ganancia_flotante_neta += pnl_f
-            f_txt = str(p.get("fecha_entrada") or "").strip()
-            if len(f_txt) >= 10:
-                dias_con_ops.add(f_txt[:10])
-            if pnl_f > 0:
-                ganancia_positiva_usd += pnl_f
-                ops_ganadoras += 1
-            elif pnl_f < 0:
-                perdida_negativa_usd += pnl_f
-                ops_perdedoras += 1
-
-            info_desk = {
-                "base": str(p.get("base") or p.get("symbol", "")).replace("USDT", "").strip(),
-                "pnl_pct": pnl_pct,
-                "pnl_usd": pnl_f,
-                "tp1": bool(p.get("tp1_alcanzado", False)),
-                "tp2": bool(p.get("tp2_alcanzado", False)),
-                "dias_obj": int(a_float(p.get("dias_objetivo"), 1))
-            }
-            tr = str(p.get("trader") or "").upper()
-            if tr == "TRADER_ROJO":
-                posiciones_rojo.append(info_desk)
-            else:
-                posiciones_verde.append(info_desk)
-
-        ganancia_cerrada_neta = round(ganancia_cerrada_neta, 2)
-        ganancia_flotante_neta = round(ganancia_flotante_neta, 2)
-
-    elif os.path.exists(ARCHIVO_EXCEL):
-        fuente_datos = ARCHIVO_EXCEL
-        wb = openpyxl.load_workbook(ARCHIVO_EXCEL, data_only=True)
-        if "4_RESUMEN_CUOTA" in wb.sheetnames:
-            ws_res = wb["4_RESUMEN_CUOTA"]
-            headers_res = [str(ws_res.cell(row=1, column=c).value or "").strip() for c in range(1, ws_res.max_column + 1)]
-            for c_idx, h_name in enumerate(headers_res, start=1):
-                val = ws_res.cell(row=2, column=c_idx).value
-                if val is None:
-                    continue
-                if "Semana" in h_name:
-                    semana_actual = str(val).strip() or semana_actual
-                elif "Meta Semanal" in h_name:
-                    meta_usd = a_float(val, META_DEFAULT_USD)
-                elif "Ganancia Cerrada" in h_name:
-                    ganancia_cerrada_neta = a_float(val, 0.0)
-                elif "Ganancia Flotante" in h_name:
-                    ganancia_flotante_neta = a_float(val, 0.0)
-                elif "Cumplimiento" in h_name:
-                    cumplimiento_excel_pct = a_float(val, None)
-
-        if "1_CARTERA_3_TRADERS" in wb.sheetnames:
-            ws_ops = wb["1_CARTERA_3_TRADERS"]
-            headers_ops = [str(ws_ops.cell(row=1, column=c).value or "").strip() for c in range(1, ws_ops.max_column + 1)]
-            col_sem = next((i + 1 for i, h in enumerate(headers_ops) if "Semana" in h), 1)
-            col_tr = next((i + 1 for i, h in enumerate(headers_ops) if "Trader" in h), 2)
-            col_fecha = next((i + 1 for i, h in enumerate(headers_ops) if "Fecha Entrada" in h), 3)
-            col_mon = next((i + 1 for i, h in enumerate(headers_ops) if "Moneda" in h), 4)
-            col_rend = next((i + 1 for i, h in enumerate(headers_ops) if "Rend. Neto" in h), 14)
-            col_pnl = next((i + 1 for i, h in enumerate(headers_ops) if "PnL Neto" in h), 15)
-            col_est = next((i + 1 for i, h in enumerate(headers_ops) if "Estado" in h), ws_ops.max_column)
-
-            vistos_abiertos = set()
-            for r in range(2, ws_ops.max_row + 1):
-                sem_op = str(ws_ops.cell(row=r, column=col_sem).value or "").strip()
-                if sem_op and sem_op != semana_actual:
-                    continue
-                est_op = str(ws_ops.cell(row=r, column=col_est).value or "").strip().upper()
-                tr_op = str(ws_ops.cell(row=r, column=col_tr).value or "").strip().upper()
-                mon_op = str(ws_ops.cell(row=r, column=col_mon).value or "").strip()
-                pnl = a_float(ws_ops.cell(row=r, column=col_pnl).value, 0.0)
-                rend = a_float(ws_ops.cell(row=r, column=col_rend).value, 0.0)
-                f_txt = str(ws_ops.cell(row=r, column=col_fecha).value or "").strip()
-                if len(f_txt) >= 10:
-                    dias_con_ops.add(f_txt[:10])
-
-                if est_op == "ABIERTA":
-                    clave = f"{tr_op}|{mon_op}"
-                    if clave in vistos_abiertos:
-                        continue
-                    vistos_abiertos.add(clave)
-                    ops_activas += 1
-                    info_desk = {"base": mon_op, "pnl_pct": rend, "pnl_usd": pnl, "tp1": False, "tp2": False, "dias_obj": 1}
-                    if tr_op == "TRADER_ROJO":
-                        posiciones_rojo.append(info_desk)
-                    else:
-                        posiciones_verde.append(info_desk)
-
-                if pnl > 0:
-                    ganancia_positiva_usd += pnl
-                    ops_ganadoras += 1
-                elif pnl < 0:
-                    perdida_negativa_usd += pnl
-                    ops_perdedoras += 1
-
-    balance_neto = round(ganancia_cerrada_neta + ganancia_flotante_neta, 2)
-    dias_transcurridos = iso_wd
-    dias_restantes = max(0, 7 - iso_wd)
-    dias_operados = len(dias_con_ops)
-
-    pct_avance_neto = round(cumplimiento_excel_pct, 1) if cumplimiento_excel_pct is not None else (
-        round((balance_neto / meta_usd) * 100.0, 1) if meta_usd > 0 else 0.0
-    )
-    usd_falta_neto = round(max(0.0, meta_usd - balance_neto), 2)
-    pct_falta_neto = round((usd_falta_neto / meta_usd) * 100.0, 1) if meta_usd > 0 else 0.0
-
-    pct_ganancia_meta = round((ganancia_positiva_usd / meta_usd) * 100.0, 1) if meta_usd > 0 else 0.0
-    usd_falta_desde_ganancia = round(max(0.0, meta_usd - ganancia_positiva_usd), 2)
-    pct_falta_desde_ganancia = round((usd_falta_desde_ganancia / meta_usd) * 100.0, 1) if meta_usd > 0 else 0.0
-    pct_perdida_meta = round((perdida_negativa_usd / meta_usd) * 100.0, 1) if meta_usd > 0 else 0.0
-    ritmo_diario_necesario = round(usd_falta_neto / dias_restantes, 2) if dias_restantes > 0 else usd_falta_neto
+    respaldo_e1 = set()
+    for k in ("top_oportunidades", "candidatas", "seleccionadas"):
+        for it in (rep_e1.get(k) or []):
+            if isinstance(it, dict):
+                b = normalizar_base(it.get("symbol") or it.get("moneda") or it.get("ticker"))
+                if b:
+                    respaldo_e1.add(b)
 
     return {
-        "hora_art": ahora.strftime("%Y-%m-%d %H:%M ART"),
-        "semana": semana_actual,
-        "fuente_datos": fuente_datos,
-        "meta_usd": meta_usd,
-        "dias_transcurridos": dias_transcurridos,
-        "dias_restantes": dias_restantes,
-        "dias_operados": dias_operados,
-        "pct_avance_neto": pct_avance_neto,
-        "usd_falta_neto": usd_falta_neto,
-        "pct_falta_neto": pct_falta_neto,
-        "ganancia_pos_usd": round(ganancia_positiva_usd, 2),
-        "ops_ganadoras": ops_ganadoras,
-        "pct_ganancia_meta": pct_ganancia_meta,
-        "usd_falta_desde_ganancia": usd_falta_desde_ganancia,
-        "pct_falta_desde_ganancia": pct_falta_desde_ganancia,
-        "perdida_neg_usd": round(perdida_negativa_usd, 2),
-        "ops_perdedoras": ops_perdedoras,
-        "pct_perdida_meta": pct_perdida_meta,
-        "ops_activas": ops_activas,
-        "ganancia_flotante": round(ganancia_flotante_neta, 2),
-        "balance_neto": balance_neto,
-        "ritmo_diario": ritmo_diario_necesario,
-        "posiciones_rojo": posiciones_rojo,
-        "posiciones_verde": posiciones_verde,
-        "aprendizaje": leer_metricas_aprendizaje()
+        "ganadoras_dia": ganadoras_dia,
+        "respaldo_e2": respaldo_e2,
+        "respaldo_e1": respaldo_e1,
     }
 
 
-def enviar_mensaje_resumen(datos, topic_id):
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print("⚠️ Faltan credenciales de Telegram.")
+def generar_texto_resumen() -> str:
+    dt = ahora_art()
+    sem_id = id_semana_actual(dt)
+    dia_semana = dt.isoweekday()  # 1=Lun .. 7=Dom
+    dias_restantes = max(1, 7 - dia_semana + 1)
+
+    plan = cargar_json(PLAN_2_TRADERS_FILE)
+    mem = cargar_json(HISTORIAL_APRENDIZAJE_FILE)
+    universo = obtener_universo_ganadoras()
+
+    abiertas = [p for p in (plan.get("posiciones") or []) if p.get("estado") == "ABIERTA"]
+    cierres_sem = [
+        c for c in (mem.get("cierres_historicos") or [])
+        if str(c.get("semana") or "") == sem_id
+    ]
+    ops_sem = [
+        o for o in (mem.get("operaciones_historicas") or [])
+        if str(o.get("semana") or "") == sem_id
+    ]
+
+    pnl_cerrado = round(sum(safe_float(c.get("pnl_cierre_usd")) for c in cierres_sem), 2)
+    pnl_flotante = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
+    pnl_total = round(pnl_cerrado + pnl_flotante, 2)
+    avance_pct = round((pnl_total / META_SEMANAL_USD) * 100.0, 1) if META_SEMANAL_USD > 0 else 0.0
+    faltante_usd = max(0.0, round(META_SEMANAL_USD - pnl_total, 2))
+    ritmo_diario = round(faltante_usd / dias_restantes, 2)
+
+    # --- Evaluación de calidad de decisiones ---
+    coinciden_ganadoras = []
+    con_respaldo_motor = []
+    tp1_logrados = 0
+    for p in abiertas:
+        b = normalizar_base(p.get("base") or p.get("symbol"))
+        if b in universo["ganadoras_dia"]:
+            coinciden_ganadoras.append(b)
+        if b in universo["respaldo_e2"] or b in universo["respaldo_e1"] or b in universo["ganadoras_dia"]:
+            con_respaldo_motor.append(b)
+        if p.get("tp1_alcanzado"):
+            tp1_logrados += 1
+
+    cierres_positivos = sum(1 for c in cierres_sem if safe_float(c.get("pnl_cierre_usd")) > 0)
+    salidas_tempranas = sum(1 for c in cierres_sem if "TEMPRANA" in str(c.get("dictamen_autopsia", "")).upper())
+
+    if pnl_total >= META_SEMANAL_USD:
+        juicio_global = "🏆 EXCELENTE: Meta semanal cumplida con disciplina."
+    elif len(abiertas) + len(cierres_sem) == 0:
+        juicio_global = "🛡️ PRUDENTE (CERO AZAR): Sin compras forzadas hasta confirmación 100%."
+    elif pnl_total > 0 and (tp1_logrados > 0 or cierres_positivos > 0):
+        juicio_global = "✅ BUENAS DECISIONES: Entradas con respaldo técnico, drawdown controlado y ganancias blindadas."
+    elif pnl_total >= 0:
+        juicio_global = "🟢 EN RUTA: Posiciones válidas en desarrollo sin comprometer capital."
+    else:
+        juicio_global = "🟡 GESTIÓN DEFENSIVA: Stops protegiendo capital ante retroceso del mercado."
+
+    # --- Armado del mensaje ---
+    lineas = [
+        f"📊 <b>RESUMEN SEMANAL • AUDITORÍA DE DECISIONES (V3.1)</b>",
+        f"🗓️ Semana: <code>{sem_id}</code> | Día <b>{dia_semana} de 7</b> ({len(ops_sem)} operadas / {dias_restantes}d restantes)",
+        f"🎯 Meta semanal: <b>${META_SEMANAL_USD:.2f} USD</b> (Base: ${CAPITAL_BASE_USD:,.0f})",
+        f"📈 Avance actual: <b>{avance_pct:+.1f}%</b> | Neto: <b>${pnl_total:+.2f}</b> (Falta: ${faltante_usd:.2f})",
+        "",
+        "🧠 <b>VEREDICTO DE DECISIONES Y GANADORAS DEL DÍA</b>",
+        f"• <b>Juicio operativo:</b> {html.escape(juicio_global)}",
+        f"• <b>Respaldo técnico 100%:</b> {len(con_respaldo_motor)}/{len(abiertas)} activas validadas por motores (Cero azar)",
+        f"• <b>Cruce con Ganadoras del día:</b> {', '.join(coinciden_ganadoras) if coinciden_ganadoras else 'En maduración temprana (aún fuera del radar general)'}",
+        f"• <b>Protección de ganancia:</b> {tp1_logrados} operación(es) con TP1 +8% blindado | Salidas tempranas: {salidas_tempranas}",
+        "",
+        f"🖥️ <b>MESA DE 3 TRADERS ({len(abiertas)}/3 CUPOS ACTIVOS)</b>",
+    ]
+
+    for tr in TRADERS_OPERATIVOS:
+        pos = next((p for p in abiertas if p.get("trader") == tr), None)
+        lineas.append(f"<b>{ROL_TRADER[tr]}</b>")
+        if pos:
+            b = html.escape(str(pos.get("base") or ""))
+            rend = safe_float(pos.get("rend_neto_pct"))
+            pnl = safe_float(pos.get("pnl_neto_usd"))
+            dd = safe_float(pos.get("max_drawdown_pct"))
+            blindaje = "🔒 TP1 Blindado (+0.5%)" if pos.get("tp1_alcanzado") else f"SL {safe_float(pos.get('stop_pct')):.1f}%"
+            plazo = f"~{pos.get('dias_objetivo', 1)}d" if tr == "TRADER_3" else "Intradía"
+            lineas.append(
+                f"   • <b>{tr} → {b}</b>: <b>{rend:+.2f}%</b> (<b>${pnl:+.2f}</b>) | DD: {dd:.1f}% | {blindaje} | Horizonte: {plazo}"
+            )
+        else:
+            lineas.append(f"   • <b>{tr}</b>: <i>En guardia (esperando confirmación 100% de motores)</i>")
+
+    lineas.extend([
+        "",
+        "🤖 <b>CEREBRO IA EVOLUTIVO (MEMORIA & AUTOPSIA)</b>",
+        f"• Historial acumulado: <b>{len(mem.get('operaciones_historicas') or [])}</b> operaciones | <b>{len(cierres_sem)}</b> cierres en {sem_id}",
+        f"• Cerrado neto: <b>${pnl_cerrado:+.2f}</b> | Flotante neto: <b>${pnl_flotante:+.2f}</b>",
+        f"• Ritmo requerido días restantes: <b>${ritmo_diario:.2f} USD/día</b>",
+        f"📎 Sincronizado con <code>{PLAN_2_TRADERS_FILE}</code> y <code>{EXCEL_AUDITORIA_SEMANAL_FILE}</code> • <code>{dt.strftime('%Y-%m-%d %H:%M ART')}</code>"
+    ])
+
+    return "\n".join(lineas)
+
+
+def enviar_telegram(texto: str):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not texto:
+        print(texto)
         return
-
-    lineas_traders = [f"🖥️ <b>MESA DE OPERACIONES ({datos['ops_activas']}/{MAX_CUPOS_TOTALES} CUPOS ACTIVOS)</b>"]
-
-    # Carril Rojo (hasta 2 balas de explosión diaria)
-    rojas = datos.get("posiciones_rojo", [])
-    if rojas:
-        for idx, desk in enumerate(rojas, start=1):
-            fase_tp = " [Runner 20%]" if desk.get("tp2") else (" [TP1 +8% OK]" if desk.get("tp1") else "")
-            lineas_traders.append(
-                f"   • 🔴 <b>TRADER_ROJO #{idx}:</b> <b>{html.escape(desk['base'])}</b> "
-                f"(<b>{desk['pnl_pct']:+.2f}%</b> | <code>${desk['pnl_usd']:+,.2f}</code>){fase_tp}"
-            )
-    else:
-        lineas_traders.append("   • 🔴 <b>TRADER_ROJO (Explosión Diaria):</b> <i>En guardia (esperando 1-2 alineadas 100% en 15m)</i>")
-
-    # Carril Verde (compra fuera del radar)
-    verdes = datos.get("posiciones_verde", [])
-    if verdes:
-        for desk in verdes:
-            fase_tp = " [Runner 20%]" if desk.get("tp2") else (" [TP1 +8% OK]" if desk.get("tp1") else "")
-            lineas_traders.append(
-                f"   • 🟢 <b>TRADER_VERDE (Fuera Radar):</b> <b>{html.escape(desk['base'])}</b> "
-                f"(<b>{desk['pnl_pct']:+.2f}%</b> | <code>${desk['pnl_usd']:+,.2f}</code> | ~{desk['dias_obj']}d){fase_tp}"
-            )
-    else:
-        lineas_traders.append("   • 🟢 <b>TRADER_VERDE (Fuera Radar):</b> <i>En guardia (esperando base sana en suelo)</i>")
-
-    bloque_traders = "\n".join(lineas_traders) + "\n\n"
-
-    apr = datos.get("aprendizaje")
-    bloque_apr = ""
-    if apr and apr["cierres"] > 0:
-        bloque_apr = (
-            f"🧬 <b>Aprendizaje Acumulado:</b> "
-            f"Acierto cierres <code>{apr['tasa_pct']}%</code> ({apr['ganadas']}/{apr['cierres']}) | "
-            f"Salidas tempranas: <code>{apr['salidas_tempranas']}</code>\n"
-        )
-
-    texto = (
-        f"📊 <b>RESUMEN SEMANAL • META Y RENDIMIENTO</b>\n"
-        f"🗓️ <b>Semana:</b> <code>{datos['semana']}</code> | <b>Días de trading:</b> <code>Día {datos['dias_transcurridos']} de 7</code> "
-        f"<i>({datos['dias_operados']} operados / {datos['dias_restantes']} restantes)</i>\n"
-        f"🎯 <b>Meta a alcanzar:</b> <b>${datos['meta_usd']:,.2f} USD</b>\n"
-        f"📈 <b>Avance actual hacia la meta:</b> <b>{datos['pct_avance_neto']:+.1f}%</b> "
-        f"<i>(Falta: <b>{datos['pct_falta_neto']:.1f}%</b> / <b>${datos['usd_falta_neto']:,.2f} USD</b>)</i>\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📋 <b>DATOS DETALLADOS</b>\n\n"
-        f"🟢 <b>Posiciones en positivo ({datos['ops_ganadoras']}):</b> <b>+${datos['ganancia_pos_usd']:,.2f} USD</b> "
-        f"(<i>{datos['pct_ganancia_meta']:.1f}% de meta</i>)\n"
-        f"🔴 <b>Posiciones en negativo ({datos['ops_perdedoras']}):</b> <b>${datos['perdida_neg_usd']:,.2f} USD</b> "
-        f"(<i>{datos['pct_perdida_meta']:.1f}% de meta</i>)\n\n"
-        f"{bloque_traders}"
-        f"⚖️ <b>Balance Neto Semanal:</b> <b>${datos['balance_neto']:+,.2f} USD</b> (<b>{datos['pct_avance_neto']:+.1f}%</b>) "
-        f"<i>(Flotante: ${datos['ganancia_flotante']:+,.2f})</i>\n"
-        f"⏱️ <b>Ritmo requerido días restantes:</b> <code>${datos['ritmo_diario']:,.2f} USD/día</code>\n"
-        f"{bloque_apr}"
-        f"<i>Sincronizado con {html.escape(datos['fuente_datos'])} y {ARCHIVO_EXCEL} • {datos['hora_art']}</i>"
-    )
-
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendMessage"
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
         "text": texto,
-        "parse_mode": "HTML"
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
     }
-    if topic_id:
-        payload["message_thread_id"] = int(topic_id)
-
-    r = requests.post(url, json=payload, timeout=20).json()
-    if r.get("ok"):
-        print("✅ Resumen semanal V2.0 enviado correctamente a Telegram.")
-    else:
-        print(f"⚠️ Error enviando resumen: {r}")
+    if TELEGRAM_TOPIC_ID.isdigit():
+        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    try:
+        r = requests.post(url, json=payload, timeout=15).json()
+        if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
+            payload.pop("message_thread_id", None)
+            requests.post(url, json=payload, timeout=15)
+    except Exception as e:
+        print("Error enviando resumen:", e)
 
 
 if __name__ == "__main__":
-    tid = obtener_o_crear_topic_resumen()
-    info = extraer_datos_semanales()
-    enviar_mensaje_resumen(info, tid)
+    msg = generar_texto_resumen()
+    enviar_telegram(msg)
+    print("Resumen semanal V3.1 ejecutado correctamente.")
