@@ -27,11 +27,9 @@ jobs:
           cache: 'pip'
 
       - name: Instalar dependencias Python
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests matplotlib openpyxl google-genai
+        run: pip install requests matplotlib openpyxl
 
-      - name: Ejecutar Cazador Táctico IA
+      - name: Ejecutar Cazador Táctico IA V7.2
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
