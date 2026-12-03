@@ -9,7 +9,7 @@ ETAPA 1 • CAZADOR TÁCTICO V7.2.4
 - Corrección del evaluador de fórmulas XML para expresiones con división '/' y funciones anidadas
   (ej. =IF(B5=0,0,COUNTIFS(...)/B5)), con protección anti-recursión infinita (_depth y _visiting)
   para evitar RecursionError en GitHub Actions.
-- Blindaje seguro en ordenamiento, hojas Excel, reporte JSON y envío a Telegram.
+- Blindaje seguro en ordenamiento, hojas Excel, reporte JSON y envío a Telegram (Texto + Gráfico + Excel en hilo 4).
 - Contrato unificado en reporte_ia_tactico.json ('prioridad_etapa2', 'seguimiento_semanal' y
   'top_oportunidades') para alimentar en cadena a Etapa 2 y Etapa 4 (Gestor Semanal + Resumen).
 """
@@ -38,9 +38,10 @@ import matplotlib.pyplot as plt
 # ==============================================================================
 TZ_ART = timezone(timedelta(hours=-3))
 
+TOPIC_TACTICO_OBJETIVO = 4
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-TOPIC_ID_TACTICO = (os.getenv("TOPIC_ID_TACTICO") or os.getenv("TOPIC_ID_CENTRAL") or "").strip()
+TOPIC_ID_TACTICO = (os.getenv("TOPIC_ID_TACTICO") or str(TOPIC_TACTICO_OBJETIVO)).strip()
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
 ARCHIVO_HISTORIAL_PERLAS = "historial_perlas.json"
@@ -1395,37 +1396,73 @@ def generar_grafico_resumen(activas_list: list, graduadas_list: list, ruta_png="
 
 
 # ==============================================================================
-# ENVÍO A TELEGRAM (BLINDADO)
+# ENVÍO A TELEGRAM (TEXTO + GRÁFICO + EXCEL EN HILO 4)
 # ==============================================================================
-def enviar_telegram(texto: str, ruta_imagen: str = None):
+def _resolver_thread_tactico() -> int:
+    raw = (os.getenv("TOPIC_ID_TACTICO") or TOPIC_ID_TACTICO or str(TOPIC_TACTICO_OBJETIVO)).strip()
+    return int(raw) if raw.isdigit() else TOPIC_TACTICO_OBJETIVO
+
+
+def enviar_telegram(texto: str, ruta_imagen: str = None, ruta_excel: str = None, caption_excel: str = ""):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print(f"[TG WARN] Faltan credenciales (token={bool(TELEGRAM_BOT_TOKEN)}, chat_id={bool(TELEGRAM_CHAT_ID)})")
         return
-    base_params = {"chat_id": TELEGRAM_CHAT_ID}
-    if TOPIC_ID_TACTICO.isdigit():
-        base_params["message_thread_id"] = int(TOPIC_ID_TACTICO)
+
+    thread_id = _resolver_thread_tactico()
+    base_params = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "message_thread_id": thread_id,
+    }
+    print(f"[TG DEBUG] Cazador Táctico -> chat_id={TELEGRAM_CHAT_ID} | thread_id={thread_id}")
 
     try:
         if ruta_imagen and os.path.exists(ruta_imagen):
             with open(ruta_imagen, "rb") as img_f:
                 payload = dict(base_params)
                 payload["caption"] = texto[:1000]
-                requests.post(
+                resp = requests.post(
                     f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto",
                     data=payload,
                     files={"photo": img_f},
                     timeout=20,
                 )
+                r = resp.json() if resp.content else {}
+                print(f"[TG {'OK' if r.get('ok') else 'ERR'}] sendPhoto thread={thread_id}: {r.get('description', 'OK')}")
+            if len(texto) > 1000:
+                for i in range(1000, len(texto), 3800):
+                    payload = dict(base_params)
+                    payload["text"] = texto[i:i + 3800]
+                    requests.post(
+                        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                        data=payload,
+                        timeout=15,
+                    )
         else:
             for i in range(0, len(texto), 3800):
                 payload = dict(base_params)
                 payload["text"] = texto[i:i + 3800]
-                requests.post(
+                resp = requests.post(
                     f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                     data=payload,
                     timeout=15,
                 )
-    except Exception:
-        pass
+                r = resp.json() if resp.content else {}
+                print(f"[TG {'OK' if r.get('ok') else 'ERR'}] sendMessage thread={thread_id}: {r.get('description', 'OK')}")
+
+        if ruta_excel and os.path.exists(ruta_excel):
+            with open(ruta_excel, "rb") as doc_f:
+                payload_doc = dict(base_params)
+                payload_doc["caption"] = (caption_excel or f"📊 {os.path.basename(ruta_excel)}")[:1000]
+                resp_doc = requests.post(
+                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument",
+                    data=payload_doc,
+                    files={"document": doc_f},
+                    timeout=40,
+                )
+                r_doc = resp_doc.json() if resp_doc.content else {}
+                print(f"[TG {'OK' if r_doc.get('ok') else 'ERR'}] sendDocument ({os.path.basename(ruta_excel)}) thread={thread_id}: {r_doc.get('description', 'OK')}")
+    except Exception as e:
+        print(f"[TG EXC] enviar_telegram: {e}")
 
 
 # ==============================================================================
@@ -1633,7 +1670,16 @@ def main():
         s_txt = ", ".join(f"{s['moneda']} ({_a_float(s['prob_ia']):.1f}%)" for s in seguimiento_semanal[:6])
         lineas_msg.append(f"⏳ Seguimiento: {s_txt}")
 
-    enviar_telegram("\n".join(lineas_msg), img_path)
+    caption_doc = (
+        f"📊 Excel Histórico Cazador Táctico Multi-TF ({fecha_hoy}): "
+        f"{len(todos_registros)} señales auditadas | Graduadas >=90% a Etapa 2: {len(graduadas_list)} monedas."
+    )
+    enviar_telegram(
+        "\n".join(lineas_msg),
+        ruta_imagen=img_path,
+        ruta_excel=ARCHIVO_EXCEL_PRINCIPAL,
+        caption_excel=caption_doc,
+    )
 
 
 if __name__ == "__main__":
