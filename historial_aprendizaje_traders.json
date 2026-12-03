@@ -11,11 +11,11 @@
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.391,
+      "precio_actual": 3.392,
       "max_precio": 3.522,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 4.69,
-      "pnl_neto_usd": 82.08,
+      "rend_neto_pct": 4.72,
+      "pnl_neto_usd": 82.6,
       "fecha_cierre": "",
       "estado": "ABIERTA"
     },
@@ -49,16 +49,40 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.1221,
       "precio_objetivo": 0.14652,
-      "precio_actual": 0.1184,
+      "precio_actual": 0.1178,
       "max_precio": 0.1244,
-      "max_drawdown_pct": -3.39,
-      "rend_neto_pct": -3.23,
-      "pnl_neto_usd": -37.68,
-      "fecha_cierre": "",
-      "estado": "ABIERTA"
+      "max_drawdown_pct": -3.72,
+      "rend_neto_pct": -3.72,
+      "pnl_neto_usd": -43.4,
+      "fecha_cierre": "2026-12-03 14:57 ART",
+      "estado": "CERRADA"
+    }
+  ],
+  "cierres_historicos": [
+    {
+      "cierre_id": "TRADER_1|FETUSDT|2026-12-03 12:24 ART|2026-12-03 14:57 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_1",
+      "moneda": "FET",
+      "fecha_cierre": "2026-12-03 14:57 ART",
+      "pnl_cierre_usd": -43.4,
+      "precio_cierre": 0.1178,
+      "max_registrado": 0.1244,
+      "min_registrado": 0.1178,
+      "var_max_pct": 5.6,
+      "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
     }
   ],
   "auditorias_historicas": [
+    {
+      "fecha": "2026-12-03 15:07 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟢 EN CAMINO A META",
+      "factibilidad": 82,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +4.7%) | Neto: $+39.20 (+6.5% de $600)",
+      "autocritica": "🔔 TRADER_1 (FET): Cerrada (-3.72% | $-43.40).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-03 14:40 ART",
       "semana": "2026-W49",
