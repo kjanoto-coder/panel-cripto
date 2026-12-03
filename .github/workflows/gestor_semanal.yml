@@ -1,4 +1,4 @@
-name: Etapa 4 - Gestor Semanal Evolutivo (Matriz Central + 6 Asistentes + 3 Traders + Jefe)
+name: Etapa 4 - Gestor Semanal Evolutivo (Cero Re-investigación + 2 Traders)
 
 on:
   schedule:
@@ -27,7 +27,7 @@ jobs:
       - name: Instalar dependencias
         run: pip install requests matplotlib openpyxl google-genai
 
-      - name: Ejecutar Matriz Central 3 Motores IA + 6 Asistentes + 3 Traders + Jefe
+      - name: Ejecutar Gestor Semanal V6.0 (Directo de Etapa 2 + 2 Traders)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -47,17 +47,20 @@ jobs:
           TOPIC_ID_RESUMEN: ${{ secrets.TOPIC_ID_RESUMEN }}
         run: sleep 4 && python bot_resumen_semanal.py
 
-      - name: Guardar plan semanal, Matriz Central Excel y Cerebro Evolutivo
+      - name: Guardar memoria de 2 Traders, Excel Semanal y bitácoras
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add plan_semanal.json AUDITORIA_SEMANAL_PRUEBA.xlsx
+          [ -f plan_2_traders.json ] && git add plan_2_traders.json || true
+          [ -f historial_aprendizaje_traders.json ] && git add historial_aprendizaje_traders.json || true
+          [ -f AUDITORIA_SEMANAL_PRUEBA.xlsx ] && git add AUDITORIA_SEMANAL_PRUEBA.xlsx || true
+          [ -f plan_semanal.json ] && git add plan_semanal.json || true
           [ -f MATRIZ_CENTRAL_ECOSISTEMA.xlsx ] && git add MATRIZ_CENTRAL_ECOSISTEMA.xlsx || true
           [ -f cerebro_evolutivo.json ] && git add cerebro_evolutivo.json || true
           [ -f bitacora_total.jsonl ] && git add bitacora_total.jsonl || true
           [ -f resumen_topic_config.json ] && git add resumen_topic_config.json || true
           if ! git diff --staged --quiet; then
-            git commit -m "Update plan semanal, Matriz Central 3 motores IA, Excel y cerebro evolutivo"
+            git commit -m "Update plan_2_traders, memoria aprendizaje y Excel semanal"
             git pull --rebase -X ours origin main || true
             git push
           fi
