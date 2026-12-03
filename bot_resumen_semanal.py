@@ -1,3 +1,14 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+BOT RESUMEN SEMANAL V2.0 (SINCRONIZADO CON GESTOR V6.0 + plan_2_traders.json)
+- Lee directamente 'plan_2_traders.json' y 'historial_aprendizaje_traders.json'
+  (con respaldo automático en 'AUDITORIA_SEMANAL_PRUEBA.xlsx').
+- Muestra el estado real de los 2 perfiles operativos:
+  * TRADER_ROJO (Explosión Diaria: hasta 2 posiciones 100% alineadas)
+  * TRADER_VERDE (Compra Fuera del Radar: acumulación temprana en base)
+"""
+
 import os
 import json
 import html
@@ -10,17 +21,18 @@ TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOK
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
 TOPIC_ID_RESUMEN_ENV = (os.getenv("TOPIC_ID_RESUMEN") or "").strip()
 
-TELEGRAM_API_BASE = "https://" + "api.telegram.org/bot"
+TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 ARCHIVO_EXCEL = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
-PLAN_SEMANAL_FILE = "plan_semanal.json"
-CEREBRO_EVOLUTIVO_FILE = "cerebro_evolutivo.json"
+PLAN_2_TRADERS_FILE = "plan_2_traders.json"
+PLAN_SEMANAL_LEGACY = "plan_semanal.json"
+HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
 CONFIG_TOPIC_FILE = "resumen_topic_config.json"
+
 META_DEFAULT_USD = 600.0
-NOMBRES_TRADERS = ["TRADER_1", "TRADER_2", "TRADER_3"]
+MAX_CUPOS_TOTALES = 3  # 2 en TRADER_ROJO + 1 en TRADER_VERDE
 
 
 def a_float(valor, default=0.0):
-    """Convierte celdas o valores a float de forma segura aunque tengan $ o %."""
     if valor is None:
         return default
     if isinstance(valor, (int, float)):
@@ -37,13 +49,13 @@ def cargar_json_seguro(ruta):
         return {}
     try:
         with open(ruta, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
 
 def obtener_o_crear_topic_resumen():
-    """Obtiene el ID del tema 'Resumen' desde Secret, archivo local o lo crea en Telegram."""
     if TOPIC_ID_RESUMEN_ENV.isdigit():
         return int(TOPIC_ID_RESUMEN_ENV)
 
@@ -72,47 +84,35 @@ def obtener_o_crear_topic_resumen():
             tid = int(r["result"]["message_thread_id"])
             with open(CONFIG_TOPIC_FILE, "w", encoding="utf-8") as f:
                 json.dump({"topic_id": tid, "nombre": "Resumen"}, f, indent=2)
-            print(f"✅ Tema 'Resumen' creado automáticamente con ID: {tid}")
             return tid
-        else:
-            print(f"⚠️ No se pudo crear el tema automáticamente: {r.get('description')}")
-    except Exception as e:
-        print(f"⚠️ Error al crear tema en Telegram: {e}")
-
+    except Exception:
+        pass
     return None
 
 
-def leer_estado_cerebro_evolutivo():
-    """Lee las métricas acumuladas de aprendizaje automático desde cerebro_evolutivo.json."""
-    data = cargar_json_seguro(CEREBRO_EVOLUTIVO_FILE)
-    if not isinstance(data, dict) or "metricas_globales" not in data:
+def leer_metricas_aprendizaje():
+    mem = cargar_json_seguro(HISTORIAL_APRENDIZAJE_FILE)
+    cierres = mem.get("cierres_historicos") or []
+    ops = mem.get("operaciones_historicas") or []
+    if not cierres and not ops:
         return None
-    m = data.get("metricas_globales", {})
-    u = data.get("umbrales", {})
-    ver = int(data.get("version_ciclo", 1))
-    tot_op = int(m.get("total_operadas", 0))
-    tot_gan = int(m.get("total_ganadas", 0))
-    tasa = round((tot_gan / tot_op) * 100.0, 1) if tot_op > 0 else 0.0
+
+    tot_cierres = len(cierres)
+    ganadas = sum(1 for c in cierres if a_float(c.get("pnl_cierre_usd"), 0.0) > 0)
+    tasa = round((ganadas / tot_cierres) * 100.0, 1) if tot_cierres > 0 else 0.0
+    salidas_temp = sum(1 for c in cierres if "TEMPRANA" in str(c.get("dictamen_autopsia") or ""))
     return {
-        "version": ver,
-        "operadas": tot_op,
-        "ganadas": tot_gan,
+        "ops_totales": len(ops),
+        "cierres": tot_cierres,
+        "ganadas": ganadas,
         "tasa_pct": tasa,
-        "runners_20": int(m.get("runners_20_logrados", 0)),
-        "vetos_ok": int(m.get("vetos_acertados", 0)),
-        "vol_min": u.get("min_ratio_vol_1h", 1.8),
-        "taker_min": u.get("min_taker_buy_pct", 55.0),
-        "stop_base": u.get("stop_base_pct", -3.4)
+        "salidas_tempranas": salidas_temp
     }
 
 
 def extraer_datos_semanales():
-    """
-    Extrae los datos sincronizados de la semana activa priorizando plan_semanal.json
-    y respaldando con AUDITORIA_SEMANAL_PRUEBA.xlsx (1_CARTERA_3_TRADERS / 4_RESUMEN_CUOTA).
-    """
     ahora = datetime.now(TZ_ART)
-    iso_y, iso_w, iso_wd = ahora.isocalendar()  # iso_wd: 1=Lunes ... 7=Domingo
+    iso_y, iso_w, iso_wd = ahora.isocalendar()
     semana_actual = f"{iso_y}-W{iso_w:02d}"
 
     meta_usd = META_DEFAULT_USD
@@ -126,26 +126,22 @@ def extraer_datos_semanales():
     ops_perdedoras = 0
     ops_activas = 0
     dias_con_ops = set()
-    escritorios_traders = {tid: None for tid in NOMBRES_TRADERS}
-    fuente_datos = "plan_semanal.json"
+    posiciones_rojo = []
+    posiciones_verde = []
+    fuente_datos = PLAN_2_TRADERS_FILE
 
-    plan = cargar_json_seguro(PLAN_SEMANAL_FILE)
-    if isinstance(plan, dict) and plan.get("semana_id"):
+    plan = cargar_json_seguro(PLAN_2_TRADERS_FILE)
+    if plan and plan.get("semana_id"):
         semana_actual = str(plan.get("semana_id", semana_actual)).strip()
         meta_usd = a_float(plan.get("meta_semanal_usd"), META_DEFAULT_USD)
-        ganancia_cerrada_neta = a_float(plan.get("ganancia_realizada_usd"), 0.0)
 
         cierres_sem = [
-            c for c in plan.get("historial_cierres", [])
+            c for c in plan.get("cierres", [])
             if isinstance(c, dict) and str(c.get("semana_id", semana_actual)).strip() == semana_actual
         ]
-        posiciones_act = [
-            p for p in plan.get("posiciones", [])
-            if isinstance(p, dict)
-        ]
-
         for c in cierres_sem:
-            pnl = a_float(c.get("pnl_usd"), 0.0)
+            pnl = a_float(c.get("pnl_neto_usd") if "pnl_neto_usd" in c else c.get("pnl_usd"), 0.0)
+            ganancia_cerrada_neta += pnl
             f_txt = str(c.get("fecha_entrada") or c.get("fecha_cierre") or "").strip()
             if len(f_txt) >= 10:
                 dias_con_ops.add(f_txt[:10])
@@ -156,10 +152,14 @@ def extraer_datos_semanales():
                 perdida_negativa_usd += pnl
                 ops_perdedoras += 1
 
-        sin_trader = []
-        for p in posiciones_act:
+        abiertas = [
+            p for p in plan.get("posiciones", [])
+            if isinstance(p, dict) and str(p.get("estado", "ABIERTA")).upper() == "ABIERTA"
+        ]
+        for p in abiertas:
             ops_activas += 1
-            pnl_f = a_float(p.get("pnl_usd"), 0.0)
+            pnl_f = a_float(p.get("pnl_neto_usd") if "pnl_neto_usd" in p else p.get("pnl_usd"), 0.0)
+            pnl_pct = a_float(p.get("rend_neto_pct") if "rend_neto_pct" in p else p.get("pnl_pct"), 0.0)
             ganancia_flotante_neta += pnl_f
             f_txt = str(p.get("fecha_entrada") or "").strip()
             if len(f_txt) >= 10:
@@ -171,115 +171,89 @@ def extraer_datos_semanales():
                 perdida_negativa_usd += pnl_f
                 ops_perdedoras += 1
 
-            tid = str(p.get("trader_asignado", "")).strip()
             info_desk = {
-                "base": str(p.get("base", "")).strip(),
-                "pnl_pct": a_float(p.get("pnl_pct"), 0.0),
+                "base": str(p.get("base") or p.get("symbol", "")).replace("USDT", "").strip(),
+                "pnl_pct": pnl_pct,
                 "pnl_usd": pnl_f,
-                "tp1": bool(p.get("tp1_ejecutado", False)),
-                "tp2": bool(p.get("tp2_ejecutado", False))
+                "tp1": bool(p.get("tp1_alcanzado", False)),
+                "tp2": bool(p.get("tp2_alcanzado", False)),
+                "dias_obj": int(a_float(p.get("dias_objetivo"), 1))
             }
-            if tid in escritorios_traders and escritorios_traders[tid] is None:
-                escritorios_traders[tid] = info_desk
+            tr = str(p.get("trader") or "").upper()
+            if tr == "TRADER_ROJO":
+                posiciones_rojo.append(info_desk)
             else:
-                sin_trader.append(info_desk)
+                posiciones_verde.append(info_desk)
 
-        for info_desk in sin_trader:
-            for tid in NOMBRES_TRADERS:
-                if escritorios_traders[tid] is None:
-                    escritorios_traders[tid] = info_desk
-                    break
-
+        ganancia_cerrada_neta = round(ganancia_cerrada_neta, 2)
         ganancia_flotante_neta = round(ganancia_flotante_neta, 2)
 
     elif os.path.exists(ARCHIVO_EXCEL):
         fuente_datos = ARCHIVO_EXCEL
         wb = openpyxl.load_workbook(ARCHIVO_EXCEL, data_only=True)
-
         if "4_RESUMEN_CUOTA" in wb.sheetnames:
             ws_res = wb["4_RESUMEN_CUOTA"]
             headers_res = [str(ws_res.cell(row=1, column=c).value or "").strip() for c in range(1, ws_res.max_column + 1)]
-            col_estado_sem = next((i + 1 for i, h in enumerate(headers_res) if "Estado" in h), ws_res.max_column)
-
-            fila_objetivo = None
-            for r in range(2, ws_res.max_row + 1):
-                sem_val = str(ws_res.cell(row=r, column=1).value or "").strip()
-                if not sem_val:
+            for c_idx, h_name in enumerate(headers_res, start=1):
+                val = ws_res.cell(row=2, column=c_idx).value
+                if val is None:
                     continue
-                fila_objetivo = r
-                est_sem = str(ws_res.cell(row=r, column=col_estado_sem).value or "").strip().upper()
-                if est_sem == "ACTIVA":
-                    break
+                if "Semana" in h_name:
+                    semana_actual = str(val).strip() or semana_actual
+                elif "Meta Semanal" in h_name:
+                    meta_usd = a_float(val, META_DEFAULT_USD)
+                elif "Ganancia Cerrada" in h_name:
+                    ganancia_cerrada_neta = a_float(val, 0.0)
+                elif "Ganancia Flotante" in h_name:
+                    ganancia_flotante_neta = a_float(val, 0.0)
+                elif "Cumplimiento" in h_name:
+                    cumplimiento_excel_pct = a_float(val, None)
 
-            if fila_objetivo:
-                semana_actual = str(ws_res.cell(row=fila_objetivo, column=1).value or semana_actual).strip()
-                for c_idx, h_name in enumerate(headers_res, start=1):
-                    val = ws_res.cell(row=fila_objetivo, column=c_idx).value
-                    if val is None:
-                        continue
-                    if "Meta Semanal" in h_name:
-                        meta_usd = a_float(val, META_DEFAULT_USD)
-                    elif "Ganancia Cerrada" in h_name:
-                        ganancia_cerrada_neta = a_float(val, 0.0)
-                    elif "Ganancia Flotante" in h_name:
-                        ganancia_flotante_neta = a_float(val, 0.0)
-                    elif "Cumplimiento" in h_name:
-                        cumplimiento_excel_pct = a_float(val, None)
-
-        hoja_cartera = next(
-            (name for name in ("1_CARTERA_3_TRADERS", "1_CARTERA_Y_TRADER_IA") if name in wb.sheetnames),
-            None
-        )
-        if hoja_cartera:
-            ws_ops = wb[hoja_cartera]
+        if "1_CARTERA_3_TRADERS" in wb.sheetnames:
+            ws_ops = wb["1_CARTERA_3_TRADERS"]
             headers_ops = [str(ws_ops.cell(row=1, column=c).value or "").strip() for c in range(1, ws_ops.max_column + 1)]
             col_sem = next((i + 1 for i, h in enumerate(headers_ops) if "Semana" in h), 1)
-            col_trader = next((i + 1 for i, h in enumerate(headers_ops) if "Trader Asignado" in h), None)
+            col_tr = next((i + 1 for i, h in enumerate(headers_ops) if "Trader" in h), 2)
+            col_fecha = next((i + 1 for i, h in enumerate(headers_ops) if "Fecha Entrada" in h), 3)
             col_mon = next((i + 1 for i, h in enumerate(headers_ops) if "Moneda" in h), 4)
-            col_pnl = next((i + 1 for i, h in enumerate(headers_ops) if "PnL Neto" in h), None)
-            col_rend = next((i + 1 for i, h in enumerate(headers_ops) if "Rend. Neto" in h), None)
-            col_fecha = next((i + 1 for i, h in enumerate(headers_ops) if "Fecha Entrada" in h), None)
-            col_estado = next((i + 1 for i, h in enumerate(headers_ops) if "Estado" in h), None)
+            col_rend = next((i + 1 for i, h in enumerate(headers_ops) if "Rend. Neto" in h), 14)
+            col_pnl = next((i + 1 for i, h in enumerate(headers_ops) if "PnL Neto" in h), 15)
+            col_est = next((i + 1 for i, h in enumerate(headers_ops) if "Estado" in h), ws_ops.max_column)
 
-            if col_pnl:
-                for r in range(2, ws_ops.max_row + 1):
-                    sem_op = str(ws_ops.cell(row=r, column=col_sem).value or "").strip()
-                    if sem_op and sem_op != semana_actual:
+            vistos_abiertos = set()
+            for r in range(2, ws_ops.max_row + 1):
+                sem_op = str(ws_ops.cell(row=r, column=col_sem).value or "").strip()
+                if sem_op and sem_op != semana_actual:
+                    continue
+                est_op = str(ws_ops.cell(row=r, column=col_est).value or "").strip().upper()
+                tr_op = str(ws_ops.cell(row=r, column=col_tr).value or "").strip().upper()
+                mon_op = str(ws_ops.cell(row=r, column=col_mon).value or "").strip()
+                pnl = a_float(ws_ops.cell(row=r, column=col_pnl).value, 0.0)
+                rend = a_float(ws_ops.cell(row=r, column=col_rend).value, 0.0)
+                f_txt = str(ws_ops.cell(row=r, column=col_fecha).value or "").strip()
+                if len(f_txt) >= 10:
+                    dias_con_ops.add(f_txt[:10])
+
+                if est_op == "ABIERTA":
+                    clave = f"{tr_op}|{mon_op}"
+                    if clave in vistos_abiertos:
                         continue
+                    vistos_abiertos.add(clave)
+                    ops_activas += 1
+                    info_desk = {"base": mon_op, "pnl_pct": rend, "pnl_usd": pnl, "tp1": False, "tp2": False, "dias_obj": 1}
+                    if tr_op == "TRADER_ROJO":
+                        posiciones_rojo.append(info_desk)
+                    else:
+                        posiciones_verde.append(info_desk)
 
-                    pnl_raw = ws_ops.cell(row=r, column=col_pnl).value
-                    if pnl_raw is None:
-                        continue
-                    pnl = a_float(pnl_raw, None)
-                    if pnl is None:
-                        continue
-
-                    est_op = str(ws_ops.cell(row=r, column=col_estado).value or "").strip().upper() if col_estado else ""
-                    if est_op == "ACTIVA":
-                        ops_activas += 1
-                        tid = str(ws_ops.cell(row=r, column=col_trader).value or "").strip() if col_trader else ""
-                        mon_txt = str(ws_ops.cell(row=r, column=col_mon).value or "").strip()
-                        rend_v = a_float(ws_ops.cell(row=r, column=col_rend).value, 0.0) if col_rend else 0.0
-                        info_desk = {"base": mon_txt, "pnl_pct": rend_v, "pnl_usd": pnl, "tp1": False, "tp2": False}
-                        if tid in escritorios_traders and escritorios_traders[tid] is None:
-                            escritorios_traders[tid] = info_desk
-
-                    if col_fecha:
-                        f_txt = str(ws_ops.cell(row=r, column=col_fecha).value or "").strip()
-                        if len(f_txt) >= 10:
-                            dias_con_ops.add(f_txt[:10])
-
-                    if pnl > 0:
-                        ganancia_positiva_usd += pnl
-                        ops_ganadoras += 1
-                    elif pnl < 0:
-                        perdida_negativa_usd += pnl
-                        ops_perdedoras += 1
+                if pnl > 0:
+                    ganancia_positiva_usd += pnl
+                    ops_ganadoras += 1
+                elif pnl < 0:
+                    perdida_negativa_usd += pnl
+                    ops_perdedoras += 1
 
     balance_neto = round(ganancia_cerrada_neta + ganancia_flotante_neta, 2)
-    if balance_neto == 0.0 and (ganancia_positiva_usd != 0.0 or perdida_negativa_usd != 0.0):
-        balance_neto = round(ganancia_positiva_usd + perdida_negativa_usd, 2)
-
     dias_transcurridos = iso_wd
     dias_restantes = max(0, 7 - iso_wd)
     dias_operados = len(dias_con_ops)
@@ -294,7 +268,6 @@ def extraer_datos_semanales():
     usd_falta_desde_ganancia = round(max(0.0, meta_usd - ganancia_positiva_usd), 2)
     pct_falta_desde_ganancia = round((usd_falta_desde_ganancia / meta_usd) * 100.0, 1) if meta_usd > 0 else 0.0
     pct_perdida_meta = round((perdida_negativa_usd / meta_usd) * 100.0, 1) if meta_usd > 0 else 0.0
-
     ritmo_diario_necesario = round(usd_falta_neto / dias_restantes, 2) if dias_restantes > 0 else usd_falta_neto
 
     return {
@@ -320,8 +293,9 @@ def extraer_datos_semanales():
         "ganancia_flotante": round(ganancia_flotante_neta, 2),
         "balance_neto": balance_neto,
         "ritmo_diario": ritmo_diario_necesario,
-        "escritorios_traders": escritorios_traders,
-        "cerebro": leer_estado_cerebro_evolutivo()
+        "posiciones_rojo": posiciones_rojo,
+        "posiciones_verde": posiciones_verde,
+        "aprendizaje": leer_metricas_aprendizaje()
     }
 
 
@@ -330,26 +304,41 @@ def enviar_mensaje_resumen(datos, topic_id):
         print("⚠️ Faltan credenciales de Telegram.")
         return
 
-    lineas_traders = [f"🖥️ <b>ESCRITORIOS 3 TRADERS ({datos['ops_activas']}/3 ACTIVOS)</b>"]
-    for tid in NOMBRES_TRADERS:
-        desk = datos["escritorios_traders"].get(tid)
-        if desk:
-            fase_tp = " [Runner 30%]" if desk.get("tp2") else (" [TP1 OK]" if desk.get("tp1") else "")
+    lineas_traders = [f"🖥️ <b>MESA DE OPERACIONES ({datos['ops_activas']}/{MAX_CUPOS_TOTALES} CUPOS ACTIVOS)</b>"]
+
+    # Carril Rojo (hasta 2 balas de explosión diaria)
+    rojas = datos.get("posiciones_rojo", [])
+    if rojas:
+        for idx, desk in enumerate(rojas, start=1):
+            fase_tp = " [Runner 20%]" if desk.get("tp2") else (" [TP1 +8% OK]" if desk.get("tp1") else "")
             lineas_traders.append(
-                f"   • <b>{tid}:</b> <b>{html.escape(desk['base'])}</b> "
+                f"   • 🔴 <b>TRADER_ROJO #{idx}:</b> <b>{html.escape(desk['base'])}</b> "
                 f"(<b>{desk['pnl_pct']:+.2f}%</b> | <code>${desk['pnl_usd']:+,.2f}</code>){fase_tp}"
             )
-        else:
-            lineas_traders.append(f"   • <b>{tid}:</b> <i>LIBRE (esperando consenso 6/6 + Jefe)</i>")
+    else:
+        lineas_traders.append("   • 🔴 <b>TRADER_ROJO (Explosión Diaria):</b> <i>En guardia (esperando 1-2 alineadas 100% en 15m)</i>")
+
+    # Carril Verde (compra fuera del radar)
+    verdes = datos.get("posiciones_verde", [])
+    if verdes:
+        for desk in verdes:
+            fase_tp = " [Runner 20%]" if desk.get("tp2") else (" [TP1 +8% OK]" if desk.get("tp1") else "")
+            lineas_traders.append(
+                f"   • 🟢 <b>TRADER_VERDE (Fuera Radar):</b> <b>{html.escape(desk['base'])}</b> "
+                f"(<b>{desk['pnl_pct']:+.2f}%</b> | <code>${desk['pnl_usd']:+,.2f}</code> | ~{desk['dias_obj']}d){fase_tp}"
+            )
+    else:
+        lineas_traders.append("   • 🟢 <b>TRADER_VERDE (Fuera Radar):</b> <i>En guardia (esperando base sana en suelo)</i>")
+
     bloque_traders = "\n".join(lineas_traders) + "\n\n"
 
-    cer = datos.get("cerebro")
-    bloque_cerebro = ""
-    if cer:
-        bloque_cerebro = (
-            f"🧬 <b>Cerebro Evolutivo v{cer['version']}:</b> "
-            f"Acierto <code>{cer['tasa_pct']}%</code> ({cer['ganadas']}/{cer['operadas']}) | "
-            f"Runners +20%: <code>{cer['runners_20']}</code> | Vetos OK: <code>{cer['vetos_ok']}</code>\n"
+    apr = datos.get("aprendizaje")
+    bloque_apr = ""
+    if apr and apr["cierres"] > 0:
+        bloque_apr = (
+            f"🧬 <b>Aprendizaje Acumulado:</b> "
+            f"Acierto cierres <code>{apr['tasa_pct']}%</code> ({apr['ganadas']}/{apr['cierres']}) | "
+            f"Salidas tempranas: <code>{apr['salidas_tempranas']}</code>\n"
         )
 
     texto = (
@@ -357,21 +346,19 @@ def enviar_mensaje_resumen(datos, topic_id):
         f"🗓️ <b>Semana:</b> <code>{datos['semana']}</code> | <b>Días de trading:</b> <code>Día {datos['dias_transcurridos']} de 7</code> "
         f"<i>({datos['dias_operados']} operados / {datos['dias_restantes']} restantes)</i>\n"
         f"🎯 <b>Meta a alcanzar:</b> <b>${datos['meta_usd']:,.2f} USD</b>\n"
-        f"📈 <b>Porcentaje actual para llegar a la meta:</b> <b>{datos['pct_avance_neto']:+.1f}%</b> "
+        f"📈 <b>Avance actual hacia la meta:</b> <b>{datos['pct_avance_neto']:+.1f}%</b> "
         f"<i>(Falta: <b>{datos['pct_falta_neto']:.1f}%</b> / <b>${datos['usd_falta_neto']:,.2f} USD</b>)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"📋 <b>DATOS DETALLADOS</b>\n\n"
-        f"🟢 <b>Ganancia actual ({datos['ops_ganadoras']} ops):</b> <b>+${datos['ganancia_pos_usd']:,.2f} USD</b>\n"
-        f"   • Avance sobre meta: <b>{datos['pct_ganancia_meta']:.1f}%</b>\n"
-        f"   • Falta para cumplir meta: <b>${datos['usd_falta_desde_ganancia']:,.2f} USD</b> (<b>{datos['pct_falta_desde_ganancia']:.1f}%</b>)\n\n"
-        f"🔴 <b>Pérdida actual ({datos['ops_perdedoras']} ops):</b> <b>${datos['perdida_neg_usd']:,.2f} USD</b>\n"
-        f"   • Impacto sobre meta: <b>{datos['pct_perdida_meta']:.1f}%</b>\n"
-        f"   • Total a remontar para llegar a meta: <b>${datos['usd_falta_neto']:,.2f} USD</b> (<b>{datos['pct_falta_neto']:.1f}%</b>)\n\n"
+        f"🟢 <b>Posiciones en positivo ({datos['ops_ganadoras']}):</b> <b>+${datos['ganancia_pos_usd']:,.2f} USD</b> "
+        f"(<i>{datos['pct_ganancia_meta']:.1f}% de meta</i>)\n"
+        f"🔴 <b>Posiciones en negativo ({datos['ops_perdedoras']}):</b> <b>${datos['perdida_neg_usd']:,.2f} USD</b> "
+        f"(<i>{datos['pct_perdida_meta']:.1f}% de meta</i>)\n\n"
         f"{bloque_traders}"
         f"⚖️ <b>Balance Neto Semanal:</b> <b>${datos['balance_neto']:+,.2f} USD</b> (<b>{datos['pct_avance_neto']:+.1f}%</b>) "
         f"<i>(Flotante: ${datos['ganancia_flotante']:+,.2f})</i>\n"
         f"⏱️ <b>Ritmo requerido días restantes:</b> <code>${datos['ritmo_diario']:,.2f} USD/día</code>\n"
-        f"{bloque_cerebro}"
+        f"{bloque_apr}"
         f"<i>Sincronizado con {html.escape(datos['fuente_datos'])} y {ARCHIVO_EXCEL} • {datos['hora_art']}</i>"
     )
 
@@ -386,7 +373,7 @@ def enviar_mensaje_resumen(datos, topic_id):
 
     r = requests.post(url, json=payload, timeout=20).json()
     if r.get("ok"):
-        print("✅ Resumen semanal enviado correctamente a Telegram.")
+        print("✅ Resumen semanal V2.0 enviado correctamente a Telegram.")
     else:
         print(f"⚠️ Error enviando resumen: {r}")
 
