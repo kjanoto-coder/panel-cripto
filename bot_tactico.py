@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.2.1
+ETAPA 1 • CAZADOR TÁCTICO V7.2.2
 - Blindaje de estructura en historial_perlas.json ('activas' y 'graduadas') para evitar KeyError
   al migrar desde versiones anteriores o recibir registros parciales.
+- Corrección del evaluador de fórmulas XML para expresiones con división '/' y funciones anidadas
+  (ej. =IF(B5=0,0,COUNTIFS(...)/B5)), asegurando que REBOTE >= +8% (REAL) cachee el valor exacto.
 - Blindaje seguro en ordenamiento, hojas Excel, reporte JSON y envío a Telegram.
 - Contrato unificado en reporte_ia_tactico.json ('prioridad_etapa2', 'seguimiento_semanal' y
   'top_oportunidades') para alimentar en cadena a Etapa 2 y Etapa 4 (Gestor Semanal + Resumen).
@@ -29,7 +31,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.2.1 (ETAPA 1)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.2.2 (ETAPA 1)
 # ==============================================================================
 TZ_ART = timezone(timedelta(hours=-3))
 
@@ -743,12 +745,29 @@ def _split_args(arg_str: str):
     return args
 
 
+def _encontrar_div_top_level(expr: str) -> int:
+    in_q, depth = False, 0
+    for i, ch in enumerate(expr):
+        if ch == '"':
+            in_q = not in_q
+        elif not in_q:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "/" and depth == 0:
+                return i
+    return -1
+
+
 def _eval_token(wb, ws, cache: dict, tok: str):
     t = tok.strip()
     if t.startswith('"') and t.endswith('"'):
         return t[1:-1]
     if re.match(r"^-?\d+(?:\.\d+)?$", t):
         return float(t) if "." in t else int(t)
+    if "(" in t and t.endswith(")"):
+        return _eval_formula(wb, ws, cache, "=" + t)
     col, row = _parse_cell_ref(t)
     if col and row:
         key = (ws.title, row, col)
@@ -768,6 +787,14 @@ def _eval_formula(wb, ws, cache: dict, formula: str):
     if not f.startswith("="):
         return f
     body = f[1:].strip()
+
+    div_pos = _encontrar_div_top_level(body)
+    if div_pos != -1:
+        num = _eval_formula(wb, ws, cache, "=" + body[:div_pos])
+        den = _eval_formula(wb, ws, cache, "=" + body[div_pos + 1:])
+        if isinstance(num, (int, float)) and isinstance(den, (int, float)) and den != 0:
+            return round(float(num) / float(den), 6)
+        return 0
 
     if body.startswith("IFERROR(") and body.endswith(")"):
         args = _split_args(body[8:-1])
@@ -853,14 +880,6 @@ def _eval_formula(wb, ws, cache: dict, formula: str):
             if all(_cumple_criterio_excel(rng[idx], crit) for rng, crit in pares) and isinstance(rng_v[idx], (int, float)):
                 nums.append(float(rng_v[idx]))
         return round(sum(nums) / len(nums), 6) if nums else 0
-
-    if "/" in body and "(" not in body:
-        num_s, den_s = body.split("/", 1)
-        num = _eval_token(wb, ws, cache, num_s)
-        den = _eval_token(wb, ws, cache, den_s)
-        if isinstance(num, (int, float)) and isinstance(den, (int, float)) and den != 0:
-            return round(float(num) / float(den), 6)
-        return 0
 
     if body.startswith("ROW()-"):
         offset = int(body.split("-")[1])
@@ -1466,7 +1485,7 @@ def generar_grafico_similitud(activas_30d, ruta_png="grafico_cazador_tactico.png
     ax.axvline(UMBRAL_PROB_GRADUACION, color="#0F172A", linestyle="--", linewidth=1.3, label="Umbral Graduación Etapa 2 (90%)")
     ax.set_xlim(40, 102)
     ax.set_xlabel("Probabilidad IA (%)")
-    ax.set_title("Cazador Táctico V7.2.1 • Radar Activo & Corte de Graduación >= 90%")
+    ax.set_title("Cazador Táctico V7.2.2 • Radar Activo & Corte de Graduación >= 90%")
     ax.grid(axis="x", linestyle=":", alpha=0.5)
     ax.legend(loc="lower right")
     for b, p in zip(bars, probs):
@@ -1533,7 +1552,7 @@ def main():
     nombre_mes_str = f"{periodo_str} • {MESES_ES.get(ahora.strftime('%m'), '')}"
     ahora_full = ahora.strftime("%Y-%m-%d %H:%M:%S")
 
-    print(f"[{ahora_full} ART] Iniciando Etapa 1 - Cazador Táctico V7.2.1...")
+    print(f"[{ahora_full} ART] Iniciando Etapa 1 - Cazador Táctico V7.2.2...")
 
     btc_ctx = obtener_contexto_btc()
     registros_previos = cargar_registros_maestros()
@@ -1545,7 +1564,6 @@ def main():
     if not isinstance(historial_perlas.get("graduadas"), dict):
         historial_perlas["graduadas"] = {}
 
-    # Normalizar entradas previas de 'activas' para evitar KeyError en cualquier campo
     activas_normalizadas = {}
     for k_mon, v_exp in historial_perlas["activas"].items():
         norm = _normalizar_activa(str(k_mon), v_exp, fecha_str)
@@ -1663,7 +1681,7 @@ def main():
             "resultado": f"EN_SEGUIMIENTO_30D (Día {dias_radar}/30)",
             "paso_pre_exp": "SÍ (Graduada >=90%)" if eval_ia["graduada"] else "NO",
             "operada": "NO",
-            "origen": "Bot V7.2.1",
+            "origen": "Bot V7.2.2",
             "filtro_caida": "OK",
             "filtro_falso_verde": "NO_FALSO_VERDE",
             "recurrencia": stats_por_moneda[mon]["rep"] + 1,
@@ -1676,7 +1694,6 @@ def main():
             "ventana_subida": eval_ia["ventana_corta"],
         })
 
-    # Purgar activas que superaron los 30 días sin renovar
     activas_filtradas = {}
     for mon, exp in historial_perlas["activas"].items():
         norm = _normalizar_activa(mon, exp, fecha_str)
@@ -1795,7 +1812,7 @@ def main():
 
     reporte_contrato = {
         "timestamp_art": ahora_full,
-        "version": "V7.2.1",
+        "version": "V7.2.2",
         "btc_contexto": btc_ctx,
         "umbral_graduacion": UMBRAL_PROB_GRADUACION,
         "dias_seguimiento": DIAS_SEGUIMIENTO_OBLIGATORIO,
@@ -1815,7 +1832,7 @@ def main():
     if ruta_png:
         enviar_telegram_archivo(
             ruta_png,
-            f"🎯 CAZADOR TÁCTICO V7.2.1 • {ahora_full} ART\nGraduadas >=90% a Etapa 2: {len(prioridad_etapa2)} | En vigilancia 30d: {len(seguimiento_semanal)}",
+            f"🎯 CAZADOR TÁCTICO V7.2.2 • {ahora_full} ART\nGraduadas >=90% a Etapa 2: {len(prioridad_etapa2)} | En vigilancia 30d: {len(seguimiento_semanal)}",
             es_foto=True,
         )
 
@@ -1825,7 +1842,7 @@ def main():
     )[:1200] or "• Sin rojas activas en este corte"
 
     resumen_tg = (
-        f"🛰️ <b>ETAPA 1 • CAZADOR TÁCTICO V7.2.1</b>\n"
+        f"🛰️ <b>ETAPA 1 • CAZADOR TÁCTICO V7.2.2</b>\n"
         f"🕒 {ahora_full} ART | BTC: <b>{btc_ctx}</b>\n"
         f"📊 Base Auditada: <b>{len(todos_registros):,}</b> señales | Activas 30d: <b>{len(activas_ordenadas)}</b>\n\n"
         f"🔴 <b>BLOQUE ROJO (Corte Graduación >= 90%):</b>\n{rojas_txt}"
@@ -1836,7 +1853,7 @@ def main():
         f"📒 HISTORICO_CAZADOR_TACTICO.xlsx ({len(todos_registros):,} registros • 7 hojas auditadas)",
         es_foto=False,
     )
-    print(f"[{ahora_full} ART] Ejecución V7.2.1 completada con éxito.")
+    print(f"[{ahora_full} ART] Ejecución V7.2.2 completada con éxito.")
 
 
 if __name__ == "__main__":
