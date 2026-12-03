@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.2.3
+ETAPA 1 • CAZADOR TÁCTICO V7.2.4
 - Blindaje de estructura en historial_perlas.json ('activas' y 'graduadas') para evitar KeyError
   al migrar desde versiones anteriores o recibir registros parciales.
+- Blindaje de estructura en historial_ganadoras.json ('ganadoras') para evitar KeyError
+  cuando el archivo es dict sin clave 'ganadoras', lista o estructura parcial.
 - Corrección del evaluador de fórmulas XML para expresiones con división '/' y funciones anidadas
   (ej. =IF(B5=0,0,COUNTIFS(...)/B5)), con protección anti-recursión infinita (_depth y _visiting)
   para evitar RecursionError en GitHub Actions.
@@ -32,7 +34,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.2.3 (ETAPA 1)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.2.4 (ETAPA 1)
 # ==============================================================================
 TZ_ART = timezone(timedelta(hours=-3))
 
@@ -1215,7 +1217,7 @@ def construir_workbook_cazador(ruta_xlsx: str, registros: list, activas_list: li
     ]
     estilizar_hoja_base(
         ws_reg,
-        "CAZADOR TÁCTICO V7.2.3 • REGISTRO MAESTRO DE SEÑALES Y AUDITORÍA 30D",
+        "CAZADOR TÁCTICO V7.2.4 • REGISTRO MAESTRO DE SEÑALES Y AUDITORÍA 30D",
         f"Actualizado: {ahora_str} ART | Contexto BTC: {btc_ctx} | Registros: {len(registros)}",
         headers_reg,
         "G5"
@@ -1553,7 +1555,7 @@ def main():
                 "resultado": f"EN_SEGUIMIENTO_30D (Día 0/30)",
                 "paso_pre_exp": "SÍ (Pre-Exp)" if graduada else "NO",
                 "operada": "NO",
-                "origen": "Cazador V7.2.3",
+                "origen": "Cazador V7.2.4",
                 "filtro_caida": "OK",
                 "filtro_falso_verde": "NO_FALSO_VERDE",
                 "recurrencia": st["rep"] + 1,
@@ -1577,9 +1579,16 @@ def main():
     historial_perlas["graduadas"] = {x["moneda"]: x for x in graduadas_list}
     guardar_json(ARCHIVO_HISTORIAL_PERLAS, historial_perlas)
 
-    ganadoras_data = cargar_json(ARCHIVO_HISTORIAL_GANADORAS, {"ganadoras": []})
-    if not isinstance(ganadoras_data, dict):
+    ganadoras_raw = cargar_json(ARCHIVO_HISTORIAL_GANADORAS, {"ganadoras": []})
+    if isinstance(ganadoras_raw, list):
+        ganadoras_data = {"ganadoras": [x for x in ganadoras_raw if isinstance(x, dict)]}
+    elif isinstance(ganadoras_raw, dict):
+        ganadoras_data = dict(ganadoras_raw)
+        if not isinstance(ganadoras_data.get("ganadoras"), list):
+            ganadoras_data["ganadoras"] = []
+    else:
         ganadoras_data = {"ganadoras": []}
+
     for r in todos_registros:
         if _a_float(r.get("max_subida")) >= 0.08:
             ganadoras_data["ganadoras"].append({
@@ -1614,7 +1623,7 @@ def main():
 
     img_path = generar_grafico_resumen(activas_list, graduadas_list)
     lineas_msg = [
-        f"🎯 CAZADOR TÁCTICO V7.2.3 • {ahora_str} ART",
+        f"🎯 CAZADOR TÁCTICO V7.2.4 • {ahora_str} ART",
         f"BTC: {btc_ctx} | Activas: {len(activas_list)} | Graduadas (>=90%): {len(graduadas_list)}",
     ]
     if graduadas_list:
