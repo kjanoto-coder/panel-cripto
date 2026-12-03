@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-GESTOR OPERATIVO + AUDITORÍA SEMANAL V7.2
-- CERO AZAR: Toda moneda operada debe tener respaldo técnico confirmado de Etapa 2
-  (Pre-Explosión), Etapa 1 (Cazador Táctico) o Motor Ganadoras (2ª Ola).
-- Habilita Verdes de Etapa 2 con 'PRIORIDAD ALTA (4/4)' (prio_v >= 55) en base sana
-  para completar las 2 Monedas de Oro de TRADER_3 (ej. LINK + POL/SUSHI).
-- Audita en '2_MESA_6_ASISTENTES' los candidatos de todos los motores conectados
-  (ROJO E2, TÁCTICO E1, GANADORAS 2ª OLA y VERDE E2).
-- Observación interna cada 1 minuto (14 ciclos x 60s) + Reporte completo cada 15 minutos.
-- 3 Traders independientes en equipo ($1,166.67 c/u = $3,500) rumbo a la meta de $600/semana.
+GESTOR OPERATIVO + AUDITORÍA SEMANAL V7.3 (CORREGIDO)
+- Estado único por trader: cruza posiciones ABIERTAS de `plan` con `bandejas_oro`.
+- Métricas semanales centralizadas en `calcular_metricas_plan()` para Bloque 2/3,
+  gráfico, Excel y auditoría.
+- Control de duración de ciclo para no exceder la ventana del cron de 15 minutos.
 """
 
 import os
@@ -39,12 +35,10 @@ BINANCE_API_BASES = [
     "https://data-api.binance.vision"
 ]
 
-# Fuentes oficiales conectadas del ecosistema (ÚNICAS fuentes autorizadas)
 REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
 
-# Archivos propios del Gestor Semanal
 PLAN_2_TRADERS_FILE = "plan_2_traders.json"
 HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
 EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
@@ -61,9 +55,9 @@ CAPITAL_BASE_USD = 3500.0
 META_SEMANAL_USD = 600.0
 COMISION_SPOT_PCT = 0.20
 
-# Reloj interno: 14 observaciones de 1 minuto dentro de la ventana de 15 minutos del cron
 CICLOS_OBSERVACION_1M = int(os.getenv("CICLOS_OBSERVACION_1M", "14"))
 PAUSA_OBSERVACION_SEG = int(os.getenv("PAUSA_OBSERVACION_SEG", "60"))
+MAX_SEGUNDOS_VENTANA = int(os.getenv("MAX_SEGUNDOS_VENTANA", "840"))
 
 STOP_TRADER_1_PCT = -3.50
 STOP_TRADER_2_PCT = -3.50
@@ -229,7 +223,7 @@ def obtener_mercado_binance(session: requests.Session) -> dict:
 
 
 # ==============================================================================
-# 1. BANDEJAS DE 2 MONEDAS DE ORO (SOLO RESPALDO TÉCNICO 100% CONFIRMADO)
+# 1. ESTADO UNIFICADO POR TRADER + BANDEJAS DE MONEDAS DE ORO
 # ==============================================================================
 
 def _extraer_dias_ventana(ventana_txt: str) -> int:
@@ -238,15 +232,6 @@ def _extraer_dias_ventana(ventana_txt: str) -> int:
 
 
 def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
-    """
-    Arma hasta 2 Monedas de Oro confirmadas para cada uno de los 3 Traders usando
-    EXCLUSIVAMENTE los veredictos técnicos cerrados de:
-      - Etapa 2: reporte_ia_pre_explosion.json
-      - Etapa 1: reporte_ia_tactico.json
-      - Motor Ganadoras: reporte_ia_ganadoras.json
-    Si ninguna moneda cumple el 100% de respaldo técnico, la bandeja queda vacía y el
-    Trader espera sin operar al azar.
-    """
     rep_e2 = cargar_json(REPORTE_IA_PRE_EXPLOSION_FILE)
     rep_e1 = cargar_json(REPORTE_IA_TACTICO_FILE)
     rep_gan = cargar_json(REPORTE_IA_GANADORAS_FILE)
@@ -259,7 +244,6 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
     pool_t1, pool_t2, pool_t3 = [], [], []
     mesa_roja_info, mesa_tactico_info, mesa_ganadoras_info, mesa_verde_info = [], [], [], []
 
-    # --- A. Etapa 2: Compra Real 100% en 15m -> TRADER_1 ---
     for it in (rep_e2.get("top_2_compra_real") or []):
         if not isinstance(it, dict):
             continue
@@ -292,7 +276,6 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
         if operable:
             pool_t1.append(item)
 
-    # --- B. Etapa 1: Cazador Táctico (señales confirmadas en verde hoy) -> TRADER_1 ---
     listas_e1 = (
         rep_e1.get("top_oportunidades")
         or rep_e1.get("candidatas")
@@ -334,7 +317,6 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
         if operable_e1:
             pool_t1.append(item_e1)
 
-    # --- C. Etapa 2: Urgencia Top 5 / Top 10 Rojas (solo con compra_real_100=True) -> TRADER_2 ---
     for it in (rep_e2.get("top_5_urgencia") or []) + (rep_e2.get("top_10_rojas") or []):
         if not isinstance(it, dict):
             continue
@@ -367,7 +349,6 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
         if operable:
             pool_t2.append(item)
 
-    # --- D. Motor Ganadoras (2ª Ola confirmada con continuidad alcista) -> TRADER_2 ---
     listas_gan = (
         rep_gan.get("segunda_ola")
         or rep_gan.get("top_ganadoras")
@@ -409,7 +390,6 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
         if operable_g:
             pool_t2.append(item_g)
 
-    # --- E. Etapa 2: Verdes / Amarillas en Base Sana (incluye PRIORIDAD ALTA 4/4) -> TRADER_3 ---
     for it in (rep_e2.get("top_verde") or []) + (rep_e2.get("top_amarillo") or []):
         if not isinstance(it, dict):
             continue
@@ -451,10 +431,7 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
         if operable:
             pool_t3.append(item)
 
-    # Ordenar pool_t3 priorizando mayor score y señales de resorte/prioridad alta
     pool_t3.sort(key=lambda x: (-x["score"], -x["cambio_24h"]))
-
-    # Asignar hasta 2 Monedas de Oro únicas por cada Trader (SOLO de sus pools confirmados)
     usados_global = set()
 
     def _tomar_hasta_2_oro(pool_confirmado: list) -> list:
@@ -481,6 +458,43 @@ def construir_bandejas_3_traders(mapa_mkt: dict) -> dict:
         "mesa_tactico": mesa_tactico_info[:10],
         "mesa_ganadoras": mesa_ganadoras_info[:10],
         "mesa_verde": mesa_verde_info[:10],
+    }
+
+
+def obtener_estado_traders(plan: dict, bandejas: dict) -> dict:
+    """Combina posiciones ABIERTAS de `plan` y candidatos de `bandejas` sin contradicciones."""
+    abiertas = [p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"]
+    pos_por_trader = {p.get("trader"): p for p in abiertas if p.get("trader")}
+    estado = {}
+    for tr in TRADERS_OPERATIVOS:
+        pos = pos_por_trader.get(tr)
+        ops_oro = bandejas.get(tr, [])
+        estado[tr] = {
+            "trader": tr,
+            "perfil": PERFIL_TRADERS.get(tr, tr),
+            "ocupado": pos is not None,
+            "posicion": pos,
+            "candidatos_oro": ops_oro,
+        }
+    return estado
+
+
+def calcular_metricas_plan(plan: dict) -> dict:
+    """Única función de totales para bloques, gráfico, Excel y auditoría."""
+    abiertas = [p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"]
+    pnl_cerrado = round(sum(safe_float(c.get("pnl_neto_usd")) for c in plan.get("cierres", [])), 2)
+    pnl_flotante = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
+    pnl_total = round(pnl_cerrado + pnl_flotante, 2)
+    avance_pct = round((pnl_total / META_SEMANAL_USD) * 100.0, 1) if META_SEMANAL_USD > 0 else 0.0
+    falta_usd = round(max(0.0, META_SEMANAL_USD - pnl_total), 2)
+    return {
+        "abiertas": abiertas,
+        "num_abiertas": len(abiertas),
+        "pnl_cerrado": pnl_cerrado,
+        "pnl_flotante": pnl_flotante,
+        "pnl_total": pnl_total,
+        "avance_pct": avance_pct,
+        "falta_usd": falta_usd,
     }
 
 
@@ -625,12 +639,6 @@ def registrar_en_memoria(mem: dict, pos: dict, semana_id: str, es_cierre: bool =
 # ==============================================================================
 
 def elegir_y_ejecutar_3_traders(plan: dict, mem: dict, bandejas: dict, precios_previos: dict, mapa_mkt: dict) -> list:
-    """
-    Cada Trader libre evalúa sus Monedas de Oro confirmadas en el minuto actual:
-    - Si su bandeja está vacía (ninguna moneda tiene respaldo 100% confirmado),
-      espera en guardia SIN operar al azar.
-    - Si tiene 1 o 2 Monedas de Oro confirmadas, compara el impulso del minuto y ejecuta 1.
-    """
     posiciones = plan.get("posiciones", [])
     abiertas = [p for p in posiciones if p.get("estado") == "ABIERTA"]
     traders_ocupados = {p["trader"] for p in abiertas}
@@ -755,12 +763,10 @@ def gestionar_posiciones_3_traders(plan: dict, mem: dict, mapa_mkt: dict) -> lis
     return eventos
 
 
-def registrar_auditoria_24h(plan: dict, mem: dict, bandejas: dict, eventos: list):
-    abiertas = [p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"]
-    pnl_cerrado = round(sum(safe_float(c.get("pnl_neto_usd")) for c in plan.get("cierres", [])), 2)
-    pnl_flotante = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
-    pnl_total = round(pnl_cerrado + pnl_flotante, 2)
-    avance_pct = round((pnl_total / META_SEMANAL_USD) * 100.0, 1) if META_SEMANAL_USD > 0 else 0.0
+def registrar_auditoria_24h(plan: dict, mem: dict, eventos: list, m: dict):
+    abiertas = m["abiertas"]
+    pnl_total = m["pnl_total"]
+    avance_pct = m["avance_pct"]
     factibilidad = max(10, min(99, int(round(75 + (avance_pct * 0.45) + len(abiertas) * 4))))
 
     if pnl_total >= META_SEMANAL_USD:
@@ -770,12 +776,12 @@ def registrar_auditoria_24h(plan: dict, mem: dict, bandejas: dict, eventos: list
     else:
         semaforo = "🟡 AJUSTANDO RUTA"
 
-    activos_txt = ", ".join([f"{p['trader']}({p['base']} {p.get('rend_neto_pct', 0.0):+.1f}%)" for p in abiertas]) or "Sin entradas forzadas"
+    activos_txt = ", ".join([f"{p['trader']}({p['base']} {p.get('rend_neto_pct', 0.0):+.1f}%)" for p in abiertas]) or "Sin posiciones abiertas"
     diagnostico = (
-        f"3 Traders ({len(abiertas)}/3 con respaldo 100%) | {activos_txt} | "
+        f"3 Traders ({len(abiertas)}/3 activos) | {activos_txt} | "
         f"Neto: ${pnl_total:+.2f} ({avance_pct:+.1f}% de ${META_SEMANAL_USD:.0f})"
     )
-    autocritica = " | ".join(eventos[:3]) if eventos else "Observación minuto a minuto activa (cero compras al azar)."
+    autocritica = " | ".join(eventos[:3]) if eventos else "Observación activa (cero compras al azar)."
     veredicto = "Meta semanal alcanzada." if pnl_total >= META_SEMANAL_USD else "En seguimiento activo..."
 
     registro_aud = {
@@ -802,7 +808,7 @@ def registrar_auditoria_24h(plan: dict, mem: dict, bandejas: dict, eventos: list
 # 4. EXCEL EJECUTIVO (7 PESTAÑAS) + GRÁFICO
 # ==============================================================================
 
-def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict) -> str:
+def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict, estado_traders: dict, m: dict) -> str:
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
 
@@ -826,8 +832,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict) -> s
             c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             c.border = borde
 
-    bandejas = info_mesa.get("bandejas", {})
-    abiertas_map = {p["symbol"]: p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"}
+    abiertas_map = {p["symbol"]: p for p in m["abiertas"]}
 
     # 0_MATRIZ_CENTRAL_IA
     ws0 = wb.create_sheet("0_MATRIZ_CENTRAL_IA")
@@ -838,9 +843,12 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict) -> s
     _estilar_encabezado(ws0, h0)
     r0 = 2
     for tr in TRADERS_OPERATIVOS:
-        ops_tr = bandejas.get(tr, [])
+        st = estado_traders[tr]
+        pos_tr = st["posicion"]
+        ops_tr = st["candidatos_oro"]
         if not ops_tr:
-            vals = [tr, "—", "EN GUARDIA", "Sin señal 100% confirmada", 0.0, 0.0, 0.0, "ESPERANDO RESPALDO", "Cero azar: aguardando confirmación de motores"]
+            est_txt = f"ACTIVO EN {pos_tr['base']}" if pos_tr else "ESPERANDO RESPALDO"
+            vals = [tr, "—", pos_tr["base"] if pos_tr else "EN GUARDIA", "Sin señal 100% confirmada", 0.0, 0.0, 0.0, est_txt, "Cero azar: aguardando confirmación de motores"]
             for ci, v in enumerate(vals, start=1):
                 cell = ws0.cell(r0, ci, v)
                 cell.border = borde
@@ -879,8 +887,9 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict) -> s
         est_op = str(op.get("estado") or "ABIERTA")
         pnl_op = safe_float(op.get("pnl_neto_usd"))
         sl_v = STOP_TRADER_3_PCT if op.get("trader") == "TRADER_3" else STOP_TRADER_1_PCT
+        sem_op = op.get("semana", plan["semana_id"])
         row_vals = [
-            op.get("semana", plan["semana_id"]), op.get("trader"), op.get("fecha_entrada"),
+            sem_op, op.get("trader"), op.get("fecha_entrada"),
             op.get("moneda"), op.get("patron_origen"), op.get("dictamen", ""),
             safe_float(op.get("capital_usd")), p_ent, p_obj, sub_esp,
             safe_float(op.get("precio_actual")), safe_float(op.get("max_precio")),
@@ -896,7 +905,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict) -> s
             elif pnl_op < 0:
                 cell.fill = fill_stop
 
-    # 2_MESA_6_ASISTENTES (Audita todos los motores conectados: ROJO E2, TÁCTICO E1, GANADORAS, VERDE E2)
+    # 2_MESA_6_ASISTENTES
     ws2 = wb.create_sheet("2_MESA_6_ASISTENTES")
     h2 = ["Ranking", "Motor / Carril", "Moneda", "Ruta", "Score", "Var 24h (%)", "Confirmada", "Precio Actual", "Detalle"]
     _estilar_encabezado(ws2, h2)
@@ -937,17 +946,12 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict) -> s
     ws4 = wb.create_sheet("4_RESUMEN_CUOTA")
     h4 = ["Semana", "Capital Base ($)", "Meta Semanal ($)", "Ganancia Cerrada Neta ($)", "Ganancia Flotante Neta ($)", "Neto Total ($)", "Cumplimiento (%)", "Estado Semana"]
     _estilar_encabezado(ws4, h4)
-    abiertas = [p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"]
-    pnl_cer = round(sum(safe_float(c.get("pnl_neto_usd")) for c in plan.get("cierres", [])), 2)
-    pnl_flo = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
-    pnl_tot = round(pnl_cer + pnl_flo, 2)
-    cumpl = round((pnl_tot / META_SEMANAL_USD) * 100.0, 1) if META_SEMANAL_USD > 0 else 0.0
-    vals4 = [plan["semana_id"], CAPITAL_BASE_USD, META_SEMANAL_USD, pnl_cer, pnl_flo, pnl_tot, cumpl, "ACTIVA"]
+    vals4 = [plan["semana_id"], CAPITAL_BASE_USD, META_SEMANAL_USD, m["pnl_cerrado"], m["pnl_flotante"], m["pnl_total"], m["avance_pct"], "ACTIVA"]
     for ci, v in enumerate(vals4, start=1):
         cell = ws4.cell(2, ci, v)
         cell.border = borde
         cell.font = Font(name="Arial", size=9.5, bold=True)
-        cell.fill = fill_ok if pnl_tot >= 0 else fill_warn
+        cell.fill = fill_ok if m["pnl_total"] >= 0 else fill_warn
 
     # 5_AUTOPSIA_POST_CIERRE
     ws5 = wb.create_sheet("5_AUTOPSIA_POST_CIERRE")
@@ -987,11 +991,11 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, info_mesa: dict) -> s
     return EXCEL_AUDITORIA_SEMANAL_FILE
 
 
-def generar_grafico_semanal(plan: dict, filename: str = GRAFICO_SEMANAL_FILE) -> str | None:
-    abiertas = [p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"]
-    pnl_cer = round(sum(safe_float(c.get("pnl_neto_usd")) for c in plan.get("cierres", [])), 2)
-    pnl_flo = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
-    pnl_tot = round(pnl_cer + pnl_flo, 2)
+def generar_grafico_semanal(plan: dict, m: dict, filename: str = GRAFICO_SEMANAL_FILE) -> str | None:
+    abiertas = m["abiertas"]
+    pnl_cer = m["pnl_cerrado"]
+    pnl_flo = m["pnl_flotante"]
+    pnl_tot = m["pnl_total"]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.5, 3.8), facecolor="#0F172A")
     for ax in (ax1, ax2):
@@ -1102,34 +1106,43 @@ def _enviar_documento_telegram(ruta_doc: str, caption: str):
         pass
 
 
-def construir_bloque_1_bandejas(plan: dict, bandejas: dict) -> str:
+def construir_bloque_1_bandejas(plan: dict, estado_traders: dict, m: dict) -> str:
     ts = ahora_art().strftime("%Y-%m-%d %H:%M ART")
     lineas = [
-        "<b>MESA DE 3 TRADERS • MONEDAS DE ORO CONFIRMADAS (BLOQUE 1/3)</b>",
-        f"<code>{ts}</code> | Semana <code>{html.escape(plan['semana_id'])}</code> | Observación: <b>cada 1 min</b> (Cero azar)",
+        "<b>MESA DE 3 TRADERS • ESTADO Y RADAR (BLOQUE 1/3)</b>",
+        f"<code>{ts}</code> | Semana <code>{html.escape(plan['semana_id'])}</code> | Activos: <b>{m['num_abiertas']}/3</b>",
         ""
     ]
     for tr in TRADERS_OPERATIVOS:
-        lineas.append(f"<b>⚡ {tr} ({PERFIL_TRADERS[tr]})</b>")
-        ops = bandejas.get(tr, [])
-        if ops:
-            for idx, op in enumerate(ops, start=1):
-                lineas.append(
-                    f"   {idx}. <b>{html.escape(op['base'])}</b> — {formatear_precio(op['precio'])} "
-                    f"(<b>{op['cambio_24h']:+.1f}%</b>) | {html.escape(op['origen'])}"
-                )
+        st = estado_traders[tr]
+        pos = st["posicion"]
+        ops = st["candidatos_oro"]
+        lineas.append(f"<b>⚡ {tr} ({st['perfil']})</b>")
+        if pos:
+            lineas.append(
+                f"   • <b>ACTIVO en {html.escape(pos['base'])}</b> ({safe_float(pos.get('rend_neto_pct')):+.2f}% | "
+                f"${safe_float(pos.get('pnl_neto_usd')):+.2f})"
+            )
+            if ops:
+                extras = ", ".join(html.escape(x["base"]) for x in ops)
+                lineas.append(f"   • Suplentes en radar (sin abrir): <code>{extras}</code>")
         else:
-            lineas.append("   • Sin moneda con respaldo 100% confirmado en este momento (en guardia).")
+            if ops:
+                for idx, op in enumerate(ops, start=1):
+                    lineas.append(
+                        f"   {idx}. <b>{html.escape(op['base'])}</b> — {formatear_precio(op['precio'])} "
+                        f"(<b>{op['cambio_24h']:+.1f}%</b>) | {html.escape(op['origen'])}"
+                    )
+            else:
+                lineas.append("   • En guardia (sin moneda con respaldo 100% confirmado).")
         lineas.append("")
     return "\n".join(lineas).strip()
 
 
-def construir_bloque_2_traders(plan: dict, eventos: list) -> str:
-    abiertas = [p for p in plan.get("posiciones", []) if p.get("estado") == "ABIERTA"]
-    pnl_cerrado = round(sum(safe_float(c.get("pnl_neto_usd")) for c in plan.get("cierres", [])), 2)
-    pnl_flotante = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
-    pnl_total = round(pnl_cerrado + pnl_flotante, 2)
-    avance_pct = round((pnl_total / META_SEMANAL_USD) * 100.0, 1) if META_SEMANAL_USD > 0 else 0.0
+def construir_bloque_2_traders(plan: dict, eventos: list, m: dict) -> str:
+    abiertas = m["abiertas"]
+    pnl_total = m["pnl_total"]
+    avance_pct = m["avance_pct"]
 
     lineas = [
         "<b>EJECUCIÓN 3 TRADERS EN EQUIPO • BLOQUE 2/3</b>",
@@ -1148,17 +1161,17 @@ def construir_bloque_2_traders(plan: dict, eventos: list) -> str:
             lineas.append(f"• <b>{tr}</b> → <i>En guardia (esperando respaldo 100% confirmado)</i>")
 
     if eventos:
-        lineas.append("\n<b>MOVIMIENTOS DEL BLOQUE (15 MIN)</b>")
+        lineas.append("\n<b>MOVIMIENTOS DEL BLOQUE</b>")
         for ev in eventos[:8]:
             lineas.append(f"• {html.escape(ev)}")
 
     return "\n".join(lineas)
 
 
-def entregar_reporte_completo_3_bloques(plan: dict, bandejas: dict, eventos: list, ruta_excel: str):
-    bloque_1 = construir_bloque_1_bandejas(plan, bandejas)
-    bloque_2 = construir_bloque_2_traders(plan, eventos)
-    img_path = generar_grafico_semanal(plan)
+def entregar_reporte_completo_3_bloques(plan: dict, estado_traders: dict, eventos: list, ruta_excel: str, m: dict):
+    bloque_1 = construir_bloque_1_bandejas(plan, estado_traders, m)
+    bloque_2 = construir_bloque_2_traders(plan, eventos, m)
+    img_path = generar_grafico_semanal(plan, m)
 
     _enviar_mensaje_telegram(bloque_1)
     if img_path:
@@ -1169,16 +1182,18 @@ def entregar_reporte_completo_3_bloques(plan: dict, bandejas: dict, eventos: lis
     _enviar_mensaje_telegram(bloque_2)
     _enviar_documento_telegram(
         ruta_excel,
-        f"<b>AUDITORÍA SEMANAL V7.2 • BLOQUE 3/3</b>\n"
-        f"3 Traders (Respaldo técnico 100% + Observación cada 1 min) (<code>{os.path.basename(ruta_excel)}</code>)."
+        f"<b>AUDITORÍA SEMANAL V7.3 • BLOQUE 3/3</b>\n"
+        f"Neto: <b>${m['pnl_total']:+.2f}</b> | Cerrado: ${m['pnl_cerrado']:+.2f} | Flotante: ${m['pnl_flotante']:+.2f} "
+        f"(<code>{os.path.basename(ruta_excel)}</code>)."
     )
 
 
 # ==============================================================================
-# 6. ORQUESTADOR PRINCIPAL (OBSERVA CADA 1 MIN, REPORTA CADA 15 MIN)
+# 6. ORQUESTADOR PRINCIPAL
 # ==============================================================================
 
 def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
+    t_inicio = time.monotonic()
     sem_id = id_semana_actual()
     mem = cargar_memoria_aprendizaje()
     plan_raw = cargar_json(PLAN_2_TRADERS_FILE)
@@ -1198,10 +1213,13 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
 
     total_ciclos = max(1, CICLOS_OBSERVACION_1M)
     for minuto_idx in range(1, total_ciclos + 1):
+        if minuto_idx > 1 and (time.monotonic() - t_inicio) >= MAX_SEGUNDOS_VENTANA:
+            break
+
         mapa_mkt = obtener_mercado_binance(session)
         if not mapa_mkt:
-            if minuto_idx < total_ciclos:
-                time.sleep(PAUSA_OBSERVACION_SEG)
+            if minuto_idx < total_ciclos and (time.monotonic() - t_inicio) < MAX_SEGUNDOS_VENTANA:
+                time.sleep(min(PAUSA_OBSERVACION_SEG, max(1, int(MAX_SEGUNDOS_VENTANA - (time.monotonic() - t_inicio)))))
             continue
 
         info_mesa = construir_bandejas_3_traders(mapa_mkt)
@@ -1230,16 +1248,22 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
 
         precios_previos = {sym: d["precio"] for sym, d in mapa_mkt.items()}
         if minuto_idx < total_ciclos:
-            time.sleep(PAUSA_OBSERVACION_SEG)
+            restante = MAX_SEGUNDOS_VENTANA - (time.monotonic() - t_inicio)
+            if restante <= 1:
+                break
+            time.sleep(min(PAUSA_OBSERVACION_SEG, max(1, int(restante))))
 
-    registrar_auditoria_24h(plan, mem, info_mesa["bandejas"], eventos_acumulados_15m)
+    estado_traders = obtener_estado_traders(plan, info_mesa["bandejas"])
+    m = calcular_metricas_plan(plan)
+
+    registrar_auditoria_24h(plan, mem, eventos_acumulados_15m, m)
     guardar_json(PLAN_2_TRADERS_FILE, plan)
     guardar_json(HISTORIAL_APRENDIZAJE_FILE, mem)
 
-    ruta_excel = generar_excel_auditoria_semanal(plan, mem, info_mesa)
+    ruta_excel = generar_excel_auditoria_semanal(plan, mem, info_mesa, estado_traders, m)
 
     if enviar_a_telegram:
-        entregar_reporte_completo_3_bloques(plan, info_mesa["bandejas"], eventos_acumulados_15m, ruta_excel)
+        entregar_reporte_completo_3_bloques(plan, estado_traders, eventos_acumulados_15m, ruta_excel, m)
 
     return {
         "plan": plan,
@@ -1251,4 +1275,4 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
 
 if __name__ == "__main__":
     resultado = ejecutar_ciclo_2_traders(enviar_a_telegram=True)
-    print(f"Gestor Semanal V7.2 completado | Excel generado: {resultado['excel']}")
+    print(f"Gestor Semanal V7.3 completado | Excel generado: {resultado['excel']}")
