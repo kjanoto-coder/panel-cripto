@@ -11,12 +11,12 @@
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.291,
+      "precio_actual": 3.3,
       "max_precio": 3.522,
       "min_cierre": 3.233,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 1.59,
-      "pnl_neto_usd": 27.83,
+      "rend_neto_pct": 1.87,
+      "pnl_neto_usd": 32.73,
       "stop_pct": 0.5,
       "tp1_alcanzado": true,
       "tp2_alcanzado": false,
@@ -54,6 +54,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-03 17:31 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 78,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +1.9%) | Neto: $-12.65 (-2.1% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-03 17:29 ART",
       "semana": "2026-W49",
@@ -333,5 +342,16 @@
       "APT"
     ]
   },
-  "seguimiento_compresion": []
+  "seguimiento_compresion": [
+    {
+      "trader": "TRADER_3",
+      "symbol": "APTUSDT",
+      "base": "APT",
+      "precio": 0.3732,
+      "cambio_24h": -2.76,
+      "pulso_1m_pct": -0.21,
+      "estado_senal": "LISTA_PARA_EXPLOTAR",
+      "motivo": "En compresión/maduración (24h -2.76% | Pulso 1m -0.21%)"
+    }
+  ]
 }
