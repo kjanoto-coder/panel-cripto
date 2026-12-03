@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """
 BOT RESUMEN SEMANAL V3.1
-- Sincronizado con Gestor Semanal V7.2 (TRADER_1, TRADER_2, TRADER_3).
-- Diferencia Trading en Fase Verde (anticipación por plazo) vs Fase Roja (explosión intradía).
+- Sincronizado 100% con Gestor Semanal V7.2 (TRADER_1, TRADER_2, TRADER_3 + 2 Monedas de Oro).
+- Diferencia Trading en Fase Verde (anticipación por plazo) vs Fase Roja (explosión día a día).
 - Audita calidad de decisiones y cruza posiciones contra Monedas Ganadoras del día.
 - Reporta estado y aprendizaje del Cerebro IA Evolutivo.
 """
@@ -15,18 +15,21 @@ import json
 import html
 import requests
 from datetime import datetime, timezone, timedelta
+import openpyxl
 
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-TELEGRAM_TOPIC_ID = (os.getenv("TOPIC_ID_RESUMEN") or "").strip()
+TOPIC_ID_RESUMEN_ENV = (os.getenv("TOPIC_ID_RESUMEN") or "").strip()
 
+TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 PLAN_2_TRADERS_FILE = "plan_2_traders.json"
 HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
 REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
 EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
+CONFIG_TOPIC_FILE = "resumen_topic_config.json"
 
 CAPITAL_BASE_USD = 3500.0
 META_SEMANAL_USD = 600.0
@@ -86,6 +89,38 @@ def cargar_json(ruta: str) -> dict:
         return {}
 
 
+def obtener_o_crear_topic_resumen():
+    if TOPIC_ID_RESUMEN_ENV.isdigit():
+        return int(TOPIC_ID_RESUMEN_ENV)
+
+    cfg_path = buscar_archivo(CONFIG_TOPIC_FILE)
+    if cfg_path:
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            tid = str(cfg.get("topic_id", "")).strip()
+            if tid.isdigit():
+                return int(tid)
+        except Exception:
+            pass
+
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return None
+
+    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/createForumTopic"
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "name": "Resumen", "icon_color": 7322096}
+    try:
+        r = requests.post(url, json=payload, timeout=15).json()
+        if r.get("ok") and r.get("result", {}).get("message_thread_id"):
+            tid = int(r["result"]["message_thread_id"])
+            with open(CONFIG_TOPIC_FILE, "w", encoding="utf-8") as f:
+                json.dump({"topic_id": tid, "nombre": "Resumen"}, f, indent=2)
+            return tid
+    except Exception:
+        pass
+    return None
+
+
 def obtener_universo_ganadoras() -> dict:
     """Extrae monedas validadas por los motores de Ganadoras, Pre-Explosión y Táctico."""
     rep_gan = cargar_json(REPORTE_IA_GANADORAS_FILE)
@@ -123,6 +158,48 @@ def obtener_universo_ganadoras() -> dict:
     }
 
 
+def _cargar_respaldo_excel(sem_id: str) -> list:
+    """Respaldo por si aún no existe plan_2_traders.json en el runner."""
+    xl_path = buscar_archivo(EXCEL_AUDITORIA_SEMANAL_FILE)
+    if not xl_path:
+        return []
+    try:
+        wb = openpyxl.load_workbook(xl_path, data_only=True)
+        if "1_CARTERA_3_TRADERS" not in wb.sheetnames:
+            return []
+        ws = wb["1_CARTERA_3_TRADERS"]
+        headers = [str(ws.cell(1, c).value or "").strip() for c in range(1, ws.max_column + 1)]
+        idx_sem = next((i + 1 for i, h in enumerate(headers) if "Semana" in h), 1)
+        idx_tr = next((i + 1 for i, h in enumerate(headers) if "Trader" in h), 2)
+        idx_mon = next((i + 1 for i, h in enumerate(headers) if "Moneda" in h), 4)
+        idx_dd = next((i + 1 for i, h in enumerate(headers) if "Drawdown" in h), 13)
+        idx_rend = next((i + 1 for i, h in enumerate(headers) if "Rend. Neto" in h), 14)
+        idx_pnl = next((i + 1 for i, h in enumerate(headers) if "PnL Neto" in h), 15)
+        idx_est = next((i + 1 for i, h in enumerate(headers) if "Estado" in h), ws.max_column)
+
+        abiertas = []
+        for r in range(2, ws.max_row + 1):
+            if str(ws.cell(r, idx_sem).value or "").strip() != sem_id:
+                continue
+            if str(ws.cell(r, idx_est).value or "").strip().upper() != "ABIERTA":
+                continue
+            rend_v = safe_float(ws.cell(r, idx_rend).value)
+            abiertas.append({
+                "trader": str(ws.cell(r, idx_tr).value or "").strip(),
+                "base": str(ws.cell(r, idx_mon).value or "").strip(),
+                "rend_neto_pct": rend_v,
+                "pnl_neto_usd": safe_float(ws.cell(r, idx_pnl).value),
+                "max_drawdown_pct": safe_float(ws.cell(r, idx_dd).value),
+                "tp1_alcanzado": rend_v >= 7.8,
+                "stop_pct": -4.2,
+                "dias_objetivo": 1,
+                "estado": "ABIERTA",
+            })
+        return abiertas
+    except Exception:
+        return []
+
+
 def generar_texto_resumen() -> str:
     dt = ahora_art()
     sem_id = id_semana_actual(dt)
@@ -134,6 +211,10 @@ def generar_texto_resumen() -> str:
     universo = obtener_universo_ganadoras()
 
     abiertas = [p for p in (plan.get("posiciones") or []) if p.get("estado") == "ABIERTA"]
+    if not abiertas:
+        abiertas = _cargar_respaldo_excel(sem_id)
+
+    bandejas_oro = plan.get("bandejas_oro") or {}
     cierres_sem = [
         c for c in (mem.get("cierres_historicos") or [])
         if str(c.get("semana") or "") == sem_id
@@ -177,10 +258,11 @@ def generar_texto_resumen() -> str:
     else:
         juicio_global = "🟡 GESTIÓN DEFENSIVA: Stops protegiendo capital ante retroceso del mercado."
 
-    # --- Armado del mensaje ---
+    ops_operadas_count = max(len(ops_sem), len(abiertas) + len(cierres_sem))
+
     lineas = [
-        f"📊 <b>RESUMEN SEMANAL • AUDITORÍA DE DECISIONES (V3.1)</b>",
-        f"🗓️ Semana: <code>{sem_id}</code> | Día <b>{dia_semana} de 7</b> ({len(ops_sem)} operadas / {dias_restantes}d restantes)",
+        "📊 <b>RESUMEN SEMANAL • AUDITORÍA DE DECISIONES (V3.1)</b>",
+        f"🗓️ Semana: <code>{sem_id}</code> | Día <b>{dia_semana} de 7</b> ({ops_operadas_count} operadas / {dias_restantes}d restantes)",
         f"🎯 Meta semanal: <b>${META_SEMANAL_USD:.2f} USD</b> (Base: ${CAPITAL_BASE_USD:,.0f})",
         f"📈 Avance actual: <b>{avance_pct:+.1f}%</b> | Neto: <b>${pnl_total:+.2f}</b> (Falta: ${faltante_usd:.2f})",
         "",
@@ -194,7 +276,9 @@ def generar_texto_resumen() -> str:
     ]
 
     for tr in TRADERS_OPERATIVOS:
-        pos = next((p for p in abiertas if p.get("trader") == tr), None)
+        pos = next((p for p in abiertas if str(p.get("trader") or "").upper() == tr), None)
+        oro_list = bandejas_oro.get(tr) or []
+        oro_txt = f" <i>[Oro: {', '.join(oro_list)}]</i>" if oro_list else ""
         lineas.append(f"<b>{ROL_TRADER[tr]}</b>")
         if pos:
             b = html.escape(str(pos.get("base") or ""))
@@ -204,10 +288,10 @@ def generar_texto_resumen() -> str:
             blindaje = "🔒 TP1 Blindado (+0.5%)" if pos.get("tp1_alcanzado") else f"SL {safe_float(pos.get('stop_pct')):.1f}%"
             plazo = f"~{pos.get('dias_objetivo', 1)}d" if tr == "TRADER_3" else "Intradía"
             lineas.append(
-                f"   • <b>{tr} → {b}</b>: <b>{rend:+.2f}%</b> (<b>${pnl:+.2f}</b>) | DD: {dd:.1f}% | {blindaje} | Horizonte: {plazo}"
+                f"   • <b>{tr} → {b}</b>: <b>{rend:+.2f}%</b> (<b>${pnl:+.2f}</b>) | DD: {dd:.1f}% | {blindaje} | Horizonte: {plazo}{oro_txt}"
             )
         else:
-            lineas.append(f"   • <b>{tr}</b>: <i>En guardia (esperando confirmación 100% de motores)</i>")
+            lineas.append(f"   • <b>{tr}</b>: <i>En guardia (esperando confirmación 100% de motores)</i>{oro_txt}")
 
     lineas.extend([
         "",
@@ -221,29 +305,31 @@ def generar_texto_resumen() -> str:
     return "\n".join(lineas)
 
 
-def enviar_telegram(texto: str):
+def enviar_telegram(texto: str, topic_id=None):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not texto:
         print(texto)
         return
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
         "text": texto,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
-    if TELEGRAM_TOPIC_ID.isdigit():
-        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    if topic_id:
+        payload["message_thread_id"] = int(topic_id)
     try:
         r = requests.post(url, json=payload, timeout=15).json()
         if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
             payload.pop("message_thread_id", None)
             requests.post(url, json=payload, timeout=15)
+        elif r.get("ok"):
+            print("✅ Resumen semanal V3.1 enviado correctamente a Telegram.")
     except Exception as e:
         print("Error enviando resumen:", e)
 
 
 if __name__ == "__main__":
+    tid = obtener_o_crear_topic_resumen()
     msg = generar_texto_resumen()
-    enviar_telegram(msg)
-    print("Resumen semanal V3.1 ejecutado correctamente.")
+    enviar_telegram(msg, topic_id=tid)
