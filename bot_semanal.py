@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-GESTOR OPERATIVO + AUDITORÍA SEMANAL V6.0 (CERO RE-INVESTIGACIÓN + ANTI-DUPLICADOS)
+GESTOR OPERATIVO + AUDITORÍA SEMANAL V6.1 (CERO RE-INVESTIGACIÓN + ANTI-DUPLICADOS)
 - Consume directamente las decisiones cerradas de 'reporte_ia_pre_explosion.json' (V7.3):
   * TRADER_ROJO (Explosión Diaria, hasta 2 balas): opera SOLO 'top_2_compra_real' (100% alineadas en 15m).
     Si no hay gatillo 100% real, espera sin abrir al azar y vigila 'top_5_urgencia'.
-  * TRADER_VERDE (Compra Fuera del Radar): opera SOLO 'top_verde' en base (var 24h <= +7.5%)
-    con pauta estimada de días ('ventana_tiempo_est').
-- Blindaje anti-duplicados: si falta 'plan_2_traders.json' en GitHub Actions, reconstruye las posiciones
-  abiertas reales desde 'historial_aprendizaje_traders.json' y limpia filas repetidas congeladas.
+  * TRADER_VERDE (Compra Fuera del Radar): opera SOLO 'top_verde' en base (-4.5% <= var 24h <= +7.5%)
+    que no estén marcadas como DESCARTAR en Etapa 2, con su pauta estimada de días ('ventana_tiempo_est').
+- Etiquetas diferenciadas para monedas en espera:
+  * 🟢 BASE FUERA RADAR (lista para compra temprana)
+  * ⛔ DESCARTADA E2 (descartada por el filtro histórico de Etapa 2)
+  * 📉 CAYENDO / ESPERA (retroceso diario < -4.5%)
+  * ⛔ EXTENDIDA / ESPERA (ya subió > +7.5% en 24h, anti-FOMO)
+- Blindaje anti-duplicados: reconstruye posiciones abiertas reales desde 'historial_aprendizaje_traders.json'
+  si falta 'plan_2_traders.json' y limpia filas repetidas congeladas.
 - Excluye acciones tokenizadas (bStocks terminadas en B) y valida precio vivo en Binance Spot.
 """
 
@@ -275,6 +280,15 @@ def cargar_decisiones_pre_explosion(mapa_mkt: dict) -> dict:
             )
             compra_100 = bool(es_compra_real or it.get("compra_real_100")) and en_rango_entrada
 
+            if compra_100:
+                etiqueta_r = "🎯 COMPRA REAL 100%"
+            elif var_24h < MIN_VAR_24H_OPERABLE_PCT:
+                etiqueta_r = "📉 CAYENDO / VIGILAR"
+            elif idx <= 5:
+                etiqueta_r = "🔥 URGENCIA TOP 5"
+            else:
+                etiqueta_r = "👁️ COMPRIMIDA"
+
             out.append({
                 "rank": idx,
                 "symbol": sym,
@@ -291,13 +305,13 @@ def cargar_decisiones_pre_explosion(mapa_mkt: dict) -> dict:
                 "ruta_colores": str(it.get("ruta_colores_txt") or "🟢->🟡->🔴"),
                 "gatillo_ok": compra_100,
                 "aprobada_jefe": compra_100,
-                "etiqueta": "🎯 COMPRA REAL 100%" if compra_100 else ("🔥 URGENCIA TOP 5" if idx <= 5 else "👁️ COMPRIMIDA"),
+                "etiqueta": etiqueta_r,
                 "dias_estimados": 1,
                 "motivo": str(it.get("motivo_15m") or it.get("estado_embudo") or "Roja comprimida"),
             })
         return out
 
-    def _preparar_verde(lista_raw: list) -> list:
+    def _preparar_verde(lista_raw: list, es_amarillo: bool = False) -> list:
         out = []
         vistos = set()
         for idx, it in enumerate(lista_raw or [], start=1):
@@ -316,12 +330,29 @@ def cargar_decisiones_pre_explosion(mapa_mkt: dict) -> dict:
                 continue
 
             ret_verde = round(((precio_vivo - p_verde) / p_verde) * 100.0, 2) if p_verde > 0 else 0.0
-            # Prohibido comprar Verde si ya subió > +7.5% en 24h (anti-FOMO como ALGO +31%)
-            en_base_sana = (MIN_VAR_24H_OPERABLE_PCT <= var_24h <= MAX_SUBIDA_24H_VERDE_PCT) and (-3.5 <= ret_verde <= 5.5)
+            cat_hist = str(it.get("catalogo_historico") or "Base 1D")
+            descartada_e2 = "DESCARTAR" in cat_hist.upper()
+
             prio_v = safe_int(it.get("prioridad_verde_pct") or it.get("prob_ia_e1"), 75)
             ventana_txt = str(it.get("ventana_tiempo_est") or "2-4 días")
             dias_est = _extraer_dias_ventana(ventana_txt)
+
+            # Prohibido comprar Verde si Etapa 2 la descartó, si cae < -4.5% o si subió > +7.5% (anti-FOMO)
+            en_base_sana = (
+                not descartada_e2
+                and MIN_VAR_24H_OPERABLE_PCT <= var_24h <= MAX_SUBIDA_24H_VERDE_PCT
+                and -3.5 <= ret_verde <= 5.5
+            )
             aprobada = en_base_sana and prio_v >= 72
+
+            if aprobada:
+                etiqueta_v = "🟡 RESORTE PISO" if es_amarillo else "🟢 BASE FUERA RADAR"
+            elif descartada_e2:
+                etiqueta_v = "⛔ DESCARTADA E2"
+            elif var_24h < MIN_VAR_24H_OPERABLE_PCT:
+                etiqueta_v = "📉 CAYENDO / ESPERA"
+            else:
+                etiqueta_v = "⛔ EXTENDIDA / ESPERA"
 
             out.append({
                 "rank": idx,
@@ -334,13 +365,13 @@ def cargar_decisiones_pre_explosion(mapa_mkt: dict) -> dict:
                 "desvio_pct": ret_verde,
                 "score": float(prio_v),
                 "blindaje": prio_v,
-                "ruta_colores": str(it.get("ruta_colores_txt") or "🟢"),
+                "ruta_colores": str(it.get("ruta_colores_txt") or ("🟢->🟡" if es_amarillo else "🟢")),
                 "gatillo_ok": aprobada,
                 "aprobada_jefe": aprobada,
-                "etiqueta": "🟢 BASE FUERA RADAR" if aprobada else "⛔ EXTENDIDA / ESPERA",
+                "etiqueta": etiqueta_v,
                 "dias_estimados": dias_est,
                 "ventana_txt": ventana_txt,
-                "motivo": f"Fuera de Radar ({ventana_txt}) | 24h {var_24h:+.1f}% | {it.get('catalogo_historico', 'Base 1D')}",
+                "motivo": f"Fuera de Radar ({ventana_txt}) | 24h {var_24h:+.1f}% | {cat_hist}",
             })
         return out
 
@@ -358,15 +389,14 @@ def cargar_decisiones_pre_explosion(mapa_mkt: dict) -> dict:
                 item["rank"] = len(mesa_roja) + 1
                 mesa_roja.append(item)
 
-    mesa_verde = _preparar_verde(rep_e2.get("top_verde") or [])
+    mesa_verde = _preparar_verde(rep_e2.get("top_verde") or [], es_amarillo=False)
     if len(mesa_verde) < 5:
-        extra_ama = _preparar_verde(rep_e2.get("top_amarillo") or [])
+        extra_ama = _preparar_verde(rep_e2.get("top_amarillo") or [], es_amarillo=True)
         seen_v = {x["symbol"] for x in mesa_verde}
         for item in extra_ama:
             if item["symbol"] not in seen_v:
                 seen_v.add(item["symbol"])
                 item["rank"] = len(mesa_verde) + 1
-                item["etiqueta"] = "🟡 RESORTE PISO" if item["aprobada_jefe"] else "⛔ EXTENDIDA / ESPERA"
                 mesa_verde.append(item)
             if len(mesa_verde) >= 10:
                 break
@@ -380,7 +410,7 @@ def cargar_decisiones_pre_explosion(mapa_mkt: dict) -> dict:
 
 
 # ==============================================================================
-# 2. MEMORIA BLINDADA ANTI-DUPLICADOS (EVITA LAS 266 FILAS REPETIDAS)
+# 2. MEMORIA BLINDADA ANTI-DUPLICADOS
 # ==============================================================================
 
 def cargar_memoria_aprendizaje() -> dict:
@@ -458,7 +488,6 @@ def sanitizar_y_reconstruir_plan(plan: dict, mem: dict, sem_id: str) -> dict:
                 "motivo_entrada": str(op.get("dictamen") or ""),
                 "estado": "ABIERTA",
             })
-        # Respetar cupos máximos al reconstruir
         ab_rojo = [x for x in reconstruidas if x["trader"] == "TRADER_ROJO"][-MAX_POSICIONES_TRADER_ROJO:]
         ab_verde = [x for x in reconstruidas if x["trader"] == "TRADER_VERDE"][-MAX_POSICIONES_TRADER_VERDE:]
         plan["posiciones"] = ab_rojo + ab_verde
@@ -571,7 +600,7 @@ def jefe_asignar_traders(plan: dict, mem: dict, decisiones: dict) -> list:
             registrar_en_memoria(mem, pos_r, plan["semana_id"], es_cierre=False)
             cupos_rojo -= 1
 
-    # 2. TRADER_VERDE (Compra Fuera del Radar): 1 posición en base sana (var 24h <= +7.5%)
+    # 2. TRADER_VERDE (Compra Fuera del Radar): 1 posición en base sana (-4.5% <= var 24h <= +7.5%)
     if len(abiertas_verde) < MAX_POSICIONES_TRADER_VERDE:
         elegida_v = next(
             (c for c in decisiones.get("top10_verde", []) if c["aprobada_jefe"] and c["symbol"] not in simbolos_activos),
@@ -909,7 +938,7 @@ def generar_excel_auditoria_semanal(plan: dict, mem: dict, mapa_mkt: dict, decis
         ("PARAMETRO_OPERATIVO", "stop_trader_rojo_pct", STOP_TRADER_ROJO_PCT, "Alineado con Etapa 2 V7.3"),
         ("PARAMETRO_OPERATIVO", "stop_trader_verde_pct", STOP_TRADER_VERDE_PCT, "Acumulación fuera de radar"),
         ("PARAMETRO_OPERATIVO", "tp1_pct", TP1_PCT, "Asegura breakeven +0.5% al tocar +8%"),
-        ("REGLA_ANTI_FOMO", "max_subida_24h_verde_pct", MAX_SUBIDA_24H_VERDE_PCT, "Bloquea entradas tardías tras +30%"),
+        ("REGLA_ANTI_FOMO", "max_subida_24h_verde_pct", MAX_SUBIDA_24H_VERDE_PCT, "Bloquea entradas tardías tras +7.5%"),
         ("REGLA_CERO_REINVESTIGACION", "fuente_unica", "reporte_ia_pre_explosion.json", "Consume top_2_compra_real y top_verde directo"),
     ]
     for idx_p, row_p in enumerate(parametros, start=2):
@@ -1126,7 +1155,7 @@ def entregar_reporte_completo_3_bloques(plan: dict, decisiones: dict, eventos: l
     _enviar_mensaje_telegram(bloque_2)
     _enviar_documento_telegram(
         ruta_excel,
-        f"<b>AUDITORÍA SEMANAL V6.0 • BLOQUE 3/3</b>\n"
+        f"<b>AUDITORÍA SEMANAL V6.1 • BLOQUE 3/3</b>\n"
         f"Cartera deduplicada, Carriles Rojo/Verde directos de Etapa 2 (<code>{os.path.basename(ruta_excel)}</code>)."
     )
 
@@ -1174,4 +1203,4 @@ def ejecutar_ciclo_2_traders(enviar_a_telegram: bool = True) -> dict:
 
 if __name__ == "__main__":
     resultado = ejecutar_ciclo_2_traders(enviar_a_telegram=True)
-    print(f"Gestor Semanal V6.0 completado | Excel generado: {resultado['excel']}")
+    print(f"Gestor Semanal V6.1 completado | Excel generado: {resultado['excel']}")
