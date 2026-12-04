@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.6.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
+ETAPA 1 • CAZADOR TÁCTICO V7.7.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
 ==============================================================================
-Parches y mejoras aplicadas sobre V7.5.0:
-1. [FIX HIDRATACIÓN HISTÓRICA HOJAS 2 Y 7] Nueva capa de cruce cronológico
-     (`hidratar_fichas_desde_registros_maestros`) que rescata automáticamente
-     desde `3_REGISTRO_MAESTRO` (y respaldo Binance Klines 1D) el Precio Inicial
-     real de 1ª detección, Fecha y Precio real de Graduación (>=90%), Precio
-     Actual válido, Precio Máximo alcanzado, Escalada de colores y Tiempos al
-     pico para TODAS las monedas activas y graduadas, eliminando los ceros (0).
-2. [FIX IMPORTACIÓN RADAR COMPLETO] Al reconstruir desde un Excel existente
-     sin JSONs locales, absorbe tanto `7_SEGUIMIENTO_GRADUADAS_30D` como las
-     monedas activas de `2_RADAR_ACTIVO_IA` sin perder seguimiento.
-3. [FIX FÓRMULAS & DICTAMEN HOJAS 2 Y 7] `AVANCE SEQ %` (Hoja 2), `Máx. Subida
-     desde Detec. (%)` y `Tiempo Radar -> Ganadora (d)` (Hoja 7) usan fórmulas
-     dinámicas de Excel con caché XML (`ROUND` soportado en el evaluador) y
-     dictámenes coherentes para monedas graduadas (>=90%).
-4. [MANTIENE TODOS LOS PARCHES V7.5.0] Evaluador XML cache, persistencia 30D,
-     deduplicación diaria por (fecha, moneda, catalogacion), tabla mensual
-     dinámica con desplegable en B4, pool HTTP paralelo y síntesis Gemini API.
+Parches y mejoras aplicadas sobre V7.6.0:
+1. [AUDITORÍA REAL POR VELAS 1D BINANCE] Nueva capa paralela
+     (`auditar_velas_historicas_monedas`) que consulta las velas diarias desde la
+     detección para todas las monedas activas, graduadas y señales <=30d,
+     rescatando el High/Low real ocurrido entre ejecuciones del cron, calculando
+     `SUBIÓ PRIMERO` vs `CAYÓ PRIMERO` contra el stop -3.5%, tiempo real al pico
+     y completando `Retorno 24h (%)` y `Retorno 48h (%)` en `3_REGISTRO_MAESTRO`.
+2. [RE-EVALUACIÓN CONTINUA DE ACTIVAS] Todas las monedas en `activas` se
+     re-evalúan en multi-TF aunque salgan temporalmente del top-60 de bandas,
+     garantizando que ninguna pierda su graduación (>=90%).
+3. [PARSER BLINDADO DE FECHAS Y NÚMEROS] `_normalizar_fecha_celda` soporta
+     seriales numéricos de Excel, `datetime` y strings; `_a_float` soporta
+     separadores de miles US (`1,234.56`) y ES (`1.234,56`) sin devolver 0.
+4. [EVALUADOR XML & HOJA 5] `ROW()` dinámico por fila real y orden numérico de
+     `EN_SEGUIMIENTO_30D (Día X/30)` en `5_AUDITORIA_SETUPS`.
 """
 
 import os
@@ -31,7 +29,7 @@ import zipfile
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, date, timezone, timedelta
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -47,9 +45,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.6.0 (ARCHIVO ÚNICO DEFINITIVO)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.7.0 (ARCHIVO ÚNICO DEFINITIVO)
 # ==============================================================================
-VERSION_BOT = "V7.6.0"
+VERSION_BOT = "V7.7.0"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TOPIC_TACTICO_OBJETIVO = 4
@@ -136,7 +134,7 @@ def _crear_sesion_http() -> requests.Session:
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["GET", "POST"],
     )
-    adapter = HTTPAdapter(pool_connections=20, pool_maxsize=20, max_retries=retry)
+    adapter = HTTPAdapter(pool_connections=25, pool_maxsize=25, max_retries=retry)
     s.mount("https://", adapter)
     s.mount("http://", adapter)
     s.headers.update({"User-Agent": f"CazadorTactico/{VERSION_BOT}"})
@@ -158,15 +156,45 @@ def _a_float(val, default=0.0) -> float:
         return float(default)
     try:
         if isinstance(val, str):
-            val = val.replace("%", "").replace("$", "").replace(",", ".").strip()
-            if not val:
+            s = val.replace("%", "").replace("$", "").strip()
+            if not s:
                 return float(default)
+            if "," in s and "." in s:
+                if s.rfind(",") > s.rfind("."):
+                    s = s.replace(".", "").replace(",", ".")
+                else:
+                    s = s.replace(",", "")
+            elif "," in s:
+                s = s.replace(",", ".")
+            val = s
         num = float(val)
         if math.isnan(num) or math.isinf(num):
             return float(default)
         return num
     except Exception:
         return float(default)
+
+
+def _normalizar_fecha_celda(val, fallback: str = "") -> str:
+    """Convierte datetime, date, serial numérico de Excel o texto a YYYY-MM-DD."""
+    if val is None:
+        return str(fallback or "")[:10]
+    if isinstance(val, datetime):
+        return val.strftime("%Y-%m-%d")
+    if isinstance(val, date):
+        return val.strftime("%Y-%m-%d")
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        if 30000 <= float(val) <= 80000:
+            dt = datetime(1899, 12, 30) + timedelta(days=float(val))
+            return dt.strftime("%Y-%m-%d")
+        return str(fallback or "")[:10]
+    s = str(val).strip()
+    if re.match(r"^\d{4}-\d{2}-\d{2}", s):
+        return s[:10]
+    m_lat = re.match(r"^(\d{2})/(\d{2})/(\d{4})", s)
+    if m_lat:
+        return f"{m_lat.group(3)}-{m_lat.group(2)}-{m_lat.group(1)}"
+    return str(fallback or "")[:10]
 
 
 def _formatear_nombre_mes(periodo: str) -> str:
@@ -237,6 +265,53 @@ def obtener_precio_historico_binance_1d(moneda: str, fecha_str: str) -> float:
     except Exception:
         pass
     return 0.0
+
+
+def auditar_velas_historicas_monedas(monedas: list, max_workers: int = 8) -> dict:
+    """
+    Descarga en paralelo las últimas 32 velas diarias (`1d`) de Binance para las
+    monedas en seguimiento, permitiendo calcular High/Low reales entre ejecuciones
+    del cron y retornos exactos a 24h / 48h.
+    """
+    monedas_unicas = sorted({m for m in monedas if m and es_moneda_historica_valida(m)})
+    if not monedas_unicas:
+        return {}
+
+    def _fetch(mon: str):
+        klines = binance_get(
+            "/api/v3/klines",
+            {"symbol": f"{mon}USDT", "interval": "1d", "limit": 32},
+            timeout=8,
+        )
+        if not isinstance(klines, list) or not klines:
+            return mon, None
+        velas = []
+        for k in klines:
+            try:
+                f_utc = datetime.fromtimestamp(int(k[0]) / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")
+                velas.append({
+                    "fecha": f_utc,
+                    "open_ms": int(k[0]),
+                    "open": float(k[1]),
+                    "high": float(k[2]),
+                    "low": float(k[3]),
+                    "close": float(k[4]),
+                })
+            except Exception:
+                continue
+        return mon, velas if velas else None
+
+    resultado = {}
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futuros = [executor.submit(_fetch, m) for m in monedas_unicas]
+        for fut in as_completed(futuros):
+            try:
+                mon, velas = fut.result()
+                if velas:
+                    resultado[mon] = velas
+            except Exception:
+                continue
+    return resultado
 
 
 def cargar_json(ruta: str, default):
@@ -327,9 +402,13 @@ def _normalizar_ficha(mon_clave: str, exp: dict, fecha_default: str) -> dict:
         else f"⏳ {_etapa_radar_masculina(cat).title()} en Limpieza ({etapa_blindaje} • Prob {prob:.1f}% < 90% • Día {dias_radar}/30)"
     )
 
+    f_ini_norm = _normalizar_fecha_celda(exp.get("fecha_inicio") or exp.get("fecha_det"), fecha_default)
+    f_grad_raw = exp.get("fecha_graduacion") or (f_ini_norm if graduada else "")
+    f_grad_norm = _normalizar_fecha_celda(f_grad_raw, f_ini_norm if graduada else "")
+
     exp["moneda"] = mon
-    exp["fecha_inicio"] = str(exp.get("fecha_inicio") or exp.get("fecha_det") or fecha_default)[:10]
-    exp["fecha_graduacion"] = str(exp.get("fecha_graduacion") or (exp["fecha_inicio"] if graduada else ""))[:10]
+    exp["fecha_inicio"] = f_ini_norm
+    exp["fecha_graduacion"] = f_grad_norm
     exp["precio_inicio"] = p_ini
     exp["precio_graduacion"] = _a_float(exp.get("precio_graduacion"), default=p_ini)
     exp["precio_actual"] = p_act
@@ -442,10 +521,12 @@ def importar_graduadas_desde_excel_unico(fecha_default: str) -> dict:
                 prob_raw = _a_float(ws.cell(r, 7).value, default=0.91)
                 prob = round(prob_raw * 100.0 if 0 < prob_raw <= 1.0 else prob_raw, 1)
                 p_max = max(_a_float(ws.cell(r, 10).value, default=p_grad), p_grad, p_det)
+                f_det = _normalizar_fecha_celda(ws.cell(r, 3).value, fecha_default)
+                f_grad = _normalizar_fecha_celda(ws.cell(r, 5).value, f_det)
                 candidato = {
                     "moneda": mon,
-                    "fecha_inicio": str(ws.cell(r, 3).value or fecha_default)[:10],
-                    "fecha_graduacion": str(ws.cell(r, 5).value or fecha_default)[:10],
+                    "fecha_inicio": f_det,
+                    "fecha_graduacion": f_grad,
                     "precio_inicio": p_det,
                     "precio_graduacion": p_grad,
                     "precio_actual": p_grad if p_grad > 0 else p_max,
@@ -712,7 +793,7 @@ def analizar_multi_tf(symbol: str, precio_actual: float):
     }
 
 
-def analizar_universo_paralelo(universo: list, max_workers: int = 6) -> dict:
+def analizar_universo_paralelo(universo: list, max_workers: int = 8) -> dict:
     resultados = {}
     if not universo:
         return resultados
@@ -853,7 +934,7 @@ def _construir_registro_base(
     nombre_mes: str = "",
     hora: str = "00:00",
 ):
-    f_limpia = str(fecha or "")[:10]
+    f_limpia = _normalizar_fecha_celda(fecha, "2026-12-01")
     per = str(periodo or f_limpia[:7] or "2026-12")[:7]
     mes_codigo = per.split("-")[1] if "-" in per and len(per.split("-")) > 1 else "12"
     nom_mes = str(nombre_mes or f"{per} • {MESES_ES.get(mes_codigo, 'Diciembre')}")
@@ -911,7 +992,7 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
             ws = wb["3_REGISTRO_MAESTRO"]
             for r in range(5, ws.max_row + 1):
                 moneda = str(ws.cell(r, 6).value or "").strip().upper()
-                fecha = str(ws.cell(r, 2).value or "").strip()[:10]
+                fecha = _normalizar_fecha_celda(ws.cell(r, 2).value, "")
                 if not moneda or not fecha or not es_moneda_historica_valida(moneda):
                     continue
                 precio_ini = _a_float(ws.cell(r, 9).value, default=0.0)
@@ -969,7 +1050,7 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
             if not isinstance(f, dict):
                 continue
             mon = str(f.get("moneda") or "").strip().upper()
-            fecha = str(f.get("fecha_inicio") or fecha_default or "")[:10]
+            fecha = _normalizar_fecha_celda(f.get("fecha_inicio"), fecha_default)
             if not mon or not fecha or not es_moneda_historica_valida(mon):
                 continue
             p_ini = _a_float(f.get("precio_inicio"), 0.0)
@@ -1007,7 +1088,7 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
         if not isinstance(g, dict):
             continue
         mon = str(g.get("moneda") or "").strip().upper()
-        fecha = str(g.get("fecha") or fecha_default or "")[:10]
+        fecha = _normalizar_fecha_celda(g.get("fecha"), fecha_default)
         if not mon or not fecha or not es_moneda_historica_valida(mon):
             continue
         max_sub = _a_float(g.get("max_subida"), 0.08)
@@ -1052,6 +1133,10 @@ def deduplicar_registros(registros):
                 actual["max_dd"] = reg.get("max_dd")
             if _a_float(actual.get("tiempo_pico_h")) <= 0 and _a_float(reg.get("tiempo_pico_h")) > 0:
                 actual["tiempo_pico_h"] = reg.get("tiempo_pico_h")
+            if actual.get("ret_24h") is None and reg.get("ret_24h") is not None:
+                actual["ret_24h"] = reg.get("ret_24h")
+            if actual.get("ret_48h") is None and reg.get("ret_48h") is not None:
+                actual["ret_48h"] = reg.get("ret_48h")
             if actual.get("orden_mov") in (None, "", "LATERAL", "DEBILIDAD_15M") and reg.get("orden_mov") not in (None, "", "LATERAL"):
                 actual["orden_mov"] = reg.get("orden_mov")
             if not actual.get("motivo_6_leyes") and reg.get("motivo_6_leyes"):
@@ -1063,7 +1148,8 @@ def deduplicar_registros(registros):
     return lista
 
 
-def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetime):
+def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetime, velas_1d_map: dict = None):
+    velas_1d_map = velas_1d_map or {}
     por_moneda = defaultdict(list)
     for r in registros:
         por_moneda[r["moneda"]].append(r)
@@ -1088,6 +1174,8 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
         else:
             escalada_txt = "NO (SOLO VERDE)"
 
+        velas_mon = velas_1d_map.get(moneda, [])
+
         for x in items:
             x["recurrencia"] = rep
             x["rec_ley1"] = "SI (>=3)" if rep >= 3 else "NO (<3)"
@@ -1104,6 +1192,46 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
 
             p_vivo = _a_float(precios_vivos.get(moneda), default=0.0)
             p_ini = _a_float(x.get("precio_ini"), default=0.0)
+
+            # Auditoría exacta con velas 1d reales (captura máximos/mínimos entre ejecuciones del cron)
+            if velas_mon and dias_trans <= DIAS_SEGUIMIENTO_OBLIGATORIO and p_ini > 0:
+                f_det_str = str(x.get("fecha") or "")[:10]
+                velas_post = [v for v in velas_mon if v["fecha"] >= f_det_str]
+                if velas_post:
+                    dia_stop_idx = None
+                    dia_subio_idx = None
+                    for idx_v, v in enumerate(velas_post):
+                        v_high = _a_float(v.get("high"), p_ini)
+                        v_low = _a_float(v.get("low"), p_ini)
+                        if v_high > _a_float(x.get("precio_max"), default=p_ini):
+                            x["precio_max"] = v_high
+                            x["max_subida"] = round((v_high - p_ini) / p_ini, 6)
+                            if idx_v == 0:
+                                x["tiempo_pico_h"] = round(max(delta_h, 2.0), 1)
+                            else:
+                                x["tiempo_pico_h"] = round(idx_v * 24.0, 1)
+                        dd_v = round((v_low - p_ini) / p_ini, 6)
+                        if dd_v < _a_float(x.get("max_dd"), default=0.0):
+                            x["max_dd"] = dd_v
+                        if dia_stop_idx is None and dd_v <= STOP_OPTIMO_CALIBRADO:
+                            dia_stop_idx = idx_v
+                        if dia_subio_idx is None and ((v_high - p_ini) / p_ini) >= 0.04:
+                            dia_subio_idx = idx_v
+
+                    if dia_subio_idx is not None and (dia_stop_idx is None or dia_subio_idx < dia_stop_idx):
+                        x["orden_mov"] = "SUBIÓ PRIMERO"
+                    elif dia_stop_idx is not None and (dia_subio_idx is None or dia_stop_idx < dia_subio_idx):
+                        x["orden_mov"] = "CAYÓ PRIMERO"
+
+                    if len(velas_post) >= 2 and x.get("ret_24h") is None:
+                        c24 = _a_float(velas_post[1].get("close"), 0.0)
+                        if c24 > 0:
+                            x["ret_24h"] = round((c24 - p_ini) / p_ini, 6)
+                    if len(velas_post) >= 3 and x.get("ret_48h") is None:
+                        c48 = _a_float(velas_post[2].get("close"), 0.0)
+                        if c48 > 0:
+                            x["ret_48h"] = round((c48 - p_ini) / p_ini, 6)
+
             if p_vivo > 0 and dias_trans <= DIAS_SEGUIMIENTO_OBLIGATORIO and p_ini > 0:
                 if p_vivo > _a_float(x.get("precio_max"), default=p_ini):
                     x["precio_max"] = p_vivo
@@ -1171,13 +1299,15 @@ def hidratar_fichas_desde_registros_maestros(
     todos_registros: list,
     precios_vivos: dict,
     hoy_dt: datetime,
+    velas_1d_map: dict = None,
 ):
     """
-    [PARCHE V7.6.0] Rescata y completa desde `3_REGISTRO_MAESTRO` (y vela Binance 1D
-    como respaldo puntual) todos los datos reales de 1ª detección, graduación (>=90%),
-    precio actual, precio máximo alcanzado, escalada y tiempos al pico para las hojas
-    `2_RADAR_ACTIVO_IA` y `7_SEGUIMIENTO_GRADUADAS_30D`, eliminando cualquier valor en 0.
+    Rescata y completa desde `3_REGISTRO_MAESTRO` y velas Binance `1d` todos los
+    datos reales de 1ª detección, graduación (>=90%), precio actual, precio máximo
+    alcanzado, escalada y tiempos al pico para `2_RADAR_ACTIVO_IA` y
+    `7_SEGUIMIENTO_GRADUADAS_30D`, eliminando cualquier valor en 0.
     """
+    velas_1d_map = velas_1d_map or {}
     por_moneda = defaultdict(list)
     for reg in todos_registros:
         mon = str(reg.get("moneda") or "").strip().upper()
@@ -1203,7 +1333,6 @@ def hidratar_fichas_desde_registros_maestros(
                 p_det_hist = _a_float(primero.get("precio_ini"), 0.0)
                 f_det_hist = str(primero.get("fecha") or f.get("fecha_inicio") or "")[:10]
 
-                # Si la ficha tenía precio_inicio en 0 o fecha posterior al primer registro real del radar
                 if _a_float(f.get("precio_inicio"), 0.0) <= 0 or (
                     f_det_hist and str(f.get("fecha_inicio") or "")[:10] > f_det_hist
                 ):
@@ -1214,7 +1343,6 @@ def hidratar_fichas_desde_registros_maestros(
                 if str(f.get("estructura_1d") or "1d") == "1d" and primero.get("estructura_1d"):
                     f["estructura_1d"] = str(primero.get("estructura_1d"))
 
-                # Buscar registro real de graduación (>=90% / ganadoras / ROJO CERTIFICADO)
                 grad_rows = [
                     x for x in items
                     if str(x.get("origen") or "") == "historial_ganadoras.json"
@@ -1244,26 +1372,31 @@ def hidratar_fichas_desde_registros_maestros(
                             cercano = min(validos, key=lambda x: abs((_parse_dt(x["fecha"], x.get("hora")) - dt_obj).total_seconds()))
                             f["precio_graduacion"] = _a_float(cercano.get("precio_ini"), 0.0)
 
-                # Respaldo de precio_actual si no vino en precios_vivos o quedó en 0
                 p_vivo = _a_float(precios_vivos.get(mon), default=0.0)
                 if p_vivo > 0:
                     f["precio_actual"] = p_vivo
                 elif _a_float(f.get("precio_actual"), 0.0) <= 0:
                     f["precio_actual"] = _a_float(validos[-1].get("precio_ini"), 0.0)
 
-                # Precio máximo alcanzado desde la 1ª detección
                 f_det_actual = str(f.get("fecha_inicio") or f_det_hist)[:10]
                 desde_det = [x for x in items if str(x.get("fecha") or "")[:10] >= f_det_actual]
                 max_maestro = max((_a_float(x.get("precio_max"), 0.0) for x in desde_det), default=0.0)
+
+                velas_mon = velas_1d_map.get(mon, [])
+                max_velas = max(
+                    (_a_float(v.get("high"), 0.0) for v in velas_mon if v["fecha"] >= f_det_actual),
+                    default=0.0,
+                )
+
                 f["precio_max"] = max(
                     _a_float(f.get("precio_max"), 0.0),
                     _a_float(f.get("precio_inicio"), 0.0),
                     _a_float(f.get("precio_graduacion"), 0.0),
                     _a_float(f.get("precio_actual"), 0.0),
                     max_maestro,
+                    max_velas,
                 )
 
-                # Escalada de colores y tiempos al pico
                 if items[-1].get("escalada"):
                     f["escalada"] = str(items[-1]["escalada"])
 
@@ -1385,7 +1518,7 @@ def consolidar_ganadoras_unificadas(ganadoras_raw, todos_registros: list) -> dic
         mon = str(g.get("moneda") or "").strip().upper()
         if not mon or not es_moneda_historica_valida(mon):
             continue
-        fecha = str(g.get("fecha") or "")[:10]
+        fecha = _normalizar_fecha_celda(g.get("fecha"), "")
         sub = _a_float(g.get("max_subida"), 0.0)
         if sub > 1.0:
             sub = sub / 100.0
@@ -1501,7 +1634,7 @@ def _resolve_range(wb, default_ws, range_expr: str, cache: dict = None, _depth: 
                 elif _visiting is None or key not in _visiting:
                     vis = set(_visiting) if _visiting else set()
                     vis.add(key)
-                    v = _eval_formula(wb, ws, cache, v, _depth + 1, vis)
+                    v = _eval_formula(wb, ws, cache, v, _depth + 1, vis, _cur_row=r)
                     cache[key] = v
             vals.append(v)
     return vals
@@ -1551,7 +1684,7 @@ def _encontrar_op_top_level(expr: str, ops: tuple):
     return -1, None
 
 
-def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=None) -> bool:
+def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> bool:
     if _depth > MAX_EVAL_DEPTH:
         return False
     c = (cond_expr or "").strip()
@@ -1561,8 +1694,8 @@ def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=N
     m = re.match(r"^(.+?)\s*(>=|<=|<>|=|>|<)\s*(.+)$", c)
     if m:
         left_raw, op, right_raw = m.group(1).strip(), m.group(2), m.group(3).strip()
-        lv = _eval_token(wb, ws, cache, left_raw, _depth + 1, _visiting)
-        rv = _eval_token(wb, ws, cache, right_raw, _depth + 1, _visiting)
+        lv = _eval_token(wb, ws, cache, left_raw, _depth + 1, _visiting, _cur_row=_cur_row)
+        rv = _eval_token(wb, ws, cache, right_raw, _depth + 1, _visiting, _cur_row=_cur_row)
         if isinstance(lv, (int, float)) and not isinstance(lv, bool) and isinstance(rv, (int, float)) and not isinstance(rv, bool):
             a, b = float(lv), float(rv)
             if op == ">=":
@@ -1584,7 +1717,7 @@ def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=N
             return sa != sb
         return False
 
-    val = _eval_token(wb, ws, cache, c, _depth + 1, _visiting)
+    val = _eval_token(wb, ws, cache, c, _depth + 1, _visiting, _cur_row=_cur_row)
     if isinstance(val, bool):
         return val
     if isinstance(val, (int, float)):
@@ -1592,7 +1725,7 @@ def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=N
     return bool(val)
 
 
-def _eval_countifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None) -> int:
+def _eval_countifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> int:
     args = _split_args(raw_args)
     if len(args) < 2 or len(args) % 2 != 0:
         return 0
@@ -1604,7 +1737,7 @@ def _eval_countifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visitin
         if len(crit_raw) >= 2 and crit_raw.startswith('"') and crit_raw.endswith('"'):
             crit = crit_raw[1:-1]
         else:
-            crit = _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting)
+            crit = _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting, _cur_row=_cur_row)
         rangos_vals.append(vals)
         criterios.append(crit)
 
@@ -1618,7 +1751,7 @@ def _eval_countifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visitin
     return total
 
 
-def _eval_sumifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None) -> float:
+def _eval_sumifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> float:
     args = _split_args(raw_args)
     if len(args) < 3 or (len(args) - 1) % 2 != 0:
         return 0.0
@@ -1631,7 +1764,7 @@ def _eval_sumifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=
         if len(crit_raw) >= 2 and crit_raw.startswith('"') and crit_raw.endswith('"'):
             crit = crit_raw[1:-1]
         else:
-            crit = _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting)
+            crit = _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting, _cur_row=_cur_row)
         rangos_vals.append(vals)
         criterios.append(crit)
 
@@ -1647,7 +1780,7 @@ def _eval_sumifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=
     return round(acc, 6)
 
 
-def _eval_averageifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None) -> float:
+def _eval_averageifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> float:
     args = _split_args(raw_args)
     if len(args) < 3 or (len(args) - 1) % 2 != 0:
         return 0.0
@@ -1660,7 +1793,7 @@ def _eval_averageifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visit
         if len(crit_raw) >= 2 and crit_raw.startswith('"') and crit_raw.endswith('"'):
             crit = crit_raw[1:-1]
         else:
-            crit = _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting)
+            crit = _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting, _cur_row=_cur_row)
         rangos_vals.append(vals)
         criterios.append(crit)
 
@@ -1676,7 +1809,7 @@ def _eval_averageifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visit
     return round(sum(nums) / len(nums), 6) if nums else 0.0
 
 
-def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
+def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None, _cur_row: int = 5):
     if _visiting is None:
         _visiting = set()
     if _depth > MAX_EVAL_DEPTH:
@@ -1692,7 +1825,6 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
     if re.match(r"^-?\d+(?:\.\d+)?$", t):
         return float(t) if "." in t else int(t)
 
-    # Referencia con hoja explícita (ej. '1_RESUMEN_MENSUAL_IA'!B4)
     if "!" in t and ":" not in t and "(" not in t:
         target_ws, col, row, _, _ = _resolve_sheet_and_range(wb, ws, t)
         if col and row:
@@ -1705,7 +1837,7 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
             if isinstance(raw, str) and raw.startswith("="):
                 next_vis = set(_visiting)
                 next_vis.add(key)
-                val = _eval_formula(wb, target_ws, cache, raw, _depth + 1, next_vis)
+                val = _eval_formula(wb, target_ws, cache, raw, _depth + 1, next_vis, _cur_row=row)
                 cache[key] = val
                 return val
             return raw
@@ -1721,19 +1853,18 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
         if isinstance(raw, str) and raw.startswith("="):
             next_vis = set(_visiting)
             next_vis.add(key)
-            val = _eval_formula(wb, ws, cache, raw, _depth + 1, next_vis)
+            val = _eval_formula(wb, ws, cache, raw, _depth + 1, next_vis, _cur_row=row)
             cache[key] = val
             return val
         return raw
 
-    # Si es función o expresión aritmética (ej. D11/C11, COUNTIFS(...)/A7, ROW()-4)
     if re.match(r"^[A-Za-z0-9_]+\(.*\)$", t) or _encontrar_op_top_level(t, ("+", "-", "*", "/"))[0] != -1:
-        return _eval_formula(wb, ws, cache, "=" + t, _depth + 1, _visiting)
+        return _eval_formula(wb, ws, cache, "=" + t, _depth + 1, _visiting, _cur_row=_cur_row)
 
     return t
 
 
-def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=None):
+def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=None, _cur_row: int = 5):
     if _visiting is None:
         _visiting = set()
     if _depth > MAX_EVAL_DEPTH:
@@ -1753,7 +1884,6 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if re.match(r"^-?\d+(?:\.\d+)?$", body):
         return float(body) if "." in body else int(body)
 
-    # Eliminar paréntesis exteriores redundantes ej. (E5-D5)
     while body.startswith("(") and body.endswith(")"):
         depth = 0
         bal = True
@@ -1770,7 +1900,6 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
         else:
             break
 
-    # Primero suma/resta top-level (menor precedencia), luego mult/div
     op_pos, op_ch = _encontrar_op_top_level(body, ("+", "-"))
     if op_pos == -1:
         op_pos, op_ch = _encontrar_op_top_level(body, ("*", "/"))
@@ -1778,8 +1907,8 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if op_pos != -1:
         left_expr = body[:op_pos].strip()
         right_expr = body[op_pos + 1:].strip()
-        lv = _eval_formula(wb, ws, cache, "=" + left_expr, _depth + 1, _visiting)
-        rv = _eval_formula(wb, ws, cache, "=" + right_expr, _depth + 1, _visiting)
+        lv = _eval_formula(wb, ws, cache, "=" + left_expr, _depth + 1, _visiting, _cur_row=_cur_row)
+        rv = _eval_formula(wb, ws, cache, "=" + right_expr, _depth + 1, _visiting, _cur_row=_cur_row)
         if isinstance(lv, (int, float)) and not isinstance(lv, bool) and isinstance(rv, (int, float)) and not isinstance(rv, bool):
             a, b = float(lv), float(rv)
             if op_ch == "+":
@@ -1797,8 +1926,8 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if upper_body.startswith("ROUND(") and body.endswith(")"):
         args = _split_args(body[6:-1])
         if len(args) >= 2:
-            val = _eval_formula(wb, ws, cache, "=" + args[0], _depth + 1, _visiting)
-            dig = int(_a_float(_eval_token(wb, ws, cache, args[1], _depth + 1, _visiting), 0))
+            val = _eval_formula(wb, ws, cache, "=" + args[0], _depth + 1, _visiting, _cur_row=_cur_row)
+            dig = int(_a_float(_eval_token(wb, ws, cache, args[1], _depth + 1, _visiting, _cur_row=_cur_row), 0))
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 return round(float(val), dig)
         return 0
@@ -1806,16 +1935,16 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if upper_body.startswith("ROW(") and body.endswith(")"):
         inner = body[4:-1].strip()
         if not inner:
-            return 5
+            return _cur_row
         _, r = _parse_cell_ref(inner)
-        return r or 5
+        return r or _cur_row
 
     if upper_body.startswith("IFERROR(") and body.endswith(")"):
         args = _split_args(body[8:-1])
         if len(args) >= 2:
-            val = _eval_formula(wb, ws, cache, "=" + args[0], _depth + 1, _visiting)
+            val = _eval_formula(wb, ws, cache, "=" + args[0], _depth + 1, _visiting, _cur_row=_cur_row)
             if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
-                return _eval_token(wb, ws, cache, args[1], _depth + 1, _visiting)
+                return _eval_token(wb, ws, cache, args[1], _depth + 1, _visiting, _cur_row=_cur_row)
             return val
         return 0
 
@@ -1826,19 +1955,19 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
             cond_upper = cond.strip().upper()
             if cond_upper.startswith("OR(") and cond.strip().endswith(")"):
                 sub = _split_args(cond.strip()[3:-1])
-                cond_ok = any(_eval_cond(wb, ws, cache, s, _depth + 1, _visiting) for s in sub)
+                cond_ok = any(_eval_cond(wb, ws, cache, s, _depth + 1, _visiting, _cur_row=_cur_row) for s in sub)
             elif cond_upper.startswith("AND(") and cond.strip().endswith(")"):
                 sub = _split_args(cond.strip()[4:-1])
-                cond_ok = all(_eval_cond(wb, ws, cache, s, _depth + 1, _visiting) for s in sub)
+                cond_ok = all(_eval_cond(wb, ws, cache, s, _depth + 1, _visiting, _cur_row=_cur_row) for s in sub)
             else:
-                cond_ok = _eval_cond(wb, ws, cache, cond, _depth + 1, _visiting)
+                cond_ok = _eval_cond(wb, ws, cache, cond, _depth + 1, _visiting, _cur_row=_cur_row)
 
             chosen = args[1] if cond_ok else (args[2] if len(args) >= 3 else "0")
-            return _eval_token(wb, ws, cache, chosen.strip(), _depth + 1, _visiting)
+            return _eval_token(wb, ws, cache, chosen.strip(), _depth + 1, _visiting, _cur_row=_cur_row)
         return 0
 
     if upper_body.startswith("COUNTIFS(") and body.endswith(")"):
-        return _eval_countifs(wb, ws, cache, body[9:-1], _depth + 1, _visiting)
+        return _eval_countifs(wb, ws, cache, body[9:-1], _depth + 1, _visiting, _cur_row=_cur_row)
 
     if upper_body.startswith("COUNTIF(") and body.endswith(")"):
         args = _split_args(body[8:-1])
@@ -1848,13 +1977,13 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
             crit = (
                 crit_raw[1:-1]
                 if len(crit_raw) >= 2 and crit_raw.startswith('"') and crit_raw.endswith('"')
-                else _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting)
+                else _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting, _cur_row=_cur_row)
             )
             return sum(1 for v in vals if _cumple_criterio_excel(v, crit))
         return 0
 
     if upper_body.startswith("AVERAGEIFS(") and body.endswith(")"):
-        return _eval_averageifs(wb, ws, cache, body[11:-1], _depth + 1, _visiting)
+        return _eval_averageifs(wb, ws, cache, body[11:-1], _depth + 1, _visiting, _cur_row=_cur_row)
 
     if upper_body.startswith("AVERAGEIF(") and body.endswith(")"):
         args = _split_args(body[10:-1])
@@ -1864,7 +1993,7 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
             crit = (
                 crit_raw[1:-1]
                 if len(crit_raw) >= 2 and crit_raw.startswith('"') and crit_raw.endswith('"')
-                else _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting)
+                else _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting, _cur_row=_cur_row)
             )
             avg_vals = _resolve_range(wb, ws, args[2] if len(args) >= 3 else args[0], cache, _depth + 1, _visiting)
             n = min(len(rng_vals), len(avg_vals))
@@ -1879,7 +2008,7 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
         return 0
 
     if upper_body.startswith("SUMIFS(") and body.endswith(")"):
-        return _eval_sumifs(wb, ws, cache, body[7:-1], _depth + 1, _visiting)
+        return _eval_sumifs(wb, ws, cache, body[7:-1], _depth + 1, _visiting, _cur_row=_cur_row)
 
     if upper_body.startswith("SUM(") and body.endswith(")"):
         vals = _resolve_range(wb, ws, body[4:-1], cache, _depth + 1, _visiting)
@@ -1891,7 +2020,7 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
         nums = [float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
         return round(sum(nums) / len(nums), 6) if nums else 0
 
-    return _eval_token(wb, ws, cache, body, _depth + 1, _visiting)
+    return _eval_token(wb, ws, cache, body, _depth + 1, _visiting, _cur_row=_cur_row)
 
 
 def inyectar_cache_formulas_xlsx(ruta_xlsx: str):
@@ -1911,10 +2040,7 @@ def inyectar_cache_formulas_xlsx(ruta_xlsx: str):
             for c in range(1, ws.max_column + 1):
                 val = ws.cell(r, c).value
                 if isinstance(val, str) and val.startswith("="):
-                    if val.upper().startswith("=IF(B") and "ROW()-4" in val.upper():
-                        res = r - 4
-                    else:
-                        res = _eval_formula(wb, ws, cache, val, 0, {(sh_name, r, c)})
+                    res = _eval_formula(wb, ws, cache, val, 0, {(sh_name, r, c)}, _cur_row=r)
                     cache[(sh_name, r, c)] = res
                     coord = f"{get_column_letter(c)}{r}"
                     evaluados_por_hoja[sh_name][coord] = res
@@ -2056,6 +2182,13 @@ def _generar_lista_periodos_dinamica(registros: list, periodo_actual: str) -> li
     return [(p, _formatear_nombre_mes(p)) for p in periodos_ord]
 
 
+def _orden_clave_estado_t2(estado: str):
+    m = re.match(r"^EN_SEGUIMIENTO_30D\s*\(Día\s+(\d+)/30\)$", estado)
+    if m:
+        return (0, int(m.group(1)), estado)
+    return (1, 0, estado)
+
+
 def construir_workbook_7_hojas(
     ruta_xlsx: str,
     registros: list,
@@ -2139,7 +2272,7 @@ def construir_workbook_7_hojas(
                 c.fill = fill_zebra
             if c_i in (9, 14):
                 c.number_format = "0.000000"
-            elif c_i in (15, 16):
+            elif c_i in (15, 16) or (c_i in (19, 20) and isinstance(v, (int, float))):
                 c.number_format = "0.00%"
 
     # --------------------------------------------------------------------------
@@ -2157,7 +2290,6 @@ def construir_workbook_7_hojas(
     )
     ws_1.freeze_panes = "A5"
 
-    # Selector B4 + DataValidation desplegable
     c_lbl = ws_1.cell(4, 1, "MES SELECCIONADO:")
     c_lbl.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
     c_lbl.fill = PatternFill("solid", fgColor="1E3A5F")
@@ -2215,7 +2347,6 @@ def construir_workbook_7_hojas(
 
     ws_1.row_dimensions[8].height = 10
 
-    # Bloque 1: Tabla Maestra Mensual Dinámica
     estilizar_seccion_banner(
         ws_1,
         9,
@@ -2253,7 +2384,6 @@ def construir_workbook_7_hojas(
             cell.border = borde
             cell.font = Font(name="Calibri", size=10)
 
-    # Fila TOTAL HISTÓRICO dinámica
     ws_1.cell(fila_tot_mes, 1, "ACUM.")
     ws_1.cell(fila_tot_mes, 2, "TOTAL HISTÓRICO")
     ws_1.cell(fila_tot_mes, 3, f"=SUM(C{fila_ini_mes}:C{fila_fin_mes})")
@@ -2279,7 +2409,6 @@ def construir_workbook_7_hojas(
     fila_sep_b2 = fila_tot_mes + 1
     ws_1.row_dimensions[fila_sep_b2].height = 10
 
-    # Bloque 2: Desglose por Catalogación del Mes Seleccionado en B4
     fila_banner_b2 = fila_sep_b2 + 1
     fila_hdr_b2 = fila_banner_b2 + 1
     fila_ini_b2 = fila_hdr_b2 + 1
@@ -2328,7 +2457,6 @@ def construir_workbook_7_hojas(
     fila_sep_b3 = fila_tot_b2 + 1
     ws_1.row_dimensions[fila_sep_b3].height = 10
 
-    # Bloque 3: Dictamen Asistente IA Top 16
     fila_banner_b3 = fila_sep_b3 + 1
     fila_hdr_b3 = fila_banner_b3 + 1
     estilizar_seccion_banner(ws_1, fila_banner_b3, "3. DICTAMEN ASISTENTE IA • QUÉ MONEDAS TIENEN POTENCIAL REAL Y QUÉ DATO DEL GRÁFICO LO CONFIRMA", 16)
@@ -2545,7 +2673,10 @@ def construir_workbook_7_hojas(
     ]
     estilizar_fila_headers(ws_5, 14, headers_5_t2)
 
-    resultados_presentes = sorted({str(r.get("resultado") or "").strip() for r in registros if str(r.get("resultado") or "").strip()})
+    resultados_presentes = sorted(
+        {str(r.get("resultado") or "").strip() for r in registros if str(r.get("resultado") or "").strip()},
+        key=_orden_clave_estado_t2,
+    )
     lista_estados_t2 = list(ESTADOS_AUDITORIA_TABLA2)
     for est in resultados_presentes:
         if est not in lista_estados_t2:
@@ -2721,7 +2852,6 @@ def construir_workbook_7_hojas(
                     max_len = max(max_len, len(txt))
             ws.column_dimensions[col_ltr].width = min(max(max_len + 4, 12), 46)
 
-    # Guardado atómico sobre el único archivo Excel definitivo
     tmp_out = ruta_xlsx + ".building.xlsx"
     wb.save(tmp_out)
     inyectar_cache_formulas_xlsx(tmp_out)
@@ -2775,9 +2905,9 @@ def generar_dictamen_gemini(top_candidatas: list, btc_ctx: str) -> str:
     prompt = (
         f"Eres el analista cuantitativo de Cazador Táctico Spot (stop -3.5%, objetivo +10%). "
         f"Contexto BTC actual: {btc_ctx}.\nCandidatas principales:\n{resumen_cands}\n"
-        f"Escribe exactamente 2 líneas breves en español con el sesgo táctico y qué vigilar en soporte/liquidez."
+        f"Escribe exactamente 2 líneas breves en español sin asteriscos ni markdown con el sesgo táctico y qué vigilar en soporte/liquidez."
     )
-    for modelo in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    for modelo in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
             resp = HTTP_SESSION.post(
@@ -2792,6 +2922,7 @@ def generar_dictamen_gemini(top_candidatas: list, btc_ctx: str) -> str:
                     .get("content", {})
                     .get("parts", [{}])[0]
                     .get("text", "")
+                    .replace("**", "")
                     .strip()
                 )
                 if txt:
@@ -2885,6 +3016,11 @@ def main():
     btc_ctx = obtener_contexto_btc()
     tickers_24hr = binance_get("/api/v3/ticker/24hr")
     precios_vivos = obtener_mapa_precios_spot(tickers_24hr)
+    tickers_map = {
+        str(t.get("symbol") or "")[:-4]: t
+        for t in (tickers_24hr or [])
+        if str(t.get("symbol") or "").endswith("USDT")
+    }
 
     historial_perlas = cargar_y_blindar_historial_perlas(fecha_hoy)
     activas = historial_perlas["activas"]
@@ -2917,11 +3053,29 @@ def main():
             stats_por_moneda[m]["wins"] += 1
 
     universo = escanear_universo_3_bandas(tickers_24hr)
+    vistos_univ = {u["moneda"] for u in universo}
+
+    # Garantizar re-evaluación multi-TF continua de monedas ya activas en seguimiento 30D
+    for mon_act in list(activas.keys()):
+        if mon_act not in vistos_univ and mon_act in tickers_map:
+            t_info = tickers_map[mon_act]
+            p_act = _a_float(t_info.get("lastPrice"), 0.0)
+            if es_moneda_valida_en_vivo(mon_act, p_act):
+                universo.append({
+                    "moneda": mon_act,
+                    "symbol": f"{mon_act}USDT",
+                    "precio": p_act,
+                    "vol_24h": _a_float(t_info.get("quoteVolume"), 0.0),
+                    "chg_24h": _a_float(t_info.get("priceChangePercent"), 0.0),
+                    "banda": "Seguimiento Activo 30D",
+                })
+                vistos_univ.add(mon_act)
+
     for u in universo:
         if u.get("moneda") and _a_float(u.get("precio")) > 0:
             precios_vivos[u["moneda"]] = _a_float(u["precio"])
 
-    mtf_por_moneda = analizar_universo_paralelo(universo, max_workers=6)
+    mtf_por_moneda = analizar_universo_paralelo(universo, max_workers=8)
 
     nuevos_registros = []
     for cand in universo:
@@ -3007,6 +3161,7 @@ def main():
             activas[mon] = ficha
 
         if cat in ("ROJA", "AMARILLA") or prob_ia >= 62.0:
+            esc_ini = "PARCIAL (🔴)" if cat == "ROJA" else ("PARCIAL (🟢->🟡)" if cat == "AMARILLA" else "NO (SOLO VERDE)")
             nuevos_registros.append(_construir_registro_base(
                 fecha=fecha_hoy,
                 periodo=periodo_hoy,
@@ -3038,7 +3193,7 @@ def main():
                 filtro_falso_verde="NO_FALSO_VERDE",
                 recurrencia=st["rep"],
                 rec_ley1="SI (>=3)" if st["rep"] >= 3 else "NO (<3)",
-                escalada="PARCIAL (🔴)" if cat == "ROJA" else "NO (SOLO VERDE)",
+                escalada=esc_ini,
                 clasif_verde="POTENCIAL_SUBIDA (ALTA >=90%)" if es_graduada_final else "POTENCIAL_SUBIDA (MEDIO)",
                 entrega_pre_exp="APROBADA_A_PRE_EXPLOSION" if es_graduada_final else "RETENER_EN_CAZADOR",
                 confluencia="SÍ (65.5%)" if es_graduada_final else "NO",
@@ -3046,13 +3201,26 @@ def main():
                 ventana_subida=eval_res["ventana_corta"],
             ))
 
-    # Actualizar seguimiento 30D global y completar precios reales desde 3_REGISTRO_MAESTRO
+    # Descargar velas 1D reales para auditar High/Low intradía de activas, graduadas y señales recientes
+    monedas_auditar = set(activas.keys()) | set(graduadas.keys())
+    for r in registros_prev + nuevos_registros:
+        try:
+            f_dt = datetime.strptime(str(r.get("fecha"))[:10], "%Y-%m-%d").replace(tzinfo=TZ_ART)
+            if (ahora.date() - f_dt.date()).days <= DIAS_SEGUIMIENTO_OBLIGATORIO:
+                monedas_auditar.add(r["moneda"])
+        except Exception:
+            continue
+    velas_1d_map = auditar_velas_historicas_monedas(list(monedas_auditar), max_workers=8)
+
+    # Actualizar seguimiento 30D global y completar precios reales desde 3_REGISTRO_MAESTRO + velas 1D
     actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, ahora)
 
     todos_registros = deduplicar_registros(registros_prev + nuevos_registros)
-    todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, ahora)
+    todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, ahora, velas_1d_map=velas_1d_map)
 
-    hidratar_fichas_desde_registros_maestros(activas, graduadas, todos_registros, precios_vivos, ahora)
+    hidratar_fichas_desde_registros_maestros(
+        activas, graduadas, todos_registros, precios_vivos, ahora, velas_1d_map=velas_1d_map
+    )
 
     activas_list = sorted(activas.values(), key=lambda x: _a_float(x.get("prob_ia")), reverse=True)
     graduadas_list = sorted(graduadas.values(), key=lambda x: _a_float(x.get("prob_ia")), reverse=True)
