@@ -68,11 +68,30 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.81,
       "precio_objetivo": 0.972,
-      "precio_actual": 0.784,
+      "precio_actual": 0.775,
       "max_precio": 0.832,
-      "max_drawdown_pct": -3.53,
-      "rend_neto_pct": -3.41,
-      "pnl_neto_usd": -39.78,
+      "max_drawdown_pct": -4.52,
+      "rend_neto_pct": -4.52,
+      "pnl_neto_usd": -52.73,
+      "fecha_cierre": "2026-12-04 14:41 ART",
+      "estado": "CERRADA"
+    },
+    {
+      "op_id": "TRADER_3|SUSHIUSDT|2026-12-04 14:41 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_3",
+      "fecha_entrada": "2026-12-04 14:41 ART",
+      "moneda": "SUSHI",
+      "patron_origen": "ETAPA 2 • FUERA RADAR (2-4 días)",
+      "dictamen": "Gatillo OK | 24h -2.55% | Pulso 1m +0.00% (ETAPA 2 • FUERA RADAR (2-4 días)) | Base fuera de radar (2-4 días) | 24h -2.5% | 🥇 PRIORIDAD ALTA (4/4) | GRADUADA_90% | REINCIDENTE | CON_HISTORIAL_GANADOR | EN_BASE_PISO",
+      "capital_usd": 1166.67,
+      "precio_entrada": 0.1452,
+      "precio_objetivo": 0.17424,
+      "precio_actual": 0.1454,
+      "max_precio": 0.1454,
+      "max_drawdown_pct": -0.06,
+      "rend_neto_pct": -0.06,
+      "pnl_neto_usd": -0.7,
       "fecha_cierre": "",
       "estado": "ABIERTA"
     }
@@ -90,9 +109,31 @@
       "min_registrado": 3.233,
       "var_max_pct": 9.06,
       "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
+    },
+    {
+      "cierre_id": "TRADER_3|TRUMPUSDT|2026-12-04 07:01 ART|2026-12-04 14:41 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_3",
+      "moneda": "TRUMP",
+      "fecha_cierre": "2026-12-04 14:41 ART",
+      "pnl_cierre_usd": -52.73,
+      "precio_cierre": 0.775,
+      "max_registrado": 0.832,
+      "min_registrado": 0.775,
+      "var_max_pct": 7.35,
+      "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
     }
   ],
   "auditorias_historicas": [
+    {
+      "fecha": "2026-12-04 14:41 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 72,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(SUSHI -0.1%) | Neto: $-96.36 (-16.1% de $600)",
+      "autocritica": "⚡ TRADER_3 ejecutó SUSHI @ $0.14520 (ETAPA 2 • FUERA RADAR (2-4 días)) | 🔔 TRADER_3 (TRUMP): Cerrada (-4.52% | $-52.73).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 14:11 ART",
       "semana": "2026-W49",
