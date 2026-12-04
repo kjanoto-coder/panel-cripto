@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.8.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
+ETAPA 1 • CAZADOR TÁCTICO V7.8.1 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
 """
 
 import os
@@ -28,9 +28,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.8.0
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.8.1
 # ==============================================================================
-VERSION_BOT = "V7.8.0"
+VERSION_BOT = "V7.8.1"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TOPIC_TACTICO_OBJETIVO = 4
@@ -111,7 +111,7 @@ MESES_ES = {
 
 def _crear_sesion_http() -> requests.Session:
     s = requests.Session()
-    adapter = HTTPAdapter(pool_connections=30, pool_maxsize=30, max_retries=0)
+    adapter = HTTPAdapter(pool_connections=40, pool_maxsize=40, max_retries=0)
     s.mount("https://", adapter)
     s.mount("http://", adapter)
     s.headers.update({"User-Agent": f"CazadorTactico/{VERSION_BOT}"})
@@ -121,12 +121,12 @@ def _crear_sesion_http() -> requests.Session:
 HTTP_SESSION = _crear_sesion_http()
 
 
-def log(msg: str):
-    print(f"[{ahora_art().strftime('%H:%M:%S')}] {msg}", flush=True)
-
-
 def ahora_art() -> datetime:
     return datetime.now(TZ_ART)
+
+
+def log(msg: str):
+    print(f"[{ahora_art().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def _a_float(val, default=0.0) -> float:
@@ -194,14 +194,14 @@ def es_moneda_historica_valida(base_asset: str) -> bool:
     return not any(base.endswith(suf) and len(base) > len(suf) + 1 for suf in SUFIJOS_APALANCADOS)
 
 
-def binance_get(endpoint: str, params=None, timeout=5):
+def binance_get(endpoint: str, params=None, timeout=4):
     for host in BINANCE_HOSTS:
         try:
             r = HTTP_SESSION.get(f"https://{host}{endpoint}", params=params, timeout=timeout)
             if r.status_code == 200:
                 return r.json()
             if r.status_code in (418, 429):
-                time.sleep(0.3)
+                time.sleep(0.25)
         except Exception:
             continue
     return None
@@ -224,13 +224,13 @@ def obtener_precio_historico_binance_1d(moneda: str, fecha_str: str) -> float:
     return 0.0
 
 
-def auditar_velas_historicas_monedas(monedas: list, max_workers: int = 12) -> dict:
+def auditar_velas_historicas_monedas(monedas: list, max_workers: int = 16) -> dict:
     monedas_unicas = sorted({m for m in monedas if m and es_moneda_historica_valida(m)})
     if not monedas_unicas:
         return {}
 
     def _fetch(mon: str):
-        klines = binance_get("/api/v3/klines", {"symbol": f"{mon}USDT", "interval": "1d", "limit": 32}, timeout=5)
+        klines = binance_get("/api/v3/klines", {"symbol": f"{mon}USDT", "interval": "1d", "limit": 32}, timeout=4)
         if not isinstance(klines, list) or not klines:
             return mon, None
         velas = []
@@ -404,21 +404,24 @@ def importar_graduadas_desde_excel_unico(fecha_default: str) -> dict:
     grad_map = {}
     for ruta in _rutas_excel_disponibles():
         try:
-            wb = openpyxl.load_workbook(ruta, data_only=True)
+            wb = openpyxl.load_workbook(ruta, data_only=True, read_only=True)
             if "7_SEGUIMIENTO_GRADUADAS_30D" not in wb.sheetnames:
+                wb.close()
                 continue
             ws = wb["7_SEGUIMIENTO_GRADUADAS_30D"]
-            for r in range(5, ws.max_row + 1):
-                mon = str(ws.cell(r, 2).value or "").strip().upper()
+            for row in ws.iter_rows(min_row=5, values_only=True):
+                if not row or len(row) < 14:
+                    continue
+                mon = str(row[1] or "").strip().upper()
                 if not mon or not es_moneda_historica_valida(mon):
                     continue
-                p_det = _a_float(ws.cell(r, 4).value, default=0.0)
-                p_grad = _a_float(ws.cell(r, 6).value, default=p_det)
-                prob_raw = _a_float(ws.cell(r, 7).value, default=0.91)
+                p_det = _a_float(row[3], default=0.0)
+                p_grad = _a_float(row[5], default=p_det)
+                prob_raw = _a_float(row[6], default=0.91)
                 prob = max(round(prob_raw * 100.0 if 0 < prob_raw <= 1.0 else prob_raw, 1), UMBRAL_PROB_GRADUACION)
-                p_max = max(_a_float(ws.cell(r, 10).value, default=p_grad), p_grad, p_det)
-                f_det = _normalizar_fecha_celda(ws.cell(r, 3).value, fecha_default)
-                f_grad = _normalizar_fecha_celda(ws.cell(r, 5).value, f_det)
+                p_max = max(_a_float(row[9], default=p_grad), p_grad, p_det)
+                f_det = _normalizar_fecha_celda(row[2], fecha_default)
+                f_grad = _normalizar_fecha_celda(row[4], f_det)
                 candidato = {
                     "moneda": mon,
                     "fecha_inicio": f_det,
@@ -430,12 +433,12 @@ def importar_graduadas_desde_excel_unico(fecha_default: str) -> dict:
                     "prob_ia": prob,
                     "catalogacion": "ROJA",
                     "etapa_blindaje": "3⭐⭐⭐ ROJO CERTIFICADO",
-                    "escalada": str(ws.cell(r, 8).value or "PARCIAL (🔴)"),
-                    "paso_pre_exp": str(ws.cell(r, 9).value or "SÍ (Verde Etapa 2)"),
-                    "max_subida_det": _a_float(ws.cell(r, 11).value, default=0.0),
-                    "tiempo_pico_h": _a_float(ws.cell(r, 12).value, default=0.0),
-                    "tiempo_pico_d": _a_float(ws.cell(r, 13).value, default=0.0),
-                    "estado_30d": str(ws.cell(r, 14).value or "⏳ EN SEGUIMIENTO 30D"),
+                    "escalada": str(row[7] or "PARCIAL (🔴)"),
+                    "paso_pre_exp": str(row[8] or "SÍ (Verde Etapa 2)"),
+                    "max_subida_det": _a_float(row[10], default=0.0),
+                    "tiempo_pico_h": _a_float(row[11], default=0.0),
+                    "tiempo_pico_d": _a_float(row[12], default=0.0),
+                    "estado_30d": str(row[13] or "⏳ EN SEGUIMIENTO 30D"),
                     "ventana": "0-2 días",
                     "graduada": True,
                     "accion_matriz": "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO",
@@ -443,6 +446,7 @@ def importar_graduadas_desde_excel_unico(fecha_default: str) -> dict:
                 }
                 if mon not in grad_map or candidato["prob_ia"] > grad_map[mon]["prob_ia"]:
                     grad_map[mon] = candidato
+            wb.close()
         except Exception:
             continue
     return grad_map
@@ -452,21 +456,24 @@ def importar_activas_desde_excel_unico(fecha_default: str) -> dict:
     act_map = {}
     for ruta in _rutas_excel_disponibles():
         try:
-            wb = openpyxl.load_workbook(ruta, data_only=True)
+            wb = openpyxl.load_workbook(ruta, data_only=True, read_only=True)
             if "2_RADAR_ACTIVO_IA" not in wb.sheetnames:
+                wb.close()
                 continue
             ws = wb["2_RADAR_ACTIVO_IA"]
-            for r in range(5, ws.max_row + 1):
-                mon = str(ws.cell(r, 1).value or "").strip().upper()
+            for row in ws.iter_rows(min_row=5, values_only=True):
+                if not row or len(row) < 11:
+                    continue
+                mon = str(row[0] or "").strip().upper()
                 if not mon or not es_moneda_historica_valida(mon):
                     continue
-                etapa_raw = str(ws.cell(r, 2).value or "AMARILLO").strip().upper()
+                etapa_raw = str(row[1] or "AMARILLO").strip().upper()
                 cat = "ROJA" if "ROJ" in etapa_raw else ("AMARILLA" if "AMARILL" in etapa_raw else "VERDE")
-                prob_raw = _a_float(ws.cell(r, 3).value, default=0.5)
+                prob_raw = _a_float(row[2], default=0.5)
                 prob = round(prob_raw * 100.0 if 0 < prob_raw <= 1.0 else prob_raw, 1)
-                p_ini = _a_float(ws.cell(r, 4).value, default=0.0)
-                p_act = _a_float(ws.cell(r, 5).value, default=p_ini)
-                dictamen = str(ws.cell(r, 11).value or "")
+                p_ini = _a_float(row[3], default=0.0)
+                p_act = _a_float(row[4], default=p_ini)
+                dictamen = str(row[10] or "")
                 m_dia = re.search(r"Día\s+(\d+)/30", dictamen)
                 ficha = _normalizar_ficha(mon, {
                     "moneda": mon,
@@ -476,14 +483,15 @@ def importar_activas_desde_excel_unico(fecha_default: str) -> dict:
                     "precio_actual": p_act,
                     "precio_max": max(p_ini, p_act),
                     "dias_radar": int(m_dia.group(1)) if m_dia else 0,
-                    "estructura_1d": str(ws.cell(r, 7).value or "1d"),
-                    "ventana": str(ws.cell(r, 8).value or "2-4 días"),
-                    "accion_matriz": str(ws.cell(r, 10).value or ""),
+                    "estructura_1d": str(row[6] or "1d"),
+                    "ventana": str(row[7] or "2-4 días"),
+                    "accion_matriz": str(row[9] or ""),
                     "dictamen": dictamen,
                     "graduada": prob >= UMBRAL_PROB_GRADUACION,
                 }, fecha_default)
                 if not ficha["graduada"] and mon not in act_map:
                     act_map[mon] = ficha
+            wb.close()
         except Exception:
             continue
     return act_map
@@ -646,7 +654,7 @@ def analizar_multi_tf(symbol: str, precio_actual: float):
     }
 
 
-def analizar_universo_paralelo(universo: list, max_workers: int = 12) -> dict:
+def analizar_universo_paralelo(universo: list, max_workers: int = 16) -> dict:
     resultados = {}
     if not universo:
         return resultados
@@ -779,46 +787,50 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
     registros = []
     for ruta in _rutas_excel_disponibles():
         try:
-            wb = openpyxl.load_workbook(ruta, data_only=True)
+            wb = openpyxl.load_workbook(ruta, data_only=True, read_only=True)
             if "3_REGISTRO_MAESTRO" not in wb.sheetnames:
+                wb.close()
                 continue
             ws = wb["3_REGISTRO_MAESTRO"]
-            for r in range(5, ws.max_row + 1):
-                moneda = str(ws.cell(r, 6).value or "").strip().upper()
-                fecha = _normalizar_fecha_celda(ws.cell(r, 2).value, "")
+            for row in ws.iter_rows(min_row=5, values_only=True):
+                if not row or len(row) < 37:
+                    continue
+                moneda = str(row[5] or "").strip().upper()
+                fecha = _normalizar_fecha_celda(row[1], "")
                 if not moneda or not fecha or not es_moneda_historica_valida(moneda):
                     continue
-                precio_ini = _a_float(ws.cell(r, 9).value, default=0.0)
+                precio_ini = _a_float(row[8], default=0.0)
                 registros.append(_construir_registro_base(
-                    fecha=fecha, periodo=str(ws.cell(r, 3).value or fecha[:7]),
-                    nombre_mes=str(ws.cell(r, 4).value or ""), hora=str(ws.cell(r, 5).value or "00:00"),
-                    moneda=moneda, catalogacion=str(ws.cell(r, 7).value or "VERDE").upper().strip(),
-                    etapa_blindaje=str(ws.cell(r, 8).value or "1⭐ VERDE"), precio_ini=precio_ini,
-                    var_24h=_a_float(ws.cell(r, 10).value, default=0.0), vol_1h=ws.cell(r, 11).value,
-                    taker_buy=ws.cell(r, 12).value, btc_ctx=str(ws.cell(r, 13).value or "LATERAL"),
-                    precio_max=_a_float(ws.cell(r, 14).value, default=precio_ini),
-                    max_subida=_a_float(ws.cell(r, 15).value, default=0.0),
-                    max_dd=_a_float(ws.cell(r, 16).value, default=0.0),
-                    tiempo_pico_h=_a_float(ws.cell(r, 17).value, default=0.0),
-                    orden_mov=str(ws.cell(r, 18).value or "LATERAL"),
-                    ret_24h=ws.cell(r, 19).value, ret_48h=ws.cell(r, 20).value,
-                    estructura_1d=str(ws.cell(r, 21).value or "1d"), fib=ws.cell(r, 22).value,
-                    rsi_1h=_a_float(ws.cell(r, 23).value, default=50.0),
-                    resultado=str(ws.cell(r, 24).value or "EN_SEGUIMIENTO_30D"),
-                    paso_pre_exp=str(ws.cell(r, 25).value or "NO"),
-                    operada=str(ws.cell(r, 26).value or "NO"),
-                    origen=str(ws.cell(r, 27).value or "HISTORICO_UNIFICADO"),
-                    filtro_caida=str(ws.cell(r, 28).value or "OK"),
-                    filtro_falso_verde=str(ws.cell(r, 29).value or "NO_FALSO_VERDE"),
-                    recurrencia=int(_a_float(ws.cell(r, 30).value, default=1)),
-                    rec_ley1=str(ws.cell(r, 31).value or "NO (<3)"),
-                    escalada=str(ws.cell(r, 32).value or "NO (SOLO VERDE)"),
-                    clasif_verde=str(ws.cell(r, 33).value or "POTENCIAL_SUBIDA (MEDIO)"),
-                    entrega_pre_exp=str(ws.cell(r, 34).value or "RETENER_EN_CAZADOR"),
-                    confluencia=str(ws.cell(r, 35).value or "NO"),
-                    motivo_6_leyes=str(ws.cell(r, 36).value or ""),
-                    ventana_subida=str(ws.cell(r, 37).value or "2-4 días"),
+                    fecha=fecha, periodo=str(row[2] or fecha[:7]),
+                    nombre_mes=str(row[3] or ""), hora=str(row[4] or "00:00"),
+                    moneda=moneda, catalogacion=str(row[6] or "VERDE").upper().strip(),
+                    etapa_blindaje=str(row[7] or "1⭐ VERDE"), precio_ini=precio_ini,
+                    var_24h=_a_float(row[9], default=0.0), vol_1h=row[10],
+                    taker_buy=row[11], btc_ctx=str(row[12] or "LATERAL"),
+                    precio_max=_a_float(row[13], default=precio_ini),
+                    max_subida=_a_float(row[14], default=0.0),
+                    max_dd=_a_float(row[15], default=0.0),
+                    tiempo_pico_h=_a_float(row[16], default=0.0),
+                    orden_mov=str(row[17] or "LATERAL"),
+                    ret_24h=row[18], ret_48h=row[19],
+                    estructura_1d=str(row[20] or "1d"), fib=row[21],
+                    rsi_1h=_a_float(row[22], default=50.0),
+                    resultado=str(row[23] or "EN_SEGUIMIENTO_30D"),
+                    paso_pre_exp=str(row[24] or "NO"),
+                    operada=str(row[25] or "NO"),
+                    origen=str(row[26] or "HISTORICO_UNIFICADO"),
+                    filtro_caida=str(row[27] or "OK"),
+                    filtro_falso_verde=str(row[28] or "NO_FALSO_VERDE"),
+                    recurrencia=int(_a_float(row[29], default=1)),
+                    rec_ley1=str(row[30] or "NO (<3)"),
+                    escalada=str(row[31] or "NO (SOLO VERDE)"),
+                    clasif_verde=str(row[32] or "POTENCIAL_SUBIDA (MEDIO)"),
+                    entrega_pre_exp=str(row[33] or "RETENER_EN_CAZADOR"),
+                    confluencia=str(row[34] or "NO"),
+                    motivo_6_leyes=str(row[35] or ""),
+                    ventana_subida=str(row[36] or "2-4 días"),
                 ))
+            wb.close()
         except Exception:
             continue
 
@@ -1085,7 +1097,7 @@ def auditar_retornos_24h_48h_binance(registros: list, hoy_dt: datetime, max_mone
         kl = binance_get("/api/v3/klines", {"symbol": f"{mon}USDT", "interval": "1h", "limit": 168}, timeout=4)
         return mon, kl if isinstance(kl, list) else []
 
-    with ThreadPoolExecutor(max_workers=10) as ex:
+    with ThreadPoolExecutor(max_workers=12) as ex:
         for mon, klines in ex.map(_fetch_1h, monedas_ord):
             if not klines:
                 continue
@@ -1324,9 +1336,11 @@ def consolidar_ganadoras_unificadas(ganadoras_raw, todos_registros: list) -> dic
 
 
 # ==============================================================================
-# EVALUADOR DE FÓRMULAS EXCEL & INYECCIÓN DE CACHÉ XML
+# EVALUADOR DE FÓRMULAS EXCEL & INYECCIÓN DE CACHÉ XML (INDEXADO ULTRA-RÁPIDO)
 # ==============================================================================
 MAX_EVAL_DEPTH = 45
+_NUM_OP_RE = re.compile(r"^(>=|<=|<>|>|<|=)\s*(-?\d+(?:\.\d+)?)$")
+_CELL_REF_RE = re.compile(r"^\$?([A-Z]+)\$?(\d+)$", re.IGNORECASE)
 
 
 def _cumple_criterio_excel(val, crit) -> bool:
@@ -1335,7 +1349,7 @@ def _cumple_criterio_excel(val, crit) -> bool:
     if isinstance(crit, (int, float)) and not isinstance(crit, bool):
         return isinstance(val, (int, float)) and not isinstance(val, bool) and abs(float(val) - float(crit)) < 1e-9
     s = str(crit).strip()
-    m = re.match(r"^(>=|<=|<>|>|<|=)\s*(-?\d+(?:\.\d+)?)$", s)
+    m = _NUM_OP_RE.match(s)
     if m:
         op, n = m.group(1), float(m.group(2))
         if val is None or isinstance(val, bool):
@@ -1344,7 +1358,14 @@ def _cumple_criterio_excel(val, crit) -> bool:
             v = float(val)
         except Exception:
             return False
-        return (v >= n - 1e-12 if op == ">=" else v <= n + 1e-12 if op == "<=" else v > n + 1e-12 if op == ">" else v < n + 1e-12 if op == "<" else abs(v - n) >= 1e-12 if op == "<>" else abs(v - n) < 1e-12)
+        return (
+            v >= n - 1e-12 if op == ">=" else
+            v <= n + 1e-12 if op == "<=" else
+            v > n + 1e-12 if op == ">" else
+            v < n + 1e-12 if op == "<" else
+            abs(v - n) >= 1e-12 if op == "<>" else
+            abs(v - n) < 1e-12
+        )
     if s.startswith("<>"):
         return str(val or "") != s[2:]
     if s.endswith("*"):
@@ -1360,7 +1381,7 @@ def _col_to_idx(col_str: str) -> int:
 
 
 def _parse_cell_ref(ref: str):
-    m = re.match(r"^\$?([A-Z]+)\$?(\d+)$", (ref or "").strip(), re.IGNORECASE)
+    m = _CELL_REF_RE.match((ref or "").strip())
     return (_col_to_idx(m.group(1)), int(m.group(2))) if m else (None, None)
 
 
@@ -1382,25 +1403,60 @@ def _resolve_sheet_and_range(wb, default_ws, range_expr: str):
     return ws, col1, row1, col2, row2
 
 
-def _resolve_range(wb, default_ws, range_expr: str, cache: dict = None, _depth: int = 0, _visiting=None):
+def _resolve_range(wb, default_ws, range_expr: str, ctx: dict, _depth: int = 0, _visiting=None):
     ws, col1, row1, col2, row2 = _resolve_sheet_and_range(wb, default_ws, range_expr)
     if not col1 or not row1:
         return []
+    r_end = min(row2 or row1, ws.max_row)
+    c_end = min(col2 or col1, ws.max_column)
+    rc_key = (ws.title, col1, row1, c_end, r_end)
+    range_cache = ctx["ranges"]
+    if rc_key in range_cache:
+        return range_cache[rc_key]
+
+    cache = ctx["cells"]
     vals = []
-    for r in range(row1, min(row2 or row1, ws.max_row) + 1):
-        for c in range(col1, min(col2 or col1, ws.max_column) + 1):
-            v = ws.cell(r, c).value
-            if isinstance(v, str) and v.startswith("=") and cache is not None and _depth < MAX_EVAL_DEPTH:
-                key = (ws.title, r, c)
+    for row in ws.iter_rows(min_row=row1, max_row=r_end, min_col=col1, max_col=c_end):
+        for cell in row:
+            v = cell.value
+            if isinstance(v, str) and v.startswith("=") and _depth < MAX_EVAL_DEPTH:
+                key = (ws.title, cell.row, cell.column)
                 if key in cache:
                     v = cache[key]
                 elif _visiting is None or key not in _visiting:
                     vis = set(_visiting) if _visiting else set()
                     vis.add(key)
-                    v = _eval_formula(wb, ws, cache, v, _depth + 1, vis, _cur_row=r)
+                    v = _eval_formula(wb, ws, ctx, v, _depth + 1, vis, _cur_row=cell.row)
                     cache[key] = v
             vals.append(v)
+
+    range_cache[rc_key] = vals
     return vals
+
+
+def _indices_criterio(vals: list, crit, ctx: dict) -> tuple:
+    m_key = (id(vals), str(crit) if crit is not None else None)
+    masks = ctx["masks"]
+    if m_key in masks:
+        return masks[m_key]
+    res = tuple(i for i, v in enumerate(vals) if _cumple_criterio_excel(v, crit))
+    masks[m_key] = res
+    return res
+
+
+def _intersect_indices(rangos: list, crits: list, ctx: dict):
+    if not rangos:
+        return ()
+    n_min = min(len(r) for r in rangos)
+    idx_sets = [_indices_criterio(rangos[0], crits[0], ctx)]
+    if len(rangos) == 1:
+        return [i for i in idx_sets[0] if i < n_min]
+    comun = set(idx_sets[0])
+    for p in range(1, len(rangos)):
+        comun.intersection_update(_indices_criterio(rangos[p], crits[p], ctx))
+        if not comun:
+            return ()
+    return [i for i in comun if i < n_min]
 
 
 def _split_args(arg_str: str):
@@ -1444,71 +1500,65 @@ def _encontrar_op_top_level(expr: str, ops: tuple):
     return -1, None
 
 
-def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> bool:
+def _eval_cond(wb, ws, ctx: dict, cond_expr: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> bool:
     if _depth > MAX_EVAL_DEPTH:
         return False
     c = (cond_expr or "").strip()
     m = re.match(r"^(.+?)\s*(>=|<=|<>|=|>|<)\s*(.+)$", c)
     if m:
-        lv = _eval_token(wb, ws, cache, m.group(1).strip(), _depth + 1, _visiting, _cur_row=_cur_row)
-        rv = _eval_token(wb, ws, cache, m.group(3).strip(), _depth + 1, _visiting, _cur_row=_cur_row)
+        lv = _eval_token(wb, ws, ctx, m.group(1).strip(), _depth + 1, _visiting, _cur_row=_cur_row)
+        rv = _eval_token(wb, ws, ctx, m.group(3).strip(), _depth + 1, _visiting, _cur_row=_cur_row)
         op = m.group(2)
         if isinstance(lv, (int, float)) and not isinstance(lv, bool) and isinstance(rv, (int, float)) and not isinstance(rv, bool):
             a, b = float(lv), float(rv)
             return (a >= b - 1e-12 if op == ">=" else a <= b + 1e-12 if op == "<=" else a > b + 1e-12 if op == ">" else a < b + 1e-12 if op == "<" else abs(a - b) >= 1e-12 if op == "<>" else abs(a - b) < 1e-12)
         sa, sb = str(lv if lv is not None else ""), str(rv if rv is not None else "")
         return sa == sb if op == "=" else (sa != sb if op == "<>" else False)
-    val = _eval_token(wb, ws, cache, c, _depth + 1, _visiting, _cur_row=_cur_row)
-    return bool(val)
+    return bool(_eval_token(wb, ws, ctx, c, _depth + 1, _visiting, _cur_row=_cur_row))
 
 
-def _extraer_pares_criterio(wb, ws, cache, args, start_idx, _depth, _visiting, _cur_row):
+def _extraer_pares_criterio(wb, ws, ctx, args, start_idx, _depth, _visiting, _cur_row):
     rangos, crits = [], []
     for i in range(start_idx, len(args), 2):
-        rangos.append(_resolve_range(wb, ws, args[i], cache, _depth + 1, _visiting))
+        rangos.append(_resolve_range(wb, ws, args[i], ctx, _depth + 1, _visiting))
         cr = args[i + 1].strip()
-        crits.append(cr[1:-1] if (len(cr) >= 2 and cr.startswith('"') and cr.endswith('"')) else _eval_token(wb, ws, cache, cr, _depth + 1, _visiting, _cur_row=_cur_row))
+        crits.append(cr[1:-1] if (len(cr) >= 2 and cr.startswith('"') and cr.endswith('"')) else _eval_token(wb, ws, ctx, cr, _depth + 1, _visiting, _cur_row=_cur_row))
     return rangos, crits
 
 
-def _eval_countifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> int:
+def _eval_countifs(wb, ws, ctx: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> int:
     args = _split_args(raw_args)
     if len(args) < 2 or len(args) % 2 != 0:
         return 0
-    rangos, crits = _extraer_pares_criterio(wb, ws, cache, args, 0, _depth, _visiting, _cur_row)
-    if not rangos or not rangos[0]:
-        return 0
-    n = min(len(r) for r in rangos)
-    return sum(1 for idx in range(n) if all(_cumple_criterio_excel(rangos[p][idx], crits[p]) for p in range(len(rangos))))
+    rangos, crits = _extraer_pares_criterio(wb, ws, ctx, args, 0, _depth, _visiting, _cur_row)
+    return len(_intersect_indices(rangos, crits, ctx))
 
 
-def _eval_sumifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> float:
+def _eval_sumifs(wb, ws, ctx: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> float:
     args = _split_args(raw_args)
     if len(args) < 3 or (len(args) - 1) % 2 != 0:
         return 0.0
-    sum_vals = _resolve_range(wb, ws, args[0], cache, _depth + 1, _visiting)
-    rangos, crits = _extraer_pares_criterio(wb, ws, cache, args, 1, _depth, _visiting, _cur_row)
-    if not sum_vals or not rangos:
-        return 0.0
-    n = min([len(sum_vals)] + [len(r) for r in rangos])
-    acc = sum(float(sum_vals[idx]) for idx in range(n) if isinstance(sum_vals[idx], (int, float)) and not isinstance(sum_vals[idx], bool) and all(_cumple_criterio_excel(rangos[p][idx], crits[p]) for p in range(len(rangos))))
+    sum_vals = _resolve_range(wb, ws, args[0], ctx, _depth + 1, _visiting)
+    rangos, crits = _extraer_pares_criterio(wb, ws, ctx, args, 1, _depth, _visiting, _cur_row)
+    idxs = _intersect_indices(rangos, crits, ctx)
+    n_sum = len(sum_vals)
+    acc = sum(float(sum_vals[i]) for i in idxs if i < n_sum and isinstance(sum_vals[i], (int, float)) and not isinstance(sum_vals[i], bool))
     return round(acc, 6)
 
 
-def _eval_averageifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> float:
+def _eval_averageifs(wb, ws, ctx: dict, raw_args: str, _depth: int = 0, _visiting=None, _cur_row: int = 5) -> float:
     args = _split_args(raw_args)
     if len(args) < 3 or (len(args) - 1) % 2 != 0:
         return 0.0
-    avg_vals = _resolve_range(wb, ws, args[0], cache, _depth + 1, _visiting)
-    rangos, crits = _extraer_pares_criterio(wb, ws, cache, args, 1, _depth, _visiting, _cur_row)
-    if not avg_vals or not rangos:
-        return 0.0
-    n = min([len(avg_vals)] + [len(r) for r in rangos])
-    nums = [float(avg_vals[idx]) for idx in range(n) if isinstance(avg_vals[idx], (int, float)) and not isinstance(avg_vals[idx], bool) and all(_cumple_criterio_excel(rangos[p][idx], crits[p]) for p in range(len(rangos)))]
+    avg_vals = _resolve_range(wb, ws, args[0], ctx, _depth + 1, _visiting)
+    rangos, crits = _extraer_pares_criterio(wb, ws, ctx, args, 1, _depth, _visiting, _cur_row)
+    idxs = _intersect_indices(rangos, crits, ctx)
+    n_avg = len(avg_vals)
+    nums = [float(avg_vals[i]) for i in idxs if i < n_avg and isinstance(avg_vals[i], (int, float)) and not isinstance(avg_vals[i], bool)]
     return round(sum(nums) / len(nums), 6) if nums else 0.0
 
 
-def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None, _cur_row: int = 5):
+def _eval_token(wb, ws, ctx: dict, tok: str, _depth: int = 0, _visiting=None, _cur_row: int = 5):
     if _visiting is None:
         _visiting = set()
     if _depth > MAX_EVAL_DEPTH:
@@ -1521,6 +1571,7 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None, 
     if re.match(r"^-?\d+(?:\.\d+)?$", t):
         return float(t) if "." in t else int(t)
 
+    cache = ctx["cells"]
     if "!" in t and ":" not in t and "(" not in t:
         target_ws, col, row, _, _ = _resolve_sheet_and_range(wb, ws, t)
         if col and row:
@@ -1533,7 +1584,7 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None, 
             if isinstance(raw, str) and raw.startswith("="):
                 vis = set(_visiting)
                 vis.add(key)
-                val = _eval_formula(wb, target_ws, cache, raw, _depth + 1, vis, _cur_row=row)
+                val = _eval_formula(wb, target_ws, ctx, raw, _depth + 1, vis, _cur_row=row)
                 cache[key] = val
                 return val
             return raw
@@ -1549,17 +1600,17 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None, 
         if isinstance(raw, str) and raw.startswith("="):
             vis = set(_visiting)
             vis.add(key)
-            val = _eval_formula(wb, ws, cache, raw, _depth + 1, vis, _cur_row=row)
+            val = _eval_formula(wb, ws, ctx, raw, _depth + 1, vis, _cur_row=row)
             cache[key] = val
             return val
         return raw
 
     if re.match(r"^[A-Za-z0-9_]+\(.*\)$", t) or _encontrar_op_top_level(t, ("+", "-", "*", "/"))[0] != -1:
-        return _eval_formula(wb, ws, cache, "=" + t, _depth + 1, _visiting, _cur_row=_cur_row)
+        return _eval_formula(wb, ws, ctx, "=" + t, _depth + 1, _visiting, _cur_row=_cur_row)
     return t
 
 
-def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=None, _cur_row: int = 5):
+def _eval_formula(wb, ws, ctx: dict, formula: str, _depth: int = 0, _visiting=None, _cur_row: int = 5):
     if _visiting is None:
         _visiting = set()
     if _depth > MAX_EVAL_DEPTH:
@@ -1591,8 +1642,8 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if op_pos == -1:
         op_pos, op_ch = _encontrar_op_top_level(body, ("*", "/"))
     if op_pos != -1:
-        lv = _eval_formula(wb, ws, cache, "=" + body[:op_pos].strip(), _depth + 1, _visiting, _cur_row=_cur_row)
-        rv = _eval_formula(wb, ws, cache, "=" + body[op_pos + 1:].strip(), _depth + 1, _visiting, _cur_row=_cur_row)
+        lv = _eval_formula(wb, ws, ctx, "=" + body[:op_pos].strip(), _depth + 1, _visiting, _cur_row=_cur_row)
+        rv = _eval_formula(wb, ws, ctx, "=" + body[op_pos + 1:].strip(), _depth + 1, _visiting, _cur_row=_cur_row)
         if isinstance(lv, (int, float)) and not isinstance(lv, bool) and isinstance(rv, (int, float)) and not isinstance(rv, bool):
             a, b = float(lv), float(rv)
             return round(a + b, 6) if op_ch == "+" else (round(a - b, 6) if op_ch == "-" else (round(a * b, 6) if op_ch == "*" else (round(a / b, 6) if b != 0 else 0)))
@@ -1602,8 +1653,8 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if up.startswith("ROUND(") and body.endswith(")"):
         args = _split_args(body[6:-1])
         if len(args) >= 2:
-            val = _eval_formula(wb, ws, cache, "=" + args[0], _depth + 1, _visiting, _cur_row=_cur_row)
-            dig = int(_a_float(_eval_token(wb, ws, cache, args[1], _depth + 1, _visiting, _cur_row=_cur_row), 0))
+            val = _eval_formula(wb, ws, ctx, "=" + args[0], _depth + 1, _visiting, _cur_row=_cur_row)
+            dig = int(_a_float(_eval_token(wb, ws, ctx, args[1], _depth + 1, _visiting, _cur_row=_cur_row), 0))
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 return round(float(val), dig)
         return 0
@@ -1613,8 +1664,8 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if up.startswith("IFERROR(") and body.endswith(")"):
         args = _split_args(body[8:-1])
         if len(args) >= 2:
-            val = _eval_formula(wb, ws, cache, "=" + args[0], _depth + 1, _visiting, _cur_row=_cur_row)
-            return _eval_token(wb, ws, cache, args[1], _depth + 1, _visiting, _cur_row=_cur_row) if (val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val)))) else val
+            val = _eval_formula(wb, ws, ctx, "=" + args[0], _depth + 1, _visiting, _cur_row=_cur_row)
+            return _eval_token(wb, ws, ctx, args[1], _depth + 1, _visiting, _cur_row=_cur_row) if (val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val)))) else val
         return 0
     if up.startswith("IF(") and body.endswith(")"):
         args = _split_args(body[3:-1])
@@ -1622,66 +1673,71 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
             cond = args[0].strip()
             cu = cond.upper()
             if cu.startswith("OR(") and cond.endswith(")"):
-                cond_ok = any(_eval_cond(wb, ws, cache, s, _depth + 1, _visiting, _cur_row=_cur_row) for s in _split_args(cond[3:-1]))
+                cond_ok = any(_eval_cond(wb, ws, ctx, s, _depth + 1, _visiting, _cur_row=_cur_row) for s in _split_args(cond[3:-1]))
             elif cu.startswith("AND(") and cond.endswith(")"):
-                cond_ok = all(_eval_cond(wb, ws, cache, s, _depth + 1, _visiting, _cur_row=_cur_row) for s in _split_args(cond[4:-1]))
+                cond_ok = all(_eval_cond(wb, ws, ctx, s, _depth + 1, _visiting, _cur_row=_cur_row) for s in _split_args(cond[4:-1]))
             else:
-                cond_ok = _eval_cond(wb, ws, cache, cond, _depth + 1, _visiting, _cur_row=_cur_row)
-            return _eval_token(wb, ws, cache, (args[1] if cond_ok else (args[2] if len(args) >= 3 else "0")).strip(), _depth + 1, _visiting, _cur_row=_cur_row)
+                cond_ok = _eval_cond(wb, ws, ctx, cond, _depth + 1, _visiting, _cur_row=_cur_row)
+            return _eval_token(wb, ws, ctx, (args[1] if cond_ok else (args[2] if len(args) >= 3 else "0")).strip(), _depth + 1, _visiting, _cur_row=_cur_row)
         return 0
     if up.startswith("COUNTIFS(") and body.endswith(")"):
-        return _eval_countifs(wb, ws, cache, body[9:-1], _depth + 1, _visiting, _cur_row=_cur_row)
+        return _eval_countifs(wb, ws, ctx, body[9:-1], _depth + 1, _visiting, _cur_row=_cur_row)
     if up.startswith("COUNTIF(") and body.endswith(")"):
         args = _split_args(body[8:-1])
         if len(args) == 2:
-            vals = _resolve_range(wb, ws, args[0], cache, _depth + 1, _visiting)
+            vals = _resolve_range(wb, ws, args[0], ctx, _depth + 1, _visiting)
             cr = args[1].strip()
-            crit = cr[1:-1] if (len(cr) >= 2 and cr.startswith('"') and cr.endswith('"')) else _eval_token(wb, ws, cache, cr, _depth + 1, _visiting, _cur_row=_cur_row)
-            return sum(1 for v in vals if _cumple_criterio_excel(v, crit))
+            crit = cr[1:-1] if (len(cr) >= 2 and cr.startswith('"') and cr.endswith('"')) else _eval_token(wb, ws, ctx, cr, _depth + 1, _visiting, _cur_row=_cur_row)
+            return len(_indices_criterio(vals, crit, ctx))
         return 0
     if up.startswith("AVERAGEIFS(") and body.endswith(")"):
-        return _eval_averageifs(wb, ws, cache, body[11:-1], _depth + 1, _visiting, _cur_row=_cur_row)
+        return _eval_averageifs(wb, ws, ctx, body[11:-1], _depth + 1, _visiting, _cur_row=_cur_row)
     if up.startswith("AVERAGEIF(") and body.endswith(")"):
         args = _split_args(body[10:-1])
         if len(args) >= 2:
-            rng_vals = _resolve_range(wb, ws, args[0], cache, _depth + 1, _visiting)
+            rng_vals = _resolve_range(wb, ws, args[0], ctx, _depth + 1, _visiting)
             cr = args[1].strip()
-            crit = cr[1:-1] if (len(cr) >= 2 and cr.startswith('"') and cr.endswith('"')) else _eval_token(wb, ws, cache, cr, _depth + 1, _visiting, _cur_row=_cur_row)
-            avg_vals = _resolve_range(wb, ws, args[2] if len(args) >= 3 else args[0], cache, _depth + 1, _visiting)
-            nums = [float(avg_vals[i]) for i in range(min(len(rng_vals), len(avg_vals))) if _cumple_criterio_excel(rng_vals[i], crit) and isinstance(avg_vals[i], (int, float)) and not isinstance(avg_vals[i], bool)]
+            crit = cr[1:-1] if (len(cr) >= 2 and cr.startswith('"') and cr.endswith('"')) else _eval_token(wb, ws, ctx, cr, _depth + 1, _visiting, _cur_row=_cur_row)
+            avg_vals = _resolve_range(wb, ws, args[2] if len(args) >= 3 else args[0], ctx, _depth + 1, _visiting)
+            idxs = _indices_criterio(rng_vals, crit, ctx)
+            n_avg = len(avg_vals)
+            nums = [float(avg_vals[i]) for i in idxs if i < n_avg and isinstance(avg_vals[i], (int, float)) and not isinstance(avg_vals[i], bool)]
             return round(sum(nums) / len(nums), 6) if nums else 0
         return 0
     if up.startswith("SUMIFS(") and body.endswith(")"):
-        return _eval_sumifs(wb, ws, cache, body[7:-1], _depth + 1, _visiting, _cur_row=_cur_row)
+        return _eval_sumifs(wb, ws, ctx, body[7:-1], _depth + 1, _visiting, _cur_row=_cur_row)
     if up.startswith("SUM(") and body.endswith(")"):
-        vals = _resolve_range(wb, ws, body[4:-1], cache, _depth + 1, _visiting)
+        vals = _resolve_range(wb, ws, body[4:-1], ctx, _depth + 1, _visiting)
         return round(sum(float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)), 6)
     if up.startswith("AVERAGE(") and body.endswith(")"):
-        vals = _resolve_range(wb, ws, body[8:-1], cache, _depth + 1, _visiting)
+        vals = _resolve_range(wb, ws, body[8:-1], ctx, _depth + 1, _visiting)
         nums = [float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
         return round(sum(nums) / len(nums), 6) if nums else 0
 
-    return _eval_token(wb, ws, cache, body, _depth + 1, _visiting, _cur_row=_cur_row)
+    return _eval_token(wb, ws, ctx, body, _depth + 1, _visiting, _cur_row=_cur_row)
 
 
-def inyectar_cache_formulas_xlsx(ruta_xlsx: str):
+def inyectar_cache_formulas_xlsx(ruta_xlsx: str, wb=None):
     if not os.path.exists(ruta_xlsx):
         return
     try:
-        wb = openpyxl.load_workbook(ruta_xlsx, data_only=False)
+        if wb is None:
+            wb = openpyxl.load_workbook(ruta_xlsx, data_only=False)
     except Exception:
         return
 
-    cache = {}
+    ctx = {"cells": {}, "ranges": {}, "masks": {}}
     evaluados_por_hoja = defaultdict(dict)
     for sh_name in wb.sheetnames:
         ws = wb[sh_name]
-        for r in range(1, ws.max_row + 1):
-            for c in range(1, ws.max_column + 1):
-                val = ws.cell(r, c).value
+        for row in ws.iter_rows(min_row=1, max_row=ws.max_row, min_col=1, max_col=ws.max_column):
+            for cell in row:
+                val = cell.value
                 if isinstance(val, str) and val.startswith("="):
-                    res = _eval_formula(wb, ws, cache, val, 0, {(sh_name, r, c)}, _cur_row=r)
-                    cache[(sh_name, r, c)] = res
+                    r, c = cell.row, cell.column
+                    key = (sh_name, r, c)
+                    res = ctx["cells"][key] if key in ctx["cells"] else _eval_formula(wb, ws, ctx, val, 0, {key}, _cur_row=r)
+                    ctx["cells"][key] = res
                     evaluados_por_hoja[sh_name][f"{get_column_letter(c)}{r}"] = res
 
     if not evaluados_por_hoja:
@@ -1798,7 +1854,8 @@ def _orden_clave_estado_t2(estado: str):
     return (0, int(m.group(1)), estado) if m else (1, 0, estado)
 
 
-def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: list, graduadas_list: list, precios_vivos: dict, btc_ctx: str, ahora_str: str, periodo_actual: str):
+def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: list, graduadas_list: list, precios_vivos: dict, btc_ctx: str, ahora_str: str, periodo_actual: str, mtf_cache: dict = None):
+    mtf_cache = mtf_cache or {}
     wb = openpyxl.Workbook()
     ws_1 = wb.active
     ws_1.title = "1_RESUMEN_MENSUAL_IA"
@@ -1809,11 +1866,15 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
     ws_6 = wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
     ws_7 = wb.create_sheet("7_SEGUIMIENTO_GRADUADAS_30D")
 
+    font_reg_9 = Font(name="Calibri", size=9, color="0F172A")
+    font_reg_10 = Font(name="Calibri", size=10)
+    font_bold_10 = Font(name="Calibri", size=10, bold=True)
     fill_zebra = PatternFill("solid", fgColor="F8FAFC")
     fill_roja = PatternFill("solid", fgColor="FEE2E2")
     fill_amar = PatternFill("solid", fgColor="FEF3C7")
     fill_verd = PatternFill("solid", fgColor="DCFCE7")
     fill_total = PatternFill("solid", fgColor="E2E8F0")
+    align_center = Alignment(horizontal="center")
     thin = Side(border_style="thin", color="CBD5E1")
     borde = Border(left=thin, right=thin, top=thin, bottom=thin)
     max_ref_row = max(len(registros) + 4, 5)
@@ -1853,14 +1914,15 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
             r.get("clasif_verde"), r.get("entrega_pre_exp"), r.get("confluencia"),
             r.get("motivo_6_leyes"), r.get("ventana_subida"),
         ]
+        es_par = (idx % 2 == 0)
         for c_i, v in enumerate(vals, start=1):
             c = ws_3.cell(fila, c_i, v)
             c.border = borde
-            c.font = Font(name="Calibri", size=9, color="0F172A")
+            c.font = font_reg_9
             if c_i == 7:
                 c.fill = fill_roja if cat == "ROJA" else (fill_amar if cat == "AMARILLA" else fill_verd)
-                c.alignment = Alignment(horizontal="center")
-            elif idx % 2 == 0:
+                c.alignment = align_center
+            elif es_par:
                 c.fill = fill_zebra
             if c_i in (9, 14):
                 c.number_format = "0.000000"
@@ -1942,7 +2004,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         ws_1.cell(fila, 16, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$Y$5:$Y${max_ref_row},\"SÍ*\")")
         for c_i in range(1, 17):
             ws_1.cell(fila, c_i).border = borde
-            ws_1.cell(fila, c_i).font = Font(name="Calibri", size=10)
+            ws_1.cell(fila, c_i).font = font_reg_10
 
     ws_1.cell(fila_tot_mes, 1, "ACUM.")
     ws_1.cell(fila_tot_mes, 2, "TOTAL HISTÓRICO")
@@ -1959,7 +2021,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
     ws_1.cell(fila_tot_mes, 15, f"=IF(C{fila_tot_mes}=0,0,N{fila_tot_mes}/C{fila_tot_mes})").number_format = "0.00%"
     for c_i in range(1, 17):
         cell = ws_1.cell(fila_tot_mes, c_i)
-        cell.border, cell.fill, cell.font = borde, fill_total, Font(name="Calibri", size=10, bold=True)
+        cell.border, cell.fill, cell.font = borde, fill_total, font_bold_10
 
     ws_1.row_dimensions[fila_tot_mes + 1].height = 10
     fila_banner_b2 = fila_tot_mes + 2
@@ -1981,7 +2043,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         ws_1.cell(fila, 9, f"=IF(B{fila}=0,0,H{fila}/B{fila})").number_format = "0.00%"
         for c_i in range(1, 10):
             cell = ws_1.cell(fila, c_i)
-            cell.border, cell.font = borde, Font(name="Calibri", size=10)
+            cell.border, cell.font = borde, font_reg_10
             if c_i == 1:
                 cell.fill = fill_verd if cat_lbl == "VERDE" else (fill_amar if cat_lbl == "AMARILLA" else fill_roja)
 
@@ -1996,7 +2058,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
     ws_1.cell(fila_tot_b2, 9, f"=IF(B{fila_tot_b2}=0,0,H{fila_tot_b2}/B{fila_tot_b2})").number_format = "0.00%"
     for c_i in range(1, 10):
         cell = ws_1.cell(fila_tot_b2, c_i)
-        cell.border, cell.fill, cell.font = borde, fill_total, Font(name="Calibri", size=10, bold=True)
+        cell.border, cell.fill, cell.font = borde, fill_total, font_bold_10
 
     ws_1.row_dimensions[fila_tot_b2 + 1].height = 10
     fila_banner_b3 = fila_tot_b2 + 2
@@ -2011,16 +2073,34 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         c.font, c.fill, c.border, c.alignment = Font(name="Calibri", size=10, bold=True, color="FFFFFF"), PatternFill("solid", fgColor="243B53"), borde, Alignment(horizontal="center", vertical="center")
 
     top_dictamen = (graduadas_list + activas_list)[:16]
+    pendientes_t3 = []
     for item in top_dictamen:
         mon_t3 = item.get("moneda", "")
-        if mon_t3 and str(item.get("estructura_1d") or "1d") == "1d" and abs(_a_float(item.get("rsi_1h"), 50.0) - 50.0) < 0.05:
+        if not mon_t3:
+            continue
+        if mon_t3 in mtf_cache:
+            mtf_t3 = mtf_cache[mon_t3]
+            item.update({k: mtf_t3[k] for k in ("estructura_1d", "fib_30d", "compresion_4h", "rsi_1h", "vol_ratio_1h", "ob_ratio")})
+            if item.get("graduada"):
+                item["prob_ia"] = calcular_probabilidad_real_ficha(item)
+        elif str(item.get("estructura_1d") or "1d") == "1d" and abs(_a_float(item.get("rsi_1h"), 50.0) - 50.0) < 0.05:
             p_ref_t3 = _a_float(precios_vivos.get(mon_t3), default=_a_float(item.get("precio_actual"), 0.0))
             if p_ref_t3 > 0:
-                mtf_t3 = analizar_multi_tf(f"{mon_t3}USDT", p_ref_t3)
-                if mtf_t3:
-                    item.update({k: mtf_t3[k] for k in ("estructura_1d", "fib_30d", "compresion_4h", "rsi_1h", "vol_ratio_1h", "ob_ratio")})
-                    if item.get("graduada"):
-                        item["prob_ia"] = calcular_probabilidad_real_ficha(item)
+                pendientes_t3.append((item, mon_t3, p_ref_t3))
+
+    if pendientes_t3:
+        with ThreadPoolExecutor(max_workers=12) as ex_t3:
+            futs_t3 = {ex_t3.submit(analizar_multi_tf, f"{mon_t3}USDT", p_ref_t3): item for item, mon_t3, p_ref_t3 in pendientes_t3}
+            for fut in as_completed(futs_t3):
+                it = futs_t3[fut]
+                try:
+                    mtf_t3 = fut.result()
+                    if mtf_t3:
+                        it.update({k: mtf_t3[k] for k in ("estructura_1d", "fib_30d", "compresion_4h", "rsi_1h", "vol_ratio_1h", "ob_ratio")})
+                        if it.get("graduada"):
+                            it["prob_ia"] = calcular_probabilidad_real_ficha(it)
+                except Exception:
+                    continue
 
     for idx, item in enumerate(top_dictamen, start=1):
         fila = fila_hdr_b3 + idx
@@ -2036,7 +2116,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         ws_1.cell(fila, 13, item.get("accion_matriz", ""))
         for c_i in range(1, 17):
             cell = ws_1.cell(fila, c_i)
-            cell.border, cell.font = borde, Font(name="Calibri", size=9)
+            cell.border, cell.font = borde, font_reg_9
             if idx % 2 == 0:
                 cell.fill = fill_zebra
 
@@ -2059,10 +2139,10 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         vals = [mon, etapa_m, round(_a_float(item.get("prob_ia"), 50.0) / 100.0, 3), p_ini, p_act, f"=IF(D{fila}>0,(E{fila}-D{fila})/D{fila},0)", item.get("estructura_1d", "1d"), item.get("ventana", "2-4 días"), STOP_OPTIMO_CALIBRADO, item.get("accion_matriz", ""), item.get("dictamen", "")]
         for c_i, v in enumerate(vals, start=1):
             c = ws_2.cell(fila, c_i, v)
-            c.border, c.font = borde, Font(name="Calibri", size=9)
+            c.border, c.font = borde, font_reg_9
             if c_i == 2:
                 c.fill = fill_roja if etapa_m == "ROJO" else (fill_amar if etapa_m == "AMARILLO" else fill_verd)
-                c.alignment = Alignment(horizontal="center")
+                c.alignment = align_center
             elif idx % 2 == 0:
                 c.fill = fill_zebra
             if c_i == 3:
@@ -2110,7 +2190,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         ws_4.cell(fila, 22, f"=IF(B{fila}=\"\",\"\",IF(COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\")>0,\"GRADUADA\",\"EN PROCESO\"))")
         for c_i in range(1, 23):
             cell = ws_4.cell(fila, c_i)
-            cell.border, cell.font = borde, Font(name="Calibri", size=9)
+            cell.border, cell.font = borde, font_reg_9
             if idx % 2 == 0:
                 cell.fill = fill_zebra
 
@@ -2123,7 +2203,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         fila = 5 + idx
         for c_i, val in enumerate([seg, tot, reb, ef, sub_p, dd_p, stp], start=1):
             c = ws_5.cell(fila, c_i, val)
-            c.border, c.font = borde, Font(name="Calibri", size=10)
+            c.border, c.font = borde, font_reg_10
             if c_i >= 4:
                 c.number_format = "0.00%"
 
@@ -2149,7 +2229,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         ws_5.cell(fila, 8, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row}),0)").number_format = "0.00%"
         for c_i in range(1, 9):
             cell = ws_5.cell(fila, c_i)
-            cell.border, cell.font = borde, Font(name="Calibri", size=9)
+            cell.border, cell.font = borde, font_reg_9
             if idx % 2 == 1:
                 cell.fill = fill_zebra
 
@@ -2162,7 +2242,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
     ws_5.cell(fila_tot_t2, 8, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!P5:P{max_ref_row}),0)").number_format = "0.00%"
     for c_i in range(1, 9):
         cell = ws_5.cell(fila_tot_t2, c_i)
-        cell.border, cell.fill, cell.font = borde, fill_total, Font(name="Calibri", size=10, bold=True)
+        cell.border, cell.fill, cell.font = borde, fill_total, font_bold_10
 
     # HOJA 6: 6_FILTRO_POTENCIAL_VERDE
     headers_6 = ["ETAPA DEL EMBUDO EXCLUYENTE", "SEÑALES", "% DEL UNIVERSO", "REBOTE >= +8% (REAL)", "BENCHMARK AUDITORÍA", "DESTINO OPERATIVO"]
@@ -2189,7 +2269,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         ws_6.cell(fila, 6, dest)
         for c_i in range(1, 7):
             ws_6.cell(fila, c_i).border = borde
-            ws_6.cell(fila, c_i).font = Font(name="Calibri", size=10)
+            ws_6.cell(fila, c_i).font = font_reg_10
 
     ws_6.cell(11, 1, "TOTAL CONTROL EMBUDO EXCLUYENTE (Pasos 2 a 6)")
     ws_6.cell(11, 2, "=SUM(B6:B10)")
@@ -2199,7 +2279,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
     ws_6.cell(11, 6, "100% del Universo Verde Auditado Sin Fugas")
     for c_i in range(1, 7):
         cell = ws_6.cell(11, c_i)
-        cell.border, cell.fill, cell.font = borde, fill_total, Font(name="Calibri", size=10, bold=True)
+        cell.border, cell.fill, cell.font = borde, fill_total, font_bold_10
 
     # HOJA 7: 7_SEGUIMIENTO_GRADUADAS_30D
     headers_7 = ["N°", "MONEDA", "FECHA 1ª DETEC.", "PRECIO DETEC. ($)", "FECHA GRADUACIÓN (>=90%)", "PRECIO GRADUACIÓN ($)", "PROB. IA GRAD.", "ESCALADA PREVIA", "¿PASÓ A PRE-EXP VERDE?", "PRECIO MÁX. ALCANZADO ($)", "MÁX. SUBIDA DESDE DETEC. %", "TIEMPO AL PICO (h)", "TIEMPO AL PICO (días)", "ESTADO SEGUIMIENTO 30D"]
@@ -2220,7 +2300,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
         vals = [f"=IF(B{fila}=\"\",\"\",ROW()-4)", g.get("moneda", ""), g.get("fecha_inicio", ""), p_det, g.get("fecha_graduacion", g.get("fecha_inicio", "")), p_grad, round(_a_float(g.get("prob_ia"), 91.0) / 100.0, 3), g.get("escalada", "PARCIAL (🔴)"), g.get("paso_pre_exp", "SÍ (Verde Etapa 2)"), p_max, f"=IF(D{fila}>0,(J{fila}-D{fila})/D{fila},0)", t_h, t_d, estado_30]
         for c_i, v in enumerate(vals, start=1):
             c = ws_7.cell(fila, c_i, v)
-            c.border, c.font = borde, Font(name="Calibri", size=9)
+            c.border, c.font = borde, font_reg_9
             if idx % 2 == 0:
                 c.fill = fill_zebra
             if c_i in (4, 6, 10):
@@ -2239,18 +2319,22 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
     ws_7.cell(fila_tot_7, 13, f"=IFERROR(AVERAGE(M5:M{fila_fin_7}),0)").number_format = "0.0"
     for c_i in range(1, 15):
         cell = ws_7.cell(fila_tot_7, c_i)
-        cell.border, cell.fill, cell.font = borde, fill_total, Font(name="Calibri", size=10, bold=True)
+        cell.border, cell.fill, cell.font = borde, fill_total, font_bold_10
 
     for ws in wb.worksheets:
-        for col in ws.columns:
-            col_letter = get_column_letter(col[0].column)
-            max_len = max((len("123,456.78%" if str(cell.value or "").startswith("=") else str(cell.value or "")) for cell in col if cell.row > 3), default=10)
-            ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 44)
+        col_widths = defaultdict(lambda: 10)
+        for row in ws.iter_rows(min_row=4, max_row=ws.max_row, min_col=1, max_col=ws.max_column):
+            for cell in row:
+                v_str = "123,456.78%" if str(cell.value or "").startswith("=") else str(cell.value or "")
+                if len(v_str) > col_widths[cell.column]:
+                    col_widths[cell.column] = len(v_str)
+        for c_idx, max_len in col_widths.items():
+            ws.column_dimensions[get_column_letter(c_idx)].width = min(max(max_len + 4, 12), 44)
 
     tmp_xlsx = f"{ruta_xlsx}.tmp.xlsx"
     wb.save(tmp_xlsx)
     os.replace(tmp_xlsx, ruta_xlsx)
-    inyectar_cache_formulas_xlsx(ruta_xlsx)
+    inyectar_cache_formulas_xlsx(ruta_xlsx, wb=wb)
 
 
 # ==============================================================================
@@ -2334,9 +2418,10 @@ def limpiar_archivos_excel_heredados():
 
 
 # ==============================================================================
-# PIPELINE PRINCIPAL V7.8.0
+# PIPELINE PRINCIPAL V7.8.1
 # ==============================================================================
 def main():
+    t_inicio = time.time()
     hoy_dt = ahora_art()
     fecha_hoy, hora_hoy, ahora_str, periodo_actual = hoy_dt.strftime("%Y-%m-%d"), hoy_dt.strftime("%H:%M"), hoy_dt.strftime("%Y-%m-%d %H:%M"), hoy_dt.strftime("%Y-%m")
     log(f"Iniciando Cazador Táctico {VERSION_BOT}...")
@@ -2370,7 +2455,7 @@ def main():
             stats_por_moneda[r["moneda"]]["wins"] += 1
 
     universo = escanear_universo_3_bandas(tickers_24hr)
-    mtf_map = analizar_universo_paralelo(universo, max_workers=12)
+    mtf_map = analizar_universo_paralelo(universo, max_workers=16)
     log(f"3/6 Escaneo 3 Bandas + Multi-TF completado ({len(mtf_map)}/{len(universo)} monedas analizadas)")
 
     nuevas_graduadas = []
@@ -2421,7 +2506,7 @@ def main():
                 activas[mon] = ficha
 
     monedas_auditar = list(graduadas.keys()) + list(activas.keys()) + [r["moneda"] for r in todos_registros[-60:]]
-    velas_1d_map = auditar_velas_historicas_monedas(monedas_auditar, max_workers=12)
+    velas_1d_map = auditar_velas_historicas_monedas(monedas_auditar, max_workers=16)
     todos_registros = enriquecer_6_leyes_y_auditar(deduplicar_registros(todos_registros), precios_vivos, hoy_dt, velas_1d_map)
     auditar_retornos_24h_48h_binance(todos_registros, hoy_dt, max_monedas=30)
 
@@ -2436,7 +2521,7 @@ def main():
     guardar_json(ARCHIVO_HISTORIAL_PERLAS, historial_perlas)
     guardar_json(ARCHIVO_HISTORIAL_GANADORAS, consolidar_ganadoras_unificadas(ganadoras_raw, todos_registros))
 
-    construir_workbook_7_hojas(ARCHIVO_EXCEL_UNICO, todos_registros, activas_list, graduadas_list, precios_vivos, btc_ctx, ahora_str, periodo_actual)
+    construir_workbook_7_hojas(ARCHIVO_EXCEL_UNICO, todos_registros, activas_list, graduadas_list, precios_vivos, btc_ctx, ahora_str, periodo_actual, mtf_cache=mtf_map)
     limpiar_archivos_excel_heredados()
 
     guardar_json(ARCHIVO_REPORTE_JSON, {
@@ -2465,7 +2550,7 @@ def main():
     if ruta_png:
         enviar_telegram_foto(ruta_png, f"📈 Evolución Mensual & Auditoría 30D • Cazador Táctico {VERSION_BOT}")
     enviar_telegram_documento(ARCHIVO_EXCEL_UNICO, f"📘 <b>{ARCHIVO_EXCEL_UNICO}</b> ({VERSION_BOT} • 7 Hojas Auditadas • {len(todos_registros):,} señales)")
-    log(f"6/6 Ejecución {VERSION_BOT} finalizada con éxito.")
+    log(f"6/6 Ejecución {VERSION_BOT} finalizada con éxito en {time.time() - t_inicio:.1f}s.")
 
 
 if __name__ == "__main__":
