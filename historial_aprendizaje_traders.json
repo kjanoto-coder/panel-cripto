@@ -25,18 +25,18 @@
       "trader": "TRADER_1",
       "fecha_entrada": "2026-12-03 12:37 ART",
       "moneda": "FET",
-      "patron_origen": "ETAPA 1 • CAZADOR TÁCTICO",
+      "patron_origen": "Explosión 15m / Táctico E1",
       "dictamen": "Respaldo 100% (ETAPA 1 • CAZADOR TÁCTICO) | Táctico E1 (85% | 24h +2.8% | VIGILAR)",
       "capital_usd": 1166.67,
       "precio_entrada": 0.1232,
       "precio_objetivo": 0.14784,
-      "precio_actual": 0.1222,
+      "precio_actual": 0.0967,
       "max_precio": 0.1236,
-      "max_drawdown_pct": -1.01,
-      "rend_neto_pct": -1.01,
-      "pnl_neto_usd": -11.78,
-      "fecha_cierre": "",
-      "estado": "ABIERTA"
+      "max_drawdown_pct": -21.71,
+      "rend_neto_pct": -21.71,
+      "pnl_neto_usd": -253.28,
+      "fecha_cierre": "2026-12-04 20:01 ART",
+      "estado": "CERRADA"
     },
     {
       "op_id": "TRADER_1|FETUSDT|2026-12-03 12:24 ART",
@@ -135,9 +135,31 @@
       "min_registrado": 0.131,
       "var_max_pct": 11.15,
       "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
+    },
+    {
+      "cierre_id": "TRADER_1|FETUSDT|2026-12-03 12:37 ART|2026-12-04 20:01 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_1",
+      "moneda": "FET",
+      "fecha_cierre": "2026-12-04 20:01 ART",
+      "pnl_cierre_usd": -253.28,
+      "precio_cierre": 0.0967,
+      "max_registrado": 0.1236,
+      "min_registrado": 0.0967,
+      "var_max_pct": 27.82,
+      "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
     }
   ],
   "auditorias_historicas": [
+    {
+      "fecha": "2026-12-04 20:02 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 40,
+      "diagnostico": "3 Traders (0/3 activos) | Sin posiciones abiertas | Neto: $-465.37 (-77.6% de $600)",
+      "autocritica": "🔔 TRADER_1 (FET): Cerrada (-21.71% | $-253.28).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 19:51 ART",
       "semana": "2026-W49",
