@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.7.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
+ETAPA 1 • CAZADOR TÁCTICO V7.7.1 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
 ==============================================================================
-Parches críticos de cálculo, fórmulas y sincronización aplicados sobre V7.6.0:
-1. [FIX ERROR #1 - CACHÉ DE FÓRMULAS CON OPERADORES Y ARGUMENTOS ANIDADOS]
-     Corregido `_encontrar_op_top_level` y `_split_args` para que no partan
-     criterios de texto como `">=0.08"` ni expresiones aritméticas con paréntesis
-     anidados (`(E5-D5)/D5`, `COUNTIFS(...)/A7`). Se agrega soporte nativo en
-     el evaluador XML para `MIN`, `MAX`, `ABS`, `COUNTA`, `MEDIAN` y referencias
-     absolutas/relativas cruzadas entre hojas.
+Parches críticos de cálculo, fórmulas y sincronización aplicados sobre V7.7.0:
+1. [FIX ERROR #1 - CACHÉ DE FÓRMULAS CON PARÉNTESIS Y ARGUMENTOS ANIDADOS]
+     Corregido `_eval_token`, `_encontrar_op_top_level` y `_split_args` para
+     desenvolver paréntesis envolventes `(N5-I5)/I5` sin partir criterios de
+     texto como `">=0.08"` o `">=0.06"`. Garantiza valores cacheados exactos en
+     Hojas 1, 4, 5 y 6 para visores web, móviles y exportación a PDF.
 2. [FIX ERROR #2 - SINCRONIZACIÓN DE ESTADO Y GRADUACIÓN EN REGISTRO MAESTRO]
      Unificada la sincronización bidireccional entre `activas`/`graduadas` y
      `3_REGISTRO_MAESTRO`: cuando una moneda alcanza Prob >= 90% o cumple
@@ -17,23 +16,19 @@ Parches críticos de cálculo, fórmulas y sincronización aplicados sobre V7.6.
      reflejan coherencia exacta en `paso_pre_exp`, `entrega_pre_exp`,
      `confluencia`, `clasif_verde` y `escalada` (sin contradicciones entre
      Hoja 2, Hoja 3, Hoja 4 y Hoja 7).
-3. [FIX ERROR #3 - RETORNO 24H / 48H Y MÉTRICAS DE TIEMPO AL PICO]
-     `ret_24h` y `ret_48h` ya no quedan vacíos (`None`): se calculan con la
-     evolución real de precio/klines o precio vivo al cumplirse >=24h y >=48h
-     desde la detección, y `tiempo_pico_h` mide exactamente las horas desde la
-     detección hasta el máximo real alcanzado (en lugar de sobrescribirlo con
-     la fecha de graduación).
+3. [FIX ERROR #3 - RETORNO 24H / 48H, TIEMPO AL PICO Y RESCATE DE PRECIOS $0]
+     `ret_24h` y `ret_48h` se calculan al cumplirse >=24h y >=48h desde la
+     detección; `tiempo_pico_h` mide las horas reales al máximo; y
+     `completar_precios_historicos_cero` rescata mediante velas 1d de Binance
+     (con caché por par moneda+fecha) los registros antiguos con `$0.0000`.
 4. [FIX ERROR #4 - CÁLCULO REAL DE TABLA 1 EN HOJA 5 (`5_AUDITORIA_SETUPS`)]
-     Eliminados los valores fijos hardcodeados (`CALIBRACION_OFICIAL`) que
-     distorsionaban las métricas frente al universo real: ahora Tabla 1
-     calcula dinámicamente con fórmulas Excel (`COUNTIF`, `COUNTIFS`,
+     Tabla 1 calcula dinámicamente con fórmulas Excel (`COUNTIF`, `COUNTIFS`,
      `AVERAGEIF`) los totales, rebotes >=6%, efectividad %, subida máxima
      promedio, DD promedio y stop calibrado por segmento/setup sobre
      `3_REGISTRO_MAESTRO`.
 5. [FIX ERROR #5 - EMBUDO EXCLUYENTE DE HOJA 6 (`6_FILTRO_POTENCIAL_VERDE`)]
-     Corregidas las condiciones mutuamente excluyentes de los Pasos 2 a 6 en
-     `6_FILTRO_POTENCIAL_VERDE` para que ningún registro se duplique ni quede
-     huérfano y la suma de los pasos 2..6 coincida al 100.00% con el total de
+     Condiciones mutuamente excluyentes en Pasos 2 a 6 para que ningún registro
+     se duplique ni quede huérfano y la suma coincida al 100.00% con el total de
      señales VERDE de `3_REGISTRO_MAESTRO`.
 6. [FIX ERROR #6 - RANGO DINÁMICO EXACTO Y COHERENCIA KPI / RANKING]
      Todas las fórmulas de Hoja 1, Hoja 4, Hoja 5 y Hoja 6 usan el límite
@@ -67,9 +62,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.7.0 (ARCHIVO ÚNICO DEFINITIVO)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.7.1 (ARCHIVO ÚNICO DEFINITIVO)
 # ==============================================================================
-VERSION_BOT = "V7.7.0"
+VERSION_BOT = "V7.7.1"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TOPIC_TACTICO_OBJETIVO = 4
@@ -1087,6 +1082,32 @@ def deduplicar_registros(registros):
     return lista
 
 
+def completar_precios_historicos_cero(registros: list) -> list:
+    """
+    [FIX ERROR #3B] Rescata Precio Inicial ($) y Precio Máximo ($) en filas
+    históricas que tenían $0.0000 usando velas 1d de Binance con caché por par (moneda, fecha).
+    """
+    cache_velas = {}
+    for r in registros:
+        p_ini = _a_float(r.get("precio_ini"), 0.0)
+        if p_ini > 0:
+            continue
+        mon = str(r.get("moneda") or "").strip().upper()
+        fecha = str(r.get("fecha") or "")[:10]
+        if not mon or not fecha:
+            continue
+        clave = (mon, fecha)
+        if clave not in cache_velas:
+            cache_velas[clave] = obtener_precio_historico_binance_1d(mon, fecha)
+        p_hist = _a_float(cache_velas[clave], 0.0)
+        if p_hist > 0:
+            r["precio_ini"] = p_hist
+            max_sub = _a_float(r.get("max_subida"), 0.0)
+            if _a_float(r.get("precio_max"), 0.0) <= 0:
+                r["precio_max"] = round(p_hist * (1.0 + max(max_sub, 0.0)), 8)
+    return registros
+
+
 def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetime, graduadas: dict = None):
     """
     [FIX ERRORES #2 Y #3] Sincroniza los estados de graduación, 6 Leyes,
@@ -1773,6 +1794,25 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
     t = (tok or "").strip()
     if not t:
         return 0
+
+    # [FIX PARÉNTESIS ENVOLVENTES] Desenvuelve "(...)" balanceados antes de evaluar
+    while t.startswith("(") and t.endswith(")"):
+        depth, in_q, bal = 0, False, True
+        for i, ch in enumerate(t):
+            if ch == '"':
+                in_q = not in_q
+            elif not in_q:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                if depth == 0 and i < len(t) - 1:
+                    bal = False
+                    break
+        if bal:
+            t = t[1:-1].strip()
+        else:
+            break
 
     if len(t) >= 2 and t.startswith('"') and t.endswith('"'):
         return t[1:-1]
@@ -3198,6 +3238,7 @@ def main():
     actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, ahora)
 
     todos_registros = deduplicar_registros(registros_prev + nuevos_registros)
+    todos_registros = completar_precios_historicos_cero(todos_registros)
     todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, ahora, graduadas)
 
     hidratar_fichas_desde_registros_maestros(activas, graduadas, todos_registros, precios_vivos, ahora)
