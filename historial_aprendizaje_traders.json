@@ -11,13 +11,13 @@
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.261,
+      "precio_actual": 3.244,
       "max_precio": 3.538,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 0.67,
-      "pnl_neto_usd": 11.72,
-      "fecha_cierre": "",
-      "estado": "ABIERTA"
+      "rend_neto_pct": 0.14,
+      "pnl_neto_usd": 2.45,
+      "fecha_cierre": "2026-12-04 07:01 ART",
+      "estado": "CERRADA"
     },
     {
       "op_id": "TRADER_1|FETUSDT|2026-12-03 12:37 ART",
@@ -56,10 +56,52 @@
       "pnl_neto_usd": -43.4,
       "fecha_cierre": "2026-12-03 14:57 ART",
       "estado": "CERRADA"
+    },
+    {
+      "op_id": "TRADER_3|TRUMPUSDT|2026-12-04 07:01 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_3",
+      "fecha_entrada": "2026-12-04 07:01 ART",
+      "moneda": "TRUMP",
+      "patron_origen": "ETAPA 2 • FUERA RADAR (2-4 días)",
+      "dictamen": "Gatillo OK | 24h +5.61% | Pulso 1m +0.00% (ETAPA 2 • FUERA RADAR (2-4 días)) | Base fuera de radar (2-4 días) | 24h +5.6% | 🥇 PRIORIDAD ALTA (4/4) | GRADUADA_90% | MONEDA_RESORTE | CON_HISTORIAL_GANADOR",
+      "capital_usd": 1166.67,
+      "precio_entrada": 0.81,
+      "precio_objetivo": 0.972,
+      "precio_actual": 0.81,
+      "max_precio": 0.81,
+      "max_drawdown_pct": -0.32,
+      "rend_neto_pct": -0.2,
+      "pnl_neto_usd": -2.33,
+      "fecha_cierre": "",
+      "estado": "ABIERTA"
     }
   ],
-  "cierres_historicos": [],
+  "cierres_historicos": [
+    {
+      "cierre_id": "TRADER_VERDE|NEARUSDT|2026-12-03 10:43 ART|2026-12-04 07:01 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_3",
+      "moneda": "NEAR",
+      "fecha_cierre": "2026-12-04 07:01 ART",
+      "pnl_cierre_usd": 2.45,
+      "precio_cierre": 3.244,
+      "max_registrado": 3.538,
+      "min_registrado": 3.233,
+      "var_max_pct": 9.06,
+      "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
+    }
+  ],
   "auditorias_historicas": [
+    {
+      "fecha": "2026-12-04 07:01 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 76,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(TRUMP -0.2%) | Neto: $-45.26 (-7.5% de $600)",
+      "autocritica": "⚡ TRADER_3 ejecutó TRUMP @ $0.81000 (ETAPA 2 • FUERA RADAR (2-4 días)) | 🔔 TRADER_3 (NEAR): Cerrada (+0.14% | $+2.45).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 06:51 ART",
       "semana": "2026-W49",
