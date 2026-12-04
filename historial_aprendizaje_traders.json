@@ -87,13 +87,13 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.1452,
       "precio_objetivo": 0.17424,
-      "precio_actual": 0.1414,
+      "precio_actual": 0.131,
       "max_precio": 0.1456,
-      "max_drawdown_pct": -2.82,
-      "rend_neto_pct": -2.82,
-      "pnl_neto_usd": -32.9,
-      "fecha_cierre": "",
-      "estado": "ABIERTA"
+      "max_drawdown_pct": -9.98,
+      "rend_neto_pct": -9.98,
+      "pnl_neto_usd": -116.43,
+      "fecha_cierre": "2026-12-04 19:51 ART",
+      "estado": "CERRADA"
     }
   ],
   "cierres_historicos": [
@@ -122,9 +122,31 @@
       "min_registrado": 0.775,
       "var_max_pct": 7.35,
       "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
+    },
+    {
+      "cierre_id": "TRADER_3|SUSHIUSDT|2026-12-04 14:41 ART|2026-12-04 19:51 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_3",
+      "moneda": "SUSHI",
+      "fecha_cierre": "2026-12-04 19:51 ART",
+      "pnl_cierre_usd": -116.43,
+      "precio_cierre": 0.131,
+      "max_registrado": 0.1456,
+      "min_registrado": 0.131,
+      "var_max_pct": 11.15,
+      "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
     }
   ],
   "auditorias_historicas": [
+    {
+      "fecha": "2026-12-04 19:51 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 59,
+      "diagnostico": "3 Traders (0/3 activos) | Sin posiciones abiertas | Neto: $-212.09 (-35.3% de $600)",
+      "autocritica": "🔔 TRADER_3 (SUSHI): Cerrada (-9.98% | $-116.43).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 19:41 ART",
       "semana": "2026-W49",
