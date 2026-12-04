@@ -41,9 +41,19 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_tactico.py
 
-      - name: Recalcular fórmulas en caché del Excel
+      - name: Normalizar umbrales y recalcular Excel
         run: |
           if [ -f "HISTORICO_CAZADOR_TACTICO.xlsx" ]; then
+            python -c '
+          import openpyxl
+          wb = openpyxl.load_workbook("HISTORICO_CAZADOR_TACTICO.xlsx")
+          for ws in wb.worksheets:
+              for row in ws.iter_rows():
+                  for c in row:
+                      if isinstance(c.value, str) and c.value.startswith("="):
+                          c.value = c.value.replace("\">=0.08\"", "\">=\"&0.08").replace("\">=0.06\"", "\">=\"&0.06")
+          wb.save("HISTORICO_CAZADOR_TACTICO.xlsx")
+          '
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
             libreoffice --headless --convert-to xlsx --outdir /tmp HISTORICO_CAZADOR_TACTICO.xlsx
