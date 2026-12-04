@@ -24,12 +24,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
 
       - name: Instalar dependencias Python
         run: pip install requests matplotlib openpyxl
 
-      - name: Ejecutar Cazador Táctico IA V7.2
+      - name: Ejecutar Cazador Táctico IA V7.4.0
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -45,11 +44,15 @@ jobs:
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          ARCHIVOS="historial_perlas.json historial_ganadoras.json HISTORICO_CAZADOR_TACTICO.xlsx HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx reporte_ia_tactico.json"
+          ARCHIVOS="historial_perlas.json historial_ganadoras.json HISTORICO_CAZADOR_TACTICO.xlsx reporte_ia_tactico.json"
+          HEREDADOS="HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx"
           for f in $ARCHIVOS; do
             if [ -f "$f" ]; then
               git add -f "$f"
             fi
+          done
+          for old in $HEREDADOS; do
+            git rm -f --ignore-unmatch "$old"
           done
           if ! git diff --staged --quiet; then
             git commit -m "chore: actualizar historial, excel tactico y reporte IA [skip ci]"
