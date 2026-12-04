@@ -19,7 +19,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
@@ -56,6 +55,12 @@ UMBRAL_PROB_GRADUACION = 90.0
 STOP_OPTIMO_CALIBRADO = -0.035
 OBJETIVO_GANADORA_PCT = 0.10
 UMBRAL_REBOTE_PCT = 0.08
+
+BINANCE_HOSTS = (
+    "data-api.binance.vision",
+    "api.binance.com",
+    "api3.binance.com",
+)
 
 STABLECOINS_EXCLUIDAS = {
     "USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "EURI", "USD1",
@@ -106,13 +111,7 @@ MESES_ES = {
 
 def _crear_sesion_http() -> requests.Session:
     s = requests.Session()
-    retry = Retry(
-        total=2,
-        backoff_factor=0.35,
-        status_forcelist=[429, 500, 502, 503, 504],
-        allowed_methods=["GET", "POST"],
-    )
-    adapter = HTTPAdapter(pool_connections=25, pool_maxsize=25, max_retries=retry)
+    adapter = HTTPAdapter(pool_connections=30, pool_maxsize=30, max_retries=0)
     s.mount("https://", adapter)
     s.mount("http://", adapter)
     s.headers.update({"User-Agent": f"CazadorTactico/{VERSION_BOT}"})
@@ -120,6 +119,10 @@ def _crear_sesion_http() -> requests.Session:
 
 
 HTTP_SESSION = _crear_sesion_http()
+
+
+def log(msg: str):
+    print(f"[{ahora_art().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def ahora_art() -> datetime:
@@ -191,14 +194,14 @@ def es_moneda_historica_valida(base_asset: str) -> bool:
     return not any(base.endswith(suf) and len(base) > len(suf) + 1 for suf in SUFIJOS_APALANCADOS)
 
 
-def binance_get(endpoint: str, params=None, timeout=12):
-    for host in ("api.binance.com", "api1.binance.com", "api2.binance.com", "api3.binance.com"):
+def binance_get(endpoint: str, params=None, timeout=5):
+    for host in BINANCE_HOSTS:
         try:
             r = HTTP_SESSION.get(f"https://{host}{endpoint}", params=params, timeout=timeout)
             if r.status_code == 200:
                 return r.json()
             if r.status_code in (418, 429):
-                time.sleep(0.8)
+                time.sleep(0.3)
         except Exception:
             continue
     return None
@@ -211,7 +214,7 @@ def obtener_precio_historico_binance_1d(moneda: str, fecha_str: str) -> float:
         klines = binance_get(
             "/api/v3/klines",
             {"symbol": f"{moneda}USDT", "interval": "1d", "startTime": start_ms, "endTime": start_ms + 86400000, "limit": 1},
-            timeout=6,
+            timeout=4,
         )
         if isinstance(klines, list) and klines:
             p_open = _a_float(klines[0][1], 0.0)
@@ -221,13 +224,13 @@ def obtener_precio_historico_binance_1d(moneda: str, fecha_str: str) -> float:
     return 0.0
 
 
-def auditar_velas_historicas_monedas(monedas: list, max_workers: int = 8) -> dict:
+def auditar_velas_historicas_monedas(monedas: list, max_workers: int = 12) -> dict:
     monedas_unicas = sorted({m for m in monedas if m and es_moneda_historica_valida(m)})
     if not monedas_unicas:
         return {}
 
     def _fetch(mon: str):
-        klines = binance_get("/api/v3/klines", {"symbol": f"{mon}USDT", "interval": "1d", "limit": 32}, timeout=8)
+        klines = binance_get("/api/v3/klines", {"symbol": f"{mon}USDT", "interval": "1d", "limit": 32}, timeout=5)
         if not isinstance(klines, list) or not klines:
             return mon, None
         velas = []
@@ -489,8 +492,13 @@ def importar_activas_desde_excel_unico(fecha_default: str) -> dict:
 # ==============================================================================
 # MOTOR DE DATOS BINANCE (3 BANDAS + MULTI-TF + ORDER BOOK)
 # ==============================================================================
-def obtener_contexto_btc() -> str:
-    data = binance_get("/api/v3/ticker/24hr", {"symbol": "BTCUSDT"})
+def obtener_contexto_btc(tickers_24hr=None) -> str:
+    if isinstance(tickers_24hr, list):
+        for t in tickers_24hr:
+            if t.get("symbol") == "BTCUSDT":
+                chg = _a_float(t.get("priceChangePercent"), 0.0)
+                return "ALCISTA" if chg >= 1.5 else ("BAJISTA" if chg <= -1.5 else "LATERAL")
+    data = binance_get("/api/v3/ticker/24hr", {"symbol": "BTCUSDT"}, timeout=4)
     if not data:
         return "LATERAL"
     try:
@@ -502,7 +510,7 @@ def obtener_contexto_btc() -> str:
 
 def obtener_mapa_precios_spot(tickers_24hr=None) -> dict:
     mapa = {}
-    fuente = tickers_24hr if isinstance(tickers_24hr, list) else binance_get("/api/v3/ticker/price")
+    fuente = tickers_24hr if isinstance(tickers_24hr, list) else binance_get("/api/v3/ticker/price", timeout=5)
     if isinstance(fuente, list):
         for t in fuente:
             sym = str(t.get("symbol") or "")
@@ -515,7 +523,7 @@ def obtener_mapa_precios_spot(tickers_24hr=None) -> dict:
 
 
 def escanear_universo_3_bandas(tickers_24hr=None):
-    tickers = tickers_24hr if isinstance(tickers_24hr, list) else binance_get("/api/v3/ticker/24hr")
+    tickers = tickers_24hr if isinstance(tickers_24hr, list) else binance_get("/api/v3/ticker/24hr", timeout=6)
     if not isinstance(tickers, list):
         return []
     banda_a, banda_b, banda_c = [], [], []
@@ -573,12 +581,14 @@ def calcular_rsi(cierres, periodo=14):
 
 
 def analizar_multi_tf(symbol: str, precio_actual: float):
-    k1d = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "1d", "limit": 30})
-    k4h = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "4h", "limit": 42})
-    k1h = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "1h", "limit": 48})
-    k15m = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "15m", "limit": 32})
-    depth = binance_get("/api/v3/depth", {"symbol": symbol, "limit": 15})
-    if not (k1d and k4h and k1h and k15m):
+    k1d = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "1d", "limit": 30}, timeout=4)
+    if not k1d:
+        return None
+    k4h = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "4h", "limit": 42}, timeout=4)
+    k1h = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "1h", "limit": 48}, timeout=4)
+    k15m = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "15m", "limit": 32}, timeout=4)
+    depth = binance_get("/api/v3/depth", {"symbol": symbol, "limit": 15}, timeout=4)
+    if not (k4h and k1h and k15m):
         return None
 
     max_30d = max(float(x[2]) for x in k1d)
@@ -636,7 +646,7 @@ def analizar_multi_tf(symbol: str, precio_actual: float):
     }
 
 
-def analizar_universo_paralelo(universo: list, max_workers: int = 8) -> dict:
+def analizar_universo_paralelo(universo: list, max_workers: int = 12) -> dict:
     resultados = {}
     if not universo:
         return resultados
@@ -1051,7 +1061,7 @@ def calcular_probabilidad_real_ficha(f: dict, stats_mon: dict = None) -> float:
     return round(min(max(score, 90.0), 96.5), 1)
 
 
-def auditar_retornos_24h_48h_binance(registros: list, hoy_dt: datetime, max_monedas: int = 40):
+def auditar_retornos_24h_48h_binance(registros: list, hoy_dt: datetime, max_monedas: int = 30):
     pendientes_por_mon = defaultdict(list)
     for r in registros:
         if _a_float(r.get("precio_ini"), 0.0) <= 0:
@@ -1061,7 +1071,7 @@ def auditar_retornos_24h_48h_binance(registros: list, hoy_dt: datetime, max_mone
         try:
             dt_sig = datetime.strptime(f"{str(r.get('fecha'))[:10]} {str(r.get('hora') or '00:00')[:5]}", "%Y-%m-%d %H:%M").replace(tzinfo=TZ_ART)
             horas_trans = (hoy_dt - dt_sig).total_seconds() / 3600.0
-            if horas_trans >= 24.0:
+            if 24.0 <= horas_trans <= 168.0:
                 pendientes_por_mon[r["moneda"]].append((r, dt_sig, horas_trans))
         except Exception:
             continue
@@ -1072,10 +1082,10 @@ def auditar_retornos_24h_48h_binance(registros: list, hoy_dt: datetime, max_mone
     monedas_ord = sorted(pendientes_por_mon.keys(), key=lambda m: max(x[1] for x in pendientes_por_mon[m]), reverse=True)[:max_monedas]
 
     def _fetch_1h(mon):
-        kl = binance_get("/api/v3/klines", {"symbol": f"{mon}USDT", "interval": "1h", "limit": 168}, timeout=8)
+        kl = binance_get("/api/v3/klines", {"symbol": f"{mon}USDT", "interval": "1h", "limit": 168}, timeout=4)
         return mon, kl if isinstance(kl, list) else []
 
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=10) as ex:
         for mon, klines in ex.map(_fetch_1h, monedas_ord):
             if not klines:
                 continue
@@ -1806,7 +1816,7 @@ def construir_workbook_7_hojas(ruta_xlsx: str, registros: list, activas_list: li
     fill_total = PatternFill("solid", fgColor="E2E8F0")
     thin = Side(border_style="thin", color="CBD5E1")
     borde = Border(left=thin, right=thin, top=thin, bottom=thin)
-    max_ref_row = max(5000, len(registros) + 500)
+    max_ref_row = max(len(registros) + 4, 5)
 
     # HOJA 3: 3_REGISTRO_MAESTRO
     headers_3 = [
@@ -2283,7 +2293,7 @@ def enviar_telegram_mensaje(texto: str):
     if TOPIC_ID_TACTICO and TOPIC_ID_TACTICO.isdigit() and int(TOPIC_ID_TACTICO) > 0:
         payload["message_thread_id"] = int(TOPIC_ID_TACTICO)
     try:
-        HTTP_SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage", json=payload, timeout=12)
+        HTTP_SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage", json=payload, timeout=10)
     except Exception:
         pass
 
@@ -2296,7 +2306,7 @@ def enviar_telegram_documento(ruta_archivo: str, caption: str = ""):
         data["message_thread_id"] = int(TOPIC_ID_TACTICO)
     try:
         with open(ruta_archivo, "rb") as f:
-            HTTP_SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument", data=data, files={"document": f}, timeout=25)
+            HTTP_SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument", data=data, files={"document": f}, timeout=20)
     except Exception:
         pass
 
@@ -2309,7 +2319,7 @@ def enviar_telegram_foto(ruta_foto: str, caption: str = ""):
         data["message_thread_id"] = int(TOPIC_ID_TACTICO)
     try:
         with open(ruta_foto, "rb") as f:
-            HTTP_SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto", data=data, files={"photo": f}, timeout=20)
+            HTTP_SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto", data=data, files={"photo": f}, timeout=15)
     except Exception:
         pass
 
@@ -2329,11 +2339,12 @@ def limpiar_archivos_excel_heredados():
 def main():
     hoy_dt = ahora_art()
     fecha_hoy, hora_hoy, ahora_str, periodo_actual = hoy_dt.strftime("%Y-%m-%d"), hoy_dt.strftime("%H:%M"), hoy_dt.strftime("%Y-%m-%d %H:%M"), hoy_dt.strftime("%Y-%m")
-    print(f"[{ahora_str} ART] Iniciando Cazador Táctico {VERSION_BOT}...")
+    log(f"Iniciando Cazador Táctico {VERSION_BOT}...")
 
-    btc_ctx = obtener_contexto_btc()
-    tickers_24hr = binance_get("/api/v3/ticker/24hr")
+    tickers_24hr = binance_get("/api/v3/ticker/24hr", timeout=6)
+    btc_ctx = obtener_contexto_btc(tickers_24hr)
     precios_vivos = obtener_mapa_precios_spot(tickers_24hr)
+    log(f"1/6 Binance conectado (BTC: {btc_ctx} | {len(precios_vivos)} pares activos)")
 
     historial_perlas = cargar_y_blindar_historial_perlas(fecha_hoy)
     activas, graduadas = historial_perlas["activas"], historial_perlas["graduadas"]
@@ -2350,6 +2361,7 @@ def main():
 
     ganadoras_raw = cargar_json(ARCHIVO_HISTORIAL_GANADORAS, {"ganadoras": []})
     todos_registros = deduplicar_registros(cargar_registros_maestros(historial_perlas, ganadoras_raw, fecha_hoy))
+    log(f"2/6 Historial cargado ({len(todos_registros):,} registros | {len(graduadas)} graduadas | {len(activas)} activas)")
 
     stats_por_moneda = defaultdict(lambda: {"rep": 0, "wins": 0})
     for r in todos_registros:
@@ -2358,9 +2370,10 @@ def main():
             stats_por_moneda[r["moneda"]]["wins"] += 1
 
     universo = escanear_universo_3_bandas(tickers_24hr)
-    mtf_map = analizar_universo_paralelo(universo, max_workers=8)
-    nuevas_graduadas = []
+    mtf_map = analizar_universo_paralelo(universo, max_workers=12)
+    log(f"3/6 Escaneo 3 Bandas + Multi-TF completado ({len(mtf_map)}/{len(universo)} monedas analizadas)")
 
+    nuevas_graduadas = []
     for cand in universo:
         mon = cand["moneda"]
         mtf = mtf_map.get(mon)
@@ -2407,13 +2420,14 @@ def main():
             else:
                 activas[mon] = ficha
 
-    monedas_auditar = list(graduadas.keys()) + list(activas.keys()) + [r["moneda"] for r in todos_registros[-120:]]
-    velas_1d_map = auditar_velas_historicas_monedas(monedas_auditar, max_workers=8)
+    monedas_auditar = list(graduadas.keys()) + list(activas.keys()) + [r["moneda"] for r in todos_registros[-60:]]
+    velas_1d_map = auditar_velas_historicas_monedas(monedas_auditar, max_workers=12)
     todos_registros = enriquecer_6_leyes_y_auditar(deduplicar_registros(todos_registros), precios_vivos, hoy_dt, velas_1d_map)
-    auditar_retornos_24h_48h_binance(todos_registros, hoy_dt, max_monedas=40)
+    auditar_retornos_24h_48h_binance(todos_registros, hoy_dt, max_monedas=30)
 
     hidratar_fichas_desde_registros_maestros(activas, graduadas, todos_registros, precios_vivos, hoy_dt, velas_1d_map)
     actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, hoy_dt)
+    log("4/6 Auditoría 6 Leyes e hidratación MTF completadas")
 
     graduadas_list = sorted(graduadas.values(), key=lambda x: (-_a_float(x.get("prob_ia"), 90.0), str(x.get("fecha_graduacion") or ""), x.get("moneda", "")))
     activas_list = sorted(activas.values(), key=lambda x: (-_a_float(x.get("prob_ia"), 50.0), x.get("moneda", "")))
@@ -2430,6 +2444,7 @@ def main():
         "total_registros_maestro": len(todos_registros), "activas_radar_30d": len(activas_list),
         "graduadas_pre_explosion": len(graduadas_list), "top_graduadas": graduadas_list[:15], "top_radar": activas_list[:20],
     })
+    log("5/6 Excel de 7 hojas y reportes JSON generados")
 
     lineas = [
         f"🎯 <b>CAZADOR TÁCTICO {VERSION_BOT}</b> • <code>{ahora_str} ART</code>",
@@ -2450,7 +2465,7 @@ def main():
     if ruta_png:
         enviar_telegram_foto(ruta_png, f"📈 Evolución Mensual & Auditoría 30D • Cazador Táctico {VERSION_BOT}")
     enviar_telegram_documento(ARCHIVO_EXCEL_UNICO, f"📘 <b>{ARCHIVO_EXCEL_UNICO}</b> ({VERSION_BOT} • 7 Hojas Auditadas • {len(todos_registros):,} señales)")
-    print(f"[{ahora_str} ART] Ejecución {VERSION_BOT} finalizada con éxito.")
+    log(f"6/6 Ejecución {VERSION_BOT} finalizada con éxito.")
 
 
 if __name__ == "__main__":
