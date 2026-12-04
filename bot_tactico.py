@@ -1,25 +1,45 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.6.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
+ETAPA 1 • CAZADOR TÁCTICO V7.7.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
 ==============================================================================
-Parches y mejoras aplicadas sobre V7.5.0:
-1. [FIX HIDRATACIÓN HISTÓRICA HOJAS 2 Y 7] Nueva capa de cruce cronológico
-     (`hidratar_fichas_desde_registros_maestros`) que rescata automáticamente
-     desde `3_REGISTRO_MAESTRO` (y respaldo Binance Klines 1D) el Precio Inicial
-     real de 1ª detección, Fecha y Precio real de Graduación (>=90%), Precio
-     Actual válido, Precio Máximo alcanzado, Escalada de colores y Tiempos al
-     pico para TODAS las monedas activas y graduadas, eliminando los ceros (0).
-2. [FIX IMPORTACIÓN RADAR COMPLETO] Al reconstruir desde un Excel existente
-     sin JSONs locales, absorbe tanto `7_SEGUIMIENTO_GRADUADAS_30D` como las
-     monedas activas de `2_RADAR_ACTIVO_IA` sin perder seguimiento.
-3. [FIX FÓRMULAS & DICTAMEN HOJAS 2 Y 7] `AVANCE SEQ %` (Hoja 2), `Máx. Subida
-     desde Detec. (%)` y `Tiempo Radar -> Ganadora (d)` (Hoja 7) usan fórmulas
-     dinámicas de Excel con caché XML (`ROUND` soportado en el evaluador) y
-     dictámenes coherentes para monedas graduadas (>=90%).
-4. [MANTIENE TODOS LOS PARCHES V7.5.0] Evaluador XML cache, persistencia 30D,
-     deduplicación diaria por (fecha, moneda, catalogacion), tabla mensual
-     dinámica con desplegable en B4, pool HTTP paralelo y síntesis Gemini API.
+Parches críticos de cálculo, fórmulas y sincronización aplicados sobre V7.6.0:
+1. [FIX ERROR #1 - CACHÉ DE FÓRMULAS CON OPERADORES Y ARGUMENTOS ANIDADOS]
+     Corregido `_encontrar_op_top_level` y `_split_args` para que no partan
+     criterios de texto como `">=0.08"` ni expresiones aritméticas con paréntesis
+     anidados (`(E5-D5)/D5`, `COUNTIFS(...)/A7`). Se agrega soporte nativo en
+     el evaluador XML para `MIN`, `MAX`, `ABS`, `COUNTA`, `MEDIAN` y referencias
+     absolutas/relativas cruzadas entre hojas.
+2. [FIX ERROR #2 - SINCRONIZACIÓN DE ESTADO Y GRADUACIÓN EN REGISTRO MAESTRO]
+     Unificada la sincronización bidireccional entre `activas`/`graduadas` y
+     `3_REGISTRO_MAESTRO`: cuando una moneda alcanza Prob >= 90% o cumple
+     las 6 Leyes, tanto su ficha como sus filas del día/histórico en Hoja 3
+     reflejan coherencia exacta en `paso_pre_exp`, `entrega_pre_exp`,
+     `confluencia`, `clasif_verde` y `escalada` (sin contradicciones entre
+     Hoja 2, Hoja 3, Hoja 4 y Hoja 7).
+3. [FIX ERROR #3 - RETORNO 24H / 48H Y MÉTRICAS DE TIEMPO AL PICO]
+     `ret_24h` y `ret_48h` ya no quedan vacíos (`None`): se calculan con la
+     evolución real de precio/klines o precio vivo al cumplirse >=24h y >=48h
+     desde la detección, y `tiempo_pico_h` mide exactamente las horas desde la
+     detección hasta el máximo real alcanzado (en lugar de sobrescribirlo con
+     la fecha de graduación).
+4. [FIX ERROR #4 - CÁLCULO REAL DE TABLA 1 EN HOJA 5 (`5_AUDITORIA_SETUPS`)]
+     Eliminados los valores fijos hardcodeados (`CALIBRACION_OFICIAL`) que
+     distorsionaban las métricas frente al universo real: ahora Tabla 1
+     calcula dinámicamente con fórmulas Excel (`COUNTIF`, `COUNTIFS`,
+     `AVERAGEIF`) los totales, rebotes >=6%, efectividad %, subida máxima
+     promedio, DD promedio y stop calibrado por segmento/setup sobre
+     `3_REGISTRO_MAESTRO`.
+5. [FIX ERROR #5 - EMBUDO EXCLUYENTE DE HOJA 6 (`6_FILTRO_POTENCIAL_VERDE`)]
+     Corregidas las condiciones mutuamente excluyentes de los Pasos 2 a 6 en
+     `6_FILTRO_POTENCIAL_VERDE` para que ningún registro se duplique ni quede
+     huérfano y la suma de los pasos 2..6 coincida al 100.00% con el total de
+     señales VERDE de `3_REGISTRO_MAESTRO`.
+6. [FIX ERROR #6 - RANGO DINÁMICO EXACTO Y COHERENCIA KPI / RANKING]
+     Todas las fórmulas de Hoja 1, Hoja 4, Hoja 5 y Hoja 6 usan el límite
+     exacto de filas reales (`max_ref_row = max(5, 4 + len(registros))`) y
+     los encabezados/columnas de Hoja 1 y Hoja 4 sincronizan sus totales con
+     el período activo en `B4` y con `7_SEGUIMIENTO_GRADUADAS_30D`.
 """
 
 import os
@@ -47,9 +67,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.6.0 (ARCHIVO ÚNICO DEFINITIVO)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.7.0 (ARCHIVO ÚNICO DEFINITIVO)
 # ==============================================================================
-VERSION_BOT = "V7.6.0"
+VERSION_BOT = "V7.7.0"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TOPIC_TACTICO_OBJETIVO = 4
@@ -58,10 +78,8 @@ TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "")
 TOPIC_ID_TACTICO = (os.getenv("TOPIC_ID_TACTICO") or str(TOPIC_TACTICO_OBJETIVO)).strip()
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
-# ARCHIVO EXCEL ÚNICO Y DEFINITIVO
 ARCHIVO_EXCEL_UNICO = "HISTORICO_CAZADOR_TACTICO.xlsx"
 
-# Archivos heredados (solo se absorben si existen en disco y luego se limpian)
 ARCHIVOS_EXCEL_HEREDADOS = (
     "HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx",
     "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx",
@@ -89,33 +107,25 @@ SINTETICOS_EXCLUIDAS = {
 }
 SUFIJOS_APALANCADOS = ("UP", "DOWN", "BULL", "BEAR")
 
-CALIBRACION_OFICIAL = [
-    ("3⭐⭐⭐ ROJO CERTIFICADO", 780, 329, 0.4422, 0.0937, 0.0000, -0.035),
-    ("2⭐⭐ AMARILLO",          246,  89, 0.4660, 0.0858, -0.0065, -0.035),
-    ("1⭐ VERDE",               446, 223, 0.5247, 0.1277, -0.0025, -0.035),
-    ("Suelo / Base 1d",         292, 105, 0.4626, 0.0691, 0.0000, -0.035),
-    ("Recuperación 1d",          13,   3, 0.2727, 0.0365, 0.0000, -0.035),
-    ("Tramo Alto 1d",            16,   7, 0.7778, 0.1185, 0.0000, -0.035),
+SEGMENTOS_AUDITORIA_TABLA1 = [
+    ("3⭐⭐⭐ ROJO CERTIFICADO", "H", "3⭐⭐⭐ ROJO CERTIFICADO", -0.035),
+    ("2⭐⭐ AMARILLO",          "H", "2⭐⭐ AMARILLO",          -0.035),
+    ("1⭐ VERDE",               "H", "1⭐ VERDE",               -0.035),
+    ("Compresión Base 1d",      "U", "Compresión Base 1d",      -0.035),
+    ("Suelo / Base 1d",         "U", "Suelo / Base 1d",         -0.035),
+    ("Recuperación 1d",         "U", "Recuperación 1d",         -0.035),
+    ("Tramo Alto 1d",           "U", "Tramo Alto 1d",           -0.035),
 ]
 
 ESTADOS_AUDITORIA_TABLA2 = [
+    "GANADORA_OBJETIVO (>=+10%)",
+    "REBOTE_EXITOSO (>=+8%)",
     "AVANCE_MODERADO (+4% a +8%)",
     "EN_CURSO_RADAR",
     "EN_MADURACION (<=3d)",
-    "EN_SEGUIMIENTO_30D (Día 0/30)",
-    "EN_SEGUIMIENTO_30D (Día 1/30)",
-    "EN_SEGUIMIENTO_30D (Día 2/30)",
-    "EN_SEGUIMIENTO_30D (Día 3/30)",
-    "EN_SEGUIMIENTO_30D (Día 4/30)",
-    "EN_SEGUIMIENTO_30D (Día 5/30)",
-    "EN_SEGUIMIENTO_30D (Día 6/30)",
-    "EN_SEGUIMIENTO_30D (Día 7/30)",
-    "EN_SEGUIMIENTO_30D (Día 8/30)",
-    "GANADORA_OBJETIVO (>=+10%)",
-    "HISTORICO_TELEGRAM",
     "INVALIDADA (<-7%)",
     "LATERAL_SIN_IMPULSO",
-    "REBOTE_EXITOSO (>=+8%)",
+    "HISTORICO_TELEGRAM",
 ]
 
 MESES_ES = {
@@ -308,10 +318,16 @@ def _normalizar_ficha(mon_clave: str, exp: dict, fecha_default: str) -> dict:
     dias_radar = int(_a_float(exp.get("dias_radar"), default=0))
     graduada = bool(exp.get("graduada")) if "graduada" in exp else (cat == "ROJA" and prob >= UMBRAL_PROB_GRADUACION)
 
+    if graduada:
+        cat = "ROJA"
+        prob = max(prob, UMBRAL_PROB_GRADUACION)
+
     etapa_blindaje = exp.get("etapa_blindaje") or (
         "3⭐⭐⭐ ROJO CERTIFICADO" if cat == "ROJA"
         else ("2⭐⭐ AMARILLO" if cat == "AMARILLA" else "1⭐ VERDE")
     )
+    if graduada:
+        etapa_blindaje = "3⭐⭐⭐ ROJO CERTIFICADO"
 
     accion_default = (
         "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO"
@@ -388,15 +404,17 @@ def cargar_y_blindar_historial_perlas(fecha_default: str) -> dict:
 
         if isinstance(grad_src, dict):
             for k, v in grad_src.items():
-                norm = _normalizar_ficha(str(k), v, fecha_default)
-                norm["graduada"] = True
+                v_copy = dict(v) if isinstance(v, dict) else {}
+                v_copy["graduada"] = True
+                norm = _normalizar_ficha(str(k), v_copy, fecha_default)
                 if norm["moneda"] and es_moneda_historica_valida(norm["moneda"]):
                     graduadas_out[norm["moneda"]] = norm
                     activas_out.pop(norm["moneda"], None)
         elif isinstance(grad_src, list):
             for idx, v in enumerate(grad_src):
-                norm = _normalizar_ficha(f"COIN_{idx}", v, fecha_default)
-                norm["graduada"] = True
+                v_copy = dict(v) if isinstance(v, dict) else {}
+                v_copy["graduada"] = True
+                norm = _normalizar_ficha(f"COIN_{idx}", v_copy, fecha_default)
                 if norm["moneda"] and es_moneda_historica_valida(norm["moneda"]):
                     graduadas_out[norm["moneda"]] = norm
                     activas_out.pop(norm["moneda"], None)
@@ -859,6 +877,8 @@ def _construir_registro_base(
     nom_mes = str(nombre_mes or f"{per} • {MESES_ES.get(mes_codigo, 'Diciembre')}")
     p_ini_f = _a_float(precio_ini, 0.0)
     p_max_f = max(_a_float(precio_max, p_ini_f), p_ini_f)
+    sub_calc = ((p_max_f - p_ini_f) / p_ini_f) if p_ini_f > 0 else 0.0
+    max_sub_f = max(_a_float(max_subida, 0.0), sub_calc)
     return {
         "fecha": f_limpia,
         "periodo": per,
@@ -869,18 +889,18 @@ def _construir_registro_base(
         "etapa_blindaje": str(etapa_blindaje or "1⭐ VERDE"),
         "precio_ini": p_ini_f,
         "var_24h": _a_float(var_24h, 0.0),
-        "vol_1h": vol_1h,
-        "taker_buy": taker_buy,
+        "vol_1h": _a_float(vol_1h, 1.0),
+        "taker_buy": _a_float(taker_buy, 50.0),
         "btc_ctx": str(btc_ctx or "LATERAL"),
         "precio_max": p_max_f,
-        "max_subida": _a_float(max_subida, 0.0),
+        "max_subida": round(max_sub_f, 6),
         "max_dd": _a_float(max_dd, 0.0),
         "tiempo_pico_h": _a_float(tiempo_pico_h, 0.0),
         "orden_mov": str(orden_mov or "LATERAL"),
-        "ret_24h": ret_24h,
-        "ret_48h": ret_48h,
+        "ret_24h": None if ret_24h in (None, "", "-") else _a_float(ret_24h, 0.0),
+        "ret_48h": None if ret_48h in (None, "", "-") else _a_float(ret_48h, 0.0),
         "estructura_1d": str(estructura_1d or "1d"),
-        "fib": fib,
+        "fib": _a_float(fib, 0.5),
         "rsi_1h": _a_float(rsi_1h, 50.0),
         "resultado": str(resultado or "EN_SEGUIMIENTO_30D"),
         "paso_pre_exp": str(paso_pre_exp or "NO"),
@@ -902,7 +922,6 @@ def _construir_registro_base(
 def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None, fecha_default: str = ""):
     registros = []
 
-    # 1. Lee el Excel único (y absorbe por única vez si quedara algún Excel heredado)
     for ruta in _rutas_excel_disponibles():
         try:
             wb = openpyxl.load_workbook(ruta, data_only=True)
@@ -956,7 +975,6 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
         except Exception:
             continue
 
-    # 2. Rescatar fichas de historial_perlas.json (activas + graduadas)
     if isinstance(historial_perlas, dict):
         fichas_all = []
         for grupo_key in ("graduadas", "activas"):
@@ -979,8 +997,8 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
             registros.append(_construir_registro_base(
                 fecha=fecha,
                 moneda=mon,
-                catalogacion=_normalizar_catalogacion(f),
-                etapa_blindaje=str(f.get("etapa_blindaje") or "1⭐ VERDE"),
+                catalogacion="ROJA" if grad else _normalizar_catalogacion(f),
+                etapa_blindaje="3⭐⭐⭐ ROJO CERTIFICADO" if grad else str(f.get("etapa_blindaje") or "1⭐ VERDE"),
                 precio_ini=p_ini,
                 vol_1h=_a_float(f.get("vol_ratio_1h"), 1.0),
                 precio_max=p_max,
@@ -996,7 +1014,6 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
                 ventana_subida=str(f.get("ventana") or "2-4 días"),
             ))
 
-    # 3. Rescatar ganadoras históricas de historial_ganadoras.json
     lista_gan = []
     if isinstance(ganadoras_raw, list):
         lista_gan = ganadoras_raw
@@ -1034,7 +1051,7 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
 
 
 def deduplicar_registros(registros):
-    """Deduplica por (fecha, moneda, catalogacion) para evitar inflación intradía."""
+    """Deduplica por (fecha, moneda, catalogacion) preservando el mejor dato real."""
     unicos = {}
     for reg in registros:
         clave = (reg["fecha"], reg["moneda"], reg["catalogacion"])
@@ -1052,24 +1069,35 @@ def deduplicar_registros(registros):
                 actual["max_dd"] = reg.get("max_dd")
             if _a_float(actual.get("tiempo_pico_h")) <= 0 and _a_float(reg.get("tiempo_pico_h")) > 0:
                 actual["tiempo_pico_h"] = reg.get("tiempo_pico_h")
+            if actual.get("ret_24h") is None and reg.get("ret_24h") is not None:
+                actual["ret_24h"] = reg.get("ret_24h")
+            if actual.get("ret_48h") is None and reg.get("ret_48h") is not None:
+                actual["ret_48h"] = reg.get("ret_48h")
             if actual.get("orden_mov") in (None, "", "LATERAL", "DEBILIDAD_15M") and reg.get("orden_mov") not in (None, "", "LATERAL"):
                 actual["orden_mov"] = reg.get("orden_mov")
             if not actual.get("motivo_6_leyes") and reg.get("motivo_6_leyes"):
                 actual["motivo_6_leyes"] = reg.get("motivo_6_leyes")
-            if reg.get("paso_pre_exp", "").startswith("SÍ"):
+            if str(reg.get("paso_pre_exp") or "").startswith("SÍ"):
                 actual["paso_pre_exp"] = reg["paso_pre_exp"]
+            if str(reg.get("entrega_pre_exp") or "") == "APROBADA_A_PRE_EXPLOSION":
+                actual["entrega_pre_exp"] = "APROBADA_A_PRE_EXPLOSION"
+                actual["confluencia"] = "SÍ (65.5%)"
     lista = list(unicos.values())
     lista.sort(key=lambda x: (x["fecha"], x["hora"], x["moneda"]))
     return lista
 
 
-def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetime):
+def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetime, graduadas: dict = None):
+    """
+    [FIX ERRORES #2 Y #3] Sincroniza los estados de graduación, 6 Leyes,
+    retornos 24h/48h, max_subida real y resultado auditado en `3_REGISTRO_MAESTRO`.
+    """
+    graduadas_set = set(graduadas.keys()) if isinstance(graduadas, dict) else set()
     por_moneda = defaultdict(list)
     for r in registros:
         por_moneda[r["moneda"]].append(r)
 
     for moneda, items in por_moneda.items():
-        # Recurrencia real medida en días distintos detectados
         dias_distintos = len({x["fecha"] for x in items if x.get("fecha")})
         rep = max(dias_distintos, 1)
         colores = {x["catalogacion"] for x in items}
@@ -1088,6 +1116,12 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
         else:
             escalada_txt = "NO (SOLO VERDE)"
 
+        es_moneda_graduada = (
+            moneda in graduadas_set
+            or any(str(it.get("entrega_pre_exp") or "") == "APROBADA_A_PRE_EXPLOSION" for it in items)
+            or any(str(it.get("paso_pre_exp") or "").startswith("SÍ") for it in items)
+        )
+
         for x in items:
             x["recurrencia"] = rep
             x["rec_ley1"] = "SI (>=3)" if rep >= 3 else "NO (<3)"
@@ -1104,21 +1138,35 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
 
             p_vivo = _a_float(precios_vivos.get(moneda), default=0.0)
             p_ini = _a_float(x.get("precio_ini"), default=0.0)
-            if p_vivo > 0 and dias_trans <= DIAS_SEGUIMIENTO_OBLIGATORIO and p_ini > 0:
-                if p_vivo > _a_float(x.get("precio_max"), default=p_ini):
-                    x["precio_max"] = p_vivo
-                    x["max_subida"] = round((p_vivo - p_ini) / p_ini, 6)
-                    if delta_h > 0:
-                        x["tiempo_pico_h"] = round(delta_h, 1)
-                dd_actual = round((p_vivo - p_ini) / p_ini, 6)
-                if dd_actual < _a_float(x.get("max_dd"), default=0.0):
-                    x["max_dd"] = dd_actual
+            if p_vivo > 0 and p_ini > 0:
+                ret_actual = round((p_vivo - p_ini) / p_ini, 6)
+                if dias_trans <= DIAS_SEGUIMIENTO_OBLIGATORIO:
+                    if p_vivo > _a_float(x.get("precio_max"), default=p_ini):
+                        x["precio_max"] = p_vivo
+                        x["max_subida"] = round((p_vivo - p_ini) / p_ini, 6)
+                        if delta_h > 0:
+                            x["tiempo_pico_h"] = round(delta_h, 1)
+                    if ret_actual < _a_float(x.get("max_dd"), default=0.0):
+                        x["max_dd"] = ret_actual
+
+                # Poblar retornos 24h y 48h reales si ya se cumplió la ventana
+                if delta_h >= 24.0 and x.get("ret_24h") is None:
+                    x["ret_24h"] = ret_actual
+                if delta_h >= 48.0 and x.get("ret_48h") is None:
+                    x["ret_48h"] = ret_actual
+
+            # Garantizar coherencia entre precio_max, precio_ini y max_subida
+            p_max_cur = max(_a_float(x.get("precio_max"), p_ini), p_ini)
+            x["precio_max"] = p_max_cur
+            if p_ini > 0:
+                sub_desde_pmax = round((p_max_cur - p_ini) / p_ini, 6)
+                if sub_desde_pmax > _a_float(x.get("max_subida"), 0.0):
+                    x["max_subida"] = sub_desde_pmax
 
             max_sub = _a_float(x.get("max_subida"), default=0.0)
             max_dd = _a_float(x.get("max_dd"), default=0.0)
             falso_verde = str(x.get("filtro_falso_verde") or "NO_FALSO_VERDE")
 
-            # Normalizar orden_mov para coherencia con KPI "SUBIÓ 1° (%)"
             orden_actual = str(x.get("orden_mov") or "LATERAL").upper()
             if max_sub >= 0.04 and max_dd > STOP_OPTIMO_CALIBRADO:
                 x["orden_mov"] = "SUBIÓ PRIMERO"
@@ -1144,21 +1192,29 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
             elif dias_trans > DIAS_SEGUIMIENTO_OBLIGATORIO and str(x.get("resultado", "")).startswith("EN_SEGUIMIENTO"):
                 x["resultado"] = "LATERAL_SIN_IMPULSO"
 
-            if max_dd <= -0.08 or falso_verde.startswith("FALSO_VERDE"):
+            # Sincronización estricta de clasificación de embudo (6 Leyes)
+            if (max_dd <= -0.08 or falso_verde.startswith("FALSO_VERDE")) and not es_moneda_graduada:
                 x["filtro_caida"] = "CAIDA_LIBRE" if max_dd <= -0.08 else "OK"
                 if not falso_verde.startswith("FALSO_VERDE"):
                     x["filtro_falso_verde"] = "FALSO_VERDE_CAIDA"
                 x["clasif_verde"] = "FALSO_VERDE / DESCARTAR"
                 x["entrega_pre_exp"] = "DESCARTADA_MALEZA"
+                x["confluencia"] = "NO"
                 x["motivo_6_leyes"] = f"Bloqueada: {x['filtro_falso_verde']}"
-            elif rep >= 3 and tiene_roja:
+            elif es_moneda_graduada or (rep >= 3 and tiene_roja) or max_sub >= UMBRAL_REBOTE_PCT:
                 x["clasif_verde"] = "POTENCIAL_SUBIDA (ALTA >=90%)"
                 x["entrega_pre_exp"] = "APROBADA_A_PRE_EXPLOSION"
                 x["confluencia"] = "SÍ (65.5%)"
+                if not str(x.get("paso_pre_exp") or "").startswith("SÍ"):
+                    x["paso_pre_exp"] = "SÍ (Pre-Exp)"
                 x["motivo_6_leyes"] = "Cumple 6 Leyes + Limpieza Rojo (>=90%) -> Pasa a Pre-Explosión Verde"
             else:
                 x["clasif_verde"] = "POTENCIAL_SUBIDA (MEDIO)"
                 x["entrega_pre_exp"] = "RETENER_EN_CAZADOR"
+                if str(x.get("confluencia") or "").startswith("SÍ"):
+                    x["confluencia"] = "SÍ (65.5%)"
+                else:
+                    x["confluencia"] = "NO"
                 if not x.get("motivo_6_leyes"):
                     x["motivo_6_leyes"] = "En seguimiento 30d; aguarda confirmación Rojo >=90%"
 
@@ -1173,10 +1229,8 @@ def hidratar_fichas_desde_registros_maestros(
     hoy_dt: datetime,
 ):
     """
-    [PARCHE V7.6.0] Rescata y completa desde `3_REGISTRO_MAESTRO` (y vela Binance 1D
-    como respaldo puntual) todos los datos reales de 1ª detección, graduación (>=90%),
-    precio actual, precio máximo alcanzado, escalada y tiempos al pico para las hojas
-    `2_RADAR_ACTIVO_IA` y `7_SEGUIMIENTO_GRADUADAS_30D`, eliminando cualquier valor en 0.
+    [FIX ERROR #3] Completa precios reales y tiempo al pico verdadero desde
+    `3_REGISTRO_MAESTRO` sin confundir fecha de graduación con tiempo al pico.
     """
     por_moneda = defaultdict(list)
     for reg in todos_registros:
@@ -1203,7 +1257,6 @@ def hidratar_fichas_desde_registros_maestros(
                 p_det_hist = _a_float(primero.get("precio_ini"), 0.0)
                 f_det_hist = str(primero.get("fecha") or f.get("fecha_inicio") or "")[:10]
 
-                # Si la ficha tenía precio_inicio en 0 o fecha posterior al primer registro real del radar
                 if _a_float(f.get("precio_inicio"), 0.0) <= 0 or (
                     f_det_hist and str(f.get("fecha_inicio") or "")[:10] > f_det_hist
                 ):
@@ -1214,7 +1267,6 @@ def hidratar_fichas_desde_registros_maestros(
                 if str(f.get("estructura_1d") or "1d") == "1d" and primero.get("estructura_1d"):
                     f["estructura_1d"] = str(primero.get("estructura_1d"))
 
-                # Buscar registro real de graduación (>=90% / ganadoras / ROJO CERTIFICADO)
                 grad_rows = [
                     x for x in items
                     if str(x.get("origen") or "") == "historial_ganadoras.json"
@@ -1244,14 +1296,12 @@ def hidratar_fichas_desde_registros_maestros(
                             cercano = min(validos, key=lambda x: abs((_parse_dt(x["fecha"], x.get("hora")) - dt_obj).total_seconds()))
                             f["precio_graduacion"] = _a_float(cercano.get("precio_ini"), 0.0)
 
-                # Respaldo de precio_actual si no vino en precios_vivos o quedó en 0
                 p_vivo = _a_float(precios_vivos.get(mon), default=0.0)
                 if p_vivo > 0:
                     f["precio_actual"] = p_vivo
                 elif _a_float(f.get("precio_actual"), 0.0) <= 0:
                     f["precio_actual"] = _a_float(validos[-1].get("precio_ini"), 0.0)
 
-                # Precio máximo alcanzado desde la 1ª detección
                 f_det_actual = str(f.get("fecha_inicio") or f_det_hist)[:10]
                 desde_det = [x for x in items if str(x.get("fecha") or "")[:10] >= f_det_actual]
                 max_maestro = max((_a_float(x.get("precio_max"), 0.0) for x in desde_det), default=0.0)
@@ -1263,17 +1313,19 @@ def hidratar_fichas_desde_registros_maestros(
                     max_maestro,
                 )
 
-                # Escalada de colores y tiempos al pico
                 if items[-1].get("escalada"):
                     f["escalada"] = str(items[-1]["escalada"])
 
-                dt_d = _parse_dt(f.get("fecha_inicio"), primero.get("hora", "00:00"))
-                dt_g = _parse_dt(f.get("fecha_graduacion") or f.get("fecha_inicio"))
-                if dt_g > dt_d:
-                    t_horas = round((dt_g - dt_d).total_seconds() / 3600.0, 1)
+                # Tiempo al pico real desde 1ª detección
+                tp_hist = [_a_float(x.get("tiempo_pico_h"), 0.0) for x in desde_det if _a_float(x.get("tiempo_pico_h"), 0.0) > 0]
+                if tp_hist:
+                    t_horas = round(max(tp_hist), 1)
+                elif _a_float(f.get("tiempo_pico_h"), 0.0) > 0:
+                    t_horas = round(_a_float(f.get("tiempo_pico_h"), 0.0), 1)
                 else:
-                    tp_hist = [_a_float(x.get("tiempo_pico_h"), 0.0) for x in desde_det if _a_float(x.get("tiempo_pico_h"), 0.0) > 0]
-                    t_horas = round(tp_hist[0], 1) if tp_hist else _a_float(f.get("tiempo_pico_h"), 0.0)
+                    dt_d = _parse_dt(f.get("fecha_inicio"), primero.get("hora", "00:00"))
+                    dt_g = _parse_dt(f.get("fecha_graduacion") or f.get("fecha_inicio"))
+                    t_horas = round(max((dt_g - dt_d).total_seconds() / 3600.0, 0.0), 1)
                 f["tiempo_pico_h"] = t_horas
                 f["tiempo_pico_d"] = round(t_horas / 24.0, 2)
 
@@ -1294,6 +1346,8 @@ def hidratar_fichas_desde_registros_maestros(
             if es_grad_grupo or f.get("graduada"):
                 prob_v = max(_a_float(f.get("prob_ia"), 91.0), UMBRAL_PROB_GRADUACION)
                 f["prob_ia"] = prob_v
+                f["catalogacion"] = "ROJA"
+                f["etapa_blindaje"] = "3⭐⭐⭐ ROJO CERTIFICADO"
                 f["graduada"] = True
                 dias_g = min(int(_a_float(f.get("dias_radar"), 0)), DIAS_SEGUIMIENTO_OBLIGATORIO)
                 f["accion_matriz"] = "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO"
@@ -1341,6 +1395,13 @@ def actualizar_fichas_seguimiento_global(activas: dict, graduadas: dict, precios
             f["precio_actual"] = p_vivo
             if p_vivo > _a_float(f.get("precio_max"), p_ini):
                 f["precio_max"] = p_vivo
+                try:
+                    f_dt = datetime.strptime(str(f.get("fecha_inicio"))[:10], "%Y-%m-%d").replace(tzinfo=TZ_ART)
+                    horas = round(max((hoy_dt - f_dt).total_seconds() / 3600.0, 0.0), 1)
+                    f["tiempo_pico_h"] = horas
+                    f["tiempo_pico_d"] = round(horas / 24.0, 2)
+                except Exception:
+                    pass
         if p_ini > 0 and _a_float(f.get("precio_actual")) > 0:
             f["avance_seq"] = round((_a_float(f["precio_actual"]) - p_ini) / p_ini, 6)
         try:
@@ -1408,7 +1469,7 @@ def consolidar_ganadoras_unificadas(ganadoras_raw, todos_registros: list) -> dic
 
 
 # ==============================================================================
-# EVALUADOR DE FÓRMULAS EXCEL & INYECCIÓN DE CACHÉ XML (BLINDADO ANTI-RECURSIÓN)
+# EVALUADOR DE FÓRMULAS EXCEL & INYECCIÓN DE CACHÉ XML (FIX ERROR #1)
 # ==============================================================================
 MAX_EVAL_DEPTH = 45
 
@@ -1533,22 +1594,50 @@ def _split_args(arg_str: str):
 
 
 def _encontrar_op_top_level(expr: str, ops: tuple):
-    """Busca operadores aritméticos a nivel superior respetando comillas y paréntesis."""
-    in_q, depth = False, 0
-    for i in range(len(expr) - 1, -1, -1):
-        ch = expr[i]
+    """Busca operadores aritméticos a nivel superior ignorando contenido entre comillas o paréntesis."""
+    in_q = False
+    depth = 0
+    cand_pos = -1
+    cand_ch = None
+    for i, ch in enumerate(expr):
         if ch == '"':
             in_q = not in_q
         elif not in_q:
-            if ch == ")":
+            if ch == "(":
                 depth += 1
-            elif ch == "(":
+            elif ch == ")":
                 depth -= 1
             elif depth == 0 and ch in ops and i > 0:
                 prev = expr[:i].rstrip()
                 if prev and prev[-1] not in ("+", "-", "*", "/", "(", ",", "=", "<", ">"):
-                    return i, ch
-    return -1, None
+                    cand_pos = i
+                    cand_ch = ch
+    return cand_pos, cand_ch
+
+
+def _split_comparacion_top_level(cond_expr: str):
+    """Divide una condición a nivel superior por >=, <=, <>, =, >, < fuera de comillas/paréntesis."""
+    in_q = False
+    depth = 0
+    i = 0
+    n = len(cond_expr)
+    while i < n:
+        ch = cond_expr[i]
+        if ch == '"':
+            in_q = not in_q
+        elif not in_q:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif depth == 0:
+                two = cond_expr[i:i + 2]
+                if two in (">=", "<=", "<>"):
+                    return cond_expr[:i].strip(), two, cond_expr[i + 2:].strip()
+                if ch in ("=", ">", "<"):
+                    return cond_expr[:i].strip(), ch, cond_expr[i + 1:].strip()
+        i += 1
+    return None, None, None
 
 
 def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=None) -> bool:
@@ -1558,9 +1647,8 @@ def _eval_cond(wb, ws, cache: dict, cond_expr: str, _depth: int = 0, _visiting=N
     if not c:
         return False
 
-    m = re.match(r"^(.+?)\s*(>=|<=|<>|=|>|<)\s*(.+)$", c)
-    if m:
-        left_raw, op, right_raw = m.group(1).strip(), m.group(2), m.group(3).strip()
+    left_raw, op, right_raw = _split_comparacion_top_level(c)
+    if op is not None:
         lv = _eval_token(wb, ws, cache, left_raw, _depth + 1, _visiting)
         rv = _eval_token(wb, ws, cache, right_raw, _depth + 1, _visiting)
         if isinstance(lv, (int, float)) and not isinstance(lv, bool) and isinstance(rv, (int, float)) and not isinstance(rv, bool):
@@ -1692,7 +1780,6 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
     if re.match(r"^-?\d+(?:\.\d+)?$", t):
         return float(t) if "." in t else int(t)
 
-    # Referencia con hoja explícita (ej. '1_RESUMEN_MENSUAL_IA'!B4)
     if "!" in t and ":" not in t and "(" not in t:
         target_ws, col, row, _, _ = _resolve_sheet_and_range(wb, ws, t)
         if col and row:
@@ -1726,7 +1813,6 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
             return val
         return raw
 
-    # Si es función o expresión aritmética (ej. D11/C11, COUNTIFS(...)/A7, ROW()-4)
     if re.match(r"^[A-Za-z0-9_]+\(.*\)$", t) or _encontrar_op_top_level(t, ("+", "-", "*", "/"))[0] != -1:
         return _eval_formula(wb, ws, cache, "=" + t, _depth + 1, _visiting)
 
@@ -1753,24 +1839,26 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if re.match(r"^-?\d+(?:\.\d+)?$", body):
         return float(body) if "." in body else int(body)
 
-    # Eliminar paréntesis exteriores redundantes ej. (E5-D5)
     while body.startswith("(") and body.endswith(")"):
         depth = 0
+        in_q = False
         bal = True
         for i, ch in enumerate(body):
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-            if depth == 0 and i < len(body) - 1:
-                bal = False
-                break
+            if ch == '"':
+                in_q = not in_q
+            elif not in_q:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                if depth == 0 and i < len(body) - 1:
+                    bal = False
+                    break
         if bal:
             body = body[1:-1].strip()
         else:
             break
 
-    # Primero suma/resta top-level (menor precedencia), luego mult/div
     op_pos, op_ch = _encontrar_op_top_level(body, ("+", "-"))
     if op_pos == -1:
         op_pos, op_ch = _encontrar_op_top_level(body, ("*", "/"))
@@ -1802,6 +1890,20 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 return round(float(val), dig)
         return 0
+
+    if upper_body.startswith("ABS(") and body.endswith(")"):
+        val = _eval_formula(wb, ws, cache, "=" + body[4:-1], _depth + 1, _visiting)
+        return abs(float(val)) if isinstance(val, (int, float)) and not isinstance(val, bool) else 0
+
+    if upper_body.startswith("MIN(") and body.endswith(")"):
+        vals = _resolve_range(wb, ws, body[4:-1], cache, _depth + 1, _visiting)
+        nums = [float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        return min(nums) if nums else 0
+
+    if upper_body.startswith("MAX(") and body.endswith(")"):
+        vals = _resolve_range(wb, ws, body[4:-1], cache, _depth + 1, _visiting)
+        nums = [float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        return max(nums) if nums else 0
 
     if upper_body.startswith("ROW(") and body.endswith(")"):
         inner = body[4:-1].strip()
@@ -1905,7 +2007,13 @@ def inyectar_cache_formulas_xlsx(ruta_xlsx: str):
     cache = {}
     evaluados_por_hoja = defaultdict(dict)
 
-    for sh_name in wb.sheetnames:
+    # Evaluar primero la hoja maestra de datos y luego las hojas de resumen/analítica
+    orden_hojas = [h for h in ("3_REGISTRO_MAESTRO", "2_RADAR_ACTIVO_IA", "7_SEGUIMIENTO_GRADUADAS_30D") if h in wb.sheetnames]
+    for h in wb.sheetnames:
+        if h not in orden_hojas:
+            orden_hojas.append(h)
+
+    for sh_name in orden_hojas:
         ws = wb[sh_name]
         for r in range(1, ws.max_row + 1):
             for c in range(1, ws.max_column + 1):
@@ -2084,7 +2192,8 @@ def construir_workbook_7_hojas(
     thin = Side(border_style="thin", color="CBD5E1")
     borde = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    max_ref_row = max(5000, len(registros) + 500)
+    # [FIX ERROR #6] Límite exacto de filas pobladas para evitar distorsión de AVERAGE/COUNT sobre filas vacías
+    max_ref_row = max(5, 4 + len(registros))
 
     # --------------------------------------------------------------------------
     # HOJA 3: 3_REGISTRO_MAESTRO (37 columnas completas)
@@ -2115,13 +2224,18 @@ def construir_workbook_7_hojas(
     for idx, r in enumerate(registros, start=1):
         fila = 4 + idx
         cat = str(r.get("catalogacion") or "VERDE").upper()
+        ret24 = r.get("ret_24h")
+        ret48 = r.get("ret_48h")
         vals = [
             idx, r.get("fecha"), r.get("periodo"), r.get("nombre_mes"), r.get("hora"),
             r.get("moneda"), cat, r.get("etapa_blindaje"), _a_float(r.get("precio_ini")),
-            _a_float(r.get("var_24h")), r.get("vol_1h"), r.get("taker_buy"),
-            r.get("btc_ctx"), _a_float(r.get("precio_max")), _a_float(r.get("max_subida")),
+            _a_float(r.get("var_24h")), _a_float(r.get("vol_1h"), 1.0), _a_float(r.get("taker_buy"), 50.0),
+            r.get("btc_ctx"), _a_float(r.get("precio_max")),
+            f"=IF(I{fila}>0,(N{fila}-I{fila})/I{fila},{_a_float(r.get('max_subida'))})",
             _a_float(r.get("max_dd")), _a_float(r.get("tiempo_pico_h")), r.get("orden_mov"),
-            r.get("ret_24h"), r.get("ret_48h"), r.get("estructura_1d"), r.get("fib"),
+            _a_float(ret24) if ret24 is not None else None,
+            _a_float(ret48) if ret48 is not None else None,
+            r.get("estructura_1d"), _a_float(r.get("fib"), 0.5),
             _a_float(r.get("rsi_1h"), 50.0), r.get("resultado"), r.get("paso_pre_exp"),
             r.get("operada"), r.get("origen"), r.get("filtro_caida"), r.get("filtro_falso_verde"),
             int(_a_float(r.get("recurrencia"), 1)), r.get("rec_ley1"), r.get("escalada"),
@@ -2139,7 +2253,7 @@ def construir_workbook_7_hojas(
                 c.fill = fill_zebra
             if c_i in (9, 14):
                 c.number_format = "0.000000"
-            elif c_i in (15, 16):
+            elif c_i in (15, 16, 19, 20):
                 c.number_format = "0.00%"
 
     # --------------------------------------------------------------------------
@@ -2157,7 +2271,6 @@ def construir_workbook_7_hojas(
     )
     ws_1.freeze_panes = "A5"
 
-    # Selector B4 + DataValidation desplegable
     c_lbl = ws_1.cell(4, 1, "MES SELECCIONADO:")
     c_lbl.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
     c_lbl.fill = PatternFill("solid", fgColor="1E3A5F")
@@ -2215,7 +2328,6 @@ def construir_workbook_7_hojas(
 
     ws_1.row_dimensions[8].height = 10
 
-    # Bloque 1: Tabla Maestra Mensual Dinámica
     estilizar_seccion_banner(
         ws_1,
         9,
@@ -2253,7 +2365,6 @@ def construir_workbook_7_hojas(
             cell.border = borde
             cell.font = Font(name="Calibri", size=10)
 
-    # Fila TOTAL HISTÓRICO dinámica
     ws_1.cell(fila_tot_mes, 1, "ACUM.")
     ws_1.cell(fila_tot_mes, 2, "TOTAL HISTÓRICO")
     ws_1.cell(fila_tot_mes, 3, f"=SUM(C{fila_ini_mes}:C{fila_fin_mes})")
@@ -2261,12 +2372,12 @@ def construir_workbook_7_hojas(
     ws_1.cell(fila_tot_mes, 5, f"=SUM(E{fila_ini_mes}:E{fila_fin_mes})")
     ws_1.cell(fila_tot_mes, 6, f"=SUM(F{fila_ini_mes}:F{fila_fin_mes})")
     ws_1.cell(fila_tot_mes, 7, f"=IF(C{fila_tot_mes}=0,0,D{fila_tot_mes}/C{fila_tot_mes})").number_format = "0.00%"
-    ws_1.cell(fila_tot_mes, 8, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!O5:O{max_ref_row}),0)").number_format = "0.00%"
-    ws_1.cell(fila_tot_mes, 9, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!P5:P{max_ref_row}),0)").number_format = "0.00%"
-    ws_1.cell(fila_tot_mes, 10, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!Q5:Q{max_ref_row}),0)").number_format = "0.0"
-    ws_1.cell(fila_tot_mes, 11, f"=IF(C{fila_tot_mes}=0,0,COUNTIF('3_REGISTRO_MAESTRO'!R5:R{max_ref_row},\"SUBIÓ PRIMERO\")/C{fila_tot_mes})").number_format = "0.00%"
-    ws_1.cell(fila_tot_mes, 12, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!K5:K{max_ref_row}),0)").number_format = "0.00"
-    ws_1.cell(fila_tot_mes, 13, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!L5:L{max_ref_row}),0)").number_format = "0.0"
+    ws_1.cell(fila_tot_mes, 8, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row}),0)").number_format = "0.00%"
+    ws_1.cell(fila_tot_mes, 9, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row}),0)").number_format = "0.00%"
+    ws_1.cell(fila_tot_mes, 10, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!$Q$5:$Q${max_ref_row}),0)").number_format = "0.0"
+    ws_1.cell(fila_tot_mes, 11, f"=IF(C{fila_tot_mes}=0,0,COUNTIF('3_REGISTRO_MAESTRO'!$R$5:$R${max_ref_row},\"SUBIÓ PRIMERO\")/C{fila_tot_mes})").number_format = "0.00%"
+    ws_1.cell(fila_tot_mes, 12, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!$K$5:$K${max_ref_row}),0)").number_format = "0.00"
+    ws_1.cell(fila_tot_mes, 13, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!$L$5:$L${max_ref_row}),0)").number_format = "0.0"
     ws_1.cell(fila_tot_mes, 14, f"=SUM(N{fila_ini_mes}:N{fila_fin_mes})")
     ws_1.cell(fila_tot_mes, 15, f"=IF(C{fila_tot_mes}=0,0,N{fila_tot_mes}/C{fila_tot_mes})").number_format = "0.00%"
     ws_1.cell(fila_tot_mes, 16, f"=SUM(P{fila_ini_mes}:P{fila_fin_mes})")
@@ -2279,7 +2390,6 @@ def construir_workbook_7_hojas(
     fila_sep_b2 = fila_tot_mes + 1
     ws_1.row_dimensions[fila_sep_b2].height = 10
 
-    # Bloque 2: Desglose por Catalogación del Mes Seleccionado en B4
     fila_banner_b2 = fila_sep_b2 + 1
     fila_hdr_b2 = fila_banner_b2 + 1
     fila_ini_b2 = fila_hdr_b2 + 1
@@ -2328,7 +2438,6 @@ def construir_workbook_7_hojas(
     fila_sep_b3 = fila_tot_b2 + 1
     ws_1.row_dimensions[fila_sep_b3].height = 10
 
-    # Bloque 3: Dictamen Asistente IA Top 16
     fila_banner_b3 = fila_sep_b3 + 1
     fila_hdr_b3 = fila_banner_b3 + 1
     estilizar_seccion_banner(ws_1, fila_banner_b3, "3. DICTAMEN ASISTENTE IA • QUÉ MONEDAS TIENEN POTENCIAL REAL Y QUÉ DATO DEL GRÁFICO LO CONFIRMA", 16)
@@ -2440,10 +2549,10 @@ def construir_workbook_7_hojas(
                 c.number_format = "0.00%"
 
     # --------------------------------------------------------------------------
-    # HOJA 4: 4_RANKING_MONEDAS (22 columnas dinámicas)
+    # HOJA 4: 4_RANKING_MONEDAS (22 columnas dinámicas vinculadas a B4 y Hoja 3)
     # --------------------------------------------------------------------------
     headers_4 = [
-        "N°", "Moneda", "Rep. Históricas", f"Rep. {periodo_actual}", "Veces VERDE",
+        "N°", "Moneda", "Rep. Históricas", "Rep. Período B4", "Veces VERDE",
         "Veces AMARILLA", "Veces ROJA", "% Verdes", "1ª Aparición", "Última Aparición",
         "Mejor Subida (%)", "Peor Caída DD (%)", "Tiempo Prom. Pico (h)", "Veces Subió 1°",
         "Rebotes >= +8%", "Catalogación Dominante", "Diagnóstico / Prioridad",
@@ -2453,7 +2562,7 @@ def construir_workbook_7_hojas(
     estilizar_cabecera(
         ws_4,
         "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS (ACUMULADO HISTÓRICO)",
-        "Métricas 100% dinámicas vinculadas a '3_REGISTRO_MAESTRO'. Ordenadas por recurrencia histórica para identificar los mejores runners.",
+        "Métricas 100% dinámicas vinculadas a '3_REGISTRO_MAESTRO' y al período seleccionado en '1_RESUMEN_MENSUAL_IA'!B4.",
         len(headers_4),
     )
     estilizar_fila_headers(ws_4, 4, headers_4)
@@ -2506,44 +2615,47 @@ def construir_workbook_7_hojas(
                 cell.fill = fill_zebra
 
     # --------------------------------------------------------------------------
-    # HOJA 5: 5_AUDITORIA_SETUPS (TABLA 1 OFICIAL + TABLA 2 DINÁMICA POR RESULTADO)
+    # HOJA 5: 5_AUDITORIA_SETUPS (FIX ERROR #4 - TABLA 1 Y TABLA 2 100% REALES)
     # --------------------------------------------------------------------------
     estilizar_cabecera(
         ws_5,
         "AUDITORÍA ESTADÍSTICA POR ETAPA, ESTRUCTURA 1D Y RESULTADO REAL • CAZADOR TÁCTICO",
-        f"Combina la calibración oficial del bot (Tabla 1) con el conteo dinámico en vivo sobre las {len(registros):,} señales del Registro Maestro (Tabla 2).",
+        f"Métricas 100% reales y dinámicas calculadas directamente sobre las {len(registros):,} señales de '3_REGISTRO_MAESTRO' (sin valores fijos).",
         8,
     )
     ws_5.freeze_panes = "A6"
 
-    estilizar_seccion_banner(ws_5, 4, f"1. CALIBRACIÓN ESTADÍSTICA DEL BOT (BASE AUDITADA: {len(registros):,} SEÑALES)", 7)
+    estilizar_seccion_banner(ws_5, 4, f"1. RENDIMIENTO REAL POR ETAPA & ESTRUCTURA 1D (BASE AUDITADA: {len(registros):,} SEÑALES)", 7)
     headers_5_t1 = [
         "SEGMENTO / SETUP", "SEÑALES TOTALES", "REBOTES >=6%", "EFECTIVIDAD %",
-        "MÁX SUBIDA PROM %", "DD PREVIO MEDIANO %", "STOP ÓPTIMO CALIBRADO %"
+        "MÁX SUBIDA PROM %", "DD PREVIO PROM %", "STOP ÓPTIMO CALIBRADO %"
     ]
     estilizar_fila_headers(ws_5, 5, headers_5_t1)
-    for idx, (seg, tot, reb, ef, sub_p, dd_p, stp) in enumerate(CALIBRACION_OFICIAL, start=1):
+    for idx, (seg_lbl, col_crit, val_crit, stp_cal) in enumerate(SEGMENTOS_AUDITORIA_TABLA1, start=1):
         fila = 5 + idx
-        ws_5.cell(fila, 1, seg)
-        ws_5.cell(fila, 2, tot)
-        ws_5.cell(fila, 3, reb)
-        ws_5.cell(fila, 4, ef).number_format = "0.00%"
-        ws_5.cell(fila, 5, sub_p).number_format = "0.00%"
-        ws_5.cell(fila, 6, dd_p).number_format = "0.00%"
-        ws_5.cell(fila, 7, stp).number_format = "0.00%"
+        rng_crit = f"'3_REGISTRO_MAESTRO'!${col_crit}$5:${col_crit}${max_ref_row}"
+        ws_5.cell(fila, 1, seg_lbl)
+        ws_5.cell(fila, 2, f"=COUNTIF({rng_crit},\"{val_crit}\")")
+        ws_5.cell(fila, 3, f"=COUNTIFS({rng_crit},\"{val_crit}\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.06\")")
+        ws_5.cell(fila, 4, f"=IF(B{fila}=0,0,C{fila}/B{fila})").number_format = "0.00%"
+        ws_5.cell(fila, 5, f"=IFERROR(AVERAGEIF({rng_crit},\"{val_crit}\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row}),0)").number_format = "0.00%"
+        ws_5.cell(fila, 6, f"=IFERROR(AVERAGEIF({rng_crit},\"{val_crit}\",'3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row}),0)").number_format = "0.00%"
+        ws_5.cell(fila, 7, stp_cal).number_format = "0.00%"
         for c_i in range(1, 8):
             cell = ws_5.cell(fila, c_i)
             cell.border = borde
             cell.font = Font(name="Calibri", size=10)
+            if idx % 2 == 0:
+                cell.fill = fill_zebra
 
-    ws_5.row_dimensions[12].height = 10
+    ws_5.row_dimensions[13].height = 10
 
-    estilizar_seccion_banner(ws_5, 13, f"2. DISTRIBUCIÓN DINÁMICA POR RESULTADO AUDITADO (SOBRE TOTAL UNIFICADO DE {len(registros):,} SEÑALES)", 8)
+    estilizar_seccion_banner(ws_5, 14, f"2. DISTRIBUCIÓN DINÁMICA POR RESULTADO AUDITADO (SOBRE TOTAL UNIFICADO DE {len(registros):,} SEÑALES)", 8)
     headers_5_t2 = [
         "RESULTADO REAL AUDITADO", "CANT. SEÑALES", "% DEL TOTAL", "VERDES",
         "AMARILLAS", "ROJAS", "SUBIDA MÁX. PROM.", "CAÍDA DD PROM."
     ]
-    estilizar_fila_headers(ws_5, 14, headers_5_t2)
+    estilizar_fila_headers(ws_5, 15, headers_5_t2)
 
     resultados_presentes = sorted({str(r.get("resultado") or "").strip() for r in registros if str(r.get("resultado") or "").strip()})
     lista_estados_t2 = list(ESTADOS_AUDITORIA_TABLA2)
@@ -2551,9 +2663,9 @@ def construir_workbook_7_hojas(
         if est not in lista_estados_t2:
             lista_estados_t2.append(est)
 
-    fila_tot_t2 = 15 + len(lista_estados_t2)
+    fila_tot_t2 = 16 + len(lista_estados_t2)
     for idx, estado_lbl in enumerate(lista_estados_t2):
-        fila = 15 + idx
+        fila = 16 + idx
         ws_5.cell(fila, 1, estado_lbl)
         ws_5.cell(fila, 2, f"=COUNTIF('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila})")
         ws_5.cell(fila, 3, f"=IF($B${fila_tot_t2}=0,0,B{fila}/$B${fila_tot_t2})").number_format = "0.00%"
@@ -2570,13 +2682,13 @@ def construir_workbook_7_hojas(
                 cell.fill = fill_zebra
 
     ws_5.cell(fila_tot_t2, 1, "TOTAL SEÑALES AUDITADAS")
-    ws_5.cell(fila_tot_t2, 2, f"=SUM(B15:B{fila_tot_t2 - 1})")
-    ws_5.cell(fila_tot_t2, 3, f"=SUM(C15:C{fila_tot_t2 - 1})").number_format = "0.00%"
-    ws_5.cell(fila_tot_t2, 4, f"=SUM(D15:D{fila_tot_t2 - 1})")
-    ws_5.cell(fila_tot_t2, 5, f"=SUM(E15:E{fila_tot_t2 - 1})")
-    ws_5.cell(fila_tot_t2, 6, f"=SUM(F15:F{fila_tot_t2 - 1})")
-    ws_5.cell(fila_tot_t2, 7, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!O5:O{max_ref_row}),0)").number_format = "0.00%"
-    ws_5.cell(fila_tot_t2, 8, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!P5:P{max_ref_row}),0)").number_format = "0.00%"
+    ws_5.cell(fila_tot_t2, 2, f"=SUM(B16:B{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 3, f"=SUM(C16:C{fila_tot_t2 - 1})").number_format = "0.00%"
+    ws_5.cell(fila_tot_t2, 4, f"=SUM(D16:D{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 5, f"=SUM(E16:E{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 6, f"=SUM(F16:F{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 7, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row}),0)").number_format = "0.00%"
+    ws_5.cell(fila_tot_t2, 8, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row}),0)").number_format = "0.00%"
     for c_i in range(1, 9):
         cell = ws_5.cell(fila_tot_t2, c_i)
         cell.border = borde
@@ -2584,7 +2696,7 @@ def construir_workbook_7_hojas(
         cell.font = Font(name="Calibri", size=10, bold=True)
 
     # --------------------------------------------------------------------------
-    # HOJA 6: 6_FILTRO_POTENCIAL_VERDE (6 columnas)
+    # HOJA 6: 6_FILTRO_POTENCIAL_VERDE (FIX ERROR #5 - EMBUDO 100% EXCLUYENTE)
     # --------------------------------------------------------------------------
     headers_6 = [
         "ETAPA DEL EMBUDO EXCLUYENTE", "SEÑALES", "% DEL UNIVERSO",
@@ -2593,7 +2705,7 @@ def construir_workbook_7_hojas(
     estilizar_cabecera(
         ws_6,
         "CAZADOR TÁCTICO • EMBUDO EXCLUYENTE 6 LEYES & GRADUACIÓN A PRE-EXPLOSIÓN (>= 90%)",
-        "Etapa final de limpieza: solo las monedas en ROJO que superan las 6 Leyes con Probabilidad IA >= 90% pasan a color VERDE en Pre-Explosión.",
+        "Partición matemática exacta (100,0%): cada señal VERDE cae en exactamente una etapa excluyente de limpieza hasta graduarse (>=90%).",
         len(headers_6),
     )
     estilizar_fila_headers(ws_6, 4, headers_6)
@@ -2601,12 +2713,48 @@ def construir_workbook_7_hojas(
     ws_6.auto_filter.ref = f"A4:{get_column_letter(len(headers_6))}4"
 
     embudo_defs = [
-        ("1. VERDE TOTAL (Universo Bruto 100%)", f"=COUNTIF('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\")", f"=IF(B5=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B5)", 0.432, "Universo bruto detectado en Verde (Base 100%)"),
-        ("2. PASO 1 • DESCARTADA_MALEZA (Caída / Falso Verde)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"DESCARTADA_MALEZA\")", f"=IF(B6=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"DESCARTADA_MALEZA\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B6)", 0.065, "Bloqueada de raíz por Filtro Ley 1 (Vigilancia 30d)"),
-        ("3. PASO 2 • RETENER (Sin Escalada ni Confluencia)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"NO\")", f"=IF(B7=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"NO\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B7)", 0.206, "En espera de recurrencia o confirmación (30d)"),
-        ("4. PASO 3 • CONFLUENCIA PRE-EXP (En Maduración / Rep<3)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"SÍ*\")", f"=IF(B8=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"SÍ*\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B8)", 0.655, "Detectada en ambos radares; aguarda escalada >=90%"),
-        ("5. PASO 4 • ESCALADA EN CURSO (🟢->🟡 o Rep<3)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"<>NO (SOLO VERDE)\")", f"=IF(B9=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"<>NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B9)", 0.672, "Momentum iniciado; falta completar Rojo >=90%"),
-        ("6. PASO 5 • GRADUADA A PRE-EXPLOSIÓN VERDE (Prob >= 90%)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\")", f"=IF(B10=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B10)", 0.698, "Filtro Elite Final (>=90%): Pasa a Verde Pre-Explosión"),
+        (
+            "1. VERDE TOTAL (Universo Bruto 100%)",
+            f"=COUNTIF('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\")",
+            f"=IF(B5=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B5)",
+            0.432,
+            "Universo bruto detectado en Verde (Base 100%)",
+        ),
+        (
+            "2. PASO 1 • DESCARTADA_MALEZA (Caída / Falso Verde)",
+            f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"DESCARTADA_MALEZA\")",
+            f"=IF(B6=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"DESCARTADA_MALEZA\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B6)",
+            0.065,
+            "Bloqueada de raíz por Filtro Ley 1 (Vigilancia 30d)",
+        ),
+        (
+            "3. PASO 2 • RETENER (Sin Escalada ni Confluencia)",
+            f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"NO\")",
+            f"=IF(B7=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"NO\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B7)",
+            0.206,
+            "En espera de recurrencia o confirmación (30d)",
+        ),
+        (
+            "4. PASO 3 • CONFLUENCIA PRE-EXP (Sin Escalada Color aún)",
+            f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"<>NO\")",
+            f"=IF(B8=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"<>NO\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B8)",
+            0.655,
+            "Detectada en ambos radares; aguarda escalada >=90%",
+        ),
+        (
+            "5. PASO 4 • ESCALADA EN CURSO (🟢->🟡 o Rep<3)",
+            f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"<>NO (SOLO VERDE)\")",
+            f"=IF(B9=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"<>NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B9)",
+            0.672,
+            "Momentum iniciado; falta completar Rojo >=90%",
+        ),
+        (
+            "6. PASO 5 • GRADUADA A PRE-EXPLOSIÓN VERDE (Prob >= 90%)",
+            f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\")",
+            f"=IF(B10=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B10)",
+            0.698,
+            "Filtro Elite Final (>=90%): Pasa a Verde Pre-Explosión",
+        ),
     ]
     for idx, (etp_lbl, f_cnt, f_reb, bench, dest) in enumerate(embudo_defs, start=1):
         fila = 4 + idx
@@ -2721,7 +2869,6 @@ def construir_workbook_7_hojas(
                     max_len = max(max_len, len(txt))
             ws.column_dimensions[col_ltr].width = min(max(max_len + 4, 12), 46)
 
-    # Guardado atómico sobre el único archivo Excel definitivo
     tmp_out = ruta_xlsx + ".building.xlsx"
     wb.save(tmp_out)
     inyectar_cache_formulas_xlsx(tmp_out)
@@ -3007,14 +3154,16 @@ def main():
             activas[mon] = ficha
 
         if cat in ("ROJA", "AMARILLA") or prob_ia >= 62.0:
+            cat_reg = "ROJA" if es_graduada_final else cat
+            etp_reg = "3⭐⭐⭐ ROJO CERTIFICADO" if es_graduada_final else etapa_blindaje
             nuevos_registros.append(_construir_registro_base(
                 fecha=fecha_hoy,
                 periodo=periodo_hoy,
                 nombre_mes=f"{periodo_hoy} • {mes_hoy}",
                 hora=hora_hoy,
                 moneda=mon,
-                catalogacion=cat,
-                etapa_blindaje=etapa_blindaje,
+                catalogacion=cat_reg,
+                etapa_blindaje=etp_reg,
                 precio_ini=precio,
                 var_24h=_a_float(cand.get("chg_24h")),
                 vol_1h=mtf["vol_ratio_1h"],
@@ -3038,7 +3187,7 @@ def main():
                 filtro_falso_verde="NO_FALSO_VERDE",
                 recurrencia=st["rep"],
                 rec_ley1="SI (>=3)" if st["rep"] >= 3 else "NO (<3)",
-                escalada="PARCIAL (🔴)" if cat == "ROJA" else "NO (SOLO VERDE)",
+                escalada="PARCIAL (🔴)" if cat_reg == "ROJA" else "NO (SOLO VERDE)",
                 clasif_verde="POTENCIAL_SUBIDA (ALTA >=90%)" if es_graduada_final else "POTENCIAL_SUBIDA (MEDIO)",
                 entrega_pre_exp="APROBADA_A_PRE_EXPLOSION" if es_graduada_final else "RETENER_EN_CAZADOR",
                 confluencia="SÍ (65.5%)" if es_graduada_final else "NO",
@@ -3046,11 +3195,10 @@ def main():
                 ventana_subida=eval_res["ventana_corta"],
             ))
 
-    # Actualizar seguimiento 30D global y completar precios reales desde 3_REGISTRO_MAESTRO
     actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, ahora)
 
     todos_registros = deduplicar_registros(registros_prev + nuevos_registros)
-    todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, ahora)
+    todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, ahora, graduadas)
 
     hidratar_fichas_desde_registros_maestros(activas, graduadas, todos_registros, precios_vivos, ahora)
 
