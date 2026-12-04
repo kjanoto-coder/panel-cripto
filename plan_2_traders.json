@@ -11,12 +11,12 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.1452,
       "precio_objetivo": 0.17424,
-      "precio_actual": 0.144,
+      "precio_actual": 0.1423,
       "max_precio": 0.1456,
       "min_cierre": 0.142,
       "max_drawdown_pct": -2.4,
-      "rend_neto_pct": -1.03,
-      "pnl_neto_usd": -12.02,
+      "rend_neto_pct": -2.2,
+      "pnl_neto_usd": -25.67,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -104,6 +104,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-04 17:31 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 70,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(SUSHI -2.2%) | Neto: $-121.33 (-20.2% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 17:21 ART",
       "semana": "2026-W49",
@@ -1639,8 +1648,7 @@
     "TRADER_1": [],
     "TRADER_2": [],
     "TRADER_3": [
-      "MORPHO",
-      "SUSHI"
+      "MORPHO"
     ]
   },
   "seguimiento_compresion": [
@@ -1648,11 +1656,11 @@
       "trader": "TRADER_3",
       "symbol": "MORPHOUSDT",
       "base": "MORPHO",
-      "precio": 1.608,
-      "cambio_24h": 1.0,
-      "pulso_1m_pct": -0.12,
+      "precio": 1.599,
+      "cambio_24h": 0.31,
+      "pulso_1m_pct": -0.19,
       "estado_senal": "LISTA_PARA_EXPLOTAR",
-      "motivo": "En compresión/maduración (24h +1.00% | Pulso 1m -0.12%)"
+      "motivo": "En compresión/maduración (24h +0.31% | Pulso 1m -0.19%)"
     }
   ]
 }
