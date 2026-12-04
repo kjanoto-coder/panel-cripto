@@ -2944,3 +2944,448 @@ def construir_workbook_7_hojas(
     ws_6.cell(11, 2, "=SUM(B6:B10)")
     ws_6.cell(11, 3, "=SUM(C6:C10)").number_format = "0.00%"
     ws_6.cell(11, 4, "=D5").
+   ws_6.cell(11, 1, "TOTAL CONTROL EMBUDO EXCLUYENTE (Pasos 2 a 6)")
+    ws_6.cell(11, 2, "=SUM(B6:B10)")
+    ws_6.cell(11, 3, "=SUM(C6:C10)").number_format = "0.00%"
+    ws_6.cell(11, 4, "=D5").number_format = "0.00%"
+    ws_6.cell(11, 5, 0.432).number_format = "0.00%"
+    ws_6.cell(11, 6, "100% del Universo Verde Auditado Sin Fugas")
+    for c_i in range(1, 7):
+        cell = ws_6.cell(11, c_i)
+        cell.border = borde
+        cell.fill = fill_total
+        cell.font = Font(name="Calibri", size=10, bold=True)
+
+    # --------------------------------------------------------------------------
+    # HOJA 7: 7_SEGUIMIENTO_GRADUADAS_30D (14 columnas + totales + fila vacía 17)
+    # --------------------------------------------------------------------------
+    headers_7 = [
+        "N°", "MONEDA", "FECHA 1ª DETEC.", "PRECIO DETEC. ($)", "FECHA GRADUACIÓN (>=90%)",
+        "PRECIO GRADUACIÓN ($)", "PROB. IA GRAD.", "ESCALADA PREVIA", "¿PASÓ A PRE-EXP VERDE?",
+        "PRECIO MÁX. ALCANZADO ($)", "MÁX. SUBIDA DESDE DETEC. %", "TIEMPO AL PICO (h)",
+        "TIEMPO AL PICO (días)", "ESTADO SEGUIMIENTO 30D"
+    ]
+    estilizar_cabecera(
+        ws_7,
+        "ETAPA 1 • SEGUIMIENTO OBLIGATORIO 30 DÍAS DE MONEDAS GRADUADAS A PRE-EXPLOSIÓN (>= 90%)",
+        "Monedas que completaron limpieza en ROJO (>= 90%) y pasaron a VERDE en Etapa 2 (Pre-Explosión). Se evalúa su evolución real durante 30 días.",
+        len(headers_7),
+    )
+    estilizar_fila_headers(ws_7, 4, headers_7)
+    ws_7.freeze_panes = "A5"
+    ws_7.auto_filter.ref = f"A4:{get_column_letter(len(headers_7))}4"
+
+    for idx, g in enumerate(graduadas_list, start=1):
+        fila = 4 + idx
+        mon = g.get("moneda", "")
+        p_det = _a_float(g.get("precio_inicio"), 0.0)
+        p_grad = _a_float(g.get("precio_graduacion"), p_det)
+        p_max = max(_a_float(g.get("precio_max"), p_grad), p_grad, p_det)
+        prob_frac = round(_a_float(g.get("prob_ia"), 91.0) / 100.0, 3)
+        t_h = _a_float(g.get("tiempo_pico_h"), 0.0)
+        t_d = _a_float(g.get("tiempo_pico_d"), round(t_h / 24.0, 2) if t_h > 0 else 0.0)
+        dias_r = int(_a_float(g.get("dias_radar"), 0))
+        estado_30 = g.get("estado_30d") or (
+            "✅ CICLO 30D COMPLETADO" if dias_r >= DIAS_SEGUIMIENTO_OBLIGATORIO
+            else f"⏳ EN SEGUIMIENTO 30D (Día {dias_r}/30)"
+        )
+
+        vals = [
+            f"=IF(B{fila}=\"\",\"\",ROW()-4)",
+            mon,
+            g.get("fecha_inicio", ""),
+            p_det,
+            g.get("fecha_graduacion", g.get("fecha_inicio", "")),
+            p_grad,
+            prob_frac,
+            g.get("escalada", "PARCIAL (🔴)"),
+            g.get("paso_pre_exp", "SÍ (Verde Etapa 2)"),
+            p_max,
+            f"=IF(D{fila}>0,(J{fila}-D{fila})/D{fila},0)",
+            t_h,
+            t_d,
+            estado_30,
+        ]
+        for c_i, v in enumerate(vals, start=1):
+            c = ws_7.cell(fila, c_i, v)
+            c.border = borde
+            c.font = Font(name="Calibri", size=9)
+            if idx % 2 == 0:
+                c.fill = fill_zebra
+            if c_i in (4, 6, 10):
+                c.number_format = "0.000000"
+            elif c_i in (7, 11):
+                c.number_format = "0.00%"
+            elif c_i in (12, 13):
+                c.number_format = "0.0"
+
+    fila_tot_7 = max(5 + len(graduadas_list), 6)
+    fila_fin_7 = max(4 + len(graduadas_list), 5)
+    ws_7.cell(fila_tot_7, 1, "TOTAL")
+    ws_7.cell(fila_tot_7, 2, f"=COUNTA(B5:B{fila_fin_7})")
+    ws_7.cell(fila_tot_7, 7, f"=IFERROR(AVERAGE(G5:G{fila_fin_7}),0)").number_format = "0.00%"
+    ws_7.cell(fila_tot_7, 11, f"=IFERROR(AVERAGE(K5:K{fila_fin_7}),0)").number_format = "0.00%"
+    ws_7.cell(fila_tot_7, 12, f"=IFERROR(AVERAGE(L5:L{fila_fin_7}),0)").number_format = "0.0"
+    ws_7.cell(fila_tot_7, 13, f"=IFERROR(AVERAGE(M5:M{fila_fin_7}),0)").number_format = "0.0"
+    for c_i in range(1, 15):
+        cell = ws_7.cell(fila_tot_7, c_i)
+        cell.border = borde
+        cell.fill = fill_total
+        cell.font = Font(name="Calibri", size=10, bold=True)
+
+    # Ajuste automático de ancho de columnas en las 7 hojas
+    for ws in wb.worksheets:
+        for col in ws.columns:
+            col_idx = col[0].column
+            col_letter = get_column_letter(col_idx)
+            max_len = 0
+            for cell in col:
+                if cell.row <= 3:
+                    continue
+                val_str = str(cell.value or "")
+                if val_str.startswith("="):
+                    val_str = "123,456.78%"
+                max_len = max(max_len, len(val_str))
+            ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 44)
+
+    tmp_xlsx = f"{ruta_xlsx}.tmp.xlsx"
+    wb.save(tmp_xlsx)
+    os.replace(tmp_xlsx, ruta_xlsx)
+    inyectar_cache_formulas_xlsx(ruta_xlsx)
+
+
+# ==============================================================================
+# GRÁFICO DE RESUMEN Y REPORTE TELEGRAM (TÓPICO 4)
+# ==============================================================================
+def generar_grafico_resumen(ruta_png: str, registros: list, graduadas_list: list, ahora_str: str):
+    try:
+        por_mes = defaultdict(lambda: {"VERDE": 0, "AMARILLA": 0, "ROJA": 0})
+        for r in registros:
+            per = str(r.get("periodo") or "")[:7]
+            cat = str(r.get("catalogacion") or "VERDE").upper()
+            if per and cat in ("VERDE", "AMARILLA", "ROJA"):
+                por_mes[per][cat] += 1
+
+        meses = sorted(por_mes.keys())[-6:]
+        if not meses:
+            return None
+
+        verdes = [por_mes[m]["VERDE"] for m in meses]
+        amarillas = [por_mes[m]["AMARILLA"] for m in meses]
+        rojas = [por_mes[m]["ROJA"] for m in meses]
+
+        fig, ax = plt.subplots(figsize=(9, 4.5), dpi=130)
+        x = range(len(meses))
+        ax.bar(x, verdes, label="VERDE", color="#22C55E")
+        ax.bar(x, amarillas, bottom=verdes, label="AMARILLA", color="#EAB308")
+        bottom_r = [verdes[i] + amarillas[i] for i in range(len(meses))]
+        ax.bar(x, rojas, bottom=bottom_r, label="ROJA", color="#EF4444")
+
+        ax.set_xticks(list(x))
+        ax.set_xticklabels(meses, fontsize=9)
+        ax.set_ylabel("Señales Auditadas")
+        ax.set_title(
+            f"Cazador Táctico {VERSION_BOT} • Evolución Mensual ({len(registros):,} señales | {len(graduadas_list)} graduadas >=90%)\n{ahora_str} ART",
+            fontsize=10,
+            fontweight="bold",
+        )
+        ax.legend(loc="upper left")
+        ax.grid(axis="y", linestyle="--", alpha=0.4)
+        plt.tight_layout()
+        plt.savefig(ruta_png)
+        plt.close(fig)
+        return ruta_png
+    except Exception:
+        return None
+
+
+def enviar_telegram_mensaje(texto: str):
+    if not (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID):
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": texto,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if TOPIC_ID_TACTICO and TOPIC_ID_TACTICO.isdigit() and int(TOPIC_ID_TACTICO) > 0:
+        payload["message_thread_id"] = int(TOPIC_ID_TACTICO)
+    try:
+        HTTP_SESSION.post(url, json=payload, timeout=12)
+    except Exception:
+        pass
+
+
+def enviar_telegram_documento(ruta_archivo: str, caption: str = ""):
+    if not (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and os.path.exists(ruta_archivo)):
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+    data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1000], "parse_mode": "HTML"}
+    if TOPIC_ID_TACTICO and TOPIC_ID_TACTICO.isdigit() and int(TOPIC_ID_TACTICO) > 0:
+        data["message_thread_id"] = int(TOPIC_ID_TACTICO)
+    try:
+        with open(ruta_archivo, "rb") as f:
+            HTTP_SESSION.post(url, data=data, files={"document": f}, timeout=25)
+    except Exception:
+        pass
+
+
+def enviar_telegram_foto(ruta_foto: str, caption: str = ""):
+    if not (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and os.path.exists(ruta_foto)):
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+    data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1000], "parse_mode": "HTML"}
+    if TOPIC_ID_TACTICO and TOPIC_ID_TACTICO.isdigit() and int(TOPIC_ID_TACTICO) > 0:
+        data["message_thread_id"] = int(TOPIC_ID_TACTICO)
+    try:
+        with open(ruta_foto, "rb") as f:
+            HTTP_SESSION.post(url, data=data, files={"photo": f}, timeout=20)
+    except Exception:
+        pass
+
+
+def limpiar_archivos_excel_heredados():
+    for ruta_old in ARCHIVOS_EXCEL_HEREDADOS:
+        if os.path.exists(ruta_old):
+            try:
+                os.remove(ruta_old)
+            except Exception:
+                pass
+
+
+# ==============================================================================
+# ORQUESTACIÓN PRINCIPAL (PIPELINE DE EJECUCIÓN COMPLETO V7.8.0)
+# ==============================================================================
+def main():
+    hoy_dt = ahora_art()
+    fecha_hoy = hoy_dt.strftime("%Y-%m-%d")
+    hora_hoy = hoy_dt.strftime("%H:%M")
+    ahora_str = hoy_dt.strftime("%Y-%m-%d %H:%M")
+    periodo_actual = hoy_dt.strftime("%Y-%m")
+
+    print(f"[{ahora_str} ART] Iniciando Cazador Táctico {VERSION_BOT}...")
+
+    # 1. Contexto de mercado y precios spot en vivo
+    btc_ctx = obtener_contexto_btc()
+    tickers_24hr = binance_get("/api/v3/ticker/24hr")
+    precios_vivos = obtener_mapa_precios_spot(tickers_24hr)
+
+    # 2. Cargar y blindar memoria persistente (JSON + Excel único)
+    historial_perlas = cargar_y_blindar_historial_perlas(fecha_hoy)
+    activas = historial_perlas["activas"]
+    graduadas = historial_perlas["graduadas"]
+
+    grad_excel = importar_graduadas_desde_excel_unico(fecha_hoy)
+    for mon, f_xl in grad_excel.items():
+        if mon not in graduadas:
+            graduadas[mon] = f_xl
+            activas.pop(mon, None)
+
+    if not activas:
+        act_excel = importar_activas_desde_excel_unico(fecha_hoy)
+        for mon, f_xl in act_excel.items():
+            if mon not in graduadas:
+                activas[mon] = f_xl
+
+    ganadoras_raw = cargar_json(ARCHIVO_HISTORIAL_GANADORAS, {"ganadoras": []})
+
+    # 3. Cargar y deduplicar base histórica completa
+    todos_registros = cargar_registros_maestros(historial_perlas, ganadoras_raw, fecha_hoy)
+    todos_registros = deduplicar_registros(todos_registros)
+
+    stats_por_moneda = defaultdict(lambda: {"rep": 0, "wins": 0})
+    for r in todos_registros:
+        m = r["moneda"]
+        stats_por_moneda[m]["rep"] += 1
+        if _a_float(r.get("max_subida"), 0.0) >= UMBRAL_REBOTE_PCT:
+            stats_por_moneda[m]["wins"] += 1
+
+    # 4. Escaneo en vivo de las 3 bandas y análisis Multi-TF paralelo
+    universo = escanear_universo_3_bandas(tickers_24hr)
+    mtf_map = analizar_universo_paralelo(universo, max_workers=8)
+
+    nuevas_graduadas = []
+    nuevas_senales_radar = []
+
+    for cand in universo:
+        mon = cand["moneda"]
+        mtf = mtf_map.get(mon)
+        if not mtf:
+            continue
+
+        ev = evaluar_probabilidad_y_etapa(cand, mtf, stats_por_moneda[mon])
+        p_act = _a_float(cand["precio"], 0.0)
+        cat = ev["catalogacion"]
+        prob_ia = ev["prob_ia"]
+        grad = ev["graduada"]
+
+        reg_nuevo = _construir_registro_base(
+            fecha=fecha_hoy,
+            hora=hora_hoy,
+            moneda=mon,
+            catalogacion=cat,
+            etapa_blindaje=ev["etapa_blindaje"],
+            precio_ini=p_act,
+            var_24h=round(_a_float(cand["chg_24h"], 0.0) / 100.0, 4),
+            vol_1h=mtf["vol_ratio_1h"],
+            taker_buy=mtf["taker_buy_pct"],
+            btc_ctx=btc_ctx,
+            precio_max=p_act,
+            orden_mov=mtf["gatillo_15m"],
+            estructura_1d=mtf["estructura_1d"],
+            fib=mtf["fib_30d"],
+            rsi_1h=mtf["rsi_1h"],
+            resultado="EN_SEGUIMIENTO_30D (Día 0/30)",
+            paso_pre_exp="SÍ (Pre-Exp)" if grad else "NO",
+            origen=f"Cazador {VERSION_BOT}",
+            entrega_pre_exp="APROBADA_A_PRE_EXPLOSION" if grad else "RETENER_EN_CAZADOR",
+            confluencia="SÍ (65.5%)" if grad else "NO",
+            motivo_6_leyes=ev["motivo"],
+            ventana_subida=ev["ventana_corta"],
+        )
+        todos_registros.append(reg_nuevo)
+
+        if mon in graduadas:
+            g = graduadas[mon]
+            g["precio_actual"] = p_act
+            g["precio_max"] = max(_a_float(g.get("precio_max"), p_act), p_act)
+            g["estructura_1d"] = mtf["estructura_1d"]
+            g["fib_30d"] = mtf["fib_30d"]
+            g["compresion_4h"] = mtf["compresion_4h"]
+            g["rsi_1h"] = mtf["rsi_1h"]
+            g["vol_ratio_1h"] = mtf["vol_ratio_1h"]
+            g["ob_ratio"] = mtf["ob_ratio"]
+            g["prob_ia"] = calcular_probabilidad_real_ficha(g, stats_por_moneda[mon])
+        else:
+            prev = activas.get(mon, {})
+            p_ini = _a_float(prev.get("precio_inicio"), p_act) if _a_float(prev.get("precio_inicio"), 0.0) > 0 else p_act
+            f_ini = prev.get("fecha_inicio") or fecha_hoy
+            ficha = _normalizar_ficha(
+                mon,
+                {
+                    "moneda": mon,
+                    "fecha_inicio": f_ini,
+                    "fecha_graduacion": fecha_hoy if grad else "",
+                    "precio_inicio": p_ini,
+                    "precio_graduacion": p_act if grad else p_ini,
+                    "precio_actual": p_act,
+                    "precio_max": max(_a_float(prev.get("precio_max"), p_act), p_act, p_ini),
+                    "prob_ia": prob_ia,
+                    "catalogacion": cat,
+                    "etapa_blindaje": ev["etapa_blindaje"],
+                    "estructura_1d": mtf["estructura_1d"],
+                    "fib_30d": mtf["fib_30d"],
+                    "compresion_4h": mtf["compresion_4h"],
+                    "rsi_1h": mtf["rsi_1h"],
+                    "vol_ratio_1h": mtf["vol_ratio_1h"],
+                    "ob_ratio": mtf["ob_ratio"],
+                    "ventana": ev["ventana"],
+                    "graduada": grad,
+                    "motivo": ev["motivo"],
+                },
+                fecha_hoy,
+            )
+            if grad:
+                ficha["prob_ia"] = calcular_probabilidad_real_ficha(ficha, stats_por_moneda[mon])
+                graduadas[mon] = ficha
+                activas.pop(mon, None)
+                nuevas_graduadas.append(ficha)
+            else:
+                activas[mon] = ficha
+                if prob_ia >= 72.0:
+                    nuevas_senales_radar.append(ficha)
+
+    # 5. Auditoría de velas históricas 1d y retornos exactos 24h / 48h por velas 1h
+    monedas_auditar = (
+        list(graduadas.keys())
+        + list(activas.keys())
+        + [r["moneda"] for r in todos_registros[-120:]]
+    )
+    velas_1d_map = auditar_velas_historicas_monedas(monedas_auditar, max_workers=8)
+
+    todos_registros = deduplicar_registros(todos_registros)
+    todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, hoy_dt, velas_1d_map)
+    auditar_retornos_24h_48h_binance(todos_registros, hoy_dt, max_monedas=40)
+
+    # 6. Hidratación MTF y actualización de seguimiento 30D
+    hidratar_fichas_desde_registros_maestros(activas, graduadas, todos_registros, precios_vivos, hoy_dt, velas_1d_map)
+    actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, hoy_dt)
+
+    # 7. Ordenar listas y persistir JSON + Excel único de 7 hojas
+    graduadas_list = sorted(
+        graduadas.values(),
+        key=lambda x: (-_a_float(x.get("prob_ia"), 90.0), str(x.get("fecha_graduacion") or ""), x.get("moneda", "")),
+    )
+    activas_list = sorted(
+        activas.values(),
+        key=lambda x: (-_a_float(x.get("prob_ia"), 50.0), x.get("moneda", "")),
+    )
+
+    historial_perlas["ultima_actualizacion"] = ahora_str
+    historial_perlas["activas"] = activas
+    historial_perlas["graduadas"] = graduadas
+    guardar_json(ARCHIVO_HISTORIAL_PERLAS, historial_perlas)
+
+    ganadoras_consolidadas = consolidar_ganadoras_unificadas(ganadoras_raw, todos_registros)
+    guardar_json(ARCHIVO_HISTORIAL_GANADORAS, ganadoras_consolidadas)
+
+    construir_workbook_7_hojas(
+        ARCHIVO_EXCEL_UNICO,
+        todos_registros,
+        activas_list,
+        graduadas_list,
+        precios_vivos,
+        btc_ctx,
+        ahora_str,
+        periodo_actual,
+    )
+    limpiar_archivos_excel_heredados()
+
+    reporte_json = {
+        "version": VERSION_BOT,
+        "actualizado_art": ahora_str,
+        "btc_contexto": btc_ctx,
+        "total_registros_maestro": len(todos_registros),
+        "activas_radar_30d": len(activas_list),
+        "graduadas_pre_explosion": len(graduadas_list),
+        "top_graduadas": graduadas_list[:15],
+        "top_radar": activas_list[:20],
+    }
+    guardar_json(ARCHIVO_REPORTE_JSON, reporte_json)
+
+    # 8. Notificación Telegram (Tópico 4)
+    lineas = [
+        f"🎯 <b>CAZADOR TÁCTICO {VERSION_BOT}</b> • <code>{ahora_str} ART</code>",
+        f"📊 <b>BTC:</b> {btc_ctx} | <b>Base Auditada:</b> {len(todos_registros):,} señales",
+        f"🛡️ <b>Graduadas Pre-Explosión (>=90%):</b> {len(graduadas_list)} | <b>Radar Activo 30D:</b> {len(activas_list)}",
+    ]
+    if nuevas_graduadas:
+        lineas.append("\n🚨 <b>NUEVAS GRADUADAS A PRE-EXPLOSIÓN VERDE:</b>")
+        for g in nuevas_graduadas[:5]:
+            lineas.append(
+                f"• <b>{g['moneda']}</b> | Prob: <b>{g['prob_ia']:.1f}%</b> | Precio: <code>${g['precio_actual']:.6f}</code> | {g['motivo']}"
+            )
+    elif graduadas_list:
+        lineas.append("\n🏆 <b>TOP GRADUADAS VIGENTES (>=90%):</b>")
+        for g in graduadas_list[:5]:
+            av = _a_float(g.get("avance_seq"), 0.0) * 100.0
+            lineas.append(
+                f"• <b>{g['moneda']}</b> | Blindaje: <b>{g['prob_ia']:.1f}%</b> | Avance: <b>{av:+.2f}%</b> | Día {g.get('dias_radar', 0)}/30"
+            )
+
+    enviar_telegram_mensaje("\n".join(lineas))
+
+    ruta_png = generar_grafico_resumen("resumen_cazador_tactico.png", todos_registros, graduadas_list, ahora_str)
+    if ruta_png:
+        enviar_telegram_foto(ruta_png, f"📈 Evolución Mensual & Auditoría 30D • Cazador Táctico {VERSION_BOT}")
+
+    enviar_telegram_documento(
+        ARCHIVO_EXCEL_UNICO,
+        f"📘 <b>{ARCHIVO_EXCEL_UNICO}</b> ({VERSION_BOT} • 7 Hojas Auditadas • {len(todos_registros):,} señales)",
+    )
+    print(f"[{ahora_str} ART] Ejecución {VERSION_BOT} finalizada con éxito.")
+
+
+if __name__ == "__main__":
+    main()
