@@ -1,29 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.5.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
+ETAPA 1 • CAZADOR TÁCTICO V7.6.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
 ==============================================================================
-Parches y mejoras aplicadas sobre V7.4.0:
-  1. [FIX XML CACHE] Evaluador de fórmulas Excel corregido para expresiones
-     aritméticas dentro de IF/IFERROR (ej. D11/C11, H24/B24), referencias con
-     nombre de hoja, operadores (+, -, *, /) y cero falsos strings en XML.
-  2. [FIX PERSISTENCIA 30D] Las monedas graduadas (>=90%) quedan blindadas en
-     7_SEGUIMIENTO_GRADUADAS_30D durante los 30 días obligatorios sin ser
-     expulsadas por fluctuaciones intradía del score.
-  3. [FIX SEGUIMIENTO GLOBAL] Todas las monedas activas y graduadas actualizan
-     precio_actual, precio_max, avance_seq, dias_radar, tiempo_pico_h y
-     orden_mov ("SUBIÓ PRIMERO" / "CAYÓ PRIMERO") usando el mapa global Spot,
-     incluso si no entran en el Top 60 diario.
-  4. [FIX DEDUPLICACIÓN & LEY 1] Deduplicación diaria por (fecha, moneda,
-     catalogacion) para evitar inflación intradía por múltiples corridas en
-     GitHub Actions; recurrencia calculada por días distintos detectados.
-  5. [FIX TABLA MENSUAL DINÁMICA] La Hoja 1 construye dinámicamente todos los
-     períodos históricos + vigentes (sin corte fijo en 2027-03) e incorpora
-     desplegable interactivo en B4.
-  6. [PERF & API] Session HTTP con pool de conexiones + ThreadPoolExecutor
-     con manejo de rate-limit (429/418) para Binance Spot/Klines/Depth.
-  7. [IA GEMINI] Integración opcional y segura con GEMINI_API_KEY para
-     dictamen ejecutivo táctico en Telegram y reporte_ia_tactico.json.
+Parches y mejoras aplicadas sobre V7.5.0:
+1. [FIX HIDRATACIÓN HISTÓRICA HOJAS 2 Y 7] Nueva capa de cruce cronológico
+     (`hidratar_fichas_desde_registros_maestros`) que rescata automáticamente
+     desde `3_REGISTRO_MAESTRO` (y respaldo Binance Klines 1D) el Precio Inicial
+     real de 1ª detección, Fecha y Precio real de Graduación (>=90%), Precio
+     Actual válido, Precio Máximo alcanzado, Escalada de colores y Tiempos al
+     pico para TODAS las monedas activas y graduadas, eliminando los ceros (0).
+2. [FIX IMPORTACIÓN RADAR COMPLETO] Al reconstruir desde un Excel existente
+     sin JSONs locales, absorbe tanto `7_SEGUIMIENTO_GRADUADAS_30D` como las
+     monedas activas de `2_RADAR_ACTIVO_IA` sin perder seguimiento.
+3. [FIX FÓRMULAS & DICTAMEN HOJAS 2 Y 7] `AVANCE SEQ %` (Hoja 2), `Máx. Subida
+     desde Detec. (%)` y `Tiempo Radar -> Ganadora (d)` (Hoja 7) usan fórmulas
+     dinámicas de Excel con caché XML (`ROUND` soportado en el evaluador) y
+     dictámenes coherentes para monedas graduadas (>=90%).
+4. [MANTIENE TODOS LOS PARCHES V7.5.0] Evaluador XML cache, persistencia 30D,
+     deduplicación diaria por (fecha, moneda, catalogacion), tabla mensual
+     dinámica con desplegable en B4, pool HTTP paralelo y síntesis Gemini API.
 """
 
 import os
@@ -51,9 +47,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.5.0 (ARCHIVO ÚNICO DEFINITIVO)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.6.0 (ARCHIVO ÚNICO DEFINITIVO)
 # ==============================================================================
-VERSION_BOT = "V7.5.0"
+VERSION_BOT = "V7.6.0"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TOPIC_TACTICO_OBJETIVO = 4
@@ -223,6 +219,26 @@ def binance_get(endpoint: str, params=None, timeout=12):
     return None
 
 
+def obtener_precio_historico_binance_1d(moneda: str, fecha_str: str) -> float:
+    """Rescata el precio de apertura/cierre diario de Binance para una fecha YYYY-MM-DD."""
+    try:
+        dt = datetime.strptime(str(fecha_str)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        start_ms = int(dt.timestamp() * 1000)
+        end_ms = start_ms + 86400 * 1000
+        klines = binance_get(
+            "/api/v3/klines",
+            {"symbol": f"{moneda}USDT", "interval": "1d", "startTime": start_ms, "endTime": end_ms, "limit": 1},
+            timeout=6,
+        )
+        if isinstance(klines, list) and klines:
+            p_open = _a_float(klines[0][1], 0.0)
+            p_close = _a_float(klines[0][4], 0.0)
+            return p_open if p_open > 0 else p_close
+    except Exception:
+        pass
+    return 0.0
+
+
 def cargar_json(ruta: str, default):
     if os.path.exists(ruta):
         try:
@@ -306,7 +322,7 @@ def _normalizar_ficha(mon_clave: str, exp: dict, fecha_default: str) -> dict:
         )
     )
     dictamen_default = (
-        f"🛡️ Graduada a Pre-Explosión Verde ({etapa_blindaje} • Prob {prob:.1f}% >= 90%)"
+        f"🛡️ Graduada a Pre-Explosión Verde ({etapa_blindaje} • Prob {prob:.1f}% >= 90% • Día {dias_radar}/30)"
         if graduada
         else f"⏳ {_etapa_radar_masculina(cat).title()} en Limpieza ({etapa_blindaje} • Prob {prob:.1f}% < 90% • Día {dias_radar}/30)"
     )
@@ -446,13 +462,60 @@ def importar_graduadas_desde_excel_unico(fecha_default: str) -> dict:
                     "ventana": "0-2 días",
                     "graduada": True,
                     "accion_matriz": "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO",
-                    "dictamen": f"🛡️ Graduada a Pre-Explosión Verde (3⭐⭐⭐ • Prob {prob:.1f}% >= 90%)",
+                    "dictamen": f"🛡️ Graduada a Pre-Explosión Verde (3⭐⭐⭐ ROJO CERTIFICADO • Prob {max(prob, UMBRAL_PROB_GRADUACION):.1f}% >= 90%)",
                 }
                 if mon not in grad_map or _a_float(candidato["prob_ia"]) > _a_float(grad_map[mon]["prob_ia"]):
                     grad_map[mon] = candidato
         except Exception:
             continue
     return grad_map
+
+
+def importar_activas_desde_excel_unico(fecha_default: str) -> dict:
+    """Rescata las monedas activas de 2_RADAR_ACTIVO_IA si no existe historial_perlas.json."""
+    act_map = {}
+    for ruta in _rutas_excel_disponibles():
+        try:
+            wb = openpyxl.load_workbook(ruta, data_only=True)
+            if "2_RADAR_ACTIVO_IA" not in wb.sheetnames:
+                continue
+            ws = wb["2_RADAR_ACTIVO_IA"]
+            for r in range(5, ws.max_row + 1):
+                mon = str(ws.cell(r, 1).value or "").strip().upper()
+                if not mon or not es_moneda_historica_valida(mon):
+                    continue
+                etapa_raw = str(ws.cell(r, 2).value or "AMARILLO").strip().upper()
+                cat = "ROJA" if "ROJ" in etapa_raw else ("AMARILLA" if "AMARILL" in etapa_raw else "VERDE")
+                prob_raw = _a_float(ws.cell(r, 3).value, default=0.5)
+                prob = round(prob_raw * 100.0 if 0 < prob_raw <= 1.0 else prob_raw, 1)
+                p_ini = _a_float(ws.cell(r, 4).value, default=0.0)
+                p_act = _a_float(ws.cell(r, 5).value, default=p_ini)
+                dictamen = str(ws.cell(r, 11).value or "")
+                m_dia = re.search(r"Día\s+(\d+)/30", dictamen)
+                dias_r = int(m_dia.group(1)) if m_dia else 0
+                ficha = _normalizar_ficha(
+                    mon,
+                    {
+                        "moneda": mon,
+                        "catalogacion": cat,
+                        "prob_ia": prob,
+                        "precio_inicio": p_ini,
+                        "precio_actual": p_act,
+                        "precio_max": max(p_ini, p_act),
+                        "dias_radar": dias_r,
+                        "estructura_1d": str(ws.cell(r, 7).value or "1d"),
+                        "ventana": str(ws.cell(r, 8).value or "2-4 días"),
+                        "accion_matriz": str(ws.cell(r, 10).value or ""),
+                        "dictamen": dictamen,
+                        "graduada": prob >= UMBRAL_PROB_GRADUACION,
+                    },
+                    fecha_default,
+                )
+                if not ficha["graduada"] and mon not in act_map:
+                    act_map[mon] = ficha
+        except Exception:
+            continue
+    return act_map
 
 
 # ==============================================================================
@@ -1102,6 +1165,143 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
     return registros
 
 
+def hidratar_fichas_desde_registros_maestros(
+    activas: dict,
+    graduadas: dict,
+    todos_registros: list,
+    precios_vivos: dict,
+    hoy_dt: datetime,
+):
+    """
+    [PARCHE V7.6.0] Rescata y completa desde `3_REGISTRO_MAESTRO` (y vela Binance 1D
+    como respaldo puntual) todos los datos reales de 1ª detección, graduación (>=90%),
+    precio actual, precio máximo alcanzado, escalada y tiempos al pico para las hojas
+    `2_RADAR_ACTIVO_IA` y `7_SEGUIMIENTO_GRADUADAS_30D`, eliminando cualquier valor en 0.
+    """
+    por_moneda = defaultdict(list)
+    for reg in todos_registros:
+        mon = str(reg.get("moneda") or "").strip().upper()
+        if mon:
+            por_moneda[mon].append(reg)
+
+    for mon in por_moneda:
+        por_moneda[mon].sort(key=lambda x: (str(x.get("fecha") or ""), str(x.get("hora") or "00:00")))
+
+    def _parse_dt(f_str: str, h_str: str = "00:00") -> datetime:
+        try:
+            return datetime.strptime(f"{str(f_str)[:10]} {str(h_str or '00:00')[:5]}", "%Y-%m-%d %H:%M").replace(tzinfo=TZ_ART)
+        except Exception:
+            return hoy_dt
+
+    for es_grad_grupo, coleccion in ((True, graduadas), (False, activas)):
+        for mon, f in coleccion.items():
+            items = por_moneda.get(mon, [])
+            validos = [x for x in items if _a_float(x.get("precio_ini"), 0.0) > 0]
+
+            if validos:
+                primero = validos[0]
+                p_det_hist = _a_float(primero.get("precio_ini"), 0.0)
+                f_det_hist = str(primero.get("fecha") or f.get("fecha_inicio") or "")[:10]
+
+                # Si la ficha tenía precio_inicio en 0 o fecha posterior al primer registro real del radar
+                if _a_float(f.get("precio_inicio"), 0.0) <= 0 or (
+                    f_det_hist and str(f.get("fecha_inicio") or "")[:10] > f_det_hist
+                ):
+                    f["precio_inicio"] = p_det_hist
+                    if f_det_hist:
+                        f["fecha_inicio"] = f_det_hist
+
+                if str(f.get("estructura_1d") or "1d") == "1d" and primero.get("estructura_1d"):
+                    f["estructura_1d"] = str(primero.get("estructura_1d"))
+
+                # Buscar registro real de graduación (>=90% / ganadoras / ROJO CERTIFICADO)
+                grad_rows = [
+                    x for x in items
+                    if str(x.get("origen") or "") == "historial_ganadoras.json"
+                    or "ROJO CERTIFICADO" in str(x.get("etapa_blindaje") or "")
+                    or str(x.get("paso_pre_exp") or "").startswith("SÍ")
+                    or str(x.get("catalogacion") or "") == "ROJA"
+                ]
+                grad_validos = [x for x in grad_rows if _a_float(x.get("precio_ini"), 0.0) > 0]
+
+                if grad_validos:
+                    fg = grad_validos[0]
+                    if _a_float(f.get("precio_graduacion"), 0.0) <= 0:
+                        f["precio_graduacion"] = _a_float(fg.get("precio_ini"), 0.0)
+                        f["fecha_graduacion"] = str(fg.get("fecha") or f.get("fecha_graduacion") or f["fecha_inicio"])[:10]
+                elif grad_rows and _a_float(f.get("precio_graduacion"), 0.0) <= 0:
+                    fecha_g_obj = str(grad_rows[0].get("fecha") or f.get("fecha_graduacion") or f["fecha_inicio"])[:10]
+                    f["fecha_graduacion"] = fecha_g_obj
+                    mismo_dia = [x for x in validos if str(x.get("fecha") or "")[:10] == fecha_g_obj]
+                    if mismo_dia:
+                        f["precio_graduacion"] = _a_float(mismo_dia[0].get("precio_ini"), 0.0)
+                    else:
+                        p_kline = obtener_precio_historico_binance_1d(mon, fecha_g_obj)
+                        if p_kline > 0:
+                            f["precio_graduacion"] = p_kline
+                        else:
+                            dt_obj = _parse_dt(fecha_g_obj)
+                            cercano = min(validos, key=lambda x: abs((_parse_dt(x["fecha"], x.get("hora")) - dt_obj).total_seconds()))
+                            f["precio_graduacion"] = _a_float(cercano.get("precio_ini"), 0.0)
+
+                # Respaldo de precio_actual si no vino en precios_vivos o quedó en 0
+                p_vivo = _a_float(precios_vivos.get(mon), default=0.0)
+                if p_vivo > 0:
+                    f["precio_actual"] = p_vivo
+                elif _a_float(f.get("precio_actual"), 0.0) <= 0:
+                    f["precio_actual"] = _a_float(validos[-1].get("precio_ini"), 0.0)
+
+                # Precio máximo alcanzado desde la 1ª detección
+                f_det_actual = str(f.get("fecha_inicio") or f_det_hist)[:10]
+                desde_det = [x for x in items if str(x.get("fecha") or "")[:10] >= f_det_actual]
+                max_maestro = max((_a_float(x.get("precio_max"), 0.0) for x in desde_det), default=0.0)
+                f["precio_max"] = max(
+                    _a_float(f.get("precio_max"), 0.0),
+                    _a_float(f.get("precio_inicio"), 0.0),
+                    _a_float(f.get("precio_graduacion"), 0.0),
+                    _a_float(f.get("precio_actual"), 0.0),
+                    max_maestro,
+                )
+
+                # Escalada de colores y tiempos al pico
+                if items[-1].get("escalada"):
+                    f["escalada"] = str(items[-1]["escalada"])
+
+                dt_d = _parse_dt(f.get("fecha_inicio"), primero.get("hora", "00:00"))
+                dt_g = _parse_dt(f.get("fecha_graduacion") or f.get("fecha_inicio"))
+                if dt_g > dt_d:
+                    t_horas = round((dt_g - dt_d).total_seconds() / 3600.0, 1)
+                else:
+                    tp_hist = [_a_float(x.get("tiempo_pico_h"), 0.0) for x in desde_det if _a_float(x.get("tiempo_pico_h"), 0.0) > 0]
+                    t_horas = round(tp_hist[0], 1) if tp_hist else _a_float(f.get("tiempo_pico_h"), 0.0)
+                f["tiempo_pico_h"] = t_horas
+                f["tiempo_pico_d"] = round(t_horas / 24.0, 2)
+
+            p_ini = _a_float(f.get("precio_inicio"), 0.0)
+            p_act = _a_float(f.get("precio_actual"), 0.0)
+            if p_ini > 0 and _a_float(f.get("precio_graduacion"), 0.0) <= 0:
+                f["precio_graduacion"] = p_ini
+            if p_ini > 0 and p_act > 0:
+                f["avance_seq"] = round((p_act - p_ini) / p_ini, 6)
+
+            try:
+                f_ref_dias = str((f.get("fecha_graduacion") if es_grad_grupo else f.get("fecha_inicio")) or f.get("fecha_inicio") or "")[:10]
+                dt_ref = datetime.strptime(f_ref_dias, "%Y-%m-%d").replace(tzinfo=TZ_ART)
+                f["dias_radar"] = max((hoy_dt.date() - dt_ref.date()).days, 0)
+            except Exception:
+                pass
+
+            if es_grad_grupo or f.get("graduada"):
+                prob_v = max(_a_float(f.get("prob_ia"), 91.0), UMBRAL_PROB_GRADUACION)
+                f["prob_ia"] = prob_v
+                f["graduada"] = True
+                dias_g = min(int(_a_float(f.get("dias_radar"), 0)), DIAS_SEGUIMIENTO_OBLIGATORIO)
+                f["accion_matriz"] = "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO"
+                f["dictamen"] = (
+                    f"🛡️ Graduada a Pre-Explosión Verde (3⭐⭐⭐ ROJO CERTIFICADO • Prob {prob_v:.1f}% >= 90% • Día {dias_g}/30)"
+                )
+
+
 def actualizar_fichas_seguimiento_global(activas: dict, graduadas: dict, precios_vivos: dict, hoy_dt: datetime):
     """Mantiene al día precios, picos y días de seguimiento 30D de TODAS las fichas guardadas."""
     for mon, f in list(graduadas.items()):
@@ -1124,7 +1324,7 @@ def actualizar_fichas_seguimiento_global(activas: dict, graduadas: dict, precios
         if p_ini > 0 and _a_float(f.get("precio_actual")) > 0:
             f["avance_seq"] = round((_a_float(f["precio_actual"]) - p_ini) / p_ini, 6)
         try:
-            f_dt = datetime.strptime(str(f.get("fecha_inicio"))[:10], "%Y-%m-%d").replace(tzinfo=TZ_ART)
+            f_dt = datetime.strptime(str(f.get("fecha_graduacion") or f.get("fecha_inicio"))[:10], "%Y-%m-%d").replace(tzinfo=TZ_ART)
             f["dias_radar"] = max((hoy_dt.date() - f_dt.date()).days, 0)
         except Exception:
             pass
@@ -1553,6 +1753,23 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if re.match(r"^-?\d+(?:\.\d+)?$", body):
         return float(body) if "." in body else int(body)
 
+    # Eliminar paréntesis exteriores redundantes ej. (E5-D5)
+    while body.startswith("(") and body.endswith(")"):
+        depth = 0
+        bal = True
+        for i, ch in enumerate(body):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            if depth == 0 and i < len(body) - 1:
+                bal = False
+                break
+        if bal:
+            body = body[1:-1].strip()
+        else:
+            break
+
     # Primero suma/resta top-level (menor precedencia), luego mult/div
     op_pos, op_ch = _encontrar_op_top_level(body, ("+", "-"))
     if op_pos == -1:
@@ -1576,6 +1793,15 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
         return 0
 
     upper_body = body.upper()
+
+    if upper_body.startswith("ROUND(") and body.endswith(")"):
+        args = _split_args(body[6:-1])
+        if len(args) >= 2:
+            val = _eval_formula(wb, ws, cache, "=" + args[0], _depth + 1, _visiting)
+            dig = int(_a_float(_eval_token(wb, ws, cache, args[1], _depth + 1, _visiting), 0))
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return round(float(val), dig)
+        return 0
 
     if upper_body.startswith("ROW(") and body.endswith(")"):
         inner = body[4:-1].strip()
@@ -2156,7 +2382,7 @@ def construir_workbook_7_hojas(
                 cell.fill = fill_zebra
 
     # --------------------------------------------------------------------------
-    # HOJA 2: 2_RADAR_ACTIVO_IA (11 columnas)
+    # HOJA 2: 2_RADAR_ACTIVO_IA (11 columnas con precios reales y fórmula dinámica)
     # --------------------------------------------------------------------------
     headers_2 = [
         "MONEDA", "ETAPA", "BLINDAJE %", "PRECIO INICIO", "PRECIO ACTUAL",
@@ -2182,7 +2408,6 @@ def construir_workbook_7_hojas(
         p_act = _a_float(precios_vivos.get(mon), default=_a_float(item.get("precio_actual"), p_ini))
         if p_act <= 0 and p_ini > 0:
             p_act = p_ini
-        avance = round((p_act - p_ini) / p_ini, 4) if p_ini > 0 else 0.0
         prob_frac = round(_a_float(item.get("prob_ia"), 50.0) / 100.0, 3)
 
         vals = [
@@ -2191,7 +2416,7 @@ def construir_workbook_7_hojas(
             prob_frac,
             p_ini,
             p_act,
-            avance,
+            f"=IF(D{fila}>0,(E{fila}-D{fila})/D{fila},0)",
             item.get("estructura_1d", "1d"),
             item.get("ventana", "2-4 días"),
             STOP_OPTIMO_CALIBRADO,
@@ -2409,7 +2634,7 @@ def construir_workbook_7_hojas(
         cell.font = Font(name="Calibri", size=10, bold=True)
 
     # --------------------------------------------------------------------------
-    # HOJA 7: 7_SEGUIMIENTO_GRADUADAS_30D (14 columnas)
+    # HOJA 7: 7_SEGUIMIENTO_GRADUADAS_30D (14 columnas con datos reales y fórmulas)
     # --------------------------------------------------------------------------
     headers_7 = [
         "N°", "Moneda", "Fecha 1ª Detección", "Precio Detección ($)",
@@ -2448,12 +2673,12 @@ def construir_workbook_7_hojas(
         prob_frac = round(_a_float(g.get("prob_ia"), 91.0) / 100.0, 3)
 
         if max_sub_det >= OBJETIVO_GANADORA_PCT:
-            estado_30d = "🏆 OBJETIVO LOGRADO (GANADORA >=+10%)"
+            estado_30d = f"🏆 OBJETIVO LOGRADO (+{max_sub_det*100:.1f}% >= +10%)"
         elif max_sub_det >= UMBRAL_REBOTE_PCT:
-            estado_30d = "✅ REBOTE EXITOSO (>=+8%)"
+            estado_30d = f"✅ REBOTE EXITOSO (+{max_sub_det*100:.1f}% >= +8%)"
         else:
-            dias_g = int(_a_float(g.get("dias_radar"), 0))
-            estado_30d = f"⏳ EN SEGUIMIENTO 30D (Día {min(dias_g, 30)}/30)"
+            dias_g = min(int(_a_float(g.get("dias_radar"), 0)), DIAS_SEGUIMIENTO_OBLIGATORIO)
+            estado_30d = f"⏳ EN SEGUIMIENTO 30D (Día {dias_g}/30 • +{max_sub_det*100:.1f}%)"
 
         vals_7 = [
             idx,
@@ -2466,9 +2691,9 @@ def construir_workbook_7_hojas(
             g.get("escalada", "PARCIAL (🔴)"),
             g.get("paso_pre_exp", "SÍ (Verde Etapa 2)"),
             p_max,
-            max_sub_det,
+            f"=IF(D{fila}>0,(J{fila}-D{fila})/D{fila},0)",
             _a_float(g.get("tiempo_pico_h"), 0.0),
-            _a_float(g.get("tiempo_pico_d"), 0.0),
+            f"=ROUND(L{fila}/24,1)",
             estado_30d,
         ]
         for c_i, v in enumerate(vals_7, start=1):
@@ -2483,6 +2708,8 @@ def construir_workbook_7_hojas(
                 c.number_format = "0.0%"
             elif c_i == 11:
                 c.number_format = "0.00%"
+            elif c_i in (12, 13):
+                c.number_format = "0.0"
 
     for ws in wb.worksheets:
         for col_idx in range(1, ws.max_column + 1):
@@ -2669,6 +2896,11 @@ def main():
             graduadas[mon] = g_item
             activas.pop(mon, None)
 
+    act_excel = importar_activas_desde_excel_unico(fecha_hoy)
+    for mon, a_item in act_excel.items():
+        if mon not in activas and mon not in graduadas:
+            activas[mon] = a_item
+
     ganadoras_raw = cargar_json(ARCHIVO_HISTORIAL_GANADORAS, {"ganadoras": []})
 
     registros_prev = cargar_registros_maestros(
@@ -2736,7 +2968,7 @@ def main():
             )
         )
         dictamen_txt = (
-            f"🛡️ Graduada a Pre-Explosión Verde ({etapa_blindaje} • Prob {prob_efectiva:.1f}% >= 90% • Día {dias_radar}/30)"
+            f"🛡️ Graduada a Pre-Explosión Verde (3⭐⭐⭐ ROJO CERTIFICADO • Prob {prob_efectiva:.1f}% >= 90% • Día {dias_radar}/30)"
             if es_graduada_final
             else f"⏳ {_etapa_radar_masculina(cat).title()} en Limpieza ({etapa_blindaje} • Prob {prob_ia:.1f}% < 90% • Día {dias_radar}/30)"
         )
@@ -2814,11 +3046,13 @@ def main():
                 ventana_subida=eval_res["ventana_corta"],
             ))
 
-    # Actualizar seguimiento 30D global de TODAS las fichas previas con precios en vivo
+    # Actualizar seguimiento 30D global y completar precios reales desde 3_REGISTRO_MAESTRO
     actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, ahora)
 
     todos_registros = deduplicar_registros(registros_prev + nuevos_registros)
     todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, ahora)
+
+    hidratar_fichas_desde_registros_maestros(activas, graduadas, todos_registros, precios_vivos, ahora)
 
     activas_list = sorted(activas.values(), key=lambda x: _a_float(x.get("prob_ia")), reverse=True)
     graduadas_list = sorted(graduadas.values(), key=lambda x: _a_float(x.get("prob_ia")), reverse=True)
