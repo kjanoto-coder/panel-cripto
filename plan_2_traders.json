@@ -11,12 +11,12 @@
       "capital_usd": 1750.0,
       "precio_entrada": 3.233,
       "precio_objetivo": 3.8796,
-      "precio_actual": 3.303,
+      "precio_actual": 3.309,
       "max_precio": 3.538,
       "min_cierre": 3.233,
       "max_drawdown_pct": 0.0,
-      "rend_neto_pct": 1.97,
-      "pnl_neto_usd": 34.47,
+      "rend_neto_pct": 2.15,
+      "pnl_neto_usd": 37.62,
       "stop_pct": 0.5,
       "tp1_alcanzado": true,
       "tp2_alcanzado": false,
@@ -54,6 +54,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-04 04:31 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 78,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +2.1%) | Neto: $-7.76 (-1.3% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 04:21 ART",
       "semana": "2026-W49",
@@ -918,5 +927,26 @@
       "AERO"
     ]
   },
-  "seguimiento_compresion": []
+  "seguimiento_compresion": [
+    {
+      "trader": "TRADER_3",
+      "symbol": "RAYUSDT",
+      "base": "RAY",
+      "precio": 1.263,
+      "cambio_24h": 2.19,
+      "pulso_1m_pct": -0.09,
+      "estado_senal": "LISTA_PARA_EXPLOTAR",
+      "motivo": "En compresión/maduración (24h +2.19% | Pulso 1m -0.09%)"
+    },
+    {
+      "trader": "TRADER_3",
+      "symbol": "AEROUSDT",
+      "base": "AERO",
+      "precio": 0.3601,
+      "cambio_24h": 1.44,
+      "pulso_1m_pct": -0.17,
+      "estado_senal": "LISTA_PARA_EXPLOTAR",
+      "motivo": "En compresión/maduración (24h +1.44% | Pulso 1m -0.17%)"
+    }
+  ]
 }
