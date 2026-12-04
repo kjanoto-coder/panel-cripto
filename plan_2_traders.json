@@ -11,12 +11,12 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.81,
       "precio_objetivo": 0.972,
-      "precio_actual": 0.811,
+      "precio_actual": 0.808,
       "max_precio": 0.832,
       "min_cierre": 0.804,
       "max_drawdown_pct": -0.94,
-      "rend_neto_pct": -0.08,
-      "pnl_neto_usd": -0.93,
+      "rend_neto_pct": -0.45,
+      "pnl_neto_usd": -5.25,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -79,6 +79,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-04 11:02 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 75,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(TRUMP -0.5%) | Neto: $-48.18 (-8.0% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 10:51 ART",
       "semana": "2026-W49",
@@ -1276,5 +1285,16 @@
       "AMP"
     ]
   },
-  "seguimiento_compresion": []
+  "seguimiento_compresion": [
+    {
+      "trader": "TRADER_3",
+      "symbol": "ORDIUSDT",
+      "base": "ORDI",
+      "precio": 2.499,
+      "cambio_24h": -1.61,
+      "pulso_1m_pct": -0.08,
+      "estado_senal": "LISTA_PARA_EXPLOTAR",
+      "motivo": "En compresión/maduración (24h -1.61% | Pulso 1m -0.08%)"
+    }
+  ]
 }
