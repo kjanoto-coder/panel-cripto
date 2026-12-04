@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.3.0 UNIFICADO (BASE COMPLETA 7 HOJAS + ENVÍO HILO 4)
-- Conserva intactas las 7 hojas, columnas y fórmulas del libro histórico:
-  1_RESUMEN_MENSUAL_IA, 2_RADAR_ACTIVO_IA, 3_REGISTRO_MAESTRO,
-  4_RANKING_MONEDAS, 5_AUDITORIA_SETUPS, 6_FILTRO_POTENCIAL_VERDE,
-  7_SEGUIMIENTO_GRADUADAS_30D.
-- Unifica y consolida todas las fuentes locales disponibles (Excels previos,
-  historial_perlas.json, historial_ganadoras.json y escaneo multi-TF en vivo)
-  sin perder señales históricas ni duplicar ganadoras.
-- Completa precios spot en vivo para graduadas/activas sin dejar precios en 0.
-- Envía texto, gráfico y Excel al hilo 4 (Cazador táctico) con blindaje de fórmulas XML.
+ETAPA 1 • CAZADOR TÁCTICO V7.4.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
+- Todo se consolida, actualiza y guarda EXCLUSIVAMENTE en:
+  HISTORICO_CAZADOR_TACTICO.xlsx (sin copias backup ni archivos paralelos).
+- Restaura y conserva al 100% la estructura completa de las 7 hojas:
+  1_RESUMEN_MENSUAL_IA (KPI dinámicos + Tabla Mensual + Desglose Color + Dictamen IA)
+  2_RADAR_ACTIVO_IA
+  3_REGISTRO_MAESTRO (37 columnas completas)
+  4_RANKING_MONEDAS (22 columnas dinámicas)
+  5_AUDITORIA_SETUPS (Tabla 1 Calibración Oficial + Tabla 2 Distribución Dinámica)
+  6_FILTRO_POTENCIAL_VERDE (Embudo excluyente 6 Leyes con control matemático)
+  7_SEGUIMIENTO_GRADUADAS_30D (Histórico acumulativo >=90% + precios en vivo)
+- Inyecta valores cacheados en el XML de todas las fórmulas para lectura inmediata
+  en Excel, LibreOffice, Telegram y GitHub Actions.
 """
 
 import os
@@ -33,7 +36,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.3.0 UNIFICADO (ETAPA 1)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.4.0 (ARCHIVO ÚNICO DEFINITIVO)
 # ==============================================================================
 TZ_ART = timezone(timedelta(hours=-3))
 
@@ -43,11 +46,17 @@ TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "")
 TOPIC_ID_TACTICO = (os.getenv("TOPIC_ID_TACTICO") or str(TOPIC_TACTICO_OBJETIVO)).strip()
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
+# ARCHIVO EXCEL ÚNICO Y DEFINITIVO
+ARCHIVO_EXCEL_UNICO = "HISTORICO_CAZADOR_TACTICO.xlsx"
+
+# Archivos heredados (solo se absorben si existen en disco y luego se limpian)
+ARCHIVOS_EXCEL_HEREDADOS = (
+    "HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx",
+    "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx",
+)
+
 ARCHIVO_HISTORIAL_PERLAS = "historial_perlas.json"
 ARCHIVO_HISTORIAL_GANADORAS = "historial_ganadoras.json"
-ARCHIVO_EXCEL_PRINCIPAL = "HISTORICO_CAZADOR_TACTICO.xlsx"
-ARCHIVO_EXCEL_BACKUP = "HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx"
-ARCHIVO_EXCEL_MAESTRO_UNIFICADO = "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx"
 ARCHIVO_REPORTE_JSON = "reporte_ia_tactico.json"
 
 MAX_PRECIO_UNITARIO = 100.0
@@ -77,6 +86,26 @@ CALIBRACION_OFICIAL = [
     ("Tramo Alto 1d",            16,   7, 0.7778, 0.1185, 0.0000, -0.035),
 ]
 
+ESTADOS_AUDITORIA_TABLA2 = [
+    "AVANCE_MODERADO (+4% a +8%)",
+    "EN_CURSO_RADAR",
+    "EN_MADURACION (<=3d)",
+    "EN_SEGUIMIENTO_30D (Día 0/30)",
+    "EN_SEGUIMIENTO_30D (Día 1/30)",
+    "EN_SEGUIMIENTO_30D (Día 2/30)",
+    "EN_SEGUIMIENTO_30D (Día 3/30)",
+    "EN_SEGUIMIENTO_30D (Día 4/30)",
+    "EN_SEGUIMIENTO_30D (Día 5/30)",
+    "EN_SEGUIMIENTO_30D (Día 6/30)",
+    "EN_SEGUIMIENTO_30D (Día 7/30)",
+    "EN_SEGUIMIENTO_30D (Día 8/30)",
+    "GANADORA_OBJETIVO (>=+10%)",
+    "HISTORICO_TELEGRAM",
+    "INVALIDADA (<-7%)",
+    "LATERAL_SIN_IMPULSO",
+    "REBOTE_EXITOSO (>=+8%)",
+]
+
 MESES_ES = {
     "01": "Enero", "02": "Febrero", "03": "Marzo", "04": "Abril",
     "05": "Mayo", "06": "Junio", "07": "Julio", "08": "Agosto",
@@ -85,7 +114,7 @@ MESES_ES = {
 
 
 # ==============================================================================
-# UTILIDADES DE TIEMPO, RED, BLINDAJE Y PUREZA SPOT
+# UTILIDADES DE TIEMPO, RED, NORMALIZACIÓN Y PUREZA SPOT
 # ==============================================================================
 def ahora_art():
     return datetime.now(TZ_ART)
@@ -160,6 +189,7 @@ def guardar_json(ruta: str, data):
 
 
 def _normalizar_catalogacion(exp: dict) -> str:
+    """Devuelve ROJA / AMARILLA / VERDE (para 3_REGISTRO_MAESTRO)."""
     if not isinstance(exp, dict):
         return "VERDE"
     raw = (
@@ -174,6 +204,16 @@ def _normalizar_catalogacion(exp: dict) -> str:
         return "ROJA"
     if "AMARILL" in s or "2⭐" in s:
         return "AMARILLA"
+    return "VERDE"
+
+
+def _etapa_radar_masculina(cat: str) -> str:
+    """Devuelve ROJO / AMARILLO / VERDE (para 2_RADAR_ACTIVO_IA)."""
+    c = str(cat or "VERDE").upper().strip()
+    if "ROJ" in c:
+        return "ROJO"
+    if "AMARILL" in c:
+        return "AMARILLO"
     return "VERDE"
 
 
@@ -208,12 +248,15 @@ def _normalizar_ficha(mon_clave: str, exp: dict, fecha_default: str) -> dict:
     accion_default = (
         "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO"
         if graduada
-        else ("SEGUIMIENTO_SEMANAL | ROJO_FILTRO_90" if cat == "ROJA" else "SEGUIMIENTO_30D | MADURACION_ETAPA_1")
+        else (
+            "SEGUIMIENTO_SEMANAL | ROJO_FILTRO_90" if cat == "ROJA"
+            else ("SEGUIMIENTO_SEMANAL | AMARILLO_MADURACION" if cat == "AMARILLA" else "SEGUIMIENTO_SEMANAL | VERDE_SIEMBRA")
+        )
     )
     dictamen_default = (
         f"🛡️ Graduada a Pre-Explosión Verde ({etapa_blindaje} • Prob {prob:.1f}% >= 90%)"
         if graduada
-        else f"⏳ {cat.title()} en Limpieza ({etapa_blindaje} • Prob {prob:.1f}% < 90% • Día {dias_radar}/30)"
+        else f"⏳ {_etapa_radar_masculina(cat).title()} en Limpieza ({etapa_blindaje} • Prob {prob:.1f}% < 90% • Día {dias_radar}/30)"
     )
 
     exp["moneda"] = mon
@@ -298,11 +341,17 @@ def cargar_y_blindar_historial_perlas(fecha_default: str) -> dict:
     }
 
 
-def importar_graduadas_desde_excel_previo(fecha_default: str) -> dict:
+def _rutas_excel_disponibles() -> list:
+    rutas = []
+    for r in (ARCHIVO_EXCEL_UNICO,) + ARCHIVOS_EXCEL_HEREDADOS:
+        if os.path.exists(r):
+            rutas.append(r)
+    return rutas
+
+
+def importar_graduadas_desde_excel_unico(fecha_default: str) -> dict:
     grad_map = {}
-    for ruta in (ARCHIVO_EXCEL_PRINCIPAL, ARCHIVO_EXCEL_BACKUP, ARCHIVO_EXCEL_MAESTRO_UNIFICADO):
-        if not os.path.exists(ruta):
-            continue
+    for ruta in _rutas_excel_disponibles():
         try:
             wb = openpyxl.load_workbook(ruta, data_only=True)
             if "7_SEGUIMIENTO_GRADUADAS_30D" not in wb.sheetnames:
@@ -643,7 +692,7 @@ def _construir_registro_base(
     resultado: str = "EN_SEGUIMIENTO_30D",
     paso_pre_exp: str = "NO",
     operada: str = "NO",
-    origen: str = "Cazador V7.3.0",
+    origen: str = "Cazador V7.4.0",
     filtro_caida: str = "OK",
     filtro_falso_verde: str = "NO_FALSO_VERDE",
     recurrencia: int = 1,
@@ -690,7 +739,7 @@ def _construir_registro_base(
         "resultado": str(resultado or "EN_SEGUIMIENTO_30D"),
         "paso_pre_exp": str(paso_pre_exp or "NO"),
         "operada": str(operada or "NO"),
-        "origen": str(origen or "Cazador V7.3.0"),
+        "origen": str(origen or "Cazador V7.4.0"),
         "filtro_caida": str(filtro_caida or "OK"),
         "filtro_falso_verde": str(filtro_falso_verde or "NO_FALSO_VERDE"),
         "recurrencia": max(int(_a_float(recurrencia, 1)), 1),
@@ -707,10 +756,8 @@ def _construir_registro_base(
 def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None, fecha_default: str = ""):
     registros = []
 
-    # 1. Unificar registros desde TODOS los libros Excel disponibles (sin cortar en el primero)
-    for ruta in (ARCHIVO_EXCEL_PRINCIPAL, ARCHIVO_EXCEL_BACKUP, ARCHIVO_EXCEL_MAESTRO_UNIFICADO):
-        if not os.path.exists(ruta):
-            continue
+    # 1. Lee el Excel único (y absorbe por única vez si quedara algún Excel heredado)
+    for ruta in _rutas_excel_disponibles():
         try:
             wb = openpyxl.load_workbook(ruta, data_only=True)
             if "3_REGISTRO_MAESTRO" not in wb.sheetnames:
@@ -748,7 +795,7 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
                     resultado=str(ws.cell(r, 24).value or "EN_SEGUIMIENTO_30D"),
                     paso_pre_exp=str(ws.cell(r, 25).value or "NO"),
                     operada=str(ws.cell(r, 26).value or "NO"),
-                    origen=str(ws.cell(r, 27).value or f"Excel:{os.path.basename(ruta)}"),
+                    origen=str(ws.cell(r, 27).value or "HISTORICO_UNIFICADO"),
                     filtro_caida=str(ws.cell(r, 28).value or "OK"),
                     filtro_falso_verde=str(ws.cell(r, 29).value or "NO_FALSO_VERDE"),
                     recurrencia=int(_a_float(ws.cell(r, 30).value, default=1)),
@@ -803,7 +850,7 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
                 ventana_subida=str(f.get("ventana") or "2-4 días"),
             ))
 
-    # 3. Rescatar ganadoras históricas si existieran en historial_ganadoras.json
+    # 3. Rescatar ganadoras históricas de historial_ganadoras.json
     lista_gan = []
     if isinstance(ganadoras_raw, list):
         lista_gan = ganadoras_raw
@@ -848,13 +895,18 @@ def deduplicar_registros(registros):
             unicos[clave] = reg
         else:
             actual = unicos[clave]
-            # Conserva el mayor avance/precio máximo y la información más completa
             if _a_float(reg.get("max_subida")) > _a_float(actual.get("max_subida")):
                 actual["max_subida"] = reg.get("max_subida")
             if _a_float(reg.get("precio_max")) > _a_float(actual.get("precio_max")):
                 actual["precio_max"] = reg.get("precio_max")
             if _a_float(actual.get("precio_ini")) <= 0 and _a_float(reg.get("precio_ini")) > 0:
                 actual["precio_ini"] = reg.get("precio_ini")
+            if _a_float(reg.get("max_dd")) < _a_float(actual.get("max_dd")):
+                actual["max_dd"] = reg.get("max_dd")
+            if _a_float(actual.get("tiempo_pico_h")) <= 0 and _a_float(reg.get("tiempo_pico_h")) > 0:
+                actual["tiempo_pico_h"] = reg.get("tiempo_pico_h")
+            if actual.get("orden_mov") in (None, "", "LATERAL") and reg.get("orden_mov") not in (None, "", "LATERAL"):
+                actual["orden_mov"] = reg.get("orden_mov")
             if not actual.get("motivo_6_leyes") and reg.get("motivo_6_leyes"):
                 actual["motivo_6_leyes"] = reg.get("motivo_6_leyes")
     lista = list(unicos.values())
@@ -980,7 +1032,10 @@ def consolidar_ganadoras_unificadas(ganadoras_raw, todos_registros: list) -> dic
                 "precio_inicio": _a_float(g.get("precio_inicio"), 0.0),
                 "precio_max": _a_float(g.get("precio_max"), 0.0),
                 "max_subida": round(sub, 6),
-                "resultado": str(g.get("resultado") or ("GANADORA_OBJETIVO (>=+10%)" if sub >= OBJETIVO_GANADORA_PCT else "REBOTE_EXITOSO (>=+8%)")),
+                "resultado": str(
+                    g.get("resultado")
+                    or ("GANADORA_OBJETIVO (>=+10%)" if sub >= OBJETIVO_GANADORA_PCT else "REBOTE_EXITOSO (>=+8%)")
+                ),
             }
 
     orden = sorted(dedup.values(), key=lambda x: (x["fecha"], -_a_float(x["max_subida"]), x["moneda"]))
@@ -1223,6 +1278,35 @@ def _eval_sumifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=
     return round(acc, 6)
 
 
+def _eval_averageifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visiting=None) -> float:
+    args = _split_args(raw_args)
+    if len(args) < 3 or (len(args) - 1) % 2 != 0:
+        return 0.0
+    avg_vals = _resolve_range(wb, ws, args[0], cache, _depth + 1, _visiting)
+    rangos_vals = []
+    criterios = []
+    for i in range(1, len(args), 2):
+        vals = _resolve_range(wb, ws, args[i], cache, _depth + 1, _visiting)
+        crit_raw = args[i + 1].strip()
+        if len(crit_raw) >= 2 and crit_raw.startswith('"') and crit_raw.endswith('"'):
+            crit = crit_raw[1:-1]
+        else:
+            crit = _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting)
+        rangos_vals.append(vals)
+        criterios.append(crit)
+
+    if not avg_vals or not rangos_vals:
+        return 0.0
+    n = min([len(avg_vals)] + [len(r) for r in rangos_vals])
+    nums = []
+    for idx in range(n):
+        if all(_cumple_criterio_excel(rangos_vals[p][idx], criterios[p]) for p in range(len(rangos_vals))):
+            v = avg_vals[idx]
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                nums.append(float(v))
+    return round(sum(nums) / len(nums), 6) if nums else 0.0
+
+
 def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
     if _visiting is None:
         _visiting = set()
@@ -1293,6 +1377,13 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
 
     upper_body = body.upper()
 
+    if upper_body.startswith("ROW(") and body.endswith(")"):
+        inner = body[4:-1].strip()
+        if not inner:
+            return 5
+        _, r = _parse_cell_ref(inner)
+        return r or 5
+
     if upper_body.startswith("IFERROR(") and body.endswith(")"):
         args = _split_args(body[8:-1])
         if len(args) >= 2:
@@ -1334,6 +1425,9 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
             crit = crit_raw[1:-1] if len(crit_raw) >= 2 and crit_raw.startswith('"') and crit_raw.endswith('"') else _eval_token(wb, ws, cache, crit_raw, _depth + 1, _visiting)
             return sum(1 for v in vals if _cumple_criterio_excel(v, crit))
         return 0
+
+    if upper_body.startswith("AVERAGEIFS(") and body.endswith(")"):
+        return _eval_averageifs(wb, ws, cache, body[11:-1], _depth + 1, _visiting)
 
     if upper_body.startswith("AVERAGEIF(") and body.endswith(")"):
         args = _split_args(body[10:-1])
@@ -1384,7 +1478,10 @@ def inyectar_cache_formulas_xlsx(ruta_xlsx: str):
             for c in range(1, ws.max_column + 1):
                 val = ws.cell(r, c).value
                 if isinstance(val, str) and val.startswith("="):
-                    res = _eval_formula(wb, ws, cache, val, 0, {(sh_name, r, c)})
+                    if val.upper().startswith("=IF(B") and "ROW()-4" in val.upper():
+                        res = r - 4
+                    else:
+                        res = _eval_formula(wb, ws, cache, val, 0, {(sh_name, r, c)})
                     cache[(sh_name, r, c)] = res
                     coord = f"{get_column_letter(c)}{r}"
                     evaluados_por_hoja[sh_name][coord] = res
@@ -1463,22 +1560,17 @@ def inyectar_cache_formulas_xlsx(ruta_xlsx: str):
 
 
 # ==============================================================================
-# CONSTRUCCIÓN COMPLETA DE LAS 7 HOJAS (ESTRUCTURA DEL LIBRO HISTÓRICO)
+# CONSTRUCCIÓN COMPLETA DE LAS 7 HOJAS (ESTRUCTURA INTEGRAL DEL LIBRO ÚNICO)
 # ==============================================================================
-def estilizar_hoja(ws, titulo: str, subtitulo: str, headers: list, freeze_cell="A5"):
+def estilizar_cabecera(ws, titulo: str, subtitulo: str, max_cols: int):
     ws.views.sheetView[0].showGridLines = True
     fill_navy = PatternFill("solid", fgColor="1B2A4A")
     fill_sub = PatternFill("solid", fgColor="2C3E50")
-    fill_hdr = PatternFill("solid", fgColor="243B53")
     font_title = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
     font_sub = Font(name="Calibri", size=9, italic=True, color="E2E8F0")
-    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    thin = Side(border_style="thin", color="CBD5E1")
-    borde = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    max_c = max(len(headers), 1)
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_c)
-    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=max_c)
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_cols)
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=max_cols)
 
     c1 = ws.cell(1, 1, titulo)
     c1.font = font_title
@@ -1493,17 +1585,28 @@ def estilizar_hoja(ws, titulo: str, subtitulo: str, headers: list, freeze_cell="
     ws.row_dimensions[2].height = 18
     ws.row_dimensions[3].height = 8
 
-    ws.row_dimensions[4].height = 24
+
+def estilizar_fila_headers(ws, row_idx: int, headers: list, fill_hex="243B53"):
+    fill_hdr = PatternFill("solid", fgColor=fill_hex)
+    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    thin = Side(border_style="thin", color="CBD5E1")
+    borde = Border(left=thin, right=thin, top=thin, bottom=thin)
+    ws.row_dimensions[row_idx].height = 24
     for idx, h in enumerate(headers, start=1):
-        cell = ws.cell(4, idx, h)
+        cell = ws.cell(row_idx, idx, h)
         cell.font = font_hdr
         cell.fill = fill_hdr
         cell.border = borde
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
-    ws.freeze_panes = freeze_cell
-    if max_c >= 1:
-        ws.auto_filter.ref = f"A4:{get_column_letter(max_c)}4"
+
+def estilizar_seccion_banner(ws, row_idx: int, texto: str, max_cols: int):
+    ws.merge_cells(start_row=row_idx, start_column=1, end_row=row_idx, end_column=max_cols)
+    c = ws.cell(row_idx, 1, texto)
+    c.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    c.fill = PatternFill("solid", fgColor="1E3A5F")
+    c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[row_idx].height = 21
 
 
 def construir_workbook_7_hojas(
@@ -1514,6 +1617,7 @@ def construir_workbook_7_hojas(
     precios_vivos: dict,
     btc_ctx: str,
     ahora_str: str,
+    periodo_actual: str,
 ):
     wb = openpyxl.Workbook()
     ws_1 = wb.active
@@ -1529,11 +1633,15 @@ def construir_workbook_7_hojas(
     fill_roja = PatternFill("solid", fgColor="FEE2E2")
     fill_amar = PatternFill("solid", fgColor="FEF3C7")
     fill_verd = PatternFill("solid", fgColor="DCFCE7")
-    thin = Side(border_style="thin", color="E2E8F0")
+    fill_total = PatternFill("solid", fgColor="E2E8F0")
+    thin = Side(border_style="thin", color="CBD5E1")
     borde = Border(left=thin, right=thin, top=thin, bottom=thin)
 
+    # Rango dinámico que nunca se queda corto si el historial supera 5.000 filas
+    max_ref_row = max(5000, len(registros) + 500)
+
     # --------------------------------------------------------------------------
-    # 3_REGISTRO_MAESTRO (37 columnas)
+    # HOJA 3: 3_REGISTRO_MAESTRO (37 columnas completas)
     # --------------------------------------------------------------------------
     headers_3 = [
         "ID", "Fecha", "Período (AAAA-MM)", "Nombre Mes", "Hora", "Moneda",
@@ -1548,13 +1656,16 @@ def construir_workbook_7_hojas(
         "Confluencia Cazador + Pre-Exp", "Motivo / Diagnóstico 6 Leyes",
         "Ventana Tiempo Subida (Similitud)"
     ]
-    estilizar_hoja(
+    estilizar_cabecera(
         ws_3,
         "CAZADOR TÁCTICO • REGISTRO MAESTRO UNIFICADO (TELEGRAM HISTÓRICO + AUDITORÍA MULTI-TF BINANCE)",
-        f"Base única consolidada, deduplicada y auditada ({len(registros)} señales únicas • Actualizado: {ahora_str} ART • BTC: {btc_ctx}).",
-        headers_3,
-        "G5"
+        f"Base única consolidada, deduplicada y auditada ({len(registros):,} señales únicas • Actualizado: {ahora_str} ART • BTC: {btc_ctx}).",
+        len(headers_3),
     )
+    estilizar_fila_headers(ws_3, 4, headers_3)
+    ws_3.freeze_panes = "G5"
+    ws_3.auto_filter.ref = f"A4:{get_column_letter(len(headers_3))}4"
+
     for idx, r in enumerate(registros, start=1):
         fila = 4 + idx
         cat = str(r.get("catalogacion") or "VERDE").upper()
@@ -1569,7 +1680,7 @@ def construir_workbook_7_hojas(
             r.get("operada"), r.get("origen"), r.get("filtro_caida"), r.get("filtro_falso_verde"),
             int(_a_float(r.get("recurrencia"), 1)), r.get("rec_ley1"), r.get("escalada"),
             r.get("clasif_verde"), r.get("entrega_pre_exp"), r.get("confluencia"),
-            r.get("motivo_6_leyes"), r.get("ventana_subida")
+            r.get("motivo_6_leyes"), r.get("ventana_subida"),
         ]
         for c_i, v in enumerate(vals, start=1):
             c = ws_3.cell(fila, c_i, v)
@@ -1586,21 +1697,76 @@ def construir_workbook_7_hojas(
                 c.number_format = "0.00%"
 
     # --------------------------------------------------------------------------
-    # 1_RESUMEN_MENSUAL_IA (16 columnas)
+    # HOJA 1: 1_RESUMEN_MENSUAL_IA (3 BLOQUES COMPLETOS DEL LIBRO ORIGINAL)
     # --------------------------------------------------------------------------
+    estilizar_cabecera(
+        ws_1,
+        "CAZADOR TÁCTICO • PANEL EJECUTIVO & RESUMEN MENSUAL IA (MULTI-TEMPORALIDAD + AUDITORÍA 30D)",
+        f"Consolidación automática de '3_REGISTRO_MAESTRO' ({len(registros):,} señales únicas auditadas). Cambiá el período en B4 para inspeccionar cualquier mes.",
+        16,
+    )
+    ws_1.freeze_panes = "A5"
+
+    # Selector B4 + KPIs Ejecutivos (Filas 4 a 7)
+    c_lbl = ws_1.cell(4, 1, "MES SELECCIONADO:")
+    c_lbl.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    c_lbl.fill = PatternFill("solid", fgColor="1E3A5F")
+    c_lbl.alignment = Alignment(horizontal="center", vertical="center")
+
+    c_sel = ws_1.cell(4, 2, periodo_actual)
+    c_sel.font = Font(name="Calibri", size=11, bold=True, color="0F172A")
+    c_sel.fill = PatternFill("solid", fgColor="FEF3C7")
+    c_sel.alignment = Alignment(horizontal="center", vertical="center")
+    c_sel.border = borde
+
+    ws_1.merge_cells("C4:P4")
+    c_hint = ws_1.cell(4, 3, "◄ Seleccioná el período en B4 (2026-10, 2026-11, 2026-12, etc.) para actualizar dinámicamente los KPI y el desglose.")
+    c_hint.font = Font(name="Calibri", size=9, italic=True, color="334155")
+    c_hint.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws_1.row_dimensions[4].height = 22
+    ws_1.row_dimensions[5].height = 8
+
+    kpis_def = [
+        (1, "SEÑALES DEL MES", f"=COUNTIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4)", "#,##0"),
+        (3, "VERDES DEL MES", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\")", "#,##0"),
+        (5, "SUBIDA MÁX. PROM.", f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row}),0)", "0.00%"),
+        (7, "CAÍDA DD PROM.", f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row}),0)", "0.00%"),
+        (9, "TIEMPO PICO PROM.", f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$Q$5:$Q${max_ref_row}),0)", "0.0"),
+        (11, "SUBIÓ 1° (%)", f"=IF(A7=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$R$5:$R${max_ref_row},\"SUBIÓ PRIMERO\")/A7)", "0.00%"),
+        (13, "EFECTIVIDAD >= +8%", f"=IF(A7=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/A7)", "0.00%"),
+        (15, "PASARON PRE-EXP / GAN", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$Y$5:$Y${max_ref_row},\"SÍ*\")", "#,##0"),
+    ]
+    ws_1.row_dimensions[6].height = 20
+    ws_1.row_dimensions[7].height = 24
+    for col_start, titulo_kpi, formula_kpi, num_fmt in kpis_def:
+        ws_1.merge_cells(start_row=6, start_column=col_start, end_row=6, end_column=col_start + 1)
+        ws_1.merge_cells(start_row=7, start_column=col_start, end_row=7, end_column=col_start + 1)
+        h_cell = ws_1.cell(6, col_start, titulo_kpi)
+        h_cell.font = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
+        h_cell.fill = PatternFill("solid", fgColor="243B53")
+        h_cell.alignment = Alignment(horizontal="center", vertical="center")
+
+        v_cell = ws_1.cell(7, col_start, formula_kpi)
+        v_cell.font = Font(name="Calibri", size=12, bold=True, color="0F172A")
+        v_cell.fill = PatternFill("solid", fgColor="F1F5F9")
+        v_cell.alignment = Alignment(horizontal="center", vertical="center")
+        v_cell.number_format = num_fmt
+        for cc in (col_start, col_start + 1):
+            ws_1.cell(6, cc).border = borde
+            ws_1.cell(7, cc).border = borde
+
+    ws_1.row_dimensions[8].height = 10
+
+    # Bloque 1: Tabla Maestra Mensual (Filas 9 a 17)
+    estilizar_seccion_banner(ws_1, 9, "1. TABLA MAESTRA MENSUAL DE DATOS REALES (EVOLUCIÓN HISTÓRICA OCTUBRE 2026 – MARZO 2027)", 16)
     headers_1 = [
         "Período", "Mes", "Total Señales", "Verdes", "Amarillas", "Rojas",
         "% Verdes", "Subida Máx. Prom.", "Caída DD Prom.", "Tiempo Pico Prom.",
         "Subió 1° (%)", "Vol. 1h Prom.", "Taker Buy Prom.", "Señales >= +8%",
         "Tasa Éxito >= +8%", "Pasaron Pre-Exp / Gan"
     ]
-    estilizar_hoja(
-        ws_1,
-        "CAZADOR TÁCTICO • PANEL EJECUTIVO & RESUMEN MENSUAL IA (MULTI-TEMPORALIDAD + AUDITORÍA 30D)",
-        f"Consolidación automática de '3_REGISTRO_MAESTRO' ({len(registros):,} señales únicas auditadas). Actualizado: {ahora_str} ART.",
-        headers_1,
-        "A5"
-    )
+    estilizar_fila_headers(ws_1, 10, headers_1)
+
     meses_filas = [
         ("2026-10", "Octubre 2026"),
         ("2026-11", "Noviembre 2026"),
@@ -1610,46 +1776,169 @@ def construir_workbook_7_hojas(
         ("2027-03", "Marzo 2027"),
     ]
     for idx, (per, nom_m) in enumerate(meses_filas, start=1):
-        fila = 4 + idx
+        fila = 10 + idx
         ws_1.cell(fila, 1, per)
         ws_1.cell(fila, 2, nom_m)
-        ws_1.cell(fila, 3, f"=COUNTIF('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila})")
-        ws_1.cell(fila, 4, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\")")
-        ws_1.cell(fila, 5, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"AMARILLA\")")
-        ws_1.cell(fila, 6, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"ROJA\")")
+        ws_1.cell(fila, 3, f"=COUNTIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila})")
+        ws_1.cell(fila, 4, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\")")
+        ws_1.cell(fila, 5, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"AMARILLA\")")
+        ws_1.cell(fila, 6, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"ROJA\")")
         ws_1.cell(fila, 7, f"=IF(C{fila}=0,0,D{fila}/C{fila})").number_format = "0.00%"
-        ws_1.cell(fila, 8, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$O$5:$O$5000),0)").number_format = "0.00%"
-        ws_1.cell(fila, 9, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$P$5:$P$5000),0)").number_format = "0.00%"
-        ws_1.cell(fila, 10, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$Q$5:$Q$5000),0)").number_format = "0.0"
-        ws_1.cell(fila, 11, f"=IF(C{fila}=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$R$5:$R$5000,\"SUBIÓ PRIMERO\")/C{fila})").number_format = "0.00%"
-        ws_1.cell(fila, 12, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$K$5:$K$5000),0)").number_format = "0.00"
-        ws_1.cell(fila, 13, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$L$5:$L$5000),0)").number_format = "0.0"
-        ws_1.cell(fila, 14, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")")
+        ws_1.cell(fila, 8, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row}),0)").number_format = "0.00%"
+        ws_1.cell(fila, 9, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row}),0)").number_format = "0.00%"
+        ws_1.cell(fila, 10, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$Q$5:$Q${max_ref_row}),0)").number_format = "0.0"
+        ws_1.cell(fila, 11, f"=IF(C{fila}=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$R$5:$R${max_ref_row},\"SUBIÓ PRIMERO\")/C{fila})").number_format = "0.00%"
+        ws_1.cell(fila, 12, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$K$5:$K${max_ref_row}),0)").number_format = "0.00"
+        ws_1.cell(fila, 13, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$L$5:$L${max_ref_row}),0)").number_format = "0.0"
+        ws_1.cell(fila, 14, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")")
         ws_1.cell(fila, 15, f"=IF(C{fila}=0,0,N{fila}/C{fila})").number_format = "0.00%"
-        ws_1.cell(fila, 16, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,A{fila},'3_REGISTRO_MAESTRO'!$Y$5:$Y$5000,\"SÍ*\")")
+        ws_1.cell(fila, 16, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$Y$5:$Y${max_ref_row},\"SÍ*\")")
         for c_i in range(1, 17):
-            ws_1.cell(fila, c_i).border = borde
-            ws_1.cell(fila, c_i).font = Font(name="Calibri", size=10)
+            cell = ws_1.cell(fila, c_i)
+            cell.border = borde
+            cell.font = Font(name="Calibri", size=10)
+
+    # Fila 17: TOTAL HISTÓRICO
+    ws_1.cell(17, 1, "ACUM.")
+    ws_1.cell(17, 2, "TOTAL HISTÓRICO")
+    ws_1.cell(17, 3, "=SUM(C11:C16)")
+    ws_1.cell(17, 4, "=SUM(D11:D16)")
+    ws_1.cell(17, 5, "=SUM(E11:E16)")
+    ws_1.cell(17, 6, "=SUM(F11:F16)")
+    ws_1.cell(17, 7, "=IF(C17=0,0,D17/C17)").number_format = "0.00%"
+    ws_1.cell(17, 8, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!O5:O{max_ref_row}),0)").number_format = "0.00%"
+    ws_1.cell(17, 9, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!P5:P{max_ref_row}),0)").number_format = "0.00%"
+    ws_1.cell(17, 10, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!Q5:Q{max_ref_row}),0)").number_format = "0.0"
+    ws_1.cell(17, 11, f"=IF(C17=0,0,COUNTIF('3_REGISTRO_MAESTRO'!R5:R{max_ref_row},\"SUBIÓ PRIMERO\")/C17)").number_format = "0.00%"
+    ws_1.cell(17, 12, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!K5:K{max_ref_row}),0)").number_format = "0.00"
+    ws_1.cell(17, 13, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!L5:L{max_ref_row}),0)").number_format = "0.0"
+    ws_1.cell(17, 14, "=SUM(N11:N16)")
+    ws_1.cell(17, 15, "=IF(C17=0,0,N17/C17)").number_format = "0.00%"
+    ws_1.cell(17, 16, "=SUM(P11:P16)")
+    for c_i in range(1, 17):
+        cell = ws_1.cell(17, c_i)
+        cell.border = borde
+        cell.fill = fill_total
+        cell.font = Font(name="Calibri", size=10, bold=True)
+
+    ws_1.row_dimensions[18].height = 10
+
+    # Bloque 2: Desglose por Catalogación del Mes Seleccionado en B4 (Filas 19 a 24)
+    estilizar_seccion_banner(ws_1, 19, "2. DESGLOSE POR CATALOGACIÓN DEL MES SELECCIONADO EN B4 (CALIBRACIÓN DE COLORES)", 9)
+    headers_1_b2 = [
+        "Catalogación", "Cant. Señales", "% del Mes", "Subida Máx. Prom.",
+        "Caída DD Prom.", "Tiempo Pico Prom.", "Vol. 1h Prom.", "Señales >= +8%", "Tasa >= +8%"
+    ]
+    estilizar_fila_headers(ws_1, 20, headers_1_b2)
+    for idx, cat_lbl in enumerate(["VERDE", "AMARILLA", "ROJA"], start=1):
+        fila = 20 + idx
+        ws_1.cell(fila, 1, cat_lbl)
+        ws_1.cell(fila, 2, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},A{fila})")
+        ws_1.cell(fila, 3, f"=IF($B$24=0,0,B{fila}/$B$24)").number_format = "0.00%"
+        ws_1.cell(fila, 4, f"=IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},'3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},A{fila}),0)").number_format = "0.00%"
+        ws_1.cell(fila, 5, f"=IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row},'3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},A{fila}),0)").number_format = "0.00%"
+        ws_1.cell(fila, 6, f"=IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$Q$5:$Q${max_ref_row},'3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},A{fila}),0)").number_format = "0.0"
+        ws_1.cell(fila, 7, f"=IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$K$5:$K${max_ref_row},'3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},A{fila}),0)").number_format = "0.00"
+        ws_1.cell(fila, 8, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")")
+        ws_1.cell(fila, 9, f"=IF(B{fila}=0,0,H{fila}/B{fila})").number_format = "0.00%"
+        for c_i in range(1, 10):
+            cell = ws_1.cell(fila, c_i)
+            cell.border = borde
+            cell.font = Font(name="Calibri", size=10)
+            if c_i == 1:
+                cell.fill = fill_verd if cat_lbl == "VERDE" else (fill_amar if cat_lbl == "AMARILLA" else fill_roja)
+
+    ws_1.cell(24, 1, "TOTAL MES")
+    ws_1.cell(24, 2, "=SUM(B21:B23)")
+    ws_1.cell(24, 3, "=SUM(C21:C23)").number_format = "0.00%"
+    ws_1.cell(24, 4, "=E7").number_format = "0.00%"
+    ws_1.cell(24, 5, "=G7").number_format = "0.00%"
+    ws_1.cell(24, 6, "=I7").number_format = "0.0"
+    ws_1.cell(24, 7, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},$B$4,'3_REGISTRO_MAESTRO'!$K$5:$K${max_ref_row}),0)").number_format = "0.00"
+    ws_1.cell(24, 8, "=SUM(H21:H23)")
+    ws_1.cell(24, 9, "=IF(B24=0,0,H24/B24)").number_format = "0.00%"
+    for c_i in range(1, 10):
+        cell = ws_1.cell(24, c_i)
+        cell.border = borde
+        cell.fill = fill_total
+        cell.font = Font(name="Calibri", size=10, bold=True)
+
+    ws_1.row_dimensions[25].height = 10
+
+    # Bloque 3: Dictamen Asistente IA Top 16 (Filas 26 a 43)
+    estilizar_seccion_banner(ws_1, 26, "3. DICTAMEN ASISTENTE IA • QUÉ MONEDAS TIENEN POTENCIAL REAL Y QUÉ DATO DEL GRÁFICO LO CONFIRMA", 16)
+    ws_1.merge_cells("D27:L27")
+    ws_1.merge_cells("M27:P27")
+    headers_1_b3 = {
+        1: "Moneda",
+        2: "Veredicto IA",
+        3: "Prob. IA %",
+        4: "Dato Gráfico Confirmatorio (1D / 4H / 1H / 15M / OB)",
+        13: "Destino Operativo",
+    }
+    ws_1.row_dimensions[27].height = 24
+    for col_i in range(1, 17):
+        c = ws_1.cell(27, col_i, headers_1_b3.get(col_i, None))
+        c.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="243B53")
+        c.border = borde
+        c.alignment = Alignment(horizontal="center", vertical="center")
+
+    top_dictamen = (graduadas_list + activas_list)[:16]
+    for idx, item in enumerate(top_dictamen, start=1):
+        fila = 27 + idx
+        ws_1.merge_cells(start_row=fila, start_column=4, end_row=fila, end_column=12)
+        ws_1.merge_cells(start_row=fila, start_column=13, end_row=fila, end_column=16)
+        prob_v = _a_float(item.get("prob_ia"), 50.0)
+        if item.get("graduada") or prob_v >= UMBRAL_PROB_GRADUACION:
+            veredicto = "✅ CON POTENCIAL (GRADUADA >=90%)"
+        elif prob_v >= 75.0:
+            veredicto = "🌱 POTENCIAL EN MADURACIÓN"
+        else:
+            veredicto = "⏳ SIN CONFIRMACIÓN AÚN (VIGILANCIA 30D)"
+
+        dato_graf = (
+            f"Est: {item.get('estructura_1d', '1d')} | Fib: {_a_float(item.get('fib_30d'), 0.5):.2f} | "
+            f"Comp 4H: {_a_float(item.get('compresion_4h'), 1.0):.2f}x | RSI 1h: {_a_float(item.get('rsi_1h'), 50.0):.1f} | "
+            f"Vol 1h: {_a_float(item.get('vol_ratio_1h'), 1.0):.2f}x | OB: {_a_float(item.get('ob_ratio'), 1.0):.2f}x"
+        )
+        ws_1.cell(fila, 1, item.get("moneda", ""))
+        ws_1.cell(fila, 2, veredicto)
+        c_prob = ws_1.cell(fila, 3, round(prob_v / 100.0, 3))
+        c_prob.number_format = "0.0%"
+        ws_1.cell(fila, 4, dato_graf)
+        ws_1.cell(fila, 13, item.get("accion_matriz", ""))
+
+        for c_i in range(1, 17):
+            cell = ws_1.cell(fila, c_i)
+            cell.border = borde
+            cell.font = Font(name="Calibri", size=9)
+            if idx % 2 == 0:
+                cell.fill = fill_zebra
 
     # --------------------------------------------------------------------------
-    # 2_RADAR_ACTIVO_IA (11 columnas)
+    # HOJA 2: 2_RADAR_ACTIVO_IA (11 columnas)
     # --------------------------------------------------------------------------
     headers_2 = [
         "MONEDA", "ETAPA", "BLINDAJE %", "PRECIO INICIO", "PRECIO ACTUAL",
         "AVANCE SEQ %", "ESTRUCTURA 1D", "VENTANA SIMILITUD", "STOP SUGERIDO %",
         "ACCIÓN MATRIZ", "DICTAMEN ASISTENTE IA"
     ]
-    estilizar_hoja(
+    estilizar_cabecera(
         ws_2,
         "ASISTENTE IA • ETAPA 1 CAZADOR TÁCTICO (SEGUIMIENTO 30 DÍAS & GRADUACIÓN >= 90%)",
-        f"Diagnóstico Global IA ({ahora_str} ART): Base histórica de {len(registros):,} señales auditadas | Graduación >= 90% | Stop óptimo: -3.5%.",
-        headers_2,
-        "A5"
+        f"Diagnóstico Global IA ({ahora_str} ART): Base histórica de {len(registros):,} señales auditadas | Seguimiento obligatorio 30 días | Graduación >= 90% | Stop óptimo: -3.5%.",
+        len(headers_2),
     )
+    estilizar_fila_headers(ws_2, 4, headers_2)
+    ws_2.freeze_panes = "A5"
+    ws_2.auto_filter.ref = f"A4:{get_column_letter(len(headers_2))}4"
+
     combinadas_radar = graduadas_list + activas_list
     for idx, item in enumerate(combinadas_radar, start=1):
         fila = 4 + idx
         mon = item.get("moneda", "")
+        etapa_m = _etapa_radar_masculina(item.get("catalogacion", "ROJA"))
         p_ini = _a_float(item.get("precio_inicio"), 0.0)
         p_act = _a_float(precios_vivos.get(mon), default=_a_float(item.get("precio_actual"), p_ini))
         if p_act <= 0 and p_ini > 0:
@@ -1659,7 +1948,7 @@ def construir_workbook_7_hojas(
 
         vals = [
             mon,
-            item.get("catalogacion", "ROJA"),
+            etapa_m,
             prob_frac,
             p_ini,
             p_act,
@@ -1674,6 +1963,11 @@ def construir_workbook_7_hojas(
             c = ws_2.cell(fila, c_i, v)
             c.border = borde
             c.font = Font(name="Calibri", size=9)
+            if c_i == 2:
+                c.fill = fill_roja if etapa_m == "ROJO" else (fill_amar if etapa_m == "AMARILLO" else fill_verd)
+                c.alignment = Alignment(horizontal="center")
+            elif idx % 2 == 0:
+                c.fill = fill_zebra
             if c_i == 3:
                 c.number_format = "0.0%"
             elif c_i in (4, 5):
@@ -1682,7 +1976,7 @@ def construir_workbook_7_hojas(
                 c.number_format = "0.00%"
 
     # --------------------------------------------------------------------------
-    # 4_RANKING_MONEDAS (22 columnas)
+    # HOJA 4: 4_RANKING_MONEDAS (22 columnas dinámicas)
     # --------------------------------------------------------------------------
     headers_4 = [
         "N°", "Moneda", "Rep. Históricas", "Rep. Dic 2026", "Veces VERDE",
@@ -1692,20 +1986,23 @@ def construir_workbook_7_hojas(
         "Recurrencia >= 3 (Ley 1)", "Escalada Color (🟢->🟡->🔴)",
         "Señales Verde Limpias", "Confluencia Pre-Exp", "Pase a Pre-Explosión Verde"
     ]
-    estilizar_hoja(
+    estilizar_cabecera(
         ws_4,
         "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS (ACUMULADO HISTÓRICO)",
-        "Métricas dinámicas vinculadas a '3_REGISTRO_MAESTRO'. Ordenadas por recurrencia histórica.",
-        headers_4,
-        "A5"
+        "Métricas 100% dinámicas vinculadas a '3_REGISTRO_MAESTRO'. Ordenadas por recurrencia histórica para identificar los mejores runners.",
+        len(headers_4),
     )
+    estilizar_fila_headers(ws_4, 4, headers_4)
+    ws_4.freeze_panes = "A5"
+    ws_4.auto_filter.ref = f"A4:{get_column_letter(len(headers_4))}4"
+
     por_mon = defaultdict(list)
     for r in registros:
         por_mon[r["moneda"]].append(r)
 
     monedas_ordenadas = sorted(
         por_mon.items(),
-        key=lambda kv: (-len(kv[1]), -max(_a_float(x.get("max_subida")) for x in kv[1]), kv[0])
+        key=lambda kv: (-len(kv[1]), -max(_a_float(x.get("max_subida")) for x in kv[1]), kv[0]),
     )
     for idx, (mon, items) in enumerate(monedas_ordenadas, start=1):
         fila = 4 + idx
@@ -1717,46 +2014,52 @@ def construir_workbook_7_hojas(
 
         ws_4.cell(fila, 1, f"=IF(B{fila}=\"\",\"\",ROW()-4)")
         ws_4.cell(fila, 2, mon)
-        ws_4.cell(fila, 3, f"=IF(B{fila}=\"\",\"\",COUNTIF('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila}))")
-        ws_4.cell(fila, 4, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$C$5:$C$5000,\"2026-12\"))")
-        ws_4.cell(fila, 5, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\"))")
-        ws_4.cell(fila, 6, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"AMARILLA\"))")
-        ws_4.cell(fila, 7, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"ROJA\"))")
+        ws_4.cell(fila, 3, f"=IF(B{fila}=\"\",\"\",COUNTIF('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila}))")
+        ws_4.cell(fila, 4, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$C$5:$C${max_ref_row},\"2026-12\"))")
+        ws_4.cell(fila, 5, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\"))")
+        ws_4.cell(fila, 6, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"AMARILLA\"))")
+        ws_4.cell(fila, 7, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"ROJA\"))")
         ws_4.cell(fila, 8, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",E{fila}/C{fila})").number_format = "0.00%"
         ws_4.cell(fila, 9, primera_f)
         ws_4.cell(fila, 10, ultima_f)
         ws_4.cell(fila, 11, round(mejor_sub, 4)).number_format = "0.00%"
         ws_4.cell(fila, 12, round(peor_dd, 4)).number_format = "0.00%"
-        ws_4.cell(fila, 13, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$Q$5:$Q$5000,'3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila}),0))").number_format = "0.0"
-        ws_4.cell(fila, 14, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$R$5:$R$5000,\"SUBIÓ PRIMERO\"))")
-        ws_4.cell(fila, 15, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\"))")
-        ws_4.cell(fila, 16, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",IF(AND(E{fila}>=F{fila},E{fila}>=G{fila}),\"VERDE\",IF(G{fila}>=F{fila},\"ROJA\",\"AMARILLA\")))")
+        ws_4.cell(fila, 13, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",IFERROR(AVERAGEIFS('3_REGISTRO_MAESTRO'!$Q$5:$Q${max_ref_row},'3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila}),0))").number_format = "0.0"
+        ws_4.cell(fila, 14, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$R$5:$R${max_ref_row},\"SUBIÓ PRIMERO\"))")
+        ws_4.cell(fila, 15, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\"))")
+        ws_4.cell(fila, 16, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",IF(AND(E{fila}>=F{fila},E{fila}>=G{fila}),\"VERDE\",IF(F{fila}>=G{fila},\"AMARILLA\",\"ROJA\")))")
         ws_4.cell(fila, 17, f"=IF(OR(B{fila}=\"\",C{fila}=0),\"\",IF(AND(K{fila}>=0.08,N{fila}>=1),\"RUNNER VALIDADO\",\"SEGUIMIENTO\"))")
         ws_4.cell(fila, 18, f"=IF(B{fila}=\"\",\"\",IF(C{fila}>=3,\"SI\",\"NO\"))")
         ws_4.cell(fila, 19, f"=IF(B{fila}=\"\",\"\",IF(G{fila}>=1,\"SI (ROJA)\",IF(F{fila}>=1,\"PARCIAL (AMARILLA)\",\"NO (SOLO VERDE)\")))")
-        ws_4.cell(fila, 20, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"<>DESCARTADA_MALEZA\"))")
-        ws_4.cell(fila, 21, f"=IF(B{fila}=\"\",\"\",IF(COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$AI$5:$AI$5000,\"SÍ*\")>0,\"SÍ\",\"NO\"))")
-        ws_4.cell(fila, 22, f"=IF(B{fila}=\"\",\"\",IF(COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F$5000,B{fila},'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"APROBADA_A_PRE_EXPLOSION\")>0,\"GRADUADA\",\"EN PROCESO\"))")
+        ws_4.cell(fila, 20, f"=IF(B{fila}=\"\",\"\",COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"<>DESCARTADA_MALEZA\"))")
+        ws_4.cell(fila, 21, f"=IF(B{fila}=\"\",\"\",IF(COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"SÍ*\")>0,\"SÍ\",\"NO\"))")
+        ws_4.cell(fila, 22, f"=IF(B{fila}=\"\",\"\",IF(COUNTIFS('3_REGISTRO_MAESTRO'!$F$5:$F${max_ref_row},B{fila},'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\")>0,\"GRADUADA\",\"EN PROCESO\"))")
         for c_i in range(1, 23):
-            ws_4.cell(fila, c_i).border = borde
-            ws_4.cell(fila, c_i).font = Font(name="Calibri", size=9)
+            cell = ws_4.cell(fila, c_i)
+            cell.border = borde
+            cell.font = Font(name="Calibri", size=9)
+            if idx % 2 == 0:
+                cell.fill = fill_zebra
 
     # --------------------------------------------------------------------------
-    # 5_AUDITORIA_SETUPS (8 columnas)
+    # HOJA 5: 5_AUDITORIA_SETUPS (TABLA 1 OFICIAL + TABLA 2 DINÁMICA POR RESULTADO)
     # --------------------------------------------------------------------------
-    headers_5 = [
-        "SEGMENTO / SETUP", "SEÑALES TOTALES", "REBOTES >=6%", "EFECTIVIDAD %",
-        "MÁX SUBIDA PROM %", "DD PREVIO MEDIANO %", "STOP ÓPTIMO CALIBRADO %", "OBSERVACIÓN"
-    ]
-    estilizar_hoja(
+    estilizar_cabecera(
         ws_5,
         "AUDITORÍA ESTADÍSTICA POR ETAPA, ESTRUCTURA 1D Y RESULTADO REAL • CAZADOR TÁCTICO",
-        f"Calibración oficial del bot sobre base auditada de {len(registros):,} señales.",
-        headers_5,
-        "A5"
+        f"Combina la calibración oficial del bot (Tabla 1) con el conteo dinámico en vivo sobre las {len(registros):,} señales del Registro Maestro (Tabla 2).",
+        8,
     )
+    ws_5.freeze_panes = "A6"
+
+    estilizar_seccion_banner(ws_5, 4, f"1. CALIBRACIÓN ESTADÍSTICA DEL BOT (BASE AUDITADA: {len(registros):,} SEÑALES)", 7)
+    headers_5_t1 = [
+        "SEGMENTO / SETUP", "SEÑALES TOTALES", "REBOTES >=6%", "EFECTIVIDAD %",
+        "MÁX SUBIDA PROM %", "DD PREVIO MEDIANO %", "STOP ÓPTIMO CALIBRADO %"
+    ]
+    estilizar_fila_headers(ws_5, 5, headers_5_t1)
     for idx, (seg, tot, reb, ef, sub_p, dd_p, stp) in enumerate(CALIBRACION_OFICIAL, start=1):
-        fila = 4 + idx
+        fila = 5 + idx
         ws_5.cell(fila, 1, seg)
         ws_5.cell(fila, 2, tot)
         ws_5.cell(fila, 3, reb)
@@ -1764,44 +2067,95 @@ def construir_workbook_7_hojas(
         ws_5.cell(fila, 5, sub_p).number_format = "0.00%"
         ws_5.cell(fila, 6, dd_p).number_format = "0.00%"
         ws_5.cell(fila, 7, stp).number_format = "0.00%"
-        ws_5.cell(fila, 8, "Calibración oficial Etapa 1")
+        for c_i in range(1, 8):
+            cell = ws_5.cell(fila, c_i)
+            cell.border = borde
+            cell.font = Font(name="Calibri", size=10)
+
+    ws_5.row_dimensions[12].height = 10
+
+    estilizar_seccion_banner(ws_5, 13, f"2. DISTRIBUCIÓN DINÁMICA POR RESULTADO AUDITADO (SOBRE TOTAL UNIFICADO DE {len(registros):,} SEÑALES)", 8)
+    headers_5_t2 = [
+        "RESULTADO REAL AUDITADO", "CANT. SEÑALES", "% DEL TOTAL", "VERDES",
+        "AMARILLAS", "ROJAS", "SUBIDA MÁX. PROM.", "CAÍDA DD PROM."
+    ]
+    estilizar_fila_headers(ws_5, 14, headers_5_t2)
+
+    resultados_presentes = sorted({str(r.get("resultado") or "").strip() for r in registros if str(r.get("resultado") or "").strip()})
+    lista_estados_t2 = list(ESTADOS_AUDITORIA_TABLA2)
+    for est in resultados_presentes:
+        if est not in lista_estados_t2:
+            lista_estados_t2.append(est)
+
+    fila_tot_t2 = 15 + len(lista_estados_t2)
+    for idx, estado_lbl in enumerate(lista_estados_t2):
+        fila = 15 + idx
+        ws_5.cell(fila, 1, estado_lbl)
+        ws_5.cell(fila, 2, f"=COUNTIF('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila})")
+        ws_5.cell(fila, 3, f"=IF($B${fila_tot_t2}=0,0,B{fila}/$B${fila_tot_t2})").number_format = "0.00%"
+        ws_5.cell(fila, 4, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\")")
+        ws_5.cell(fila, 5, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"AMARILLA\")")
+        ws_5.cell(fila, 6, f"=COUNTIFS('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"ROJA\")")
+        ws_5.cell(fila, 7, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row}),0)").number_format = "0.00%"
+        ws_5.cell(fila, 8, f"=IFERROR(AVERAGEIF('3_REGISTRO_MAESTRO'!$X$5:$X${max_ref_row},A{fila},'3_REGISTRO_MAESTRO'!$P$5:$P${max_ref_row}),0)").number_format = "0.00%"
         for c_i in range(1, 9):
-            ws_5.cell(fila, c_i).border = borde
-            ws_5.cell(fila, c_i).font = Font(name="Calibri", size=10)
+            cell = ws_5.cell(fila, c_i)
+            cell.border = borde
+            cell.font = Font(name="Calibri", size=9)
+            if idx % 2 == 1:
+                cell.fill = fill_zebra
+
+    ws_5.cell(fila_tot_t2, 1, "TOTAL SEÑALES AUDITADAS")
+    ws_5.cell(fila_tot_t2, 2, f"=SUM(B15:B{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 3, f"=SUM(C15:C{fila_tot_t2 - 1})").number_format = "0.00%"
+    ws_5.cell(fila_tot_t2, 4, f"=SUM(D15:D{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 5, f"=SUM(E15:E{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 6, f"=SUM(F15:F{fila_tot_t2 - 1})")
+    ws_5.cell(fila_tot_t2, 7, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!O5:O{max_ref_row}),0)").number_format = "0.00%"
+    ws_5.cell(fila_tot_t2, 8, f"=IFERROR(AVERAGE('3_REGISTRO_MAESTRO'!P5:P{max_ref_row}),0)").number_format = "0.00%"
+    for c_i in range(1, 9):
+        cell = ws_5.cell(fila_tot_t2, c_i)
+        cell.border = borde
+        cell.fill = fill_total
+        cell.font = Font(name="Calibri", size=10, bold=True)
 
     # --------------------------------------------------------------------------
-    # 6_FILTRO_POTENCIAL_VERDE (6 columnas)
+    # HOJA 6: 6_FILTRO_POTENCIAL_VERDE (6 columnas)
     # --------------------------------------------------------------------------
     headers_6 = [
         "ETAPA DEL EMBUDO EXCLUYENTE", "SEÑALES", "% DEL UNIVERSO",
         "REBOTE >= +8% (REAL)", "BENCHMARK AUDITORÍA", "DESTINO OPERATIVO"
     ]
-    estilizar_hoja(
+    estilizar_cabecera(
         ws_6,
         "CAZADOR TÁCTICO • EMBUDO EXCLUYENTE 6 LEYES & GRADUACIÓN A PRE-EXPLOSIÓN (>= 90%)",
-        "Etapa final de limpieza: solo las monedas en ROJO que superan las 6 Leyes con Probabilidad IA >= 90% pasan a Pre-Explosión.",
-        headers_6,
-        "A5"
+        "Etapa final de limpieza: solo las monedas en ROJO que superan las 6 Leyes con Probabilidad IA >= 90% pasan a color VERDE en Pre-Explosión.",
+        len(headers_6),
     )
+    estilizar_fila_headers(ws_6, 4, headers_6)
+    ws_6.freeze_panes = "A5"
+    ws_6.auto_filter.ref = f"A4:{get_column_letter(len(headers_6))}4"
+
     embudo_defs = [
-        ("1. VERDE TOTAL (Universo Bruto 100%)", "=COUNTIF('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\")", "=IF(B5=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")/B5)", 0.432, "Universo bruto detectado en Verde (Base 100%)"),
-        ("2. PASO 1 • DESCARTADA_MALEZA (Caída / Falso Verde)", "=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"DESCARTADA_MALEZA\")", "=IF(B6=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"DESCARTADA_MALEZA\",'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")/B6)", 0.065, "Bloqueada de raíz por Filtro Ley 1 (Vigilancia 30d)"),
-        ("3. PASO 2 • RETENER (Sin Escalada ni Confluencia)", "=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF$5000,\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI$5000,\"NO\")", "=IF(B7=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF$5000,\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI$5000,\"NO\",'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")/B7)", 0.206, "En espera de recurrencia o confirmación (30d)"),
-        ("4. PASO 3 • CONFLUENCIA PRE-EXP (En Maduración / Rep<3)", "=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF$5000,\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI$5000,\"SÍ*\")", "=IF(B8=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF$5000,\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI$5000,\"SÍ*\",'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")/B8)", 0.655, "Detectada en ambos radares; aguarda escalada >=90%"),
-        ("5. PASO 4 • ESCALADA EN CURSO (🟢->🟡 o Rep<3)", "=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF$5000,\"<>NO (SOLO VERDE)\")", "=IF(B9=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF$5000,\"<>NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")/B9)", 0.672, "Momentum iniciado; falta completar Rojo >=90%"),
-        ("6. PASO 5 • GRADUADA A PRE-EXPLOSIÓN VERDE (Prob >= 90%)", "=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"APROBADA_A_PRE_EXPLOSION\")", "=IF(B10=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"APROBADA_A_PRE_EXPLOSION\",'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")/B10)", 0.698, "Filtro Elite Final (>=90%): Pasa a Verde Pre-Explosión"),
+        ("1. VERDE TOTAL (Universo Bruto 100%)", f"=COUNTIF('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\")", f"=IF(B5=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B5)", 0.432, "Universo bruto detectado en Verde (Base 100%)"),
+        ("2. PASO 1 • DESCARTADA_MALEZA (Caída / Falso Verde)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"DESCARTADA_MALEZA\")", f"=IF(B6=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"DESCARTADA_MALEZA\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B6)", 0.065, "Bloqueada de raíz por Filtro Ley 1 (Vigilancia 30d)"),
+        ("3. PASO 2 • RETENER (Sin Escalada ni Confluencia)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"NO\")", f"=IF(B7=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"NO\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B7)", 0.206, "En espera de recurrencia o confirmación (30d)"),
+        ("4. PASO 3 • CONFLUENCIA PRE-EXP (En Maduración / Rep<3)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"SÍ*\")", f"=IF(B8=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_ref_row},\"SÍ*\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B8)", 0.655, "Detectada en ambos radares; aguarda escalada >=90%"),
+        ("5. PASO 4 • ESCALADA EN CURSO (🟢->🟡 o Rep<3)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"<>NO (SOLO VERDE)\")", f"=IF(B9=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_ref_row},\"<>NO (SOLO VERDE)\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B9)", 0.672, "Momentum iniciado; falta completar Rojo >=90%"),
+        ("6. PASO 5 • GRADUADA A PRE-EXPLOSIÓN VERDE (Prob >= 90%)", f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\")", f"=IF(B10=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_ref_row},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_ref_row},\"APROBADA_A_PRE_EXPLOSION\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_ref_row},\">=0.08\")/B10)", 0.698, "Filtro Elite Final (>=90%): Pasa a Verde Pre-Explosión"),
     ]
     for idx, (etp_lbl, f_cnt, f_reb, bench, dest) in enumerate(embudo_defs, start=1):
         fila = 4 + idx
         ws_6.cell(fila, 1, etp_lbl)
         ws_6.cell(fila, 2, f_cnt)
-        ws_6.cell(fila, 3, "=IF(B5=0,0,B" + str(fila) + "/B5)").number_format = "0.00%"
+        ws_6.cell(fila, 3, f"=IF(B5=0,0,B{fila}/B5)").number_format = "0.00%"
         ws_6.cell(fila, 4, f_reb).number_format = "0.00%"
         ws_6.cell(fila, 5, bench).number_format = "0.00%"
         ws_6.cell(fila, 6, dest)
         for c_i in range(1, 7):
-            ws_6.cell(fila, c_i).border = borde
-            ws_6.cell(fila, c_i).font = Font(name="Calibri", size=10)
+            cell = ws_6.cell(fila, c_i)
+            cell.border = borde
+            cell.font = Font(name="Calibri", size=10)
 
     ws_6.cell(11, 1, "TOTAL CONTROL EMBUDO EXCLUYENTE (Pasos 2 a 6)")
     ws_6.cell(11, 2, "=SUM(B6:B10)")
@@ -1810,11 +2164,13 @@ def construir_workbook_7_hojas(
     ws_6.cell(11, 5, 0.432).number_format = "0.00%"
     ws_6.cell(11, 6, "Verificación matemática exacta (Suma = 100,0%)")
     for c_i in range(1, 7):
-        ws_6.cell(11, c_i).border = borde
-        ws_6.cell(11, c_i).font = Font(name="Calibri", size=10, bold=True)
+        cell = ws_6.cell(11, c_i)
+        cell.border = borde
+        cell.fill = fill_total
+        cell.font = Font(name="Calibri", size=10, bold=True)
 
     # --------------------------------------------------------------------------
-    # 7_SEGUIMIENTO_GRADUADAS_30D (14 columnas)
+    # HOJA 7: 7_SEGUIMIENTO_GRADUADAS_30D (14 columnas)
     # --------------------------------------------------------------------------
     headers_7 = [
         "N°", "Moneda", "Fecha 1ª Detección", "Precio Detección ($)",
@@ -1824,13 +2180,24 @@ def construir_workbook_7_hojas(
         "Tiempo Radar -> Ganadora (h)", "Tiempo Radar -> Ganadora (d)",
         "Estado Objetivo (Seguimiento 30d)"
     ]
-    estilizar_hoja(
+    gan_logradas = sum(
+        1 for g in graduadas_list
+        if (
+            ((max(_a_float(g.get("precio_max")), _a_float(precios_vivos.get(g.get("moneda", "")))) - _a_float(g.get("precio_inicio"))) / _a_float(g.get("precio_inicio")))
+            if _a_float(g.get("precio_inicio")) > 0 else _a_float(g.get("max_subida_det"))
+        ) >= OBJETIVO_GANADORA_PCT
+    )
+    tasa_conv = (gan_logradas / len(graduadas_list) * 100.0) if graduadas_list else 0.0
+    estilizar_cabecera(
         ws_7,
         "CAZADOR TÁCTICO • SEGUIMIENTO ACUMULATIVO DE MONEDAS GRADUADAS A PRE-EXPLOSIÓN (OBJETIVO GANADORAS)",
-        f"Registro histórico y en vivo de monedas graduadas desde Rojo Cazador (>=90%) a Pre-Explosión Verde ({len(graduadas_list)} monedas).",
-        headers_7,
-        "A5"
+        f"Registro histórico y en vivo de monedas graduadas desde Rojo Cazador (>=90%) a Pre-Explosión Verde: {len(graduadas_list)} graduadas | {gan_logradas} objetivos logrados (>=+10%) | Tasa de conversión: {tasa_conv:.1f}%.",
+        len(headers_7),
     )
+    estilizar_fila_headers(ws_7, 4, headers_7)
+    ws_7.freeze_panes = "A5"
+    ws_7.auto_filter.ref = f"A4:{get_column_letter(len(headers_7))}4"
+
     for idx, g in enumerate(graduadas_list, start=1):
         fila = 4 + idx
         mon = g.get("moneda", "")
@@ -1868,6 +2235,8 @@ def construir_workbook_7_hojas(
             c = ws_7.cell(fila, c_i, v)
             c.border = borde
             c.font = Font(name="Calibri", size=9)
+            if idx % 2 == 0:
+                c.fill = fill_zebra
             if c_i in (4, 6, 10):
                 c.number_format = "0.000000"
             elif c_i == 7:
@@ -1879,14 +2248,27 @@ def construir_workbook_7_hojas(
         for col_idx in range(1, ws.max_column + 1):
             col_ltr = get_column_letter(col_idx)
             max_len = len(str(ws.cell(4, col_idx).value or ""))
-            for r_i in range(5, min(ws.max_row + 1, 140)):
+            for r_i in range(5, min(ws.max_row + 1, 160)):
                 txt = str(ws.cell(r_i, col_idx).value or "")
                 if not txt.startswith("="):
                     max_len = max(max_len, len(txt))
             ws.column_dimensions[col_ltr].width = min(max(max_len + 4, 12), 46)
 
-    wb.save(ruta_xlsx)
-    inyectar_cache_formulas_xlsx(ruta_xlsx)
+    # Guardado atómico sobre el único archivo Excel definitivo
+    tmp_out = ruta_xlsx + ".building.xlsx"
+    wb.save(tmp_out)
+    inyectar_cache_formulas_xlsx(tmp_out)
+    shutil.move(tmp_out, ruta_xlsx)
+
+
+def limpiar_archivos_excel_heredados():
+    """Elimina cualquier copia Excel paralela previa para que exista un único Excel."""
+    for ruta_vieja in ARCHIVOS_EXCEL_HEREDADOS:
+        if os.path.exists(ruta_vieja):
+            try:
+                os.remove(ruta_vieja)
+            except Exception:
+                pass
 
 
 def generar_grafico_resumen(activas_list: list, graduadas_list: list, ruta_png="resumen_tactico.png"):
@@ -1915,7 +2297,7 @@ def generar_grafico_resumen(activas_list: list, graduadas_list: list, ruta_png="
 
 
 # ==============================================================================
-# ENVÍO A TELEGRAM (TEXTO + GRÁFICO + EXCEL EN HILO 4)
+# ENVÍO A TELEGRAM (TEXTO + GRÁFICO + EXCEL ÚNICO EN HILO 4)
 # ==============================================================================
 def _resolver_thread_tactico() -> int:
     raw = (os.getenv("TOPIC_ID_TACTICO") or TOPIC_ID_TACTICO or str(TOPIC_TACTICO_OBJETIVO)).strip()
@@ -1985,7 +2367,7 @@ def enviar_telegram(texto: str, ruta_imagen: str = None, ruta_excel: str = None,
 
 
 # ==============================================================================
-# FLUJO PRINCIPAL ETAPA 1 UNIFICADO
+# FLUJO PRINCIPAL ETAPA 1 UNIFICADO (LIBRO ÚNICO DEFINITIVO)
 # ==============================================================================
 def main():
     ahora = ahora_art()
@@ -2003,7 +2385,7 @@ def main():
     activas = historial_perlas["activas"]
     graduadas = historial_perlas["graduadas"]
 
-    grad_excel = importar_graduadas_desde_excel_previo(fecha_hoy)
+    grad_excel = importar_graduadas_desde_excel_unico(fecha_hoy)
     for mon, g_item in grad_excel.items():
         if mon not in graduadas:
             graduadas[mon] = g_item
@@ -2056,12 +2438,15 @@ def main():
         accion_txt = (
             "PRIORIDAD_ETAPA_2 (PRE-EXPLOSIÓN) | ROJO_DISPARO_INMEDIATO"
             if graduada
-            else ("SEGUIMIENTO_SEMANAL | ROJO_FILTRO_90" if cat == "ROJA" else "SEGUIMIENTO_30D | MADURACION_ETAPA_1")
+            else (
+                "SEGUIMIENTO_SEMANAL | ROJO_FILTRO_90" if cat == "ROJA"
+                else ("SEGUIMIENTO_SEMANAL | AMARILLO_MADURACION" if cat == "AMARILLA" else "SEGUIMIENTO_SEMANAL | VERDE_SIEMBRA")
+            )
         )
         dictamen_txt = (
             f"🛡️ Graduada a Pre-Explosión Verde ({etapa_blindaje} • Prob {prob_ia:.1f}% >= 90%)"
             if graduada
-            else f"⏳ {cat.title()} en Limpieza ({etapa_blindaje} • Prob {prob_ia:.1f}% < 90% • Día {dias_radar}/30)"
+            else f"⏳ {_etapa_radar_masculina(cat).title()} en Limpieza ({etapa_blindaje} • Prob {prob_ia:.1f}% < 90% • Día {dias_radar}/30)"
         )
 
         ficha = {
@@ -2125,7 +2510,7 @@ def main():
                 resultado="EN_SEGUIMIENTO_30D (Día 0/30)",
                 paso_pre_exp="SÍ (Pre-Exp)" if graduada else "NO",
                 operada="NO",
-                origen="Cazador V7.3.0",
+                origen="Cazador V7.4.0",
                 filtro_caida="OK",
                 filtro_falso_verde="NO_FALSO_VERDE",
                 recurrencia=st["rep"] + 1,
@@ -2153,16 +2538,16 @@ def main():
     guardar_json(ARCHIVO_HISTORIAL_GANADORAS, ganadoras_unificadas)
 
     construir_workbook_7_hojas(
-        ARCHIVO_EXCEL_PRINCIPAL,
+        ARCHIVO_EXCEL_UNICO,
         todos_registros,
         activas_list,
         graduadas_list,
         precios_vivos,
         btc_ctx,
         ahora_str,
+        periodo_hoy,
     )
-    shutil.copy2(ARCHIVO_EXCEL_PRINCIPAL, ARCHIVO_EXCEL_BACKUP)
-    shutil.copy2(ARCHIVO_EXCEL_PRINCIPAL, ARCHIVO_EXCEL_MAESTRO_UNIFICADO)
+    limpiar_archivos_excel_heredados()
 
     prioridad_etapa2 = graduadas_list[:15]
     seguimiento_semanal = [x for x in activas_list if _a_float(x.get("prob_ia")) >= 65.0][:20]
@@ -2183,7 +2568,7 @@ def main():
 
     img_path = generar_grafico_resumen(activas_list, graduadas_list)
     lineas_msg = [
-        f"🎯 CAZADOR TÁCTICO V7.3.0 UNIFICADO • {ahora_str} ART",
+        f"🎯 CAZADOR TÁCTICO V7.4.0 UNIFICADO • {ahora_str} ART",
         f"BTC: {btc_ctx} | Histórico: {len(todos_registros):,} | Activas: {len(activas_list)} | Graduadas (>=90%): {len(graduadas_list)} | Ganadoras: {len(ganadoras_unificadas['ganadoras'])}",
     ]
     if graduadas_list:
@@ -2198,13 +2583,13 @@ def main():
             )
 
     caption_doc = (
-        f"📊 Excel Histórico Cazador Táctico 7 Hojas ({fecha_hoy}): "
+        f"📊 Excel Único Cazador Táctico 7 Hojas ({fecha_hoy}): "
         f"{len(todos_registros):,} señales auditadas | Graduadas >=90%: {len(graduadas_list)} monedas."
     )
     enviar_telegram(
         "\n".join(lineas_msg),
         ruta_imagen=img_path,
-        ruta_excel=ARCHIVO_EXCEL_PRINCIPAL,
+        ruta_excel=ARCHIVO_EXCEL_UNICO,
         caption_excel=caption_doc,
     )
 
