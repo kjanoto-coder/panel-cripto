@@ -11,12 +11,12 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.81,
       "precio_objetivo": 0.972,
-      "precio_actual": 0.826,
+      "precio_actual": 0.81,
       "max_precio": 0.826,
       "min_cierre": 0.806,
       "max_drawdown_pct": -0.69,
-      "rend_neto_pct": 1.78,
-      "pnl_neto_usd": 20.77,
+      "rend_neto_pct": -0.2,
+      "pnl_neto_usd": -2.33,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -79,6 +79,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-04 07:51 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 76,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(TRUMP -0.2%) | Neto: $-45.26 (-7.5% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-04 07:31 ART",
       "semana": "2026-W49",
@@ -1101,8 +1110,8 @@
     "TRADER_1": [],
     "TRADER_2": [],
     "TRADER_3": [
-      "SUSHI",
-      "ORCA"
+      "TRUMP",
+      "SUSHI"
     ]
   },
   "seguimiento_compresion": []
