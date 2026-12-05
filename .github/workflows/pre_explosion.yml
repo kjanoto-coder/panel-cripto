@@ -1,4 +1,4 @@
-name: Bot Pre-Explosión (Etapa 2 - V7.2.1)
+name: Bot Pre-Explosión (Etapa 2 - V7.4)
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch: # Permite ejecutarlo manualmente desde la pestaña Actions
 
 permissions:
-  contents: write # Necesario para guardar el Excel y los JSON en el repositorio
+  contents: write # Necesario para guardar el Excel unificado y los JSON en el repositorio
 
 jobs:
   ejecutar-pre-explosion:
@@ -23,15 +23,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
 
       - name: 3. Instalar dependencias exactas del script
         run: |
           python -m pip install --upgrade pip
           pip install requests pandas numpy openpyxl google-genai
 
-      - name: 4. Verificar archivos puente de Etapa 1 (Cazador Táctico)
+      - name: 4. Verificar base unificada y archivos puente de Etapa 1
         run: |
+          ls -la AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx 2>/dev/null || echo "⚠️ Aviso: No se encontró AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx, se migrará desde base previa si existe."
           ls -la HISTORICO_CAZADOR_TACTICO*.xlsx historial_perlas.json reporte_ia_tactico.json 2>/dev/null || echo "⚠️ Aviso: Faltan archivos de Etapa 1, se usará la base histórica existente."
 
       - name: 5. Ejecutar bot_pre_explosion.py
@@ -44,13 +44,13 @@ jobs:
         run: |
           python bot_pre_explosion.py
 
-      - name: 6. Guardar trazabilidad, JSON y Excel en GitHub
+      - name: 6. Guardar trazabilidad, JSON y Excel Unificado en GitHub
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION.xlsx
+          git add -A historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx
           if ! git diff --staged --quiet; then
-            git commit -m "🤖 Corte Pre-Explosión V7.2.1 [skip ci]"
+            git commit -m "🤖 Corte Pre-Explosión V7.4 [skip ci]"
             git pull --rebase origin main || git pull --rebase origin master
             git push
           else
