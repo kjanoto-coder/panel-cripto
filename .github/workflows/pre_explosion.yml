@@ -6,21 +6,20 @@ on:
     types:
       - completed
   schedule:
-    # Respaldo horario en el minuto 25 por si Etapa 1 no disparó
-    - cron: '25 * * * *'
-  workflow_dispatch: # Permite ejecutarlo manualmente desde la pestaña Actions
+    # Respaldo cada 30 min (20 min después de :05 y :35) por si Etapa 1 falla o no dispara
+    - cron: '25,55 * * * *'
+  workflow_dispatch:
 
 concurrency:
   group: bot-pre-explosion-etapa2
   cancel-in-progress: false
 
 permissions:
-  contents: write # Necesario para guardar el Excel unificado y los JSON en el repositorio
+  contents: write
 
 jobs:
   ejecutar-pre-explosion:
     runs-on: ubuntu-latest
-    # Si fue disparado por workflow_run, solo corre si Etapa 1 terminó con éxito
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
 
     steps:
@@ -33,6 +32,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: 3. Instalar dependencias exactas del script
         run: |
@@ -46,6 +46,7 @@ jobs:
 
       - name: 5. Ejecutar bot_pre_explosion.py
         env:
+          PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TOPIC_ID_PRE_EXPLOSION: ${{ secrets.TOPIC_ID_PRE_EXPLOSION }}
@@ -59,19 +60,15 @@ jobs:
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
 
-          # 1. Respaldar los archivos recién generados en /tmp para evitar conflictos de rebase
           mkdir -p /tmp/pre_exp_out
           cp -f historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx /tmp/pre_exp_out/ 2>/dev/null || true
 
-          # 2. Sincronizar limpiamente con la última versión remota de la rama
           BRANCH=$(git rev-parse --abbrev-ref HEAD)
           git fetch origin "$BRANCH"
           git reset --hard "origin/$BRANCH"
 
-          # 3. Restaurar los archivos generados por este corte (prioridad a la corrida actual)
           cp -f /tmp/pre_exp_out/* . 2>/dev/null || true
 
-          # 4. Commitear y subir con reintento ante colisiones simultáneas
           git add -A historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx
           if ! git diff --staged --quiet; then
             git commit -m "🤖 Corte Pre-Explosión V8.1 [skip ci]"
