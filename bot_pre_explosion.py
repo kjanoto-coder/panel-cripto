@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V7.4 FINAL) TRAZABILIDAD VIVA + GATILLO 15M (MA/MACD) + AUTOPSIA GANADORAS
-- Configurado para operar directamente sobre AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx
-  preservando intactas sus pestañas históricas y migrando/limpiando versiones previas sin errores.
-- Filtro unificado _normalizar_sym_base aplicado también a ganadoras_24h_top15 (sin bStocks tipo MINIMAXB).
-- Formateo inteligente de volumen 15m (_formatear_ratio_vol: evita "Vol 0.0x" mostrando 2 decimales >= 0.05 o 3 decimales > 0).
-- Concurrencia segura (max_workers=5) para evitar rate-limits (429) en Binance al consultar klines + depth.
+bot_pre_explosion.py — ETAPA 2 (V7.5 FINAL) UNIFICADO 100% + GATILLO 15M (MA/MACD) + AUTOPSIA GANADORAS
+Soluciones V7.5:
+1. Estructura limpia sin pestañas duplicadas en AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx:
+   Mantiene intactas las hojas históricas (1_ a 6_ y 11_) y actualiza las operativas unificadas
+   (0_TOP_OPERATIVO_MATRIZ, 7_TOP_OPERATIVO_MATRIZ, 8_RESUMEN_VER_AMA_ROJ, 9_CHECKLIST_POTENCIAL,
+    10_CORTE_Y_AUTOPSIA, 12_AUTOPSIA_GANADORAS), purgando duplicados viejos.
+2. Puente unificado: lee tanto HISTORICO_CAZADOR_TACTICO*.xlsx / JSONs como las pestañas
+   2_RADAR_ACTIVO_IA, 3_REGISTRO_MAESTRO y 11_CAZADOR_TACTICO_UNIFICADO del propio Excel v2.
+3. Normalización de porcentajes decimales (0.92 -> 92.0%) y respaldo de candidatas activas en Telegram
+   para que Verde, Amarillo y Rojo muestren siempre las mejores oportunidades reales sin listas vacías.
 """
 
 import sys
@@ -87,7 +91,7 @@ VENTANA_MADURACION_DIAS = 25
 MAX_HORAS_EN_ROJO_SIN_DETONAR = 48.0
 MAX_PRECIO_SPOT_USD = 100.0
 
-# Umbrales base de Checklist en 3 niveles (editables en fila 4 de 7_CHECKLIST_POTENCIAL)
+# Umbrales base de Checklist en 3 niveles (editables en fila 4 de 9_CHECKLIST_POTENCIAL)
 CHECKLIST_MIN_APARICIONES = 4
 CHECKLIST_MIN_PROB_REBOTE = 0.60
 CHECKLIST_EXIGIR_ESCALO = "SÍ"
@@ -117,7 +121,7 @@ EXCL_BASE = {
 _CACHE_TECNICO = {}
 
 # ==============================================================================
-# 2. UTILIDADES DE FECHA, FORMATO Y FILTRO SPOT PURO
+# 2. UTILIDADES DE FECHA, FORMATO, NORMALIZACIÓN Y FILTRO SPOT PURO
 # ==============================================================================
 def ahora_art() -> datetime:
     return datetime.now(TZ_ART)
@@ -186,10 +190,8 @@ def _normalizar_sym_base(raw):
         return "", ""
     if any(base.endswith(suf) and len(base) > 4 for suf in ("UP", "DOWN", "BULL", "BEAR")):
         return "", ""
-    # Excluir acciones tokenizadas de 5 letras terminadas en B (ej. CRDOB, LITEB, MVLLB)
     if len(base) == 5 and base.endswith("B") and base not in ("BELTB", "BCHAB"):
         return "", ""
-    # Excluir tokens terminados en B que corresponden a bStocks / acciones tokenizadas
     if len(base) >= 6 and base.endswith("B"):
         return "", ""
     return f"{base}USDT", base
@@ -208,6 +210,20 @@ def _a_float_seguro(val, default=0.0) -> float:
         except Exception:
             return default
     return default
+
+def _normalizar_pct_100(val, default=75.0) -> float:
+    """Convierte valores en escala decimal (0.92) a escala porcentaje (92.0)."""
+    v = _a_float_seguro(val, default)
+    if 0.0 < v <= 1.0:
+        return round(v * 100.0, 1)
+    return round(v, 1)
+
+def _normalizar_ratio_0_1(val, default=0.5) -> float:
+    """Convierte porcentajes (94.0) a escala decimal (0.94) para fórmulas de Excel."""
+    v = _a_float_seguro(val, default)
+    if v > 1.0:
+        return round(v / 100.0, 4)
+    return round(v, 4)
 
 def _a_int_seguro(val, default=0) -> int:
     f = _a_float_seguro(val, float(default))
@@ -302,13 +318,6 @@ def _calcular_ema_serie(vals: list, periodo: int) -> list:
     return emas
 
 def evaluar_gatillo_cruce_15m(k15: list) -> dict:
-    """
-    Detecta el acomodo exacto en 15m (estilo ENJ antes del disparo):
-    1) Nudo/compresión previa de MA(7), MA(25) y MA(99) (spread <= 1.65%).
-    2) Ordenamiento alcista recién iniciado: MA(7) > MA(25) y MA(7) > MA(99) con MA(7) subiendo.
-    3) Despegue de MACD (12,26,9): DIF > DEA con histograma verde creciente cerca de línea cero.
-    4) Volumen entrando (> 1.4x MA5 volumen) y ruptura temprana del rango de últimas 12 velas (+0.15% a +3.8%).
-    """
     if len(k15) < 102:
         return {"gatillo_15m": False, "motivo_15m": "Historial 15m corto"}
 
@@ -321,7 +330,6 @@ def evaluar_gatillo_cruce_15m(k15: list) -> dict:
     ma25_now = sum(closes[-25:]) / 25.0
     ma99_now = sum(closes[-99:]) / 99.0
 
-    # Spread de compresión en la vela previa al disparo
     ma7_p2 = sum(closes[-9:-2]) / 7.0
     ma25_p2 = sum(closes[-27:-2]) / 25.0
     ma99_p2 = sum(closes[-101:-2]) / 99.0
@@ -347,10 +355,10 @@ def evaluar_gatillo_cruce_15m(k15: list) -> dict:
     precio_now = closes[-1]
     ruptura_pct = round(((precio_now - techo_12v) / techo_12v) * 100.0, 2) if techo_12v > 0 else 0.0
 
-    cond_nudo = spread_prev_pct <= 1.65
+    cond_nudo = spread_prev_pct <= 1.85
     cond_ma = (ma7_now > ma25_now) and (ma7_now > ma99_now) and (ma7_now > ma7_prev)
     cond_macd = (dif_now > dea_now) and (hist_now > 0) and (hist_now > hist_prev)
-    cond_vol_rupt = (vol_ratio_15m >= 1.40) and (0.15 <= ruptura_pct <= 3.80)
+    cond_vol_rupt = (vol_ratio_15m >= 1.35) and (0.10 <= ruptura_pct <= 4.20)
 
     puntos = int(cond_nudo) + int(cond_ma) + int(cond_macd) + int(cond_vol_rupt)
     gatillo_ok = cond_nudo and cond_ma and cond_macd and cond_vol_rupt
@@ -470,7 +478,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     return {"ok": False, "score_tecnico": 0, "gatillo_15m": False, "acomodo_parcial_15m": False, "motivo_15m": ""}
 
 # ==============================================================================
-# 4. PUENTE ESTRICTO CON CAZADOR TÁCTICO (ETAPA 1) Y EXCEL HISTÓRICO UNIFICADO
+# 4. PUENTE UNIFICADO (CAZADOR EXTERNO + JSONs + EXCEL UNIFICADO V2)
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -498,68 +506,112 @@ def _normalizar_etapa_e1(raw_etapa: str, prob_ia: float) -> str:
         return "AMARILLO"
     return "VERDE"
 
+def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
+    prob_v = _normalizar_pct_100(kwargs.get("prob_ia_e1"), 75.0)
+    et_norm = _normalizar_etapa_e1(kwargs.get("etapa_e1"), prob_v)
+    p_ref = _a_float_seguro(kwargs.get("precio_e1"), 0.0)
+    if p_ref > MAX_PRECIO_SPOT_USD:
+        return
+    ob_v = _a_float_seguro(kwargs.get("ob_ratio_e1"), 1.15)
+    fib_v = _a_float_seguro(kwargs.get("fib_e1"), 0.50)
+    rep_v = max(1, _a_int_seguro(kwargs.get("rep_e1"), 1))
+    wins_v = max(0, _a_int_seguro(kwargs.get("wins_e1"), 0))
+    grad_flag = bool(kwargs.get("graduada_90") or prob_v >= UMBRAL_GRADUACION_E1)
+    en_activo = bool(kwargs.get("en_radar_activo_e1", False))
+    f_e1 = str(kwargs.get("fecha_e1") or "")[:10]
+
+    if sym not in puente:
+        puente[sym] = {
+            "symbol": sym,
+            "ticker": base,
+            "etapa_e1": et_norm,
+            "prob_ia_e1": prob_v,
+            "precio_e1": p_ref,
+            "estructura_1d_e1": str(kwargs.get("estructura_1d_e1") or "Suelo / Base 1d").strip(),
+            "ventana_e1": str(kwargs.get("ventana_e1") or "2-4 días").strip(),
+            "dictamen_e1": str(kwargs.get("dictamen_e1") or "").strip(),
+            "accion_e1": str(kwargs.get("accion_e1") or "").strip(),
+            "ob_ratio_e1": ob_v,
+            "fib_e1": fib_v,
+            "rep_e1": rep_v,
+            "rep_hist_e1": rep_v,
+            "wins_hist_e1": wins_v,
+            "fecha_e1": f_e1,
+            "fecha_primera_e1": f_e1,
+            "en_radar_activo_e1": en_activo,
+            "graduada_90": grad_flag,
+        }
+    else:
+        it = puente[sym]
+        if et_norm == "ROJO" or (et_norm == "AMARILLO" and it["etapa_e1"] == "VERDE"):
+            it["etapa_e1"] = et_norm
+        it["prob_ia_e1"] = max(it["prob_ia_e1"], prob_v)
+        it["ob_ratio_e1"] = max(it["ob_ratio_e1"], ob_v)
+        it["rep_e1"] = max(it["rep_e1"], rep_v)
+        it["rep_hist_e1"] = max(it.get("rep_hist_e1", 1), rep_v)
+        it["wins_hist_e1"] = max(it.get("wins_hist_e1", 0), wins_v)
+        if en_activo:
+            it["en_radar_activo_e1"] = True
+        if grad_flag:
+            it["graduada_90"] = True
+        if p_ref > 0 and it["precio_e1"] <= 0:
+            it["precio_e1"] = p_ref
+        if f_e1 and (not it["fecha_primera_e1"] or f_e1 < it["fecha_primera_e1"]):
+            it["fecha_primera_e1"] = f_e1
+        if kwargs.get("dictamen_e1") and not it["dictamen_e1"]:
+            it["dictamen_e1"] = str(kwargs["dictamen_e1"]).strip()
+
 def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
     """
-    Fuente única de ingreso al sistema: ninguna moneda puede aparecer en Amarillo o Rojo
-    sin haber nacido primero en Cazador Táctico.
+    Fuente unificada de ingreso:
+    1) HISTORICO_CAZADOR_TACTICO*.xlsx (Etapa 1 externa)
+    2) Pestañas 2_RADAR_ACTIVO_IA, 3_REGISTRO_MAESTRO y 11_CAZADOR_TACTICO_UNIFICADO del propio Excel v2
+    3) historial_perlas.json y reporte_ia_tactico.json
     """
     puente = {}
-    caz_files = sorted(glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx"), key=lambda p: -os.path.getmtime(p))
 
+    # A. Leer HISTORICO_CAZADOR_TACTICO externo
+    caz_files = sorted(glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx"), key=lambda p: -os.path.getmtime(p))
     for ruta_caz in caz_files[:1]:
         try:
             xls = pd.ExcelFile(ruta_caz)
             hojas = set(xls.sheet_names)
-
             if "2_RADAR_ACTIVO_IA" in hojas:
                 df_act = _leer_hoja_limpia(ruta_caz, "2_RADAR_ACTIVO_IA")
                 for _, row in df_act.iterrows():
                     sym, base = _normalizar_sym_base(row.get("MONEDA"))
                     if not sym:
                         continue
-                    prob_raw = _a_float_seguro(
+                    prob_raw = _normalizar_pct_100(
                         row.get("PROB. IA (%)") if "PROB. IA (%)" in df_act.columns else row.get("BLINDAJE %"),
                         75.0,
                     )
-                    if prob_raw <= 1.0:
-                        prob_raw = round(prob_raw * 100.0, 1)
-
-                    etapa_e1 = _normalizar_etapa_e1(row.get("ETAPA"), prob_raw)
-                    p_ini = _a_float_seguro(row.get("PRECIO INICIO"), 0.0)
-                    if p_ini > MAX_PRECIO_SPOT_USD:
-                        continue
-
-                    est_1d = str(row.get("ESTRUCTURA 1D") or "Suelo / Base 1d").strip()
-                    vent = str(row.get("VENTANA SIMILITUD") or "2-4 días").strip()
                     dictamen = str(row.get("DICTAMEN ASISTENTE IA") or "").strip()
                     accion = str(row.get("ACCIÓN MATRIZ") or "").strip()
-
                     ob_col = _a_float_seguro(row.get("OB RATIO"), 0.0) if "OB RATIO" in df_act.columns else 0.0
                     m_ob = re.search(r"OB[:\s]*([0-9]+(?:\.[0-9]+)?)x", dictamen, re.IGNORECASE)
                     ob_ratio = ob_col if ob_col > 0 else (float(m_ob.group(1)) if m_ob else 1.15)
-
                     m_rep = re.search(r"Rep\s*(\d+)", dictamen, re.IGNORECASE)
                     rep_e1 = int(m_rep.group(1)) if m_rep else 1
                     m_fib = re.search(r"Fib\s*\(?([0-9.]+)\)?", dictamen, re.IGNORECASE)
                     fib_val = float(m_fib.group(1)) if m_fib else 0.50
 
-                    puente[sym] = {
-                        "symbol": sym,
-                        "ticker": base,
-                        "etapa_e1": etapa_e1,
-                        "prob_ia_e1": prob_raw,
-                        "precio_e1": p_ini,
-                        "estructura_1d_e1": est_1d,
-                        "ventana_e1": vent,
-                        "dictamen_e1": dictamen,
-                        "accion_e1": accion,
-                        "ob_ratio_e1": ob_ratio,
-                        "fib_e1": fib_val,
-                        "rep_e1": rep_e1,
-                        "fecha_e1": fecha_hoy,
-                        "en_radar_activo_e1": True,
-                        "graduada_90": bool(prob_raw >= UMBRAL_GRADUACION_E1 or "GRADUADA" in accion.upper()),
-                    }
+                    _upsert_puente(
+                        puente, sym, base,
+                        etapa_e1=row.get("ETAPA"),
+                        prob_ia_e1=prob_raw,
+                        precio_e1=_a_float_seguro(row.get("PRECIO INICIO"), 0.0),
+                        estructura_1d_e1=row.get("ESTRUCTURA 1D") or "Suelo / Base 1d",
+                        ventana_e1=row.get("VENTANA SIMILITUD") or "2-4 días",
+                        dictamen_e1=dictamen,
+                        accion_e1=accion,
+                        ob_ratio_e1=ob_ratio,
+                        fib_e1=fib_val,
+                        rep_e1=rep_e1,
+                        fecha_e1=fecha_hoy,
+                        en_radar_activo_e1=True,
+                        graduada_90=bool(prob_raw >= UMBRAL_GRADUACION_E1 or "GRADUADA" in accion.upper()),
+                    )
 
             if "3_REGISTRO_MAESTRO" in hojas:
                 df_reg = _leer_hoja_limpia(ruta_caz, "3_REGISTRO_MAESTRO")
@@ -569,60 +621,115 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                         sym, b_ok = _normalizar_sym_base(base)
                         if not sym:
                             continue
-                        wins_8 = 0
-                        if "Resultado Auditado" in grp.columns:
-                            wins_8 = int(grp["Resultado Auditado"].astype(str).str.contains("REBOTE_EXITOSO|GANADORA", na=False).sum())
-                        rep_tot = int(len(grp))
-                        ult_fila = grp.iloc[-1]
-                        prim_fila = grp.iloc[0]
-                        p_prim = _a_float_seguro(prim_fila.get("Precio Inicial ($)"), 0.0)
-                        p_ult = _a_float_seguro(ult_fila.get("Precio Inicial ($)"), 0.0)
-                        p_ref = p_prim if p_prim > 0 else p_ult
-                        if p_ref > MAX_PRECIO_SPOT_USD:
-                            continue
-
-                        prob_hist = _a_float_seguro(
-                            ult_fila.get("Prob. IA (%)") if "Prob. IA (%)" in grp.columns else ult_fila.get("Blindaje (%)"),
+                        wins_8 = int(grp["Resultado Auditado"].astype(str).str.contains("REBOTE_EXITOSO|GANADORA", na=False).sum()) if "Resultado Auditado" in grp.columns else 0
+                        ult_f = grp.iloc[-1]
+                        prim_f = grp.iloc[0]
+                        p_ref = _a_float_seguro(prim_f.get("Precio Inicial ($)"), 0.0) or _a_float_seguro(ult_f.get("Precio Inicial ($)"), 0.0)
+                        prob_hist = _normalizar_pct_100(
+                            ult_f.get("Prob. IA (%)") if "Prob. IA (%)" in grp.columns else ult_f.get("Blindaje (%)"),
                             75.0,
                         )
-                        if prob_hist <= 1.0:
-                            prob_hist = round(prob_hist * 100.0, 1)
-
-                        cat_ult = str(ult_fila.get("Catalogación") or "VERDE").strip().upper()
-                        et_hist = _normalizar_etapa_e1(cat_ult, prob_hist)
-                        f_prim = str(prim_fila.get("Fecha") or fecha_hoy)[:10]
-
-                        esc_si = False
-                        for col_esc in ("Escaló Color", "Escalada Color (🟢->🟡->🔴)"):
-                            if col_esc in grp.columns:
-                                esc_si = bool(grp[col_esc].astype(str).str.upper().str.contains("SÍ|SI|🚀", na=False).any())
-                                break
-
-                        if sym not in puente:
-                            puente[sym] = {
-                                "symbol": sym,
-                                "ticker": b_ok,
-                                "etapa_e1": et_hist,
-                                "prob_ia_e1": prob_hist,
-                                "precio_e1": p_ref,
-                                "estructura_1d_e1": str(ult_fila.get("Estructura 1D") or "Suelo / Base 1d"),
-                                "ventana_e1": str(ult_fila.get("Ventana Tiempo Subida (Similitud)") or "2-4 días"),
-                                "dictamen_e1": str(ult_fila.get("Motivo / Diagnóstico 6 Leyes") or ""),
-                                "accion_e1": str(ult_fila.get("Entrega a Pre-Explosión (Ley 1)") or ""),
-                                "ob_ratio_e1": 1.15,
-                                "fib_e1": _a_float_seguro(ult_fila.get("Fibonacci"), 0.5),
-                                "rep_e1": rep_tot,
-                                "fecha_e1": f_prim,
-                                "en_radar_activo_e1": False,
-                                "graduada_90": bool(prob_hist >= UMBRAL_GRADUACION_E1),
-                            }
-                        puente[sym]["rep_hist_e1"] = rep_tot
-                        puente[sym]["wins_hist_e1"] = wins_8
-                        puente[sym]["escalo_hist_e1"] = esc_si
-                        puente[sym]["fecha_primera_e1"] = f_prim
+                        _upsert_puente(
+                            puente, sym, b_ok,
+                            etapa_e1=ult_f.get("Catalogación") or "VERDE",
+                            prob_ia_e1=prob_hist,
+                            precio_e1=p_ref,
+                            estructura_1d_e1=ult_f.get("Estructura 1D") or "Suelo / Base 1d",
+                            ventana_e1=ult_f.get("Ventana Tiempo Subida (Similitud)") or "2-4 días",
+                            dictamen_e1=ult_f.get("Motivo / Diagnóstico 6 Leyes") or "",
+                            accion_e1=ult_f.get("Entrega a Pre-Explosión (Ley 1)") or "",
+                            fib_e1=_a_float_seguro(ult_f.get("Fibonacci"), 0.5),
+                            rep_e1=int(len(grp)),
+                            wins_e1=wins_8,
+                            fecha_e1=str(prim_f.get("Fecha") or fecha_hoy)[:10],
+                            en_radar_activo_e1=False,
+                        )
         except Exception as e:
-            log.warning(f"No se pudo leer puente desde {ruta_caz}: {e}")
+            log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
+    # B. Leer el propio Excel Unificado v2 (2_RADAR_ACTIVO_IA, 3_REGISTRO_MAESTRO, 11_CAZADOR_TACTICO_UNIFICADO)
+    if os.path.exists(EXCEL_PRE_FILE):
+        try:
+            xls_v2 = pd.ExcelFile(EXCEL_PRE_FILE)
+            hojas_v2 = set(xls_v2.sheet_names)
+
+            if "2_RADAR_ACTIVO_IA" in hojas_v2:
+                df_r2 = _leer_hoja_limpia(EXCEL_PRE_FILE, "2_RADAR_ACTIVO_IA")
+                for _, row in df_r2.iterrows():
+                    sym, base = _normalizar_sym_base(row.get("MONEDA"))
+                    if not sym:
+                        continue
+                    prob_b = _normalizar_pct_100(row.get("BLINDAJE") or row.get("PROB. IA (%)"), 80.0)
+                    cert_s = str(row.get("CERTIFICADA") or "").upper()
+                    _upsert_puente(
+                        puente, sym, base,
+                        etapa_e1=row.get("SEMÁFORO") or row.get("ETAPA") or "VERDE",
+                        prob_ia_e1=prob_b,
+                        precio_e1=_a_float_seguro(row.get("PRECIO"), 0.0),
+                        estructura_1d_e1=row.get("FIBONACCI") or "Suelo / Base 1d",
+                        ventana_e1=row.get("MADURACIÓN") or "2.0d",
+                        dictamen_e1=row.get("DICTAMEN IA") or "",
+                        accion_e1=row.get("ACCIÓN") or "",
+                        ob_ratio_e1=_a_float_seguro(row.get("BIDS/ASKS"), 1.15),
+                        fecha_e1=fecha_hoy,
+                        en_radar_activo_e1=True,
+                        graduada_90=bool("SÍ" in cert_s or prob_b >= UMBRAL_GRADUACION_E1),
+                    )
+
+            if "11_CAZADOR_TACTICO_UNIFICADO" in hojas_v2:
+                df_c11 = _leer_hoja_limpia(EXCEL_PRE_FILE, "11_CAZADOR_TACTICO_UNIFICADO")
+                col_m11 = _buscar_columna(df_c11, ("Moneda", "Ticker", "Symbol"))
+                if col_m11:
+                    df_c11["base_c"] = df_c11[col_m11].astype(str).str.strip().str.upper()
+                    for base, grp in df_c11.groupby("base_c"):
+                        sym, b_ok = _normalizar_sym_base(base)
+                        if not sym:
+                            continue
+                        wins_11 = int(grp["Resultado Auditado"].astype(str).str.contains("GANADORA|REBOTE", na=False).sum()) if "Resultado Auditado" in grp.columns else 0
+                        ult = grp.iloc[-1]
+                        prim = grp.iloc[0]
+                        _upsert_puente(
+                            puente, sym, b_ok,
+                            etapa_e1=ult.get("Catalogación") or ult.get("Etapa / Blindaje") or "VERDE",
+                            prob_ia_e1=85.0,
+                            precio_e1=_a_float_seguro(prim.get("Precio Inicial ($)"), 0.0) or _a_float_seguro(ult.get("Precio Inicial ($)"), 0.0),
+                            estructura_1d_e1=ult.get("Estructura 1D") or "Suelo / Base 1d",
+                            dictamen_e1=ult.get("Diagnóstico 6 Leyes") or "",
+                            rep_e1=int(len(grp)),
+                            wins_e1=wins_11,
+                            fecha_e1=str(prim.get("Fecha") or fecha_hoy)[:10],
+                            en_radar_activo_e1=False,
+                        )
+
+            if "3_REGISTRO_MAESTRO" in hojas_v2:
+                df_m3 = _leer_hoja_limpia(EXCEL_PRE_FILE, "3_REGISTRO_MAESTRO")
+                col_m3 = _buscar_columna(df_m3, ("Moneda", "Ticker", "Symbol"))
+                if col_m3:
+                    df_m3["base_m"] = df_m3[col_m3].astype(str).str.strip().str.upper()
+                    for base, grp in df_m3.groupby("base_m"):
+                        sym, b_ok = _normalizar_sym_base(base)
+                        if not sym:
+                            continue
+                        wins_3 = int(grp["Estado"].astype(str).str.contains("GANADORA", na=False).sum()) if "Estado" in grp.columns else 0
+                        ult = grp.iloc[-1]
+                        prim = grp.iloc[0]
+                        ia_v = _normalizar_pct_100(ult.get("IA %"), 78.0)
+                        _upsert_puente(
+                            puente, sym, b_ok,
+                            etapa_e1=ult.get("Semáforo Máx") or ult.get("Semáforo Ini") or "VERDE",
+                            prob_ia_e1=ia_v,
+                            precio_e1=_a_float_seguro(ult.get("$ Entrada"), 0.0) or _a_float_seguro(prim.get("$ Entrada"), 0.0),
+                            ob_ratio_e1=_a_float_seguro(ult.get("Bids/Asks"), 1.15),
+                            fib_e1=_a_float_seguro(ult.get("Fib"), 0.50),
+                            rep_e1=int(len(grp)),
+                            wins_e1=wins_3,
+                            fecha_e1=str(prim.get("Fecha") or fecha_hoy)[:10],
+                            en_radar_activo_e1=(str(ult.get("Estado") or "").upper() in ("ACTIVA", "PENDIENTE")),
+                        )
+        except Exception as e:
+            log.warning(f"No se pudo leer puente interno desde {EXCEL_PRE_FILE}: {e}")
+
+    # C. Leer historial_perlas.json y reporte_ia_tactico.json
     if os.path.exists(HISTORIAL_PERLAS_FILE):
         try:
             with open(HISTORIAL_PERLAS_FILE, "r", encoding="utf-8") as f:
@@ -639,56 +746,30 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                         sym, base = _normalizar_sym_base(info.get("symbol") or info.get("moneda") or info.get("base") or k)
                         if not sym:
                             continue
-                        prob_v = _a_float_seguro(
+                        prob_v = _normalizar_pct_100(
                             info.get("prob_ia") or info.get("blindaje_pct") or info.get("prob_conv_est"),
                             75.0,
-                        )
-                        if prob_v <= 1.0:
-                            prob_v = round(prob_v * 100.0, 1)
-                        et_norm = _normalizar_etapa_e1(
-                            info.get("etapa") or info.get("catalogacion") or info.get("fase") or info.get("semaforo"),
-                            prob_v,
                         )
                         p_ref = _a_float_seguro(
                             info.get("precio_inicio") or info.get("precio_det") or info.get("precio_ref") or info.get("precio_entrada") or info.get("precio_inicial"),
                             0.0,
                         )
-                        if p_ref > MAX_PRECIO_SPOT_USD:
-                            continue
-                        f_iso = str(info.get("fecha_grad") or info.get("fecha_graduacion") or info.get("fecha_iso") or info.get("fecha") or fecha_hoy)[:10]
-                        ob_v = _a_float_seguro(info.get("ob_ratio"), 1.15)
-                        fib_v = _a_float_seguro(info.get("fib_30d") or info.get("fibonacci"), 0.5)
-                        rep_v = _a_int_seguro(info.get("recurrencia_cazador") or info.get("apariciones") or info.get("veces"), 1)
-                        grad_flag = bool(es_bloque_grad or info.get("graduada") or prob_v >= UMBRAL_GRADUACION_E1)
-
-                        if sym not in puente:
-                            puente[sym] = {
-                                "symbol": sym,
-                                "ticker": base,
-                                "etapa_e1": et_norm,
-                                "prob_ia_e1": prob_v,
-                                "precio_e1": p_ref,
-                                "estructura_1d_e1": str(info.get("estructura_1d") or "Suelo / Base 1d"),
-                                "ventana_e1": str(info.get("ventana") or info.get("ventana_tiempo_est") or "2-4 días"),
-                                "dictamen_e1": str(info.get("dictamen") or info.get("motivo") or "Graduada desde Cazador Táctico"),
-                                "accion_e1": "GRADUADA_ETAPA_2" if grad_flag else "SEGUIMIENTO_E1",
-                                "ob_ratio_e1": ob_v,
-                                "fib_e1": fib_v,
-                                "rep_e1": rep_v,
-                                "fecha_e1": f_iso,
-                                "en_radar_activo_e1": True,
-                                "graduada_90": grad_flag,
-                            }
-                        else:
-                            if et_norm == "ROJO":
-                                puente[sym]["etapa_e1"] = "ROJO"
-                            puente[sym]["prob_ia_e1"] = max(puente[sym]["prob_ia_e1"], prob_v)
-                            puente[sym]["ob_ratio_e1"] = max(puente[sym]["ob_ratio_e1"], ob_v)
-                            puente[sym]["rep_e1"] = max(puente[sym]["rep_e1"], rep_v)
-                            if grad_flag:
-                                puente[sym]["graduada_90"] = True
-                            if p_ref > 0 and puente[sym]["precio_e1"] <= 0:
-                                puente[sym]["precio_e1"] = p_ref
+                        _upsert_puente(
+                            puente, sym, base,
+                            etapa_e1=info.get("etapa") or info.get("catalogacion") or info.get("fase") or info.get("semaforo"),
+                            prob_ia_e1=prob_v,
+                            precio_e1=p_ref,
+                            estructura_1d_e1=info.get("estructura_1d") or "Suelo / Base 1d",
+                            ventana_e1=info.get("ventana") or info.get("ventana_tiempo_est") or "2-4 días",
+                            dictamen_e1=info.get("dictamen") or info.get("motivo") or "Graduada desde Cazador Táctico",
+                            accion_e1="GRADUADA_ETAPA_2" if es_bloque_grad else "SEGUIMIENTO_E1",
+                            ob_ratio_e1=_a_float_seguro(info.get("ob_ratio"), 1.15),
+                            fib_e1=_a_float_seguro(info.get("fib_30d") or info.get("fibonacci"), 0.5),
+                            rep_e1=_a_int_seguro(info.get("recurrencia_cazador") or info.get("apariciones") or info.get("veces"), 1),
+                            fecha_e1=str(info.get("fecha_grad") or info.get("fecha_graduacion") or info.get("fecha_iso") or info.get("fecha") or fecha_hoy)[:10],
+                            en_radar_activo_e1=True,
+                            graduada_90=bool(es_bloque_grad or info.get("graduada") or prob_v >= UMBRAL_GRADUACION_E1),
+                        )
         except Exception as e:
             log.warning(f"Error leyendo {HISTORIAL_PERLAS_FILE}: {e}")
 
@@ -705,53 +786,30 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                         sym, base = _normalizar_sym_base(it.get("symbol") or it.get("moneda") or it.get("base"))
                         if not sym:
                             continue
-                        prob_v = _a_float_seguro(it.get("prob_ia") or it.get("blindaje_pct"), 85.0)
-                        if prob_v <= 1.0:
-                            prob_v = round(prob_v * 100.0, 1)
-                        et_norm = _normalizar_etapa_e1(it.get("etapa") or it.get("catalogacion"), prob_v)
-                        p_ini = _a_float_seguro(it.get("precio_inicio") or it.get("precio_entrada"), 0.0)
-                        if p_ini > MAX_PRECIO_SPOT_USD:
-                            continue
-                        ob_v = _a_float_seguro(it.get("ob_ratio"), 1.15)
-                        fib_v = _a_float_seguro(it.get("fib_30d") or it.get("fibonacci"), 0.5)
-                        rep_v = _a_int_seguro(it.get("recurrencia") or it.get("apariciones"), 1)
-                        grad_flag = bool(es_prio or it.get("graduada") or prob_v >= UMBRAL_GRADUACION_E1)
-
-                        if sym not in puente:
-                            puente[sym] = {
-                                "symbol": sym,
-                                "ticker": base,
-                                "etapa_e1": et_norm,
-                                "prob_ia_e1": prob_v,
-                                "precio_e1": p_ini,
-                                "estructura_1d_e1": str(it.get("estructura_1d") or "Suelo / Base 1d"),
-                                "ventana_e1": str(it.get("ventana") or it.get("ventana_tiempo_est") or "2-4 días"),
-                                "dictamen_e1": str(it.get("dictamen") or ""),
-                                "accion_e1": "GRADUADA_ETAPA_2" if grad_flag else "SEGUIMIENTO_E1",
-                                "ob_ratio_e1": ob_v,
-                                "fib_e1": fib_v,
-                                "rep_e1": rep_v,
-                                "fecha_e1": fecha_hoy,
-                                "en_radar_activo_e1": True,
-                                "graduada_90": grad_flag,
-                            }
-                        else:
-                            puente[sym]["en_radar_activo_e1"] = True
-                            if et_norm == "ROJO":
-                                puente[sym]["etapa_e1"] = "ROJO"
-                            puente[sym]["prob_ia_e1"] = max(puente[sym]["prob_ia_e1"], prob_v)
-                            puente[sym]["ob_ratio_e1"] = max(puente[sym]["ob_ratio_e1"], ob_v)
-                            puente[sym]["rep_e1"] = max(puente[sym]["rep_e1"], rep_v)
-                            if grad_flag:
-                                puente[sym]["graduada_90"] = True
+                        prob_v = _normalizar_pct_100(it.get("prob_ia") or it.get("blindaje_pct"), 85.0)
+                        _upsert_puente(
+                            puente, sym, base,
+                            etapa_e1=it.get("etapa") or it.get("catalogacion"),
+                            prob_ia_e1=prob_v,
+                            precio_e1=_a_float_seguro(it.get("precio_inicio") or it.get("precio_entrada"), 0.0),
+                            estructura_1d_e1=it.get("estructura_1d") or "Suelo / Base 1d",
+                            ventana_e1=it.get("ventana") or it.get("ventana_tiempo_est") or "2-4 días",
+                            dictamen_e1=it.get("dictamen") or "",
+                            accion_e1="GRADUADA_ETAPA_2" if es_prio else "SEGUIMIENTO_E1",
+                            ob_ratio_e1=_a_float_seguro(it.get("ob_ratio"), 1.15),
+                            fib_e1=_a_float_seguro(it.get("fib_30d") or it.get("fibonacci"), 0.5),
+                            rep_e1=_a_int_seguro(it.get("recurrencia") or it.get("apariciones"), 1),
+                            fecha_e1=fecha_hoy,
+                            en_radar_activo_e1=True,
+                            graduada_90=bool(es_prio or it.get("graduada") or prob_v >= UMBRAL_GRADUACION_E1),
+                        )
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    log.info(f"Puente Cazador Táctico cargado: {len(puente)} monedas con origen verificado.")
+    log.info(f"Puente Unificado cargado: {len(puente)} monedas con origen verificado.")
     return puente
 
 def cargar_base_excel_existente() -> dict:
-    # Prioriza estrictamente AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx
     otros = sorted(
         [
             p for p in glob.glob("AUDITORIA_PRE_EXPLOSION*.xlsx")
@@ -774,7 +832,6 @@ def cargar_base_excel_existente() -> dict:
         try:
             xls = pd.ExcelFile(ruta)
             hojas = set(xls.sheet_names)
-
             if resultado["trazabilidad"].empty and "6_TRAZABILIDAD_Y_PATRONES" in hojas:
                 resultado["trazabilidad"] = _leer_hoja_limpia(ruta, "6_TRAZABILIDAD_Y_PATRONES")
             if resultado["ranking"].empty and "4_RANKING_MONEDAS" in hojas:
@@ -786,7 +843,6 @@ def cargar_base_excel_existente() -> dict:
 
     df_reg = resultado["registro_maestro"]
     freq_map = {}
-
     col_mon_reg = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
     col_fec_reg = _buscar_columna(df_reg, ("Fecha", "Fecha Verde", "Fecha Detección"))
 
@@ -841,7 +897,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
     ctx["dt_art"] = dt_art
     fecha_hoy = dt_art.strftime("%Y-%m-%d")
     ts_now = dt_art.strftime("%Y-%m-%d %H:%M")
-    log.info(f"[PASO 1/6] Hidratando registro y verificando origen en Cazador Táctico ({fecha_hoy})...")
+    log.info(f"[PASO 1/6] Hidratando registro unificado ({fecha_hoy})...")
 
     data = {
         "ultima_actualizacion": ts_now,
@@ -866,7 +922,6 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
     reg = data["registro_verdes"]
     ultimas_cazador_syms = set()
 
-    # Purgar tokens fuera de estándar Spot o sin origen verificado en Cazador Táctico
     for sym_old in list(reg.keys()):
         if not isinstance(reg[sym_old], dict):
             del reg[sym_old]
@@ -882,7 +937,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             ultimas_cazador_syms.add(sym)
         base = info_c["ticker"]
         etapa_e1 = info_c.get("etapa_e1", "VERDE")
-        prob_ia_e1 = _a_float_seguro(info_c.get("prob_ia_e1"), 75.0)
+        prob_ia_e1 = _normalizar_pct_100(info_c.get("prob_ia_e1"), 75.0)
         rep_e1 = max(_a_int_seguro(info_c.get("rep_e1"), 1), _a_int_seguro(info_c.get("rep_hist_e1"), 1))
         wins_e1 = _a_int_seguro(info_c.get("wins_hist_e1"), 0)
         grad_90 = bool(info_c.get("graduada_90") or prob_ia_e1 >= UMBRAL_GRADUACION_E1)
@@ -926,7 +981,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
                 _registrar_transicion_color(reg[sym], etapa_e1, ts_now)
         else:
             reg[sym]["origen"] = "CAZADOR_TACTICO"
-            reg[sym]["prob_ia_e1"] = max(_a_float_seguro(reg[sym].get("prob_ia_e1"), 0.0), prob_ia_e1)
+            reg[sym]["prob_ia_e1"] = max(_normalizar_pct_100(reg[sym].get("prob_ia_e1"), 0.0), prob_ia_e1)
             reg[sym]["ob_ratio_e1"] = _a_float_seguro(info_c.get("ob_ratio_e1") or reg[sym].get("ob_ratio_e1"), 1.15)
             reg[sym]["fib_e1"] = _a_float_seguro(info_c.get("fib_e1") or reg[sym].get("fib_e1"), 0.50)
             reg[sym]["ventana_tiempo_est"] = str(info_c.get("ventana_e1") or reg[sym].get("ventana_tiempo_est") or "2-4 días")
@@ -937,6 +992,12 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             if grad_90:
                 reg[sym]["es_oro"] = True
                 reg[sym]["graduada_90"] = True
+            # Si viene en el radar activo de Etapa 1 y estaba marcada expirada/invalidada hace días, reactivar vigilancia
+            if info_c.get("en_radar_activo_e1") and str(reg[sym].get("estado") or "").upper() in ("EXPIRADA", "INVALIDADA"):
+                reg[sym]["estado"] = "PENDIENTE"
+                reg[sym]["fecha_verde"] = fecha_hoy
+                if _a_float_seguro(info_c.get("precio_e1"), 0.0) > 0:
+                    reg[sym]["precio_verde"] = _a_float_seguro(info_c.get("precio_e1"), 0.0)
             if str(reg[sym].get("estado") or "PENDIENTE").upper() == "PENDIENTE":
                 _registrar_transicion_color(reg[sym], etapa_e1, ts_now)
 
@@ -1019,7 +1080,7 @@ def _estimar_prob_rebote_real(app: int, gan: int, pos_r: float, est_str: str, es
 
 def _evaluar_checklist_3_niveles(r: dict) -> dict:
     app = _a_float_seguro(r.get("apariciones_total"), 0.0)
-    prob_reb = _a_float_seguro(r.get("prob_rebote_pct"), 0.0)
+    prob_reb = _normalizar_ratio_0_1(r.get("prob_rebote_pct"), 0.0)
     esc_raw = str(r.get("escalo_color") or "").strip().upper()
     est_raw = str(r.get("estructura_actual") or "").strip().upper()
 
@@ -1061,8 +1122,8 @@ def _catalogar_fila(r: dict) -> str:
         tags.append("GRADUADA_90%")
     app = _a_float_seguro(r.get("apariciones_total"), 0.0)
     gan = _a_float_seguro(r.get("ganadoras_hist"), 0.0)
-    prob_reb = _a_float_seguro(r.get("prob_rebote_pct"), 0.5)
-    pos_r = _a_float_seguro(r.get("pos_rango_pct"), 0.5)
+    prob_reb = _normalizar_ratio_0_1(r.get("prob_rebote_pct"), 0.5)
+    pos_r = _normalizar_ratio_0_1(r.get("pos_rango_pct"), 0.5)
     esc = str(r.get("escalo_color") or "")
     est = str(r.get("estructura_actual") or "")
     if app >= 12 and ("SÍ" in esc.upper() or prob_reb >= 0.68):
@@ -1076,11 +1137,6 @@ def _catalogar_fila(r: dict) -> str:
     return " | ".join(tags)
 
 def construir_embudo_top10_top5(activas_ranking: list) -> tuple:
-    """
-    Embudo cerrado para Matriz Central:
-    - Prioriza absolutamente las monedas en ROJO con GATILLO 15M ACTIVADO (MA7>25>99 + MACD + Vol).
-    - Luego las Rojas Comprimidas con presión real de volumen u Order Book sin FOMO.
-    """
     elegibles = []
     for c in activas_ranking:
         if c.get("estado") != "PENDIENTE":
@@ -1094,7 +1150,7 @@ def construir_embudo_top10_top5(activas_ranking: list) -> tuple:
             continue
 
         etapa_e1 = str(c.get("color_actual") or "VERDE").upper()
-        prob_ia_e1 = _a_float_seguro(c.get("prob_ia_e1"), 75.0)
+        prob_ia_e1 = _normalizar_pct_100(c.get("prob_ia_e1"), 75.0)
         prob_rojo = _a_float_seguro(c.get("prob_rojo_pct"), 50.0)
         score_tec = _a_float_seguro(c.get("score_tecnico"), 50.0)
         vol_surge = _a_float_seguro(c.get("vol_surge"), 1.0)
@@ -1104,7 +1160,7 @@ def construir_embudo_top10_top5(activas_ranking: list) -> tuple:
         grad_90 = 1 if c.get("graduada_90") else 0
         gatillo_15m = bool(c.get("gatillo_15m", False))
         acomodo_15m = bool(c.get("acomodo_parcial_15m", False))
-        en_suelo = 1 if ("SUELO" in est_1d.upper() or "BASE" in est_1d.upper()) else 0
+        en_suelo = 1 if ("SUELO" in est_1d.upper() or "BASE" in est_1d.upper() or "LATERALIZANDO" in est_1d.upper()) else 0
 
         score_potencial = (
             (prob_ia_e1 * 0.30)
@@ -1118,13 +1174,13 @@ def construir_embudo_top10_top5(activas_ranking: list) -> tuple:
         )
         score_potencial = round(min(99.5, score_potencial), 1)
 
-        es_roja = ("ROJ" in etapa_e1) or (prob_rojo >= 74.0)
-        presion_real = gatillo_15m or acomodo_15m or (vol_surge >= 1.15) or (ob_ratio >= 1.25)
+        es_roja = ("ROJ" in etapa_e1) or (prob_rojo >= 70.0)
+        presion_real = gatillo_15m or acomodo_15m or (vol_surge >= 1.10) or (ob_ratio >= 1.20)
         esta_comprimida = (
             es_roja
             and presion_real
-            and (38.0 <= rsi_1h <= 68.0)
-            and (-4.0 <= pct_24h <= 8.5)
+            and (35.0 <= rsi_1h <= 70.0)
+            and (-4.5 <= pct_24h <= 9.0)
         )
 
         p_act = _a_float_seguro(c.get("precio_actual"), 0.0)
@@ -1157,7 +1213,7 @@ def construir_embudo_top10_top5(activas_ranking: list) -> tuple:
     top_5_operar = [x for x in top_10_potencial if x["esta_comprimida"]][:5]
     if len(top_5_operar) < 5:
         for x in top_10_potencial:
-            if x not in top_5_operar and x["es_roja_confirmada"] and (x.get("vol_surge", 0) >= 0.95 or x.get("ob_ratio_real", 0) >= 1.15):
+            if x not in top_5_operar and x["es_roja_confirmada"] and (x.get("vol_surge", 0) >= 0.85 or x.get("ob_ratio_real", 0) >= 1.15):
                 top_5_operar.append(x)
             if len(top_5_operar) == 5:
                 break
@@ -1179,11 +1235,6 @@ def construir_embudo_top10_top5(activas_ranking: list) -> tuple:
     return top_10_potencial, top_5_operar
 
 def _construir_autopsia_ganadoras(ganadoras_spot_top15: list, reg: dict, puente_caz: dict, traz_lookup: dict) -> list:
-    """
-    Audita hacia atrás las Top 15 Ganadoras Reales de Binance Spot (sin bStocks):
-    Responde: ¿apareció en Cazador Táctico? ¿pasó por Verde -> Amarillo -> Rojo?
-    ¿cuánto tiempo antes del disparo estuvo lista?
-    """
     autopsia = []
     for _, g in enumerate(ganadoras_spot_top15, 1):
         sym, tk = _normalizar_sym_base(g.get("symbol") or g.get("base"))
@@ -1210,7 +1261,7 @@ def _construir_autopsia_ganadoras(ganadoras_spot_top15: list, reg: dict, puente_
             ruta = str(r_it.get("ruta_colores_txt") or "")
             if not ruta:
                 col_c = str(r_it.get("color_actual") or p_it.get("etapa_e1") or t_it.get("color_actual") or "VERDE").upper()
-                ruta = "🟢->🟡->🔴" if col_c == "ROJO" else ("🟢->🟡" if col_c == "AMARILLO" else "🟢")
+                ruta = "🟢->🟡->🔴" if "ROJ" in col_c else ("🟢->🟡" if "AMARILL" in col_c else "🟢")
             ts_rojo = str(r_it.get("ts_rojo") or "-")
             ret_desde_det = round(((p_act - p_det) / p_det) * 100.0, 2) if p_det > 0 else pct_24h
             diag = "✅ ANTICIPADA POR EL SISTEMA"
@@ -1286,9 +1337,9 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 d["apariciones"] = _a_int_seguro(row.get("Apariciones"), 0)
                 d["color_actual"] = str(row.get("Color Actual") or "")
                 d["escalo_color"] = str(row.get("Escaló Color") or "")
-                d["pos_rango_pct"] = _a_float_seguro(row.get("Pos. Rango %"), 0.5)
+                d["pos_rango_pct"] = _normalizar_ratio_0_1(row.get("Pos. Rango %"), 0.5)
                 d["estructura_actual"] = str(row.get("Estructura Actual") or "")
-                d["prob_rebote_pct"] = _a_float_seguro(row.get("Prob. Rebote %"), 0.5)
+                d["prob_rebote_pct"] = _normalizar_ratio_0_1(row.get("Prob. Rebote %"), 0.5)
 
     col_mon_rk = _buscar_columna(df_rk, ("Moneda", "Ticker", "Symbol"))
     if not df_rk.empty and col_mon_rk:
@@ -1348,7 +1399,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         info["dias_desde_verde"] = dias_trans
         info["reciente_cazador"] = sym in ultimas_cazador
 
-        # Cierre inmediato al ganar (>= +8% desde entrada) para que rote y no quede pegada
         if retorno_real >= UMBRAL_GANADORA_PCT or max_sub_actual >= UMBRAL_GANADORA_PCT:
             if estado_prev != "GANADORA":
                 info["estado"] = "GANADORA"
@@ -1385,7 +1435,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         rep_int = max(1, rep_val if rep_val > 0 else app_int)
         conv_calc = round((gan_int / rep_int) * 100.0, 2) if rep_int > 0 else 0.0
 
-        pos_r = _a_float_seguro(t_info.get("pos_rango_pct"), _a_float_seguro(mkt.get("pos_rango_24h"), 0.50))
+        pos_r = _normalizar_ratio_0_1(t_info.get("pos_rango_pct"), _a_float_seguro(mkt.get("pos_rango_24h"), 0.50))
 
         escalo = str(info.get("escalo_color") or t_info.get("escalo_color") or "")
         if "(AUTO)" in escalo.upper():
@@ -1394,8 +1444,8 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         if not estructura:
             estructura = "Suelo / Base 1d" if pos_r <= 0.35 else "LATERALIZANDO EN PISO"
 
-        prob_ia_e1 = _a_float_seguro(info.get("prob_ia_e1") or info.get("blindaje_e1"), 75.0)
-        prob_reb = _a_float_seguro(t_info.get("prob_rebote_pct"), 0.5)
+        prob_ia_e1 = _normalizar_pct_100(info.get("prob_ia_e1") or info.get("blindaje_e1"), 75.0)
+        prob_reb = _normalizar_ratio_0_1(t_info.get("prob_rebote_pct"), 0.5)
         if prob_reb == 0.5:
             prob_reb = _estimar_prob_rebote_real(app_int, gan_int, pos_r, estructura, escalo, prob_ia_e1)
 
@@ -1435,24 +1485,23 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             score_tec = _a_float_seguro(info["score_tecnico"], 55.0)
             vol_m = _a_float_seguro(info["vol_24h_m"], 0.0)
 
-            # Rotación dinámica de color en vivo según evolución real (sin dejar monedas pegadas)
             if info.get("estado") == "PENDIENTE":
                 color_actual = str(info.get("color_actual") or "VERDE").upper()
-                if color_actual == "ROJO" and info.get("ts_rojo"):
+                if "ROJ" in color_actual and info.get("ts_rojo"):
                     dt_rojo = _parsear_ts_art(info["ts_rojo"], dt_now)
                     horas_en_rojo = (dt_now - dt_rojo).total_seconds() / 3600.0
                     if horas_en_rojo > MAX_HORAS_EN_ROJO_SIN_DETONAR and not info["gatillo_15m"]:
                         _registrar_transicion_color(info, "AMARILLO", ts_now)
                         color_actual = "AMARILLO"
 
-                if color_actual == "VERDE" and app_int >= 2 and (ob_real >= 1.15 or prob_reb >= 0.58):
+                if "VERD" in color_actual and app_int >= 2 and (ob_real >= 1.15 or prob_reb >= 0.58):
                     _registrar_transicion_color(info, "AMARILLO", ts_now)
                     color_actual = "AMARILLO"
 
-                if color_actual in ("AMARILLO", "ROJO") and (
+                if ("AMARILL" in color_actual or "ROJ" in color_actual) and (
                     info["gatillo_15m"]
                     or info["acomodo_parcial_15m"]
-                    or (vol_surge >= 1.15 and ob_real >= 1.20 and 40.0 <= _a_float_seguro(info["rsi_1h"], 50.0) <= 68.0)
+                    or (vol_surge >= 1.10 and ob_real >= 1.15 and 35.0 <= _a_float_seguro(info["rsi_1h"], 50.0) <= 68.0)
                 ):
                     _registrar_transicion_color(info, "ROJO", ts_now)
 
@@ -1468,7 +1517,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             info["checklist_ref"] = chk["ref"]
             info["catalogo_historico"] = _catalogar_fila(info)
 
-            # 1) Score VERDE: Recién graduadas (>= 90%) / Inicio en piso
+            # 1) Score VERDE
             p_verde = 32.0
             if info.get("graduada_90") or prob_ia_e1 >= UMBRAL_GRADUACION_E1:
                 p_verde += 22.0
@@ -1486,7 +1535,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 p_verde -= 30.0
             info["prioridad_verde_pct"] = int(max(10, min(99, round(p_verde))))
 
-            # 2) Score AMARILLO: Carga de resorte madurando en piso
+            # 2) Score AMARILLO
             p_resorte = (prob_reb * 55.0) + min(18.0, app_int * 1.1)
             if gan_int >= 1:
                 p_resorte += min(10.0, 4.0 + gan_int * 2.0)
@@ -1498,9 +1547,9 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 p_resorte -= 30.0
             info["evolucion_resorte_pct"] = int(max(15, min(97, round(p_resorte))))
 
-            # 3) Score ROJO: Comprimida lista para explotar + Gatillo 15m
+            # 3) Score ROJO
             p_rojo = (score_tec * 0.40) + (prob_ia_e1 * 0.24) + (prob_reb * 16.0)
-            if str(info.get("color_actual")).upper() == "ROJO":
+            if "ROJ" in str(info.get("color_actual")).upper():
                 p_rojo += 8.0
             if info.get("gatillo_15m"):
                 p_rojo += 14.0
@@ -1547,6 +1596,15 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     top_rojo = list(top_5_operar)
     syms_rojo = {x["symbol"] for x in top_rojo}
 
+    # Si no hubo 5 rojas comprimidas estrictas, completar vista de vigilancia roja con las mejores pendientes rojas/graduadas
+    if len(top_rojo) < 5:
+        for c in activas_ranking:
+            if c.get("estado") == "PENDIENTE" and c.get("symbol") not in syms_rojo and "ROJ" in str(c.get("color_actual")).upper():
+                top_rojo.append(c)
+                syms_rojo.add(c["symbol"])
+            if len(top_rojo) == 5:
+                break
+
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
@@ -1557,6 +1615,11 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         and _a_float_seguro(c.get("subida_24h_dia_pct"), 0.0) <= MAX_SUBIDA_24H_BLOQUE_VERDE
         and _a_float_seguro(c.get("subida_24h_dia_pct"), 0.0) >= MIN_VAR_24H_OPERABLE
     ]
+    if not cand_verde:
+        cand_verde = [
+            c for c in activas_ranking
+            if c.get("estado") == "PENDIENTE" and c.get("symbol") not in syms_rojo and "VERD" in str(c.get("color_actual")).upper()
+        ]
     top_verde = sorted(
         cand_verde,
         key=lambda x: (x.get("graduada_90", False), x.get("prioridad_verde_pct", 0), x.get("checklist_pts", 0), x.get("vol_24h_m", 0.0)),
@@ -1575,6 +1638,11 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         and _a_float_seguro(c.get("subida_24h_dia_pct"), 0.0) <= MAX_SUBIDA_24H_BLOQUE_AMARILLO
         and _a_float_seguro(c.get("subida_24h_dia_pct"), 0.0) >= MIN_VAR_24H_OPERABLE
     ]
+    if not cand_amarillo:
+        cand_amarillo = [
+            c for c in activas_ranking
+            if c.get("estado") == "PENDIENTE" and c.get("symbol") not in (syms_rojo | syms_verde)
+        ]
     top_amarillo = sorted(
         cand_amarillo,
         key=lambda x: (x.get("evolucion_resorte_pct", 0), x.get("checklist_pts", 0), x.get("apariciones_total", 0)),
@@ -1608,13 +1676,13 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
     top_rojo = ctx.get("top_rojo", [])
     top_10_potencial = ctx.get("top_10_potencial", [])
     top_5_operar = ctx.get("top_5_operar", [])
-    top_pre = top_5_operar or top_10_potencial[:5]
+    top_pre = top_5_operar or top_rojo or top_10_potencial[:5]
 
     rebotes_perd = [p["base"] for p in perdedoras if p.get("estado_perd") == "ZONA DE PISO / REBOTE"]
     caidas_libres = [p["base"] for p in perdedoras if p.get("estado_perd") == "CAÍDA LIBRE"]
     dictamen = (
-        f"Top 5 Rojas Comprimidas: {', '.join(x.get('ticker', '') for x in top_5_operar) or 'Sin gatillo confirmado'} | "
-        f"Vigilancia Top 10: {', '.join(x.get('ticker', '') for x in top_10_potencial[:5]) or '-'}."
+        f"Top 5 Rojas: {', '.join(x.get('ticker', '') for x in top_rojo[:5]) or 'En vigilancia'} | "
+        f"Top 10 Potencial: {', '.join(x.get('ticker', '') for x in top_10_potencial[:5]) or '-'}."
     )
     if GEMINI_API_KEY and genai is not None and top_pre:
         try:
@@ -1672,13 +1740,13 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. GENERACIÓN DE EXCEL LIMPIO, UNIFICADO Y CON AUTOPSIA DE GANADORAS
+# 6. GENERACIÓN DE EXCEL UNIFICADO SIN PESTAÑAS DUPLICADAS
 # ==============================================================================
-def _poblar_hoja_top_operativo_matriz(wb: openpyxl.Workbook, ctx: dict, ts_txt: str, styles: dict) -> None:
-    if "0_TOP_OPERATIVO_MATRIZ" in wb.sheetnames:
-        del wb["0_TOP_OPERATIVO_MATRIZ"]
+def _poblar_hoja_top_operativo(wb: openpyxl.Workbook, nombre_hoja: str, pos_idx, ctx: dict, ts_txt: str, styles: dict) -> None:
+    if nombre_hoja in wb.sheetnames:
+        del wb[nombre_hoja]
 
-    ws = wb.create_sheet("0_TOP_OPERATIVO_MATRIZ", 0)
+    ws = wb.create_sheet(nombre_hoja, pos_idx) if pos_idx is not None else wb.create_sheet(nombre_hoja)
     ws.views.sheetView[0].showGridLines = True
     ws.sheet_properties.tabColor = "DC2626"
 
@@ -1736,7 +1804,7 @@ def _poblar_hoja_top_operativo_matriz(wb: openpyxl.Workbook, ctx: dict, ts_txt: 
         ws.cell(idx, 6, it.get("motivo_15m", ""))
         ws.cell(idx, 7, _a_float_seguro(it.get("score_potencial_99"), 0.0))
         ws.cell(idx, 8, _a_int_seguro(it.get("prob_rojo_pct"), 0))
-        ws.cell(idx, 9, _a_float_seguro(it.get("prob_ia_e1"), 0.0))
+        ws.cell(idx, 9, _normalizar_pct_100(it.get("prob_ia_e1"), 0.0))
         c_ent = ws.cell(idx, 10, _a_float_seguro(it.get("precio_entrada_sug"), 0.0))
         c_stp = ws.cell(idx, 11, _a_float_seguro(it.get("stop_loss_sug"), 0.0))
         c_tp1 = ws.cell(idx, 12, _a_float_seguro(it.get("tp1_sug"), 0.0))
@@ -1768,11 +1836,11 @@ def _poblar_hoja_top_operativo_matriz(wb: openpyxl.Workbook, ctx: dict, ts_txt: 
         ltr = get_column_letter(ci)
         ws.column_dimensions[ltr].width = 36 if ci == 6 else (30 if ci == 5 else (18 if ci in (4, 17, 18) else 14))
 
-def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, ctx: dict, ts_txt: str, styles: dict) -> None:
-    if "7_CHECKLIST_POTENCIAL" in wb.sheetnames:
-        del wb["7_CHECKLIST_POTENCIAL"]
+def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ctx: dict, ts_txt: str, styles: dict) -> None:
+    if nombre_hoja in wb.sheetnames:
+        del wb[nombre_hoja]
 
-    ws = wb.create_sheet("7_CHECKLIST_POTENCIAL")
+    ws = wb.create_sheet(nombre_hoja)
     ws.views.sheetView[0].showGridLines = True
 
     fill_banner = styles["fill_banner"]
@@ -1859,11 +1927,11 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, ctx: dict, ts_txt: s
 
             reb_raw = pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce") if "Prob. Rebote %" in df_traz.columns else np.nan
             if reg_it.get("prob_rebote_pct") is not None:
-                reb_v = _a_float_seguro(reg_it.get("prob_rebote_pct"), 0.5)
+                reb_v = _normalizar_ratio_0_1(reg_it.get("prob_rebote_pct"), 0.5)
             elif pd.notna(reb_raw) and float(reb_raw) != 0.5:
-                reb_v = float(reb_raw)
+                reb_v = _normalizar_ratio_0_1(float(reb_raw), 0.5)
             else:
-                reb_v = _estimar_prob_rebote_real(ap_v, gan_h, 0.30, est_v, esc_v, _a_float_seguro(reg_it.get("prob_ia_e1"), 75.0))
+                reb_v = _estimar_prob_rebote_real(ap_v, gan_h, 0.30, est_v, esc_v, _normalizar_pct_100(reg_it.get("prob_ia_e1"), 75.0))
 
             est_vivo = str(reg_it.get("estado") or "HISTORICO")
             ret_v = reg_it.get("retorno_actual_pct")
@@ -1899,7 +1967,10 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, ctx: dict, ts_txt: s
         vistos.add(tk)
         ap_v = _a_int_seguro(reg_it.get("apariciones_total"), 1)
         gan_h = _a_int_seguro(reg_it.get("ganadoras_hist"), 0)
-        reb_v = _a_float_seguro(reg_it.get("prob_rebote_pct"), _estimar_prob_rebote_real(ap_v, gan_h, 0.30, "Suelo / Base 1d", "", _a_float_seguro(reg_it.get("prob_ia_e1"), 75.0)))
+        reb_v = _normalizar_ratio_0_1(
+            reg_it.get("prob_rebote_pct"),
+            _estimar_prob_rebote_real(ap_v, gan_h, 0.30, "Suelo / Base 1d", "", _normalizar_pct_100(reg_it.get("prob_ia_e1"), 75.0)),
+        )
         esc_v = str(reg_it.get("escalo_color") or "")
         est_v = str(reg_it.get("estructura_actual") or "Suelo / Base 1d")
         col_v = str(reg_it.get("color_actual") or "VERDE")
@@ -2017,12 +2088,11 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, ctx: dict, ts_txt: s
 def paso_5_actualizar_excel(ctx: dict) -> dict:
     if not ctx.get("mercado_ok"):
         return ctx
-    log.info(f"[PASO 5/6] Actualizando {EXCEL_PRE_FILE} y conservando pestañas históricas...")
+    log.info(f"[PASO 5/6] Actualizando {EXCEL_PRE_FILE} sin pestañas duplicadas...")
     base_excel = ctx.get("base_excel", {})
     ruta_base = base_excel.get("ruta_base", "")
     ts_txt = _extraer_dt_art(ctx).strftime("%Y-%m-%d %H:%M ART")
 
-    # Siempre abrir el nuevo Excel unificado si existe; si no, migrar desde la base encontrada
     if os.path.exists(EXCEL_PRE_FILE):
         wb = openpyxl.load_workbook(EXCEL_PRE_FILE)
     elif ruta_base and os.path.exists(ruta_base):
@@ -2032,18 +2102,23 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         if wb.active and wb.active.title == "Sheet":
             del wb["Sheet"]
 
-    # Solo se reemplazan las hojas dinámicas de corte operativo; el resto del libro nuevo queda intacto
+    # Elimina tanto los nombres viejos como los nuevos antes de recrearlos limpios (cero duplicados)
     hojas_a_limpiar = [
         "0_TOP_OPERATIVO_MATRIZ",
         "0_RESUMEN_VER_AMA_ROJ",
         "1_PRE_EXPLOSION_ACTIVO",
         "2_PERDEDORAS_CRUCE",
         "3_CATALOGO_339_MONEDAS",
+        "7_TOP_OPERATIVO_MATRIZ",
         "7_RESUMEN_VER_AMA_ROJ",
         "7_CHECKLIST_POTENCIAL",
+        "8_RESUMEN_VER_AMA_ROJ",
         "8_CORTE_NUEVO_CRUZADO",
+        "9_CHECKLIST_POTENCIAL",
         "9_PERDEDORAS_NUEVO",
+        "10_CORTE_Y_AUTOPSIA",
         "10_AUTOPSIA_GANADORAS",
+        "12_AUTOPSIA_GANADORAS",
     ]
     for hn in hojas_a_limpiar:
         if hn in wb.sheetnames:
@@ -2102,23 +2177,23 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
             c.fill, c.font, c.border = fill_hdr, font_hdr, border
             c.alignment = Alignment(horizontal="center", vertical="center")
 
-    # HOJA 0: CONTRATO OPERATIVO TOP 10 -> TOP 5
-    _poblar_hoja_top_operativo_matriz(wb, ctx, ts_txt, styles)
+    # 1. HOJA 0: CONTRATO OPERATIVO TOP 10 -> TOP 5 (al inicio para lectura rápida)
+    _poblar_hoja_top_operativo(wb, "0_TOP_OPERATIVO_MATRIZ", 0, ctx, ts_txt, styles)
 
-    # HOJA 7: PANEL VISUAL VERDE / AMARILLO / ROJO
-    ws7 = wb.create_sheet("7_RESUMEN_VER_AMA_ROJ")
-    ws7.views.sheetView[0].showGridLines = True
-    headers_7 = [
+    # 2. HOJA 8: PANEL VISUAL VERDE / AMARILLO / ROJO
+    ws8 = wb.create_sheet("8_RESUMEN_VER_AMA_ROJ")
+    ws8.views.sheetView[0].showGridLines = True
+    headers_8 = [
         "Bloque", "Rank", "Moneda", "Ruta Colores", "Precio Actual ($)",
         "Retorno Desde Verde (%)", "Var 24h (%)", "Score / Prob. (%)", "Señal 15m / Catálogo"
     ]
     _preparar_banner(
-        ws7,
+        ws8,
         f"PRE-EXPLOSIÓN • PANEL VISUAL VERDE / AMARILLO / ROJO ({ts_txt})",
         "Cada moneda cumple su etapa viva sin duplicados. Efectividad real calculada desde el historial.",
-        len(headers_7),
+        len(headers_8),
     )
-    _estilo_encabezado(ws7, 4, headers_7)
+    _estilo_encabezado(ws8, 4, headers_8)
 
     r_idx = 5
     for bloque_nom, lista_b, campo_pct, fila_fill in [
@@ -2127,22 +2202,22 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         ("🔴 ROJO (Top 5 Operar)", ctx.get("top_rojo", []), "prob_rojo_pct", fill_rojo),
     ]:
         for rk, it in enumerate(lista_b[:5], 1):
-            ws7.row_dimensions[r_idx].height = 20
-            ws7.cell(r_idx, 1, bloque_nom)
-            ws7.cell(r_idx, 2, rk)
-            ws7.cell(r_idx, 3, it.get("ticker"))
-            ws7.cell(r_idx, 4, it.get("ruta_colores_txt", "🟢"))
-            c_p = ws7.cell(r_idx, 5, _a_float_seguro(it.get("precio_actual"), 0.0))
-            c_sv = ws7.cell(r_idx, 6, round(_a_float_seguro(it.get("retorno_actual_pct"), 0.0) / 100.0, 4))
-            c_v24 = ws7.cell(r_idx, 7, round(_a_float_seguro(it.get("subida_24h_dia_pct"), 0.0) / 100.0, 4))
-            ws7.cell(r_idx, 8, _a_int_seguro(it.get(campo_pct), 0))
+            ws8.row_dimensions[r_idx].height = 20
+            ws8.cell(r_idx, 1, bloque_nom)
+            ws8.cell(r_idx, 2, rk)
+            ws8.cell(r_idx, 3, it.get("ticker"))
+            ws8.cell(r_idx, 4, it.get("ruta_colores_txt", "🟢"))
+            c_p = ws8.cell(r_idx, 5, _a_float_seguro(it.get("precio_actual"), 0.0))
+            c_sv = ws8.cell(r_idx, 6, round(_a_float_seguro(it.get("retorno_actual_pct"), 0.0) / 100.0, 4))
+            c_v24 = ws8.cell(r_idx, 7, round(_a_float_seguro(it.get("subida_24h_dia_pct"), 0.0) / 100.0, 4))
+            ws8.cell(r_idx, 8, _a_int_seguro(it.get(campo_pct), 0))
             detalle_txt = it.get("motivo_15m") if bloque_nom.startswith("🔴") and it.get("motivo_15m") else it.get("catalogo_historico", "")
-            ws7.cell(r_idx, 9, detalle_txt)
+            ws8.cell(r_idx, 9, detalle_txt)
             c_p.number_format = "$#,##0.00000"
             c_sv.number_format = "+0.00%;-0.00%;0.00%"
             c_v24.number_format = "+0.00%;-0.00%;0.00%"
             for ci in range(1, 10):
-                cell = ws7.cell(r_idx, ci)
+                cell = ws8.cell(r_idx, ci)
                 cell.fill = fila_fill
                 cell.font = font_bold if ci in (1, 3, 8) else font_body
                 cell.border = border
@@ -2156,14 +2231,18 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         if not isinstance(item_r, dict):
             continue
         col_k = str(item_r.get("color_actual") or "VERDE").upper()
-        if col_k not in stats_col:
+        if "ROJ" in col_k:
+            col_k = "ROJO"
+        elif "AMARILL" in col_k:
+            col_k = "AMARILLO"
+        else:
             col_k = "VERDE"
         stats_col[col_k][0] += 1
         if str(item_r.get("estado") or "").upper() == "GANADORA":
             stats_col[col_k][1] += 1
 
     r_tab = r_idx + 2
-    _estilo_encabezado(ws7, r_tab, ["Color Semáforo", "Monedas Auditadas", "Con Cierre Ganador (+8%)", "Efectividad Real %"])
+    _estilo_encabezado(ws8, r_tab, ["Color Semáforo", "Monedas Auditadas", "Con Cierre Ganador (+8%)", "Efectividad Real %"])
     for offset, (lbl_c, m_uni, m_win) in enumerate([
         ("🟢 VERDE (Entrada)", stats_col["VERDE"][0], stats_col["VERDE"][1]),
         ("🟡 AMARILLO (Resorte)", stats_col["AMARILLO"][0], stats_col["AMARILLO"][1]),
@@ -2171,14 +2250,14 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
     ], 1):
         rr = r_tab + offset
         ef_r = round((m_win / m_uni), 4) if m_uni > 0 else 0.0
-        ws7.cell(rr, 1, lbl_c)
-        ws7.cell(rr, 2, m_uni)
-        ws7.cell(rr, 3, m_win)
-        c_ef = ws7.cell(rr, 4, ef_r)
+        ws8.cell(rr, 1, lbl_c)
+        ws8.cell(rr, 2, m_uni)
+        ws8.cell(rr, 3, m_win)
+        c_ef = ws8.cell(rr, 4, ef_r)
         c_ef.number_format = "0.0%"
         for ci in range(1, 5):
-            ws7.cell(rr, ci).font = font_body
-            ws7.cell(rr, ci).border = border
+            ws8.cell(rr, ci).font = font_body
+            ws8.cell(rr, ci).border = border
 
     if r_idx > 5:
         ch1 = BarChart()
@@ -2187,141 +2266,108 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         ch1.title = "Score / Probabilidad (%) por Moneda (Verde / Amarillo / Rojo)"
         ch1.y_axis.title = "Score (%)"
         ch1.x_axis.title = "Moneda"
-        data_ref1 = Reference(ws7, min_col=8, min_row=4, max_row=r_idx - 1)
-        cats_ref1 = Reference(ws7, min_col=3, min_row=5, max_row=r_idx - 1)
+        data_ref1 = Reference(ws8, min_col=8, min_row=4, max_row=r_idx - 1)
+        cats_ref1 = Reference(ws8, min_col=3, min_row=5, max_row=r_idx - 1)
         ch1.add_data(data_ref1, titles_from_data=True)
         ch1.set_categories(cats_ref1)
         ch1.legend = None
         ch1.width = 18
         ch1.height = 9
-        ws7.add_chart(ch1, "K4")
-    ws7.freeze_panes = "A5"
+        ws8.add_chart(ch1, "K4")
+    ws8.freeze_panes = "A5"
 
-    # HOJA 7B: CHECKLIST EN 3 NIVELES
-    _poblar_hoja_checklist_3_niveles(wb, ctx, ts_txt, styles)
+    # 3. HOJA 9: CHECKLIST EN 3 NIVELES
+    _poblar_hoja_checklist_3_niveles(wb, "9_CHECKLIST_POTENCIAL", ctx, ts_txt, styles)
 
-    # HOJA 8: UNIVERSO ACTIVO CRUZADO
-    ws8 = wb.create_sheet("8_CORTE_NUEVO_CRUZADO")
-    headers_8 = [
+    # 4. HOJA 10: UNIVERSO ACTIVO CRUZADO + PERDEDORAS
+    ws10 = wb.create_sheet("10_CORTE_Y_AUTOPSIA")
+    headers_10 = [
         "Ticker", "Ruta Colores", "Fecha Verde", "Estado", "Precio Verde ($)", "Precio Actual ($)",
         "Retorno Desde Verde (%)", "Var 24h (%)", "RSI 1h", "Vol Surge", "OB Ratio Vivo",
         "Apariciones", "Ganadoras Hist.", "Señal Gatillo 15m", "Prioridad Verde (%)",
         "Evolución Resorte (%)", "Prob. Rojo (%)", "Catálogo Histórico"
     ]
     _preparar_banner(
-        ws8,
+        ws10,
         f"UNIVERSO ACTIVO PRE-EXPLOSIÓN CRUZADO CON HISTORIAL ({ts_txt})",
         "Cruce completo entre señales nacidas en Cazador Táctico y su evolución técnica en tiempo real.",
-        len(headers_8),
+        len(headers_10),
     )
-    _estilo_encabezado(ws8, 4, headers_8)
+    _estilo_encabezado(ws10, 4, headers_10)
 
     activas_list = ctx.get("activas_ranking", [])[:200]
     for idx, it in enumerate(activas_list, 5):
-        ws8.row_dimensions[idx].height = 19
+        ws10.row_dimensions[idx].height = 19
         est_str = str(it.get("estado") or "")
         row_fill = fill_win if est_str == "GANADORA" else (fill_zebra if idx % 2 == 0 else PatternFill(fill_type=None))
 
-        ws8.cell(idx, 1, it.get("ticker"))
-        ws8.cell(idx, 2, it.get("ruta_colores_txt", "🟢"))
-        ws8.cell(idx, 3, it.get("fecha_verde"))
-        ws8.cell(idx, 4, est_str)
-        c_pi = ws8.cell(idx, 5, _a_float_seguro(it.get("precio_verde"), 0.0))
-        c_pa = ws8.cell(idx, 6, _a_float_seguro(it.get("precio_actual"), 0.0))
-        c_sub = ws8.cell(idx, 7, round(_a_float_seguro(it.get("retorno_actual_pct"), 0.0) / 100.0, 4))
-        c_24 = ws8.cell(idx, 8, round(_a_float_seguro(it.get("subida_24h_dia_pct"), 0.0) / 100.0, 4))
-        ws8.cell(idx, 9, _a_float_seguro(it.get("rsi_1h"), 50.0))
-        ws8.cell(idx, 10, _a_float_seguro(it.get("vol_surge"), 1.0))
-        ws8.cell(idx, 11, _a_float_seguro(it.get("ob_ratio_real"), 1.0))
-        ws8.cell(idx, 12, _a_int_seguro(it.get("apariciones_total"), 1))
-        ws8.cell(idx, 13, _a_int_seguro(it.get("ganadoras_hist"), 0))
-        ws8.cell(idx, 14, it.get("motivo_15m", ""))
-        ws8.cell(idx, 15, _a_int_seguro(it.get("prioridad_verde_pct"), 50))
-        ws8.cell(idx, 16, _a_int_seguro(it.get("evolucion_resorte_pct"), 50))
-        ws8.cell(idx, 17, _a_int_seguro(it.get("prob_rojo_pct"), 50))
-        ws8.cell(idx, 18, it.get("catalogo_historico", ""))
+        ws10.cell(idx, 1, it.get("ticker"))
+        ws10.cell(idx, 2, it.get("ruta_colores_txt", "🟢"))
+        ws10.cell(idx, 3, it.get("fecha_verde"))
+        ws10.cell(idx, 4, est_str)
+        c_pi = ws10.cell(idx, 5, _a_float_seguro(it.get("precio_verde"), 0.0))
+        c_pa = ws10.cell(idx, 6, _a_float_seguro(it.get("precio_actual"), 0.0))
+        c_sub = ws10.cell(idx, 7, round(_a_float_seguro(it.get("retorno_actual_pct"), 0.0) / 100.0, 4))
+        c_24 = ws10.cell(idx, 8, round(_a_float_seguro(it.get("subida_24h_dia_pct"), 0.0) / 100.0, 4))
+        ws10.cell(idx, 9, _a_float_seguro(it.get("rsi_1h"), 50.0))
+        ws10.cell(idx, 10, _a_float_seguro(it.get("vol_surge"), 1.0))
+        ws10.cell(idx, 11, _a_float_seguro(it.get("ob_ratio_real"), 1.0))
+        ws10.cell(idx, 12, _a_int_seguro(it.get("apariciones_total"), 1))
+        ws10.cell(idx, 13, _a_int_seguro(it.get("ganadoras_hist"), 0))
+        ws10.cell(idx, 14, it.get("motivo_15m", ""))
+        ws10.cell(idx, 15, _a_int_seguro(it.get("prioridad_verde_pct"), 50))
+        ws10.cell(idx, 16, _a_int_seguro(it.get("evolucion_resorte_pct"), 50))
+        ws10.cell(idx, 17, _a_int_seguro(it.get("prob_rojo_pct"), 50))
+        ws10.cell(idx, 18, it.get("catalogo_historico", ""))
 
         c_pi.number_format = "$#,##0.00000"
         c_pa.number_format = "$#,##0.00000"
         c_sub.number_format = "+0.00%;-0.00%;0.00%"
         c_24.number_format = "+0.00%;-0.00%;0.00%"
         for ci in range(1, 19):
-            cell = ws8.cell(idx, ci)
+            cell = ws10.cell(idx, ci)
             if row_fill.fill_type:
                 cell.fill = row_fill
             cell.font = font_bold if ci == 1 else font_body
             cell.border = border
 
-    ws8.freeze_panes = "B5"
+    ws10.freeze_panes = "B5"
     if activas_list:
-        ws8.auto_filter.ref = f"A4:R{4 + len(activas_list)}"
+        ws10.auto_filter.ref = f"A4:R{4 + len(activas_list)}"
 
-    # HOJA 9: PERDEDORAS 24H
-    ws9 = wb.create_sheet("9_PERDEDORAS_NUEVO")
-    headers_9 = ["Ticker", "Precio Actual ($)", "Var 24h (%)", "Pos. Rango 24h (%)", "Clasificación", "Volumen Total ($)"]
-    _preparar_banner(
-        ws9,
-        f"RADAR DE PERDEDORAS 24H • FILTRO ANTI-CAÍDA LIBRE ({ts_txt})",
-        "Clasifica retrocesos sanos en piso frente a caídas libres que invalidan entradas (sin bStocks).",
-        len(headers_9),
-    )
-    _estilo_encabezado(ws9, 4, headers_9)
-
-    for idx, p in enumerate(ctx.get("perdedoras", []), 5):
-        ws9.row_dimensions[idx].height = 20
-        clasif = str(p.get("estado_perd") or "")
-        p_fill = fill_rojo if "CAÍDA LIBRE" in clasif else (fill_verde if "REBOTE" in clasif else fill_amarillo)
-        ws9.cell(idx, 1, p.get("base"))
-        c_p = ws9.cell(idx, 2, _a_float_seguro(p.get("precio_f"), 0.0))
-        c_v = ws9.cell(idx, 3, round(_a_float_seguro(p.get("pct_24h"), 0.0) / 100.0, 4))
-        c_r = ws9.cell(idx, 4, round(_a_float_seguro(p.get("pos_rango_24h"), 0.5), 4))
-        ws9.cell(idx, 5, clasif)
-        c_vol = ws9.cell(idx, 6, _a_float_seguro(p.get("vol_total"), 0.0))
-        c_p.number_format = "$#,##0.00000"
-        c_v.number_format = "+0.00%;-0.00%;0.00%"
-        c_r.number_format = "0.0%"
-        c_vol.number_format = "$#,##0"
-        for ci in range(1, 7):
-            cell = ws9.cell(idx, ci)
-            cell.fill = p_fill
-            cell.font = font_bold if ci in (1, 5) else font_body
-            cell.border = border
-
-    ws9.freeze_panes = "A5"
-
-    # HOJA 10: AUTOPSIA HACIA ATRÁS DE LAS GANADORAS REALES DE BINANCE (24H)
-    ws10 = wb.create_sheet("10_AUTOPSIA_GANADORAS")
-    ws10.sheet_properties.tabColor = "16A34A"
-    headers_10 = [
+    # 5. HOJA 12: AUTOPSIA HACIA ATRÁS DE LAS GANADORAS REALES DE BINANCE (24H)
+    ws12 = wb.create_sheet("12_AUTOPSIA_GANADORAS")
+    ws12.sheet_properties.tabColor = "16A34A"
+    headers_12 = [
         "Rank Binance", "Moneda Spot", "Precio Actual ($)", "Subida 24h (%)", "Volumen 24h (M$)",
         "Diagnóstico de Cobertura", "1ª Detección Cazador", "Precio 1ª Detección ($)",
         "Apariciones Previas", "Ruta Colores Recorrida", "Entrada a Rojo (TS)", "Retorno Desde Detección (%)"
     ]
     _preparar_banner(
-        ws10,
+        ws12,
         f"AUTOPSIA HACIA ATRÁS • TOP GANADORAS BINANCE SPOT 24H ({ts_txt})",
         "Verifica cada ganadora real de Binance contra nuestra base: ¿cuándo nació en Cazador, pasó por Verde->Amarillo->Rojo y cuánto rindió?",
-        len(headers_10),
+        len(headers_12),
     )
-    _estilo_encabezado(ws10, 4, headers_10)
+    _estilo_encabezado(ws12, 4, headers_12)
 
     for idx, au in enumerate(ctx.get("autopsia_ganadoras", []), 5):
-        ws10.row_dimensions[idx].height = 20
+        ws12.row_dimensions[idx].height = 20
         es_anticipada = "ANTICIPADA" in str(au.get("diagnostico") or "")
         row_fl = fill_verde if es_anticipada else fill_amarillo
 
-        ws10.cell(idx, 1, _a_int_seguro(au.get("rank_binance"), idx - 4))
-        ws10.cell(idx, 2, au.get("ticker"))
-        c_pa = ws10.cell(idx, 3, _a_float_seguro(au.get("precio_actual"), 0.0))
-        c_s24 = ws10.cell(idx, 4, round(_a_float_seguro(au.get("subida_24h_pct"), 0.0) / 100.0, 4))
-        c_vm = ws10.cell(idx, 5, _a_float_seguro(au.get("vol_24h_m"), 0.0))
-        ws10.cell(idx, 6, au.get("diagnostico"))
-        ws10.cell(idx, 7, au.get("fecha_1ra_deteccion"))
-        c_pd = ws10.cell(idx, 8, _a_float_seguro(au.get("precio_1ra_deteccion"), 0.0))
-        ws10.cell(idx, 9, _a_int_seguro(au.get("apariciones_previas"), 0))
-        ws10.cell(idx, 10, au.get("ruta_colores"))
-        ws10.cell(idx, 11, au.get("ts_entrada_rojo"))
-        c_rd = ws10.cell(idx, 12, round(_a_float_seguro(au.get("retorno_desde_deteccion_pct"), 0.0) / 100.0, 4))
+        ws12.cell(idx, 1, _a_int_seguro(au.get("rank_binance"), idx - 4))
+        ws12.cell(idx, 2, au.get("ticker"))
+        c_pa = ws12.cell(idx, 3, _a_float_seguro(au.get("precio_actual"), 0.0))
+        c_s24 = ws12.cell(idx, 4, round(_a_float_seguro(au.get("subida_24h_pct"), 0.0) / 100.0, 4))
+        c_vm = ws12.cell(idx, 5, _a_float_seguro(au.get("vol_24h_m"), 0.0))
+        ws12.cell(idx, 6, au.get("diagnostico"))
+        ws12.cell(idx, 7, au.get("fecha_1ra_deteccion"))
+        c_pd = ws12.cell(idx, 8, _a_float_seguro(au.get("precio_1ra_deteccion"), 0.0))
+        ws12.cell(idx, 9, _a_int_seguro(au.get("apariciones_previas"), 0))
+        ws12.cell(idx, 10, au.get("ruta_colores"))
+        ws12.cell(idx, 11, au.get("ts_entrada_rojo"))
+        c_rd = ws12.cell(idx, 12, round(_a_float_seguro(au.get("retorno_desde_deteccion_pct"), 0.0) / 100.0, 4))
 
         c_pa.number_format = "$#,##0.00000"
         c_s24.number_format = "+0.00%;-0.00%;0.00%"
@@ -2329,25 +2375,31 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         c_pd.number_format = "$#,##0.00000"
         c_rd.number_format = "+0.00%;-0.00%;0.00%"
 
-        for ci in range(1, len(headers_10) + 1):
-            cell = ws10.cell(idx, ci)
+        for ci in range(1, len(headers_12) + 1):
+            cell = ws12.cell(idx, ci)
             cell.fill = row_fl
             cell.font = font_bold if ci in (1, 2, 4, 6, 10, 12) else font_body
             cell.border = border
             if ci in (1, 7, 9, 10, 11):
                 cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    ws10.freeze_panes = "C5"
+    ws12.freeze_panes = "C5"
 
-    for ws in [ws7, ws8, ws9, ws10]:
+    for ws in [ws8, ws10, ws12]:
         for col in ws.columns:
             col_idx = col[0].column
             letter = get_column_letter(col_idx)
             ws.column_dimensions[letter].width = 34 if col_idx in (6, 9, 14, 18) else 17
 
+    # Ordenar pestañas numéricamente (0_, 1_, 2_, ..., 12_)
+    def _orden_pestana(titulo: str):
+        m = re.match(r"^(\d+)_", titulo)
+        return (int(m.group(1)) if m else 999, titulo)
+
+    wb._sheets = sorted(wb._sheets, key=lambda s: _orden_pestana(s.title))
+
     wb.save(EXCEL_PRE_FILE)
 
-    # Limpia versiones anteriores solo después de guardar correctamente el archivo v2
     if os.path.exists(EXCEL_PRE_FILE):
         for dup in base_excel.get("otros_archivos_duplicados", []):
             try:
@@ -2406,7 +2458,7 @@ def _enviar_documento_telegram(ruta_archivo: str, caption: str) -> None:
 def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_pct: str, incluir_tec: bool = False) -> str:
     lineas = [f"{titulo}\n"]
     if not items:
-        lineas.append("• <i>Sin monedas que cumplan gatillo estricto en este ciclo.</i>\n")
+        lineas.append("• <i>Sin candidatas activas en este bloque en el ciclo actual.</i>\n")
         return "\n".join(lineas)
     for idx, it in enumerate(items[:5], 1):
         tk = html.escape(str(it.get("ticker", "")))
@@ -2441,7 +2493,6 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
     reporte = ctx.get("reporte_pre", {})
     ts_txt = dt_art.strftime("%Y-%m-%d %H:%M ART")
 
-    # Alerta prioritaria inmediata si alguna moneda en Rojo activó el Gatillo 15m (MA7>25>99 + MACD)
     gatillos = ctx.get("alertas_gatillo_15m", [])
     if gatillos:
         lineas_g = [f"⚡ <b>ALERTA GATILLO 15M ACTIVADO (MA7/25/99 + MACD)</b>\n🗓️ <code>{ts_txt}</code>\n"]
@@ -2471,9 +2522,10 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
         "Resorte",
         incluir_tec=False,
     )
+    lista_rojo_tg = ctx.get("top_5_operar") or ctx.get("top_rojo", [])
     msg_rojo = _formatear_bloque_lista(
-        f"🔴 <b>PRE-EXPLOSIÓN (3/3) • TOP 5 ROJAS COMPRIMIDAS (OPERAR)</b>\n🗓️ <code>{ts_txt}</code>",
-        ctx.get("top_5_operar", []),
+        f"🔴 <b>PRE-EXPLOSIÓN (3/3) • TOP 5 ROJAS COMPRIMIDAS / VIGILANCIA</b>\n🗓️ <code>{ts_txt}</code>",
+        lista_rojo_tg,
         "prob_rojo_pct",
         "Prob.",
         incluir_tec=True,
@@ -2487,7 +2539,7 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
     _enviar_documento_telegram(
         excel_path,
         f"📎 <b>{html.escape(EXCEL_PRE_FILE)}</b>\n🔄 Corte: <code>{ts_txt}</code> | "
-        f"Incluye <code>0_TOP_OPERATIVO_MATRIZ</code> (Gatillo 15m) y <code>10_AUTOPSIA_GANADORAS</code>."
+        f"Unificado 100% sin duplicados (<code>0_TOP_OPERATIVO_MATRIZ</code> + <code>12_AUTOPSIA_GANADORAS</code>)."
     )
     return ctx
 
@@ -2504,7 +2556,7 @@ def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
 
 def main():
     dt_art = ahora_art()
-    log.info(f"Iniciando cadena bot_pre_explosion V7.4 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    log.info(f"Iniciando cadena bot_pre_explosion V7.5 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
     pipeline = [
         paso_1_hidratar_registro,
         paso_2_obtener_mercado,
@@ -2514,7 +2566,7 @@ def main():
         paso_6_notificar_telegram,
     ]
     ejecutar_cadena(pipeline, dt_art)
-    log.info("Cadena bot_pre_explosion V7.4 finalizada correctamente.")
+    log.info("Cadena bot_pre_explosion V7.5 finalizada correctamente.")
 
 if __name__ == "__main__":
     main()
