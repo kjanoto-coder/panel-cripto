@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.1 SINCRONIZACIÓN TOTAL E1 -> E2 -> GANADORAS BINANCE)
-Correcciones V8.1:
+bot_pre_explosion.py — ETAPA 2 (V8.2 SINCRONIZACIÓN TOTAL E1 -> E2 -> GANADORAS BINANCE)
+Correcciones V8.2:
 1. Cierre inmediato como GANADORA de toda moneda que ingrese al Top Ganadoras 24h de
    Binance Spot o supere +15% en 24h, bloqueando su paso a ROJO ("antes de explosión").
-2. Reinicio limpio de precio y ciclo para monedas graduadas (>=90%) enviadas por
-   Cazador Táctico que tenían ciclos previos INVALIDADA/EXPIRADA con precios viejos.
-3. Sincronización 100% del bloque Telegram (1/3) con las Graduadas recientes de Cazador
-   Táctico que aún están en acumulación (Var 24h < +12%).
+2. Ingreso limpio en color VERDE (🟢) y reinicio de ciclo para las monedas con
+   PRIORIDAD_ETAPA_2 enviadas por Cazador Táctico (incluso con ciclos viejos cerrados).
+3. Sincronización 100% idéntica entre Telegram (1/3) y hoja 8_RESUMEN_VER_AMA_ROJ
+   (mismo filtro checklist y exclusión de bStocks como BNCB).
 4. Sincronización exacta entre Telegram (3/3), 0_TOP_OPERATIVO_MATRIZ, 8_RESUMEN_VER_AMA_ROJ
    y 13_PRECISION_TRADER_ROJAS.
 """
@@ -125,7 +125,7 @@ EXCL_BASE = {
     "SHAZB", "DJTB", "UVXYB", "ALABB", "SKDDB", "AAOIB", "AAPLB", "SNXXB", "MSTRB",
     "MINIMAXB", "KORUB", "SKUUB", "MUUB", "CRWDB", "NBISB", "ANTB", "AXTIB",
     "LLYB", "BRKBB", "FRHCB", "MRNAB", "CYPHB", "SNDKB", "SQQQB", "BOTB",
-    "FLNCB", "INTWB", "PLTRB", "ZHIPUB", "BBB",
+    "FLNCB", "INTWB", "PLTRB", "ZHIPUB", "BBB", "BNCB",
 }
 
 _CACHE_TECNICO = {}
@@ -547,6 +547,7 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
     grad_flag = bool(kwargs.get("graduada_90") or prob_v >= UMBRAL_GRADUACION_E1)
     en_activo = bool(kwargs.get("en_radar_activo_e1", False))
     en_caz = bool(kwargs.get("en_cazador", False))
+    prio_e2 = bool(kwargs.get("prioridad_etapa2_hoy", False))
     f_e1 = str(kwargs.get("fecha_e1") or "")[:10]
 
     if sym not in puente:
@@ -572,6 +573,7 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
             "en_radar_activo_e1": en_activo,
             "en_cazador": en_caz,
             "graduada_90": grad_flag,
+            "prioridad_etapa2_hoy": prio_e2,
         }
     else:
         it = puente[sym]
@@ -589,6 +591,8 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
             it["en_cazador"] = True
         if grad_flag:
             it["graduada_90"] = True
+        if prio_e2:
+            it["prioridad_etapa2_hoy"] = True
         if p_ref > 0 and it["precio_e1"] <= 0:
             it["precio_e1"] = p_ref
         if p_act_e1 > 0:
@@ -670,6 +674,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                     )
                     dictamen = str(row.get("DICTAMEN ASISTENTE IA") or "").strip()
                     accion = str(row.get("ACCIÓN MATRIZ") or "").strip()
+                    es_prio_e2 = "PRIORIDAD_ETAPA_2" in accion.upper()
                     ob_col = _a_float_seguro(row.get("OB RATIO"), 0.0) if "OB RATIO" in df_act.columns else 0.0
                     m_ob = re.search(r"OB[:\s]*([0-9]+(?:\.[0-9]+)?)x", dictamen, re.IGNORECASE)
                     ob_ratio = ob_col if ob_col > 0 else (float(m_ob.group(1)) if m_ob else 1.15)
@@ -697,7 +702,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                         fecha_e1=fecha_hoy,
                         en_radar_activo_e1=True,
                         en_cazador=True,
-                        graduada_90=bool(prob_raw >= UMBRAL_GRADUACION_E1 or "GRADUADA" in accion.upper()),
+                        graduada_90=bool(prob_raw >= UMBRAL_GRADUACION_E1 or "GRADUADA" in accion.upper() or es_prio_e2),
+                        prioridad_etapa2_hoy=es_prio_e2,
                     )
 
             if "7_SEGUIMIENTO_GRADUADAS_30D" in hojas:
@@ -947,11 +953,12 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                             en_radar_activo_e1=True,
                             en_cazador=True,
                             graduada_90=bool(es_prio or it.get("graduada") or prob_v >= UMBRAL_GRADUACION_E1),
+                            prioridad_etapa2_hoy=es_prio,
                         )
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    log.info(f"Puente Unificado V8.1 cargado: {len(puente)} monedas únicas consolidadas.")
+    log.info(f"Puente Unificado V8.2 cargado: {len(puente)} monedas únicas consolidadas.")
     return puente
 
 def cargar_base_excel_existente() -> dict:
@@ -1077,7 +1084,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             del reg[sym_old]
 
     for sym, info_c in puente_caz.items():
-        if info_c.get("en_radar_activo_e1"):
+        if info_c.get("en_radar_activo_e1") or info_c.get("prioridad_etapa2_hoy"):
             ultimas_cazador_syms.add(sym)
         base = info_c["ticker"]
         etapa_e1 = info_c.get("etapa_e1", "VERDE")
@@ -1086,8 +1093,9 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
         wins_e1 = _a_int_seguro(info_c.get("wins_hist_e1"), 0)
         wins_mes_v = _a_int_seguro(info_c.get("wins_mes_actual"), 0)
         grad_90 = bool(info_c.get("graduada_90") or prob_ia_e1 >= UMBRAL_GRADUACION_E1)
+        prio_e2 = bool(info_c.get("prioridad_etapa2_hoy", False))
         en_caz = bool(info_c.get("en_cazador", False))
-        f_prim = str(info_c.get("fecha_primera_e1") or info_c.get("fecha_e1") or fecha_hoy)[:10]
+        f_prim = fecha_hoy if prio_e2 else str(info_c.get("fecha_primera_e1") or info_c.get("fecha_e1") or fecha_hoy)[:10]
 
         p_nuevo_ciclo = _a_float_seguro(info_c.get("precio_actual_e1"), 0.0) or _a_float_seguro(info_c.get("precio_e1"), 0.0)
 
@@ -1097,11 +1105,12 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
                 "ticker": base,
                 "fecha_verde": f_prim,
                 "ts_verde": ts_now,
-                "ts_amarillo": ts_now if etapa_e1 in ("AMARILLO", "ROJO") else "",
-                "ts_rojo": ts_now if etapa_e1 == "ROJO" else "",
+                "ts_amarillo": ts_now if (not prio_e2 and etapa_e1 in ("AMARILLO", "ROJO")) else "",
+                "ts_rojo": ts_now if (not prio_e2 and etapa_e1 == "ROJO") else "",
                 "precio_verde": p_nuevo_ciclo,
                 "es_oro": grad_90,
                 "graduada_90": grad_90,
+                "prioridad_etapa2_hoy": prio_e2,
                 "en_cazador": en_caz,
                 "origen": "CAZADOR_TACTICO" if en_caz else "PRE_EXPLOSION",
                 "estado": "PENDIENTE",
@@ -1127,12 +1136,13 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
                 "subida_24h_dia_pct": 0.0,
                 "dias_demora": None,
             }
-            if etapa_e1 in ("AMARILLO", "ROJO"):
+            if not prio_e2 and etapa_e1 in ("AMARILLO", "ROJO"):
                 _registrar_transicion_color(reg[sym], etapa_e1, ts_now)
         else:
             if en_caz:
                 reg[sym]["en_cazador"] = True
                 reg[sym]["origen"] = "CAZADOR_TACTICO"
+            reg[sym]["prioridad_etapa2_hoy"] = prio_e2
             reg[sym]["prob_ia_e1"] = max(_normalizar_pct_100(reg[sym].get("prob_ia_e1"), 0.0), prob_ia_e1)
             reg[sym]["ob_ratio_e1"] = _a_float_seguro(info_c.get("ob_ratio_e1") or reg[sym].get("ob_ratio_e1"), 1.15)
             reg[sym]["fib_e1"] = _a_float_seguro(info_c.get("fib_e1") or reg[sym].get("fib_e1"), 0.50)
@@ -1148,8 +1158,8 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
 
             est_prev = str(reg[sym].get("estado") or "").upper()
             f_gan_prev = str(reg[sym].get("fecha_ganadora") or "")[:10]
-            es_nueva_ola = (est_prev == "GANADORA" and f_gan_prev and f_gan_prev < fecha_hoy and (wins_mes_v >= 1 or info_c.get("en_radar_activo_e1")))
-            if es_nueva_ola or (info_c.get("en_radar_activo_e1") and est_prev in ("EXPIRADA", "INVALIDADA")):
+            es_nueva_ola = (est_prev == "GANADORA" and f_gan_prev and f_gan_prev < fecha_hoy and (wins_mes_v >= 1 or info_c.get("en_radar_activo_e1") or prio_e2))
+            if es_nueva_ola or ((info_c.get("en_radar_activo_e1") or prio_e2) and est_prev in ("EXPIRADA", "INVALIDADA")):
                 reg[sym]["estado"] = "PENDIENTE"
                 reg[sym]["fecha_verde"] = fecha_hoy
                 reg[sym]["ts_verde"] = ts_now
@@ -1161,7 +1171,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
                 reg[sym]["historial_colores"] = [{"color": "VERDE", "ts": ts_now}]
                 reg[sym]["ruta_colores_txt"] = "🟢"
                 reg[sym]["precio_verde"] = _a_float_seguro(info_c.get("precio_actual_e1"), 0.0)
-            if str(reg[sym].get("estado") or "PENDIENTE").upper() == "PENDIENTE":
+            if str(reg[sym].get("estado") or "PENDIENTE").upper() == "PENDIENTE" and not prio_e2:
                 _registrar_transicion_color(reg[sym], etapa_e1, ts_now)
 
     ctx["puente_cazador"] = puente_caz
@@ -1644,7 +1654,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         info["dias_desde_verde"] = dias_trans
         info["reciente_cazador"] = sym in ultimas_cazador
 
-        # REGLA V8.1: Si ya está en el Top Ganadoras de Binance 24h o subió >= +15% en 24h
+        # REGLA V8.2: Si ya está en el Top Ganadoras de Binance 24h o subió >= +15% en 24h
         # o acumuló >= +8% desde Verde, cierra como GANADORA y NO pasa a ROJO "antes de explosión".
         ya_exploto_binance = (sym in syms_ganadoras_binance) or (pct_24h >= UMBRAL_EXPLOSION_24H_PCT)
         cumplio_objetivo = (retorno_real >= UMBRAL_GANADORA_PCT) or (max_sub_actual >= UMBRAL_GANADORA_PCT) or ya_exploto_binance
@@ -1790,16 +1800,18 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
 
         # 1) Score VERDE / GRADUADAS CAZADOR
         p_verde = 32.0
-        if info.get("graduada_90") or prob_ia_e1 >= UMBRAL_GRADUACION_E1:
-            p_verde += 24.0
+        if info.get("prioridad_etapa2_hoy"):
+            p_verde += 28.0
+        elif info.get("graduada_90") or prob_ia_e1 >= UMBRAL_GRADUACION_E1:
+            p_verde += 22.0
         if info.get("reciente_cazador"):
-            p_verde += 16.0
-        if dias_trans <= 2:
             p_verde += 14.0
+        if dias_trans <= 2:
+            p_verde += 12.0
         elif dias_trans <= 5:
             p_verde += 6.0
         if "SUELO" in info["estructura_1d"].upper() or "BASE" in info["estructura_1d"].upper():
-            p_verde += 8.0
+            p_verde += 6.0
         if -4.0 <= retorno_real <= MAX_SUBIDA_VERDE_BLOQUE_VERDE:
             p_verde += 6.0
         elif retorno_real > MAX_SUBIDA_VERDE_BLOQUE_VERDE:
@@ -1886,17 +1898,19 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     top_rojo = list(top_5_operar)
     syms_rojo = {x["symbol"] for x in top_rojo}
 
-    # BLOQUE (1/3) SINCRONIZADO CON CAZADOR TÁCTICO:
-    # Muestra monedas en VERDE puro + Graduadas recientes (<=48h) entregadas por Cazador Táctico
-    # que aún están en fase de acumulación (Var 24h < +12%, no explotadas).
+    # BLOQUE (1/3) SINCRONIZADO 100% ENTRE EXCEL HOJA 8 Y TELEGRAM:
+    # Prioriza las monedas graduadas con PRIORIDAD_ETAPA_2 de Cazador Táctico
+    # que aún están en acumulación (Var 24h < +12%, no explotadas y aprobadas en checklist).
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
         and c.get("symbol") not in syms_ganadoras_binance
+        and "DESCARTAR" not in str(c.get("checklist_nivel") or "").upper()
         and _a_float_seguro(c.get("subida_24h_dia_pct"), 0.0) < MAX_VAR_24H_ANTES_EXPLOSION
         and _a_float_seguro(c.get("vol_24h_m"), 0.0) >= MIN_VOLUMEN_24H_MILLONES
         and (
-            "VERD" in str(c.get("color_actual")).upper()
+            bool(c.get("prioridad_etapa2_hoy"))
+            or "VERD" in str(c.get("color_actual")).upper()
             or (
                 (c.get("graduada_90") or c.get("reciente_cazador"))
                 and _a_int_seguro(c.get("dias_desde_verde"), 99) <= 2
@@ -1906,6 +1920,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     top_verde = sorted(
         cand_verde,
         key=lambda x: (
+            bool(x.get("prioridad_etapa2_hoy")),
             bool(x.get("graduada_90")),
             bool(x.get("reciente_cazador")),
             _normalizar_pct_100(x.get("prob_ia_e1"), 0.0),
@@ -3230,7 +3245,7 @@ def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
 
 def main():
     dt_art = ahora_art()
-    log.info(f"Iniciando cadena bot_pre_explosion V8.1 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    log.info(f"Iniciando cadena bot_pre_explosion V8.2 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
     pipeline = [
         paso_1_hidratar_registro,
         paso_2_obtener_mercado,
@@ -3240,7 +3255,7 @@ def main():
         paso_6_notificar_telegram,
     ]
     ejecutar_cadena(pipeline, dt_art)
-    log.info("Cadena bot_pre_explosion V8.1 finalizada correctamente.")
+    log.info("Cadena bot_pre_explosion V8.2 finalizada correctamente.")
 
 if __name__ == "__main__":
     main()
