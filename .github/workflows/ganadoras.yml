@@ -1,8 +1,13 @@
 name: Bot Monedas Ganadoras
 
 on:
+  workflow_run:
+    workflows: ["Bot Pre-Explosión (Etapa 2 - V8.1)"]
+    types:
+      - completed
   schedule:
-    - cron: '4,19,34,49 * * * *' # Cada 15 minutos desplazado para evitar colisiones
+    # Respaldo cada 30 min en :15 y :45 (cuando Etapa 1 y Etapa 2 ya terminaron)
+    - cron: '15,45 * * * *'
   workflow_dispatch:            # Ejecución manual bajo demanda
 
 permissions:
@@ -16,6 +21,7 @@ jobs:
   run-bot:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
 
     steps:
       - name: Checkout del repositorio
@@ -32,7 +38,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install requests matplotlib openpyxl google-genai
+          pip install requests pandas numpy matplotlib openpyxl google-genai
 
       - name: Ejecutar Bot Ganadoras
         env:
@@ -40,6 +46,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TOPIC_ID_GANADORAS: ${{ secrets.TOPIC_ID_GANADORAS }}
+          TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_ganadoras.py
 
