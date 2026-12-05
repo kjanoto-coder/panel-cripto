@@ -1,9 +1,13 @@
-name: Bot Pre-Explosión (Etapa 2 - V8.0)
+name: Bot Pre-Explosión (Etapa 2 - V8.1)
 
 on:
+  workflow_run:
+    workflows: ["Etapa 1 - Cazador Tactico"]
+    types:
+      - completed
   schedule:
-    # Se ejecuta cada hora al minuto 10 (dando margen a que termine Cazador Táctico si corre en :00)
-    - cron: '10 * * * *'
+    # Respaldo horario en el minuto 25 por si Etapa 1 no disparó
+    - cron: '25 * * * *'
   workflow_dispatch: # Permite ejecutarlo manualmente desde la pestaña Actions
 
 concurrency:
@@ -16,6 +20,8 @@ permissions:
 jobs:
   ejecutar-pre-explosion:
     runs-on: ubuntu-latest
+    # Si fue disparado por workflow_run, solo corre si Etapa 1 terminó con éxito
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
 
     steps:
       - name: 1. Descargar repositorio actualizado
@@ -68,13 +74,13 @@ jobs:
           # 4. Commitear y subir con reintento ante colisiones simultáneas
           git add -A historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx
           if ! git diff --staged --quiet; then
-            git commit -m "🤖 Corte Pre-Explosión V8.0 [skip ci]"
+            git commit -m "🤖 Corte Pre-Explosión V8.1 [skip ci]"
             for i in 1 2 3; do
               git push origin "$BRANCH" && break
               echo "⚠️ Colisión al hacer push (intento $i/3), re-sincronizando..."
               git fetch origin "$BRANCH"
               git reset --soft "origin/$BRANCH"
-              git commit -m "🤖 Corte Pre-Explosión V8.0 [skip ci]" || true
+              git commit -m "🤖 Corte Pre-Explosión V8.1 [skip ci]" || true
               sleep 2
             done
           else
