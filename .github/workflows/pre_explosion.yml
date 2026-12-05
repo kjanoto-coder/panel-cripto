@@ -51,8 +51,9 @@ jobs:
           git add -A historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx
           if ! git diff --staged --quiet; then
             git commit -m "🤖 Corte Pre-Explosión V7.4 [skip ci]"
-            git pull --rebase origin main || git pull --rebase origin master
-            git push
+            BRANCH=$(git rev-parse --abbrev-ref HEAD)
+            git pull --rebase --autostash origin "$BRANCH"
+            git push origin "$BRANCH"
           else
             echo "Sin cambios nuevos para commitear."
           fi
