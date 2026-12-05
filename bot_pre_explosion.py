@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V7.3 FINAL) TRAZABILIDAD VIVA + GATILLO 15M (MA/MACD) + AUTOPSIA GANADORAS
+bot_pre_explosion.py — ETAPA 2 (V7.4 FINAL) TRAZABILIDAD VIVA + GATILLO 15M (MA/MACD) + AUTOPSIA GANADORAS
+- Configurado para operar directamente sobre AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx
+  preservando intactas sus pestañas históricas y migrando/limpiando versiones previas sin errores.
 - Filtro unificado _normalizar_sym_base aplicado también a ganadoras_24h_top15 (sin bStocks tipo MINIMAXB).
 - Formateo inteligente de volumen 15m (_formatear_ratio_vol: evita "Vol 0.0x" mostrando 2 decimales >= 0.05 o 3 decimales > 0).
 - Concurrencia segura (max_workers=5) para evitar rate-limits (429) en Binance al consultar klines + depth.
-- Trazabilidad estricta desde Cazador Táctico, rotación dinámica de colores y pestaña 10_AUTOPSIA_GANADORAS.
 """
 
 import sys
@@ -74,7 +75,7 @@ REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 EXCEL_CAZADOR_FILE = "HISTORICO_CAZADOR_TACTICO.xlsx"
 
 REPORTE_IA_PRE_FILE = "reporte_ia_pre_explosion.json"
-EXCEL_PRE_FILE = "AUDITORIA_PRE_EXPLOSION.xlsx"
+EXCEL_PRE_FILE = "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx"
 
 MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"]
 
@@ -214,6 +215,15 @@ def _a_int_seguro(val, default=0) -> int:
         return default if pd.isna(f) else int(round(f))
     except Exception:
         return default
+
+def _buscar_columna(df: pd.DataFrame, candidatas: tuple):
+    if df is None or df.empty:
+        return None
+    mapa = {str(c).strip().upper(): c for c in df.columns}
+    for cand in candidatas:
+        if cand.upper() in mapa:
+            return mapa[cand.upper()]
+    return None
 
 # ==============================================================================
 # 3. CONEXIÓN A BINANCE, GATILLO 15M (MA7/25/99 + MACD) Y ORDER BOOK EN VIVO
@@ -460,14 +470,14 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     return {"ok": False, "score_tecnico": 0, "gatillo_15m": False, "acomodo_parcial_15m": False, "motivo_15m": ""}
 
 # ==============================================================================
-# 4. PUENTE ESTRICTO CON CAZADOR TÁCTICO (ETAPA 1) Y EXCEL HISTÓRICO
+# 4. PUENTE ESTRICTO CON CAZADOR TÁCTICO (ETAPA 1) Y EXCEL HISTÓRICO UNIFICADO
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
     hdr_idx = None
-    for idx in range(min(10, len(raw))):
-        vals = [str(v).strip() for v in raw.iloc[idx] if pd.notna(v)]
-        if any(v.upper() in ("MONEDA", "TICKER", "BLOQUE", "SETUP", "ID") for v in vals):
+    for idx in range(min(12, len(raw))):
+        vals = [str(v).strip().upper() for v in raw.iloc[idx] if pd.notna(v)]
+        if any(v in ("MONEDA", "TICKER", "SYMBOL", "BLOQUE", "SETUP", "ID", "RANK") for v in vals):
             hdr_idx = idx
             break
     if hdr_idx is None:
@@ -741,25 +751,29 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
     return puente
 
 def cargar_base_excel_existente() -> dict:
-    candidatos = sorted(
-        glob.glob("AUDITORIA_PRE_EXPLOSION*.xlsx"),
+    # Prioriza estrictamente AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx
+    otros = sorted(
+        [
+            p for p in glob.glob("AUDITORIA_PRE_EXPLOSION*.xlsx")
+            if os.path.abspath(p) != os.path.abspath(EXCEL_PRE_FILE)
+        ],
         key=lambda p: -os.path.getmtime(p),
     )
+    candidatos = ([EXCEL_PRE_FILE] if os.path.exists(EXCEL_PRE_FILE) else []) + otros
+
     resultado = {
-        "ruta_base": "",
+        "ruta_base": EXCEL_PRE_FILE if os.path.exists(EXCEL_PRE_FILE) else (candidatos[0] if candidatos else ""),
         "trazabilidad": pd.DataFrame(),
         "ranking": pd.DataFrame(),
         "registro_maestro": pd.DataFrame(),
         "freq_por_moneda": {},
-        "otros_archivos_duplicados": [],
+        "otros_archivos_duplicados": otros,
     }
 
     for ruta in candidatos:
         try:
             xls = pd.ExcelFile(ruta)
             hojas = set(xls.sheet_names)
-            if not resultado["ruta_base"]:
-                resultado["ruta_base"] = ruta
 
             if resultado["trazabilidad"].empty and "6_TRAZABILIDAD_Y_PATRONES" in hojas:
                 resultado["trazabilidad"] = _leer_hoja_limpia(ruta, "6_TRAZABILIDAD_Y_PATRONES")
@@ -773,10 +787,13 @@ def cargar_base_excel_existente() -> dict:
     df_reg = resultado["registro_maestro"]
     freq_map = {}
 
-    if not df_reg.empty and "Moneda" in df_reg.columns and "Fecha" in df_reg.columns:
+    col_mon_reg = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
+    col_fec_reg = _buscar_columna(df_reg, ("Fecha", "Fecha Verde", "Fecha Detección"))
+
+    if not df_reg.empty and col_mon_reg and col_fec_reg:
         tmp = df_reg.copy()
-        tmp["sym"] = tmp["Moneda"].astype(str).str.strip().str.upper()
-        tmp["dt"] = pd.to_datetime(tmp["Fecha"], errors="coerce", dayfirst=False)
+        tmp["sym"] = tmp[col_mon_reg].astype(str).str.strip().str.upper()
+        tmp["dt"] = pd.to_datetime(tmp[col_fec_reg], errors="coerce", dayfirst=False)
         tmp["mes"] = tmp["dt"].dt.strftime("%Y-%m")
         for sym, grp in tmp.groupby("sym"):
             if sym and sym != "NAN":
@@ -788,9 +805,6 @@ def cargar_base_excel_existente() -> dict:
                 }
 
     resultado["freq_por_moneda"] = freq_map
-    resultado["otros_archivos_duplicados"] = [
-        p for p in candidatos if os.path.abspath(p) != os.path.abspath(EXCEL_PRE_FILE)
-    ]
     return resultado
 
 # ==============================================================================
@@ -1263,9 +1277,10 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     freq_map = base_excel.get("freq_por_moneda", {})
 
     traz_lookup = {}
-    if not df_traz.empty and "Moneda" in df_traz.columns:
+    col_mon_traz = _buscar_columna(df_traz, ("Moneda", "Ticker", "Symbol"))
+    if not df_traz.empty and col_mon_traz:
         for _, row in df_traz.iterrows():
-            _, tk = _normalizar_sym_base(row.get("Moneda"))
+            _, tk = _normalizar_sym_base(row.get(col_mon_traz))
             if tk:
                 d = traz_lookup.setdefault(tk, {})
                 d["apariciones"] = _a_int_seguro(row.get("Apariciones"), 0)
@@ -1275,9 +1290,10 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                 d["estructura_actual"] = str(row.get("Estructura Actual") or "")
                 d["prob_rebote_pct"] = _a_float_seguro(row.get("Prob. Rebote %"), 0.5)
 
-    if not df_rk.empty and "Moneda" in df_rk.columns:
+    col_mon_rk = _buscar_columna(df_rk, ("Moneda", "Ticker", "Symbol"))
+    if not df_rk.empty and col_mon_rk:
         for _, row in df_rk.iterrows():
-            _, tk = _normalizar_sym_base(row.get("Moneda"))
+            _, tk = _normalizar_sym_base(row.get(col_mon_rk))
             if tk:
                 d = traz_lookup.setdefault(tk, {})
                 d["ganadoras_hist"] = _a_int_seguro(row.get("Ganadoras"), 0)
@@ -1820,9 +1836,10 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, ctx: dict, ts_txt: s
     filas = []
     vistos = set()
 
-    if not df_traz.empty and "Moneda" in df_traz.columns:
+    col_mon_traz = _buscar_columna(df_traz, ("Moneda", "Ticker", "Symbol"))
+    if not df_traz.empty and col_mon_traz:
         for _, row in df_traz.iterrows():
-            _, tk = _normalizar_sym_base(row.get("Moneda"))
+            _, tk = _normalizar_sym_base(row.get(col_mon_traz))
             if not tk or tk in vistos:
                 continue
             vistos.add(tk)
@@ -1840,7 +1857,7 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, ctx: dict, ts_txt: s
             if col_v.upper() == "NAN":
                 col_v = "VERDE"
 
-            reb_raw = pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce")
+            reb_raw = pd.to_numeric(row.get("Prob. Rebote %"), errors="coerce") if "Prob. Rebote %" in df_traz.columns else np.nan
             if reg_it.get("prob_rebote_pct") is not None:
                 reb_v = _a_float_seguro(reg_it.get("prob_rebote_pct"), 0.5)
             elif pd.notna(reb_raw) and float(reb_raw) != 0.5:
@@ -2000,18 +2017,22 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, ctx: dict, ts_txt: s
 def paso_5_actualizar_excel(ctx: dict) -> dict:
     if not ctx.get("mercado_ok"):
         return ctx
-    log.info("[PASO 5/6] Generando Excel ejecutivo unificado con Autopsia de Ganadoras...")
+    log.info(f"[PASO 5/6] Actualizando {EXCEL_PRE_FILE} y conservando pestañas históricas...")
     base_excel = ctx.get("base_excel", {})
     ruta_base = base_excel.get("ruta_base", "")
     ts_txt = _extraer_dt_art(ctx).strftime("%Y-%m-%d %H:%M ART")
 
-    if ruta_base and os.path.exists(ruta_base):
+    # Siempre abrir el nuevo Excel unificado si existe; si no, migrar desde la base encontrada
+    if os.path.exists(EXCEL_PRE_FILE):
+        wb = openpyxl.load_workbook(EXCEL_PRE_FILE)
+    elif ruta_base and os.path.exists(ruta_base):
         wb = openpyxl.load_workbook(ruta_base)
     else:
         wb = openpyxl.Workbook()
         if wb.active and wb.active.title == "Sheet":
             del wb["Sheet"]
 
+    # Solo se reemplazan las hojas dinámicas de corte operativo; el resto del libro nuevo queda intacto
     hojas_a_limpiar = [
         "0_TOP_OPERATIVO_MATRIZ",
         "0_RESUMEN_VER_AMA_ROJ",
@@ -2326,13 +2347,15 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
 
     wb.save(EXCEL_PRE_FILE)
 
-    for dup in base_excel.get("otros_archivos_duplicados", []):
-        try:
-            if os.path.exists(dup) and os.path.abspath(dup) != os.path.abspath(EXCEL_PRE_FILE):
-                os.remove(dup)
-                log.info(f"Archivo duplicado limpiado: '{dup}'")
-        except Exception:
-            pass
+    # Limpia versiones anteriores solo después de guardar correctamente el archivo v2
+    if os.path.exists(EXCEL_PRE_FILE):
+        for dup in base_excel.get("otros_archivos_duplicados", []):
+            try:
+                if os.path.exists(dup) and os.path.abspath(dup) != os.path.abspath(EXCEL_PRE_FILE):
+                    os.remove(dup)
+                    log.info(f"Archivo previo limpiado tras migrar a {EXCEL_PRE_FILE}: '{dup}'")
+            except Exception:
+                pass
 
     ctx["excel_pre_path"] = EXCEL_PRE_FILE
     return ctx
@@ -2481,7 +2504,7 @@ def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
 
 def main():
     dt_art = ahora_art()
-    log.info(f"Iniciando cadena bot_pre_explosion V7.3 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    log.info(f"Iniciando cadena bot_pre_explosion V7.4 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
     pipeline = [
         paso_1_hidratar_registro,
         paso_2_obtener_mercado,
@@ -2491,7 +2514,7 @@ def main():
         paso_6_notificar_telegram,
     ]
     ejecutar_cadena(pipeline, dt_art)
-    log.info("Cadena bot_pre_explosion V7.3 finalizada correctamente.")
+    log.info("Cadena bot_pre_explosion V7.4 finalizada correctamente.")
 
 if __name__ == "__main__":
     main()
