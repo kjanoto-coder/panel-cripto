@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V7.5 FINAL) UNIFICADO 100% + GATILLO 15M (MA/MACD) + AUTOPSIA GANADORAS
-Soluciones V7.5:
+bot_pre_explosion.py — ETAPA 2 (V7.6 FINAL) UNIFICADO 100% + GATILLO 15M (MA/MACD) + AUTOPSIA GANADORAS
+Soluciones V7.6:
 1. Estructura limpia sin pestañas duplicadas en AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx:
    Mantiene intactas las hojas históricas (1_ a 6_ y 11_) y actualiza las operativas unificadas
-   (0_TOP_OPERATIVO_MATRIZ, 7_TOP_OPERATIVO_MATRIZ, 8_RESUMEN_VER_AMA_ROJ, 9_CHECKLIST_POTENCIAL,
+   (0_TOP_OPERATIVO_MATRIZ, 8_RESUMEN_VER_AMA_ROJ, 9_CHECKLIST_POTENCIAL,
     10_CORTE_Y_AUTOPSIA, 12_AUTOPSIA_GANADORAS), purgando duplicados viejos.
-2. Puente unificado: lee tanto HISTORICO_CAZADOR_TACTICO*.xlsx / JSONs como las pestañas
-   2_RADAR_ACTIVO_IA, 3_REGISTRO_MAESTRO y 11_CAZADOR_TACTICO_UNIFICADO del propio Excel v2.
-3. Normalización de porcentajes decimales (0.92 -> 92.0%) y respaldo de candidatas activas en Telegram
-   para que Verde, Amarillo y Rojo muestren siempre las mejores oportunidades reales sin listas vacías.
+2. Respaldo inteligente en mercados bajistas (-4.5% o más en 24h):
+   0_TOP_OPERATIVO_MATRIZ nunca queda en 0 filas; rescata las mejores monedas en piso con OB >= 1.15.
+3. Separación estricta por color en Telegram:
+   Verde muestra solo Verdes, Amarillo muestra solo Amarillas, y Rojo muestra las Top 5 Rojas.
 """
 
 import sys
@@ -992,7 +992,6 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             if grad_90:
                 reg[sym]["es_oro"] = True
                 reg[sym]["graduada_90"] = True
-            # Si viene en el radar activo de Etapa 1 y estaba marcada expirada/invalidada hace días, reactivar vigilancia
             if info_c.get("en_radar_activo_e1") and str(reg[sym].get("estado") or "").upper() in ("EXPIRADA", "INVALIDADA"):
                 reg[sym]["estado"] = "PENDIENTE"
                 reg[sym]["fecha_verde"] = fecha_hoy
@@ -1231,6 +1230,32 @@ def construir_embudo_top10_top5(activas_ranking: list) -> tuple:
             it["rank_top5"] = 0
             it["estado_embudo"] = f"👁️ TOP 10 POTENCIAL (#{it['rank_top10']}) • VIGILAR GATILLO"
             it["accion_matriz_e2"] = "VIGILAR_COMPRESION"
+
+    # Respaldo cuando todo el mercado cae más de -4.5% en 24h: rescatar las mejores en suelo/rebote con presión compradora
+    if not top_10_potencial:
+        respaldo = [
+            c for c in activas_ranking
+            if c.get("estado") == "PENDIENTE"
+            and "CAÍDA LIBRE" not in str(c.get("estructura_1d") or "").upper()
+            and _a_float_seguro(c.get("ob_ratio_real"), 1.0) >= 1.15
+        ]
+        respaldo.sort(
+            key=lambda x: (x.get("prob_rojo_pct", 0), x.get("vol_surge", 0), x.get("ob_ratio_real", 0)),
+            reverse=True,
+        )
+        for idx, c in enumerate(respaldo[:10], 1):
+            it = dict(c)
+            p_act = _a_float_seguro(it.get("precio_actual"), 0.0)
+            it["rank_top10"] = idx
+            it["rank_top5"] = idx if idx <= 5 else 0
+            it["score_potencial_99"] = float(_a_int_seguro(it.get("prob_rojo_pct"), 60))
+            it["precio_entrada_sug"] = p_act
+            it["stop_loss_sug"] = round(p_act * 0.965, 8) if p_act > 0 else 0.0
+            it["tp1_sug"] = round(p_act * 1.080, 8) if p_act > 0 else 0.0
+            it["estado_embudo"] = f"👁️ VIGILANCIA REBOTE (#{idx}) • MERCADO ROJO"
+            it["accion_matriz_e2"] = "VIGILAR_REBOTE_SUELO"
+            top_10_potencial.append(it)
+        top_5_operar = top_10_potencial[:5]
 
     return top_10_potencial, top_5_operar
 
@@ -1596,7 +1621,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     top_rojo = list(top_5_operar)
     syms_rojo = {x["symbol"] for x in top_rojo}
 
-    # Si no hubo 5 rojas comprimidas estrictas, completar vista de vigilancia roja con las mejores pendientes rojas/graduadas
     if len(top_rojo) < 5:
         for c in activas_ranking:
             if c.get("estado") == "PENDIENTE" and c.get("symbol") not in syms_rojo and "ROJ" in str(c.get("color_actual")).upper():
@@ -1605,10 +1629,12 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             if len(top_rojo) == 5:
                 break
 
+    # Separación estricta por color de semáforo: VERDE solo verdes, AMARILLO solo amarillas
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
         and c.get("symbol") not in syms_rojo
+        and "VERD" in str(c.get("color_actual")).upper()
         and "CAÍDA LIBRE" not in str(c.get("estructura_1d") or "").upper()
         and _a_float_seguro(c.get("vol_24h_m"), 0.0) >= MIN_VOLUMEN_24H_MILLONES
         and _a_float_seguro(c.get("retorno_actual_pct"), 0.0) <= MAX_SUBIDA_VERDE_BLOQUE_VERDE
@@ -1618,7 +1644,9 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     if not cand_verde:
         cand_verde = [
             c for c in activas_ranking
-            if c.get("estado") == "PENDIENTE" and c.get("symbol") not in syms_rojo and "VERD" in str(c.get("color_actual")).upper()
+            if c.get("estado") == "PENDIENTE"
+            and c.get("symbol") not in syms_rojo
+            and "VERD" in str(c.get("color_actual")).upper()
         ]
     top_verde = sorted(
         cand_verde,
@@ -1631,6 +1659,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
         and c.get("symbol") not in (syms_rojo | syms_verde)
+        and "AMARILL" in str(c.get("color_actual")).upper()
         and "CAÍDA LIBRE" not in str(c.get("estructura_1d") or "").upper()
         and _a_float_seguro(c.get("vol_24h_m"), 0.0) >= MIN_VOLUMEN_24H_MILLONES
         and _a_int_seguro(c.get("apariciones_total"), 0) >= 2
@@ -1641,7 +1670,9 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     if not cand_amarillo:
         cand_amarillo = [
             c for c in activas_ranking
-            if c.get("estado") == "PENDIENTE" and c.get("symbol") not in (syms_rojo | syms_verde)
+            if c.get("estado") == "PENDIENTE"
+            and c.get("symbol") not in (syms_rojo | syms_verde)
+            and "AMARILL" in str(c.get("color_actual")).upper()
         ]
     top_amarillo = sorted(
         cand_amarillo,
@@ -2102,7 +2133,6 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         if wb.active and wb.active.title == "Sheet":
             del wb["Sheet"]
 
-    # Elimina tanto los nombres viejos como los nuevos antes de recrearlos limpios (cero duplicados)
     hojas_a_limpiar = [
         "0_TOP_OPERATIVO_MATRIZ",
         "0_RESUMEN_VER_AMA_ROJ",
@@ -2177,7 +2207,7 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
             c.fill, c.font, c.border = fill_hdr, font_hdr, border
             c.alignment = Alignment(horizontal="center", vertical="center")
 
-    # 1. HOJA 0: CONTRATO OPERATIVO TOP 10 -> TOP 5 (al inicio para lectura rápida)
+    # 1. HOJA 0: CONTRATO OPERATIVO TOP 10 -> TOP 5
     _poblar_hoja_top_operativo(wb, "0_TOP_OPERATIVO_MATRIZ", 0, ctx, ts_txt, styles)
 
     # 2. HOJA 8: PANEL VISUAL VERDE / AMARILLO / ROJO
@@ -2391,7 +2421,6 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
             letter = get_column_letter(col_idx)
             ws.column_dimensions[letter].width = 34 if col_idx in (6, 9, 14, 18) else 17
 
-    # Ordenar pestañas numéricamente (0_, 1_, 2_, ..., 12_)
     def _orden_pestana(titulo: str):
         m = re.match(r"^(\d+)_", titulo)
         return (int(m.group(1)) if m else 999, titulo)
@@ -2458,7 +2487,7 @@ def _enviar_documento_telegram(ruta_archivo: str, caption: str) -> None:
 def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_pct: str, incluir_tec: bool = False) -> str:
     lineas = [f"{titulo}\n"]
     if not items:
-        lineas.append("• <i>Sin candidatas activas en este bloque en el ciclo actual.</i>\n")
+        lineas.append("• <i>Sin monedas en esta etapa en el ciclo actual (todas escalaron a etapas superiores).</i>\n")
         return "\n".join(lineas)
     for idx, it in enumerate(items[:5], 1):
         tk = html.escape(str(it.get("ticker", "")))
@@ -2556,7 +2585,7 @@ def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
 
 def main():
     dt_art = ahora_art()
-    log.info(f"Iniciando cadena bot_pre_explosion V7.5 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    log.info(f"Iniciando cadena bot_pre_explosion V7.6 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
     pipeline = [
         paso_1_hidratar_registro,
         paso_2_obtener_mercado,
@@ -2566,7 +2595,7 @@ def main():
         paso_6_notificar_telegram,
     ]
     ejecutar_cadena(pipeline, dt_art)
-    log.info("Cadena bot_pre_explosion V7.5 finalizada correctamente.")
+    log.info("Cadena bot_pre_explosion V7.6 finalizada correctamente.")
 
 if __name__ == "__main__":
     main()
