@@ -52,12 +52,31 @@ jobs:
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
+
+          # 1. Respaldar los archivos recién generados en /tmp para evitar conflictos de rebase
+          mkdir -p /tmp/pre_exp_out
+          cp -f historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx /tmp/pre_exp_out/ 2>/dev/null || true
+
+          # 2. Sincronizar limpiamente con la última versión remota de la rama
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          git fetch origin "$BRANCH"
+          git reset --hard "origin/$BRANCH"
+
+          # 3. Restaurar los archivos generados por este corte (prioridad a la corrida actual)
+          cp -f /tmp/pre_exp_out/* . 2>/dev/null || true
+
+          # 4. Commitear y subir con reintento ante colisiones simultáneas
           git add -A historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx
           if ! git diff --staged --quiet; then
             git commit -m "🤖 Corte Pre-Explosión V8.0 [skip ci]"
-            BRANCH=$(git rev-parse --abbrev-ref HEAD)
-            git pull --rebase --autostash origin "$BRANCH"
-            git push origin "$BRANCH"
+            for i in 1 2 3; do
+              git push origin "$BRANCH" && break
+              echo "⚠️ Colisión al hacer push (intento $i/3), re-sincronizando..."
+              git fetch origin "$BRANCH"
+              git reset --soft "origin/$BRANCH"
+              git commit -m "🤖 Corte Pre-Explosión V8.0 [skip ci]" || true
+              sleep 2
+            done
           else
             echo "Sin cambios nuevos para commitear."
           fi
