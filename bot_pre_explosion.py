@@ -596,7 +596,7 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
         if f_e1 and (not it["fecha_primera_e1"] or f_e1 < it["fecha_primera_e1"]):
             it["fecha_primera_e1"] = f_e1
         if kwargs.get("dictamen_e1") and not it["dictamen_e1"]:
-            it["dictamen_e1"] = str(kwargs.get("dictamen_e1"]).strip()
+            it["dictamen_e1"] = str(kwargs.get("dictamen_e1")).strip()
 
 def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
     puente = {}
@@ -1089,7 +1089,6 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
         en_caz = bool(info_c.get("en_cazador", False))
         f_prim = str(info_c.get("fecha_primera_e1") or info_c.get("fecha_e1") or fecha_hoy)[:10]
 
-        # Precio actual de referencia en E1 (evita usar precios históricos de semanas atrás al abrir ciclo nuevo)
         p_nuevo_ciclo = _a_float_seguro(info_c.get("precio_actual_e1"), 0.0) or _a_float_seguro(info_c.get("precio_e1"), 0.0)
 
         if sym not in reg:
@@ -1161,7 +1160,6 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
                 reg[sym]["color_actual"] = "VERDE"
                 reg[sym]["historial_colores"] = [{"color": "VERDE", "ts": ts_now}]
                 reg[sym]["ruta_colores_txt"] = "🟢"
-                # Reinicia al precio actual de la nueva graduación (0.0 obliga a tomar precio live en Paso 3)
                 reg[sym]["precio_verde"] = _a_float_seguro(info_c.get("precio_actual_e1"), 0.0)
             if str(reg[sym].get("estado") or "PENDIENTE").upper() == "PENDIENTE":
                 _registrar_transicion_color(reg[sym], etapa_e1, ts_now)
