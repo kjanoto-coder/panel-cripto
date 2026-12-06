@@ -1,10 +1,10 @@
 {
   "etapa": "CAZADOR_TACTICO",
-  "actualizado_art": "2026-12-06 17:51:28 ART",
+  "actualizado_art": "2026-12-06 18:02:07 ART",
   "total_senales_historicas": 2226,
   "tasa_exito_6pct": 38.9,
-  "prom_max_gain_pct": 9.94,
-  "dd_tipico_previo_rebote_pct": -18.19,
+  "prom_max_gain_pct": 9.95,
+  "dd_tipico_previo_rebote_pct": -18.47,
   "stop_optimo_sugerido_pct": -7.5,
   "benchmark_conversion_filtros": {
     "RECURRENCIA_3_MAS_ESCALADA": 69.8,
@@ -22,8 +22,8 @@
       "cantidad": 1240,
       "aciertos_6pct": 809,
       "efectividad_pct": 65.2,
-      "max_gain_prom_pct": 16.87,
-      "dd_previo_mediano_pct": -18.19,
+      "max_gain_prom_pct": 16.89,
+      "dd_previo_mediano_pct": -18.47,
       "stop_optimo_pct": -7.5
     },
     {
@@ -51,8 +51,8 @@
       "cantidad": 134,
       "aciertos_6pct": 59,
       "efectividad_pct": 44.0,
-      "max_gain_prom_pct": 7.75,
-      "dd_previo_mediano_pct": -25.37,
+      "max_gain_prom_pct": 7.84,
+      "dd_previo_mediano_pct": -25.76,
       "stop_optimo_pct": -7.5
     },
     {
@@ -60,7 +60,7 @@
       "cantidad": 17,
       "aciertos_6pct": 3,
       "efectividad_pct": 17.6,
-      "max_gain_prom_pct": 2.82,
+      "max_gain_prom_pct": 2.86,
       "dd_previo_mediano_pct": -1.26,
       "stop_optimo_pct": -3.5
     },
@@ -87,39 +87,16 @@
       "recurrencia": 2,
       "en_confluencia": true,
       "precio_inicio": 0.000426,
-      "precio_actual": 0.00041,
-      "var_seq_pct": -3.76,
+      "precio_actual": 0.000411,
+      "var_seq_pct": -3.52,
       "estructura_1d": "Suelo / Base 1d",
       "fib_tag": "Fib (0.85)",
-      "rsi_1h": 46.3,
-      "vol_surge": 0.51,
+      "rsi_1h": 48.9,
+      "vol_surge": 0.17,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 72,
       "accion_matriz": "OPERAR_ESCALADA | PRIORIDAD_A_SEMANAL_LEY4",
       "dictamen_ia": "Pasó filtro Amarillo (2⭐⭐) [OPERAR_ESCALADA 67.2%]: -0.5% vs base, Vol 1h x0.19 | Fib (0.82)."
-    },
-    {
-      "symbol": "TNSRUSDT",
-      "ticker": "TNSR",
-      "etapa_actual": "VERDE",
-      "estrellas": 1,
-      "blindaje_pct": 44,
-      "conv_historica_segmento_pct": 6.5,
-      "accion_prioridad": "DESCARTAR_BAJA_CONV",
-      "score_ley6": 18.0,
-      "recurrencia": 1,
-      "en_confluencia": false,
-      "precio_inicio": 0.0148,
-      "precio_actual": 0.0148,
-      "var_seq_pct": 0.0,
-      "estructura_1d": "Caída Libre 1d",
-      "fib_tag": "Fib (0.70)",
-      "rsi_1h": 61.5,
-      "vol_surge": 0.34,
-      "stop_sugerido_pct": -8.3,
-      "horizonte_horas": 72,
-      "accion_matriz": "DESCARTAR_BAJA_CONV | RADAR_VERDE_ACUMULANDO_REP",
-      "dictamen_ia": "Destacada 1⭐ [DESCARTAR_BAJA_CONV 6.5%] (Caída Libre 1d, Rep 1, RSI 61.5)."
     }
   ]
 }
