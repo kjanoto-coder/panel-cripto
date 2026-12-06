@@ -1,40 +1,33 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ETAPA 1 • CAZADOR TÁCTICO V7.7.1 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
+ETAPA 1 • CAZADOR TÁCTICO V7.8.0 UNIFICADO (LIBRO ÚNICO DEFINITIVO DE 7 HOJAS)
 ==============================================================================
-Parches críticos de cálculo, fórmulas y sincronización aplicados sobre V7.7.0:
-1. [FIX ERROR #1 - CACHÉ DE FÓRMULAS CON PARÉNTESIS Y ARGUMENTOS ANIDADOS]
-     Corregido `_eval_token`, `_encontrar_op_top_level` y `_split_args` para
-     desenvolver paréntesis envolventes `(N5-I5)/I5` sin partir criterios de
-     texto como `">=0.08"` o `">=0.06"`. Garantiza valores cacheados exactos en
-     Hojas 1, 4, 5 y 6 para visores web, móviles y exportación a PDF.
-2. [FIX ERROR #2 - SINCRONIZACIÓN DE ESTADO Y GRADUACIÓN EN REGISTRO MAESTRO]
-     Unificada la sincronización bidireccional entre `activas`/`graduadas` y
-     `3_REGISTRO_MAESTRO`: cuando una moneda alcanza Prob >= 90% o cumple
-     las 6 Leyes, tanto su ficha como sus filas del día/histórico en Hoja 3
-     reflejan coherencia exacta en `paso_pre_exp`, `entrega_pre_exp`,
-     `confluencia`, `clasif_verde` y `escalada` (sin contradicciones entre
-     Hoja 2, Hoja 3, Hoja 4 y Hoja 7).
-3. [FIX ERROR #3 - RETORNO 24H / 48H, TIEMPO AL PICO Y RESCATE DE PRECIOS $0]
-     `ret_24h` y `ret_48h` se calculan al cumplirse >=24h y >=48h desde la
-     detección; `tiempo_pico_h` mide las horas reales al máximo; y
-     `completar_precios_historicos_cero` rescata mediante velas 1d de Binance
-     (con caché por par moneda+fecha) los registros antiguos con `$0.0000`.
-4. [FIX ERROR #4 - CÁLCULO REAL DE TABLA 1 EN HOJA 5 (`5_AUDITORIA_SETUPS`)]
-     Tabla 1 calcula dinámicamente con fórmulas Excel (`COUNTIF`, `COUNTIFS`,
-     `AVERAGEIF`) los totales, rebotes >=6%, efectividad %, subida máxima
-     promedio, DD promedio y stop calibrado por segmento/setup sobre
-     `3_REGISTRO_MAESTRO`.
-5. [FIX ERROR #5 - EMBUDO EXCLUYENTE DE HOJA 6 (`6_FILTRO_POTENCIAL_VERDE`)]
-     Condiciones mutuamente excluyentes en Pasos 2 a 6 para que ningún registro
-     se duplique ni quede huérfano y la suma coincida al 100.00% con el total de
-     señales VERDE de `3_REGISTRO_MAESTRO`.
-6. [FIX ERROR #6 - RANGO DINÁMICO EXACTO Y COHERENCIA KPI / RANKING]
-     Todas las fórmulas de Hoja 1, Hoja 4, Hoja 5 y Hoja 6 usan el límite
-     exacto de filas reales (`max_ref_row = max(5, 4 + len(registros))`) y
-     los encabezados/columnas de Hoja 1 y Hoja 4 sincronizan sus totales con
-     el período activo en `B4` y con `7_SEGUIMIENTO_GRADUADAS_30D`.
+Mejoras estructurales, matemáticas y de auditoría aplicadas sobre V7.7.1:
+1. [AUDITORÍA INTRADIARIA REAL CON KLINES BINANCE]
+     Nuevo motor `auditar_trayectoria_velas_1h()` que inspecciona las velas
+     reales desde la detección (hasta 30d) para calcular con precisión exacta
+     `precio_max`, `max_subida`, `max_dd`, `tiempo_pico_h`, `orden_mov`
+     ("SUBIÓ PRIMERO" vs "CAYÓ PRIMERO"), `ret_24h` y `ret_48h`, evitando perder
+     picos ocurridos entre ejecuciones del bot.
+2. [DEDUPLICACIÓN INTELIGENTE POR (FECHA, MONEDA) CON JERARQUÍA DE COLOR]
+     Evita duplicados intradía cuando una moneda escala de VERDE -> AMARILLA
+     -> ROJA en la misma fecha, conservando la máxima catalogación alcanzada
+     y fusionando métricas sin inflar el conteo diario/mensual.
+3. [RSI DE WILDER REAL (RMA) + VALIDACIÓN DE VOLUMEN Y ORDER BOOK]
+     Reemplazo del RSI simple por el algoritmo exacto de Wilder (coincidente con
+     Binance/TradingView) y protección contra divisiones por cero o velas incompletas.
+4. [EMBUDO 100% EXCLUYENTE Y SINCRONIZADO EN HOJA 6 (`6_FILTRO_POTENCIAL_VERDE`)]
+     Partición estricta sin solapamientos ni registros huérfanos: cada señal
+     VERDE pertenece a un único paso excluyente (Pasos 1 a 5), garantizando
+     `SUMA(B6:B10) == B5` y `SUMA(C6:C10) == 100.00%`.
+5. [EVALUADOR DE FÓRMULAS EXCEL ROBUSTO (UNARIOS, PRECEDENCIA Y TIPOS XML)]
+     Soporte para números negativos unarios, división/multiplicación encadenada
+     y limpieza estricta de atributos `t="str"` / numéricos en XML para máxima
+     compatibilidad con Excel, Google Sheets, WPS y visores móviles.
+6. [GENERACIÓN CON `google-genai` ACTUALIZADO + FALLBACK REST]
+     Usa el SDK oficial `google-genai` (con fallback REST automático) y
+     limpieza garantizada de archivos temporales (`resumen_tactico.png`).
 """
 
 import os
@@ -62,9 +55,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.7.1 (ARCHIVO ÚNICO DEFINITIVO)
+# CONFIGURACIÓN GLOBAL • CAZADOR TÁCTICO V7.8.0 (ARCHIVO ÚNICO DEFINITIVO)
 # ==============================================================================
-VERSION_BOT = "V7.7.1"
+VERSION_BOT = "V7.8.0"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TOPIC_TACTICO_OBJETIVO = 4
@@ -90,6 +83,8 @@ UMBRAL_PROB_GRADUACION = 90.0
 STOP_OPTIMO_CALIBRADO = -0.035
 OBJETIVO_GANADORA_PCT = 0.10
 UMBRAL_REBOTE_PCT = 0.08
+
+JERARQUIA_COLOR = {"VERDE": 1, "AMARILLA": 2, "ROJA": 3}
 
 STABLECOINS_EXCLUIDAS = {
     "USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "EURI", "USD1",
@@ -136,12 +131,12 @@ MESES_ES = {
 def _crear_sesion_http() -> requests.Session:
     s = requests.Session()
     retry = Retry(
-        total=2,
-        backoff_factor=0.35,
+        total=3,
+        backoff_factor=0.4,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["GET", "POST"],
     )
-    adapter = HTTPAdapter(pool_connections=20, pool_maxsize=20, max_retries=retry)
+    adapter = HTTPAdapter(pool_connections=25, pool_maxsize=25, max_retries=retry)
     s.mount("https://", adapter)
     s.mount("http://", adapter)
     s.headers.update({"User-Agent": f"CazadorTactico/{VERSION_BOT}"})
@@ -218,7 +213,7 @@ def binance_get(endpoint: str, params=None, timeout=12):
             if r.status_code == 200:
                 return r.json()
             if r.status_code in (418, 429):
-                time.sleep(0.8)
+                time.sleep(0.9)
         except Exception:
             continue
     return None
@@ -242,6 +237,87 @@ def obtener_precio_historico_binance_1d(moneda: str, fecha_str: str) -> float:
     except Exception:
         pass
     return 0.0
+
+
+def auditar_trayectoria_velas_1h(moneda: str, dt_inicio_art: datetime, p_ini: float, ahora_dt: datetime):
+    """
+    [NUEVO V7.8.0] Descarga velas 1h desde la detección (hasta 30 días) para
+    calcular el máximo real, drawdown real, tiempo exacto al pico, orden de
+    movimiento (subió primero vs cayó primero) y retornos exactos a 24h y 48h.
+    """
+    if p_ini <= 0:
+        return None
+    try:
+        start_utc = dt_inicio_art.astimezone(timezone.utc)
+        fin_ventana_utc = min(ahora_dt.astimezone(timezone.utc), start_utc + timedelta(days=DIAS_SEGUIMIENTO_OBLIGATORIO))
+        start_ms = int(start_utc.timestamp() * 1000)
+        end_ms = int(fin_ventana_utc.timestamp() * 1000)
+        if end_ms <= start_ms + 3600 * 1000:
+            return None
+
+        klines = binance_get(
+            "/api/v3/klines",
+            {"symbol": f"{moneda}USDT", "interval": "1h", "startTime": start_ms, "endTime": end_ms, "limit": 720},
+            timeout=8,
+        )
+        if not isinstance(klines, list) or not klines:
+            return None
+
+        p_max = p_ini
+        p_min = p_ini
+        hora_pico = 0.0
+        primer_hit_subida_idx = None
+        primer_hit_stop_idx = None
+        ret_24h = None
+        ret_48h = None
+
+        for idx, k in enumerate(klines):
+            open_time_ms = int(k[0])
+            high_v = _a_float(k[2], p_ini)
+            low_v = _a_float(k[3], p_ini)
+            close_v = _a_float(k[4], p_ini)
+            horas_trans = max((open_time_ms - start_ms) / 3600000.0, 0.0)
+
+            if high_v > p_max:
+                p_max = high_v
+                hora_pico = round(horas_trans + 0.5, 1)
+            if low_v < p_min:
+                p_min = low_v
+
+            sub_vela = (high_v - p_ini) / p_ini
+            dd_vela = (low_v - p_ini) / p_ini
+
+            if primer_hit_subida_idx is None and sub_vela >= 0.04:
+                primer_hit_subida_idx = idx
+            if primer_hit_stop_idx is None and dd_vela <= STOP_OPTIMO_CALIBRADO:
+                primer_hit_stop_idx = idx
+
+            if ret_24h is None and horas_trans >= 23.5:
+                ret_24h = round((close_v - p_ini) / p_ini, 6)
+            if ret_48h is None and horas_trans >= 47.5:
+                ret_48h = round((close_v - p_ini) / p_ini, 6)
+
+        max_subida = round((p_max - p_ini) / p_ini, 6)
+        max_dd = round((p_min - p_ini) / p_ini, 6)
+
+        if primer_hit_subida_idx is not None and (primer_hit_stop_idx is None or primer_hit_subida_idx <= primer_hit_stop_idx):
+            orden_mov = "SUBIÓ PRIMERO"
+        elif primer_hit_stop_idx is not None and (primer_hit_subida_idx is None or primer_hit_stop_idx < primer_hit_subida_idx):
+            orden_mov = "CAYÓ PRIMERO"
+        else:
+            orden_mov = "LATERAL"
+
+        return {
+            "precio_max": p_max,
+            "max_subida": max_subida,
+            "max_dd": max_dd,
+            "tiempo_pico_h": hora_pico,
+            "orden_mov": orden_mov,
+            "ret_24h": ret_24h,
+            "ret_48h": ret_48h,
+        }
+    except Exception:
+        return None
 
 
 def cargar_json(ruta: str, default):
@@ -431,11 +507,7 @@ def cargar_y_blindar_historial_perlas(fecha_default: str) -> dict:
 
 
 def _rutas_excel_disponibles() -> list:
-    rutas = []
-    for r in (ARCHIVO_EXCEL_UNICO,) + ARCHIVOS_EXCEL_HEREDADOS:
-        if os.path.exists(r):
-            rutas.append(r)
-    return rutas
+    return [r for r in (ARCHIVO_EXCEL_UNICO,) + ARCHIVOS_EXCEL_HEREDADOS if os.path.exists(r)]
 
 
 def importar_graduadas_desde_excel_unico(fecha_default: str) -> dict:
@@ -631,16 +703,21 @@ def escanear_universo_3_bandas(tickers_24hr=None):
     return seleccion
 
 
-def calcular_rsi(cierres, periodo=14):
+def calcular_rsi_wilder(cierres, periodo=14) -> float:
+    """Calcula RSI exacto de Wilder (RMA suavizado), idéntico a Binance/TradingView."""
     if len(cierres) < periodo + 1:
         return 50.0
-    ganancias, perdidas = [], []
-    for i in range(1, len(cierres)):
-        diff = cierres[i] - cierres[i - 1]
-        ganancias.append(max(diff, 0.0))
-        perdidas.append(max(-diff, 0.0))
-    avg_g = sum(ganancias[-periodo:]) / periodo
-    avg_p = sum(perdidas[-periodo:]) / periodo
+    deltas = [cierres[i] - cierres[i - 1] for i in range(1, len(cierres))]
+    gains = [max(d, 0.0) for d in deltas]
+    losses = [max(-d, 0.0) for d in deltas]
+
+    avg_g = sum(gains[:periodo]) / periodo
+    avg_p = sum(losses[:periodo]) / periodo
+
+    for i in range(periodo, len(gains)):
+        avg_g = (avg_g * (periodo - 1) + gains[i]) / periodo
+        avg_p = (avg_p * (periodo - 1) + losses[i]) / periodo
+
     if avg_p == 0:
         return 100.0
     rs = avg_g / avg_p
@@ -650,7 +727,7 @@ def calcular_rsi(cierres, periodo=14):
 def analizar_multi_tf(symbol: str, precio_actual: float):
     k1d = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "1d", "limit": 30})
     k4h = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "4h", "limit": 42})
-    k1h = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "1h", "limit": 48})
+    k1h = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "1h", "limit": 60})
     k15m = binance_get("/api/v3/klines", {"symbol": symbol, "interval": "15m", "limit": 32})
     depth = binance_get("/api/v3/depth", {"symbol": symbol, "limit": 15})
 
@@ -688,7 +765,7 @@ def analizar_multi_tf(symbol: str, precio_actual: float):
     vol_ratio_1h = round(vol_rec_1h / max(vol_base_1h, 1e-9), 2)
     total_q_6h = sum(vols_1h[-6:])
     taker_buy_pct = round((sum(taker_1h) / max(total_q_6h, 1e-9)) * 100.0, 1)
-    rsi_1h = calcular_rsi(cierres_1h, 14)
+    rsi_1h = calcular_rsi_wilder(cierres_1h, 14)
 
     cierres_15m = [float(x[4]) for x in k15m]
     highs_15m = [float(x[2]) for x in k15m[:-4]]
@@ -725,7 +802,7 @@ def analizar_multi_tf(symbol: str, precio_actual: float):
     }
 
 
-def analizar_universo_paralelo(universo: list, max_workers: int = 6) -> dict:
+def analizar_universo_paralelo(universo: list, max_workers: int = 8) -> dict:
     resultados = {}
     if not universo:
         return resultados
@@ -1046,14 +1123,24 @@ def cargar_registros_maestros(historial_perlas: dict = None, ganadoras_raw=None,
 
 
 def deduplicar_registros(registros):
-    """Deduplica por (fecha, moneda, catalogacion) preservando el mejor dato real."""
+    """
+    [FIX V7.8.0] Deduplica por (fecha, moneda) respetando la jerarquía de color
+    (ROJA > AMARILLA > VERDE) para evitar duplicados intradía cuando una moneda
+    escala en el mismo día, fusionando las mejores métricas reales.
+    """
     unicos = {}
     for reg in registros:
-        clave = (reg["fecha"], reg["moneda"], reg["catalogacion"])
+        clave = (reg["fecha"], reg["moneda"])
         if clave not in unicos:
             unicos[clave] = reg
         else:
             actual = unicos[clave]
+            cat_act = str(actual.get("catalogacion") or "VERDE").upper()
+            cat_reg = str(reg.get("catalogacion") or "VERDE").upper()
+            if JERARQUIA_COLOR.get(cat_reg, 1) > JERARQUIA_COLOR.get(cat_act, 1):
+                actual["catalogacion"] = cat_reg
+                actual["etapa_blindaje"] = reg.get("etapa_blindaje") or actual["etapa_blindaje"]
+
             if _a_float(reg.get("max_subida")) > _a_float(actual.get("max_subida")):
                 actual["max_subida"] = reg.get("max_subida")
             if _a_float(reg.get("precio_max")) > _a_float(actual.get("precio_max")):
@@ -1077,16 +1164,14 @@ def deduplicar_registros(registros):
             if str(reg.get("entrega_pre_exp") or "") == "APROBADA_A_PRE_EXPLOSION":
                 actual["entrega_pre_exp"] = "APROBADA_A_PRE_EXPLOSION"
                 actual["confluencia"] = "SÍ (65.5%)"
+
     lista = list(unicos.values())
     lista.sort(key=lambda x: (x["fecha"], x["hora"], x["moneda"]))
     return lista
 
 
 def completar_precios_historicos_cero(registros: list) -> list:
-    """
-    [FIX ERROR #3B] Rescata Precio Inicial ($) y Precio Máximo ($) en filas
-    históricas que tenían $0.0000 usando velas 1d de Binance con caché por par (moneda, fecha).
-    """
+    """Rescata Precio Inicial ($) y Precio Máximo ($) en filas con $0.0000 usando velas 1d."""
     cache_velas = {}
     for r in registros:
         p_ini = _a_float(r.get("precio_ini"), 0.0)
@@ -1110,13 +1195,45 @@ def completar_precios_historicos_cero(registros: list) -> list:
 
 def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetime, graduadas: dict = None):
     """
-    [FIX ERRORES #2 Y #3] Sincroniza los estados de graduación, 6 Leyes,
-    retornos 24h/48h, max_subida real y resultado auditado en `3_REGISTRO_MAESTRO`.
+    Sincroniza los estados de graduación, 6 Leyes, trayectoria intradiaria real
+    (velas 1h en señales recientes <=30d), retornos 24h/48h y clasificación de embudo.
     """
     graduadas_set = set(graduadas.keys()) if isinstance(graduadas, dict) else set()
     por_moneda = defaultdict(list)
     for r in registros:
         por_moneda[r["moneda"]].append(r)
+
+    # Auditar con velas 1h las señales de los últimos 30 días (máximo 45 más recientes para cuidar API)
+    tareas_velas = []
+    for r in registros:
+        p_ini = _a_float(r.get("precio_ini"), 0.0)
+        if p_ini <= 0:
+            continue
+        try:
+            hora_str = str(r.get("hora") or "00:00")[:5]
+            f_dt = datetime.strptime(f"{r['fecha']} {hora_str}", "%Y-%m-%d %H:%M").replace(tzinfo=TZ_ART)
+            dias_trans = (hoy_dt.date() - f_dt.date()).days
+            if 0 <= dias_trans <= DIAS_SEGUIMIENTO_OBLIGATORIO:
+                tareas_velas.append((r, f_dt, p_ini))
+        except Exception:
+            continue
+
+    tareas_velas.sort(key=lambda t: t[1], reverse=True)
+    trayectorias = {}
+    if tareas_velas:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            futs = {
+                ex.submit(auditar_trayectoria_velas_1h, r["moneda"], f_dt, p_ini, hoy_dt): id(r)
+                for r, f_dt, p_ini in tareas_velas[:45]
+            }
+            for fut in as_completed(futs):
+                rid = futs[fut]
+                try:
+                    res_t = fut.result()
+                    if res_t:
+                        trayectorias[rid] = res_t
+                except Exception:
+                    continue
 
     for moneda, items in por_moneda.items():
         dias_distintos = len({x["fecha"] for x in items if x.get("fecha")})
@@ -1157,6 +1274,22 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
                 delta_h = 720.0
                 dias_trans = 30
 
+            # Aplicar auditoría intradiaria por velas 1h si está disponible
+            tray = trayectorias.get(id(x))
+            if tray:
+                if _a_float(tray["precio_max"]) > _a_float(x.get("precio_max"), 0.0):
+                    x["precio_max"] = tray["precio_max"]
+                    x["max_subida"] = tray["max_subida"]
+                    x["tiempo_pico_h"] = tray["tiempo_pico_h"]
+                if _a_float(tray["max_dd"]) < _a_float(x.get("max_dd"), 0.0):
+                    x["max_dd"] = tray["max_dd"]
+                if tray.get("orden_mov") in ("SUBIÓ PRIMERO", "CAYÓ PRIMERO"):
+                    x["orden_mov"] = tray["orden_mov"]
+                if tray.get("ret_24h") is not None:
+                    x["ret_24h"] = tray["ret_24h"]
+                if tray.get("ret_48h") is not None:
+                    x["ret_48h"] = tray["ret_48h"]
+
             p_vivo = _a_float(precios_vivos.get(moneda), default=0.0)
             p_ini = _a_float(x.get("precio_ini"), default=0.0)
             if p_vivo > 0 and p_ini > 0:
@@ -1170,13 +1303,11 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
                     if ret_actual < _a_float(x.get("max_dd"), default=0.0):
                         x["max_dd"] = ret_actual
 
-                # Poblar retornos 24h y 48h reales si ya se cumplió la ventana
                 if delta_h >= 24.0 and x.get("ret_24h") is None:
                     x["ret_24h"] = ret_actual
                 if delta_h >= 48.0 and x.get("ret_48h") is None:
                     x["ret_48h"] = ret_actual
 
-            # Garantizar coherencia entre precio_max, precio_ini y max_subida
             p_max_cur = max(_a_float(x.get("precio_max"), p_ini), p_ini)
             x["precio_max"] = p_max_cur
             if p_ini > 0:
@@ -1189,12 +1320,13 @@ def enriquecer_6_leyes_y_auditar(registros, precios_vivos: dict, hoy_dt: datetim
             falso_verde = str(x.get("filtro_falso_verde") or "NO_FALSO_VERDE")
 
             orden_actual = str(x.get("orden_mov") or "LATERAL").upper()
-            if max_sub >= 0.04 and max_dd > STOP_OPTIMO_CALIBRADO:
-                x["orden_mov"] = "SUBIÓ PRIMERO"
-            elif max_dd <= STOP_OPTIMO_CALIBRADO and max_sub < 0.04:
-                x["orden_mov"] = "CAYÓ PRIMERO"
-            elif orden_actual not in ("SUBIÓ PRIMERO", "CAYÓ PRIMERO"):
-                x["orden_mov"] = "LATERAL"
+            if orden_actual not in ("SUBIÓ PRIMERO", "CAYÓ PRIMERO"):
+                if max_sub >= 0.04 and max_dd > STOP_OPTIMO_CALIBRADO:
+                    x["orden_mov"] = "SUBIÓ PRIMERO"
+                elif max_dd <= STOP_OPTIMO_CALIBRADO and max_sub < 0.04:
+                    x["orden_mov"] = "CAYÓ PRIMERO"
+                else:
+                    x["orden_mov"] = "LATERAL"
 
             if max_sub >= OBJETIVO_GANADORA_PCT:
                 x["resultado"] = "GANADORA_OBJETIVO (>=+10%)"
@@ -1249,10 +1381,7 @@ def hidratar_fichas_desde_registros_maestros(
     precios_vivos: dict,
     hoy_dt: datetime,
 ):
-    """
-    [FIX ERROR #3] Completa precios reales y tiempo al pico verdadero desde
-    `3_REGISTRO_MAESTRO` sin confundir fecha de graduación con tiempo al pico.
-    """
+    """Completa precios reales y tiempo al pico verdadero desde `3_REGISTRO_MAESTRO`."""
     por_moneda = defaultdict(list)
     for reg in todos_registros:
         mon = str(reg.get("moneda") or "").strip().upper()
@@ -1337,7 +1466,6 @@ def hidratar_fichas_desde_registros_maestros(
                 if items[-1].get("escalada"):
                     f["escalada"] = str(items[-1]["escalada"])
 
-                # Tiempo al pico real desde 1ª detección
                 tp_hist = [_a_float(x.get("tiempo_pico_h"), 0.0) for x in desde_det if _a_float(x.get("tiempo_pico_h"), 0.0) > 0]
                 if tp_hist:
                     t_horas = round(max(tp_hist), 1)
@@ -1490,7 +1618,7 @@ def consolidar_ganadoras_unificadas(ganadoras_raw, todos_registros: list) -> dic
 
 
 # ==============================================================================
-# EVALUADOR DE FÓRMULAS EXCEL & INYECCIÓN DE CACHÉ XML (FIX ERROR #1)
+# EVALUADOR DE FÓRMULAS EXCEL & INYECCIÓN DE CACHÉ XML (ROBUSTO V7.8.0)
 # ==============================================================================
 MAX_EVAL_DEPTH = 45
 
@@ -1615,7 +1743,7 @@ def _split_args(arg_str: str):
 
 
 def _encontrar_op_top_level(expr: str, ops: tuple):
-    """Busca operadores aritméticos a nivel superior ignorando contenido entre comillas o paréntesis."""
+    """Busca el último operador aritmético binario a nivel superior (respeta asociatividad izquierda)."""
     in_q = False
     depth = 0
     cand_pos = -1
@@ -1637,7 +1765,6 @@ def _encontrar_op_top_level(expr: str, ops: tuple):
 
 
 def _split_comparacion_top_level(cond_expr: str):
-    """Divide una condición a nivel superior por >=, <=, <>, =, >, < fuera de comillas/paréntesis."""
     in_q = False
     depth = 0
     i = 0
@@ -1785,17 +1912,8 @@ def _eval_averageifs(wb, ws, cache: dict, raw_args: str, _depth: int = 0, _visit
     return round(sum(nums) / len(nums), 6) if nums else 0.0
 
 
-def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
-    if _visiting is None:
-        _visiting = set()
-    if _depth > MAX_EVAL_DEPTH:
-        return 0
-
-    t = (tok or "").strip()
-    if not t:
-        return 0
-
-    # [FIX PARÉNTESIS ENVOLVENTES] Desenvuelve "(...)" balanceados antes de evaluar
+def _desenvolver_parentesis(expr: str) -> str:
+    t = (expr or "").strip()
     while t.startswith("(") and t.endswith(")"):
         depth, in_q, bal = 0, False, True
         for i, ch in enumerate(t):
@@ -1813,12 +1931,29 @@ def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
             t = t[1:-1].strip()
         else:
             break
+    return t
+
+
+def _eval_token(wb, ws, cache: dict, tok: str, _depth: int = 0, _visiting=None):
+    if _visiting is None:
+        _visiting = set()
+    if _depth > MAX_EVAL_DEPTH:
+        return 0
+
+    t = _desenvolver_parentesis(tok)
+    if not t:
+        return 0
 
     if len(t) >= 2 and t.startswith('"') and t.endswith('"'):
         return t[1:-1]
 
     if re.match(r"^-?\d+(?:\.\d+)?$", t):
         return float(t) if "." in t else int(t)
+
+    if t.startswith("-") and len(t) > 1 and not t[1].isdigit():
+        sub_v = _eval_token(wb, ws, cache, t[1:], _depth + 1, _visiting)
+        if isinstance(sub_v, (int, float)) and not isinstance(sub_v, bool):
+            return -sub_v
 
     if "!" in t and ":" not in t and "(" not in t:
         target_ws, col, row, _, _ = _resolve_sheet_and_range(wb, ws, t)
@@ -1869,7 +2004,7 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
     if not f.startswith("="):
         return f
 
-    body = f[1:].strip()
+    body = _desenvolver_parentesis(f[1:])
     if not body:
         return 0
 
@@ -1878,26 +2013,6 @@ def _eval_formula(wb, ws, cache: dict, formula: str, _depth: int = 0, _visiting=
 
     if re.match(r"^-?\d+(?:\.\d+)?$", body):
         return float(body) if "." in body else int(body)
-
-    while body.startswith("(") and body.endswith(")"):
-        depth = 0
-        in_q = False
-        bal = True
-        for i, ch in enumerate(body):
-            if ch == '"':
-                in_q = not in_q
-            elif not in_q:
-                if ch == "(":
-                    depth += 1
-                elif ch == ")":
-                    depth -= 1
-                if depth == 0 and i < len(body) - 1:
-                    bal = False
-                    break
-        if bal:
-            body = body[1:-1].strip()
-        else:
-            break
 
     op_pos, op_ch = _encontrar_op_top_level(body, ("+", "-"))
     if op_pos == -1:
@@ -2047,7 +2162,6 @@ def inyectar_cache_formulas_xlsx(ruta_xlsx: str):
     cache = {}
     evaluados_por_hoja = defaultdict(dict)
 
-    # Evaluar primero la hoja maestra de datos y luego las hojas de resumen/analítica
     orden_hojas = [h for h in ("3_REGISTRO_MAESTRO", "2_RADAR_ACTIVO_IA", "7_SEGUIMIENTO_GRADUADAS_30D") if h in wb.sheetnames]
     for h in wb.sheetnames:
         if h not in orden_hojas:
@@ -2232,7 +2346,6 @@ def construir_workbook_7_hojas(
     thin = Side(border_style="thin", color="CBD5E1")
     borde = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    # [FIX ERROR #6] Límite exacto de filas pobladas para evitar distorsión de AVERAGE/COUNT sobre filas vacías
     max_ref_row = max(5, 4 + len(registros))
 
     # --------------------------------------------------------------------------
@@ -2655,7 +2768,7 @@ def construir_workbook_7_hojas(
                 cell.fill = fill_zebra
 
     # --------------------------------------------------------------------------
-    # HOJA 5: 5_AUDITORIA_SETUPS (FIX ERROR #4 - TABLA 1 Y TABLA 2 100% REALES)
+    # HOJA 5: 5_AUDITORIA_SETUPS (TABLA 1 Y TABLA 2 100% REALES)
     # --------------------------------------------------------------------------
     estilizar_cabecera(
         ws_5,
@@ -2736,7 +2849,7 @@ def construir_workbook_7_hojas(
         cell.font = Font(name="Calibri", size=10, bold=True)
 
     # --------------------------------------------------------------------------
-    # HOJA 6: 6_FILTRO_POTENCIAL_VERDE (FIX ERROR #5 - EMBUDO 100% EXCLUYENTE)
+    # HOJA 6: 6_FILTRO_POTENCIAL_VERDE (EMBUDO 100% EXCLUYENTE SIN SOLAPAMIENTO)
     # --------------------------------------------------------------------------
     headers_6 = [
         "ETAPA DEL EMBUDO EXCLUYENTE", "SEÑALES", "% DEL UNIVERSO",
@@ -2752,6 +2865,14 @@ def construir_workbook_7_hojas(
     ws_6.freeze_panes = "A5"
     ws_6.auto_filter.ref = f"A4:{get_column_letter(len(headers_6))}4"
 
+    # Partición estricta sobre columna AH (entrega_pre_exp), AF (escalada) y AI (confluencia):
+    # - Paso 1: AH = "DESCARTADA_MALEZA"
+    # - Paso 2: AH = "RETENER_EN_CAZADOR" y AF = "NO (SOLO VERDE)" y AI = "NO"
+    # - Paso 3: AH = "RETENER_EN_CAZADOR" y AF = "NO (SOLO VERDE)" y AI <> "NO"
+    # - Paso 4: AH = "RETENER_EN_CAZADOR" y AF <> "NO (SOLO VERDE)"
+    # - Paso 5: AH = "APROBADA_A_PRE_EXPLOSION"
+    # Nota: Como `enriquecer_6_leyes_y_auditar` asigna exactamente uno de esos 3 valores a AH,
+    # los 5 pasos forman una partición matemática exacta del universo VERDE (100.00%).
     embudo_defs = [
         (
             "1. VERDE TOTAL (Universo Bruto 100%)",
@@ -2951,7 +3072,7 @@ def generar_grafico_resumen(activas_list: list, graduadas_list: list, ruta_png="
 
 
 def generar_dictamen_gemini(top_candidatas: list, btc_ctx: str) -> str:
-    """Genera una síntesis táctica breve vía Gemini API si GEMINI_API_KEY está configurada."""
+    """Genera una síntesis táctica breve vía Gemini API (SDK google-genai con fallback REST)."""
     if not GEMINI_API_KEY or not top_candidatas:
         return ""
     resumen_cands = "\n".join(
@@ -2964,6 +3085,18 @@ def generar_dictamen_gemini(top_candidatas: list, btc_ctx: str) -> str:
         f"Contexto BTC actual: {btc_ctx}.\nCandidatas principales:\n{resumen_cands}\n"
         f"Escribe exactamente 2 líneas breves en español con el sesgo táctico y qué vigilar en soporte/liquidez."
     )
+    try:
+        from google import genai
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        resp = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        if resp and resp.text:
+            return resp.text.strip()[:420]
+    except Exception:
+        pass
+
     for modelo in ("gemini-2.5-flash", "gemini-2.0-flash"):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
@@ -3108,7 +3241,7 @@ def main():
         if u.get("moneda") and _a_float(u.get("precio")) > 0:
             precios_vivos[u["moneda"]] = _a_float(u["precio"])
 
-    mtf_por_moneda = analizar_universo_paralelo(universo, max_workers=6)
+    mtf_por_moneda = analizar_universo_paralelo(universo, max_workers=8)
 
     nuevos_registros = []
     for cand in universo:
@@ -3235,12 +3368,11 @@ def main():
                 ventana_subida=eval_res["ventana_corta"],
             ))
 
-    actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, ahora)
-
     todos_registros = deduplicar_registros(registros_prev + nuevos_registros)
     todos_registros = completar_precios_historicos_cero(todos_registros)
     todos_registros = enriquecer_6_leyes_y_auditar(todos_registros, precios_vivos, ahora, graduadas)
 
+    actualizar_fichas_seguimiento_global(activas, graduadas, precios_vivos, ahora)
     hidratar_fichas_desde_registros_maestros(activas, graduadas, todos_registros, precios_vivos, ahora)
 
     activas_list = sorted(activas.values(), key=lambda x: _a_float(x.get("prob_ia")), reverse=True)
@@ -3314,6 +3446,11 @@ def main():
         ruta_excel=ARCHIVO_EXCEL_UNICO,
         caption_excel=caption_doc,
     )
+    if img_path and os.path.exists(img_path):
+        try:
+            os.remove(img_path)
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
