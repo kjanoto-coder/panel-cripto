@@ -50,6 +50,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID }}
           TOPIC_ID_PRE_EXPLOSION: ${{ secrets.TOPIC_ID_PRE_EXPLOSION }}
           TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -76,24 +77,27 @@ jobs:
           fi
 
           git fetch origin "$BRANCH"
-          git checkout -B "$BRANCH" "origin/$BRANCH"
 
-          cp -f /tmp/pre_exp_out/* . 2>/dev/null || true
+          for i in 1 2 3; do
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+            cp -f /tmp/pre_exp_out/* . 2>/dev/null || true
 
-          for f in $TARGETS; do
-            [ -f "$f" ] && git add "$f"
-          done
-
-          if ! git diff --staged --quiet; then
-            git commit -m "Corte Pre-Explosión V8.6 [skip ci]"
-            for i in 1 2 3; do
-              git push origin "HEAD:$BRANCH" && break
-              echo "Colisión al hacer push (intento $i/3), re-sincronizando..."
-              git fetch origin "$BRANCH"
-              git reset --soft "origin/$BRANCH"
-              git commit -m "Corte Pre-Explosión V8.6 [skip ci]" || true
-              sleep 2
+            for f in $TARGETS; do
+              [ -f "$f" ] && git add "$f"
             done
-          else
-            echo "Sin cambios nuevos para commitear."
-          fi
+
+            if git diff --staged --quiet; then
+              echo "Sin cambios nuevos para commitear."
+              break
+            fi
+
+            git commit -m "Corte Pre-Explosión V8.6 [skip ci]"
+            if git push origin "HEAD:$BRANCH"; then
+              echo "Push exitoso en intento $i."
+              break
+            fi
+
+            echo "Colisión al hacer push (intento $i/3), re-sincronizando..."
+            sleep 2
+            git fetch origin "$BRANCH"
+          done
