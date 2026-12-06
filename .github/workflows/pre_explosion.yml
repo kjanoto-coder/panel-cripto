@@ -1,4 +1,4 @@
-name: Bot Pre-Explosión (Etapa 2 - V8.4)
+name: Bot Pre-Explosión (Etapa 2 - V8.6)
 
 on:
   workflow_run:
@@ -7,7 +7,7 @@ on:
       - completed
   schedule:
     # Respaldo horario en :25 por si Etapa 1 no dispara o falla
-    - cron: '25 * * * *'
+    - cron: "25 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -26,13 +26,14 @@ jobs:
       - name: 1. Descargar repositorio actualizado
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_branch || github.ref_name }}
           fetch-depth: 0
 
       - name: 2. Configurar Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
+          python-version: "3.11"
+          cache: "pip"
 
       - name: 3. Instalar dependencias exactas del script
         run: |
@@ -44,7 +45,7 @@ jobs:
           ls -la AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx 2>/dev/null || echo "Aviso: No se encontró AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx; se creará o migrará desde base previa si existe."
           ls -la HISTORICO_CAZADOR_TACTICO*.xlsx AUDITORIA_VERDE_GANADORAS*.xlsx historial_perlas.json reporte_ia_tactico.json 2>/dev/null || echo "Aviso: Faltan archivos puente externos; se usará la base histórica existente."
 
-      - name: 5. Ejecutar bot_pre_explosion.py (V8.4)
+      - name: 5. Ejecutar bot_pre_explosion.py (V8.6)
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -52,6 +53,8 @@ jobs:
           TOPIC_ID_PRE_EXPLOSION: ${{ secrets.TOPIC_ID_PRE_EXPLOSION }}
           TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MAX_WORKERS_BINANCE: "8"
+          BORRAR_DUPLICADOS_EXCEL: "1"
         run: |
           python bot_pre_explosion.py
 
@@ -67,13 +70,13 @@ jobs:
             [ -f "$f" ] && cp -f "$f" /tmp/pre_exp_out/
           done
 
-          BRANCH=$(git rev-parse --abbrev-ref HEAD || true)
+          BRANCH="${GITHUB_REF_NAME:-main}"
           if [ -z "$BRANCH" ] || [ "$BRANCH" = "HEAD" ]; then
             BRANCH="main"
           fi
 
           git fetch origin "$BRANCH"
-          git reset --hard "origin/$BRANCH"
+          git checkout -B "$BRANCH" "origin/$BRANCH"
 
           cp -f /tmp/pre_exp_out/* . 2>/dev/null || true
 
@@ -82,13 +85,13 @@ jobs:
           done
 
           if ! git diff --staged --quiet; then
-            git commit -m "Corte Pre-Explosión V8.4 [skip ci]"
+            git commit -m "Corte Pre-Explosión V8.6 [skip ci]"
             for i in 1 2 3; do
               git push origin "HEAD:$BRANCH" && break
               echo "Colisión al hacer push (intento $i/3), re-sincronizando..."
               git fetch origin "$BRANCH"
               git reset --soft "origin/$BRANCH"
-              git commit -m "Corte Pre-Explosión V8.4 [skip ci]" || true
+              git commit -m "Corte Pre-Explosión V8.6 [skip ci]" || true
               sleep 2
             done
           else
