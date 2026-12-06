@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.3 SINCRONIZACIÓN TOTAL E1 <-> E2 <-> GANADORAS BINANCE)
-Mejoras V8.3:
+bot_pre_explosion.py — ETAPA 2 (V8.4 SINCRONIZACIÓN TOTAL E1 <-> E2 <-> GANADORAS BINANCE)
+Mejoras V8.4:
 1. Destrabe de monedas PRIORIDAD_ETAPA_2 / recién graduadas en bloque VERDE (1/3)
    aunque aún no acumulen >= 4 apariciones históricas en el checklist.
 2. Exportación en reporte_ia_pre_explosion.json de bloques de retroalimentación hacia
    Cazador Táctico y Central Web (ganadoras_confirmadas_e2, rojas_en_gatillo,
    pre_limit_candidatas, invalidadas_e2).
-3. Refresco de la hoja 11_CAZADOR_TACTICO_UNIFICADO dentro del Excel V2 autocontenido.
-4. Alineación de fórmula Excel en 9_CHECKLIST_POTENCIAL para "SÍ" / "SI".
+3. Refresco completo (sin recorte .tail(250) y ordenado cronológicamente) de la hoja
+   11_CAZADOR_TACTICO_UNIFICADO dentro del Excel V2 autocontenido, con mapeo exacto
+   de columnas de Cazador Táctico (ETAPA ACTUAL, BLINDAJE IA, ACCIÓN / PRIORIDAD).
+4. Umbral de invalidación unificado en -7.0% con Cazador Táctico.
+5. Fórmula Excel en 9_CHECKLIST_POTENCIAL separando F3: Escaló y F4: No Agot.
+   (1 punto cada una sobre 4) y formato limpio de ruta de colores en Telegram.
 """
 
 import sys
@@ -87,7 +91,7 @@ UMBRAL_GRADUACION_E1 = 90.0
 UMBRAL_GANADORA_PCT = 8.0
 UMBRAL_EXPLOSION_24H_PCT = 15.0        # Si ya subió >= +15% en 24h en Binance, ya explotó (cierra como GANADORA)
 MAX_VAR_24H_ANTES_EXPLOSION = 12.0     # Tope máximo 24h para seguir en semáforo ROJO ("antes de explosión")
-UMBRAL_STOP_INVALIDACION_PCT = -6.5
+UMBRAL_STOP_INVALIDACION_PCT = -7.0    # Unificado con Cazador Táctico (-7.0%)
 VENTANA_MADURACION_DIAS = 30
 MAX_HORAS_EN_ROJO_SIN_DETONAR = 168.0  # 7 días exactos
 MAX_PRECIO_SPOT_USD = 100.0
@@ -664,47 +668,56 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
             hojas = set(xls.sheet_names)
             if "2_RADAR_ACTIVO_IA" in hojas:
                 df_act = _leer_hoja_limpia(ruta_caz, "2_RADAR_ACTIVO_IA")
-                for _, row in df_act.iterrows():
-                    sym, base = _normalizar_sym_base(row.get("MONEDA"))
-                    if not sym:
-                        continue
-                    prob_raw = _normalizar_pct_100(
-                        row.get("PROB. IA (%)") if "PROB. IA (%)" in df_act.columns else row.get("BLINDAJE %"),
-                        75.0,
-                    )
-                    dictamen = str(row.get("DICTAMEN ASISTENTE IA") or "").strip()
-                    accion = str(row.get("ACCIÓN MATRIZ") or "").strip()
-                    es_prio_e2 = "PRIORIDAD_ETAPA_2" in accion.upper()
-                    ob_col = _a_float_seguro(row.get("OB RATIO"), 0.0) if "OB RATIO" in df_act.columns else 0.0
-                    m_ob = re.search(r"OB[:\s]*([0-9]+(?:\.[0-9]+)?)x", dictamen, re.IGNORECASE)
-                    ob_ratio = ob_col if ob_col > 0 else (float(m_ob.group(1)) if m_ob else 1.15)
-                    m_rep = re.search(r"Rep\s*(\d+)", dictamen, re.IGNORECASE)
-                    rep_e1 = int(m_rep.group(1)) if m_rep else 1
-                    m_fib = re.search(r"Fib\s*\(?([0-9.]+)\)?", dictamen, re.IGNORECASE)
-                    fib_val = float(m_fib.group(1)) if m_fib else 0.50
+                col_mon = _buscar_columna(df_act, ("MONEDA", "TICKER", "SYMBOL"))
+                col_etapa = _buscar_columna(df_act, ("ETAPA ACTUAL", "ETAPA", "CATALOGACIÓN"))
+                col_prob = _buscar_columna(df_act, ("BLINDAJE IA", "PROB. IA (%)", "BLINDAJE %"))
+                col_accion = _buscar_columna(df_act, ("ACCIÓN / PRIORIDAD", "ACCIÓN MATRIZ", "ACCIÓN"))
+                col_dict = _buscar_columna(df_act, ("DICTAMEN IA", "DICTAMEN ASISTENTE IA"))
+                col_p_ini = _buscar_columna(df_act, ("PRECIO INICIO", "PRECIO INICIAL ($)"))
+                col_p_act = _buscar_columna(df_act, ("PRECIO ACTUAL",))
+                col_est1d = _buscar_columna(df_act, ("ESTRUCTURA 1D",))
+                col_fib = _buscar_columna(df_act, ("FIBONACCI 4H", "FIBONACCI"))
 
-                    p_ini_e1 = _a_float_seguro(row.get("PRECIO INICIO"), 0.0)
-                    p_act_e1 = _a_float_seguro(row.get("PRECIO ACTUAL"), 0.0)
+                if col_mon:
+                    for _, row in df_act.iterrows():
+                        sym, base = _normalizar_sym_base(row.get(col_mon))
+                        if not sym:
+                            continue
+                        prob_raw = _normalizar_pct_100(row.get(col_prob) if col_prob else None, 75.0)
+                        dictamen = str(row.get(col_dict) or "").strip() if col_dict else ""
+                        accion = str(row.get(col_accion) or "").strip() if col_accion else ""
+                        es_prio_e2 = ("PRIORIDAD_ETAPA_2" in accion.upper()) or ("APROBADA_A_PRE_EXPLOSION" in accion.upper())
+                        ob_col = _a_float_seguro(row.get("OB RATIO"), 0.0) if "OB RATIO" in df_act.columns else 0.0
+                        m_ob = re.search(r"OB[:\s]*([0-9]+(?:\.[0-9]+)?)x", dictamen, re.IGNORECASE)
+                        ob_ratio = ob_col if ob_col > 0 else (float(m_ob.group(1)) if m_ob else 1.15)
+                        m_rep = re.search(r"Rep\s*(\d+)", dictamen, re.IGNORECASE)
+                        rep_e1 = int(m_rep.group(1)) if m_rep else 1
+                        fib_raw = str(row.get(col_fib) or "") if col_fib else ""
+                        m_fib = re.search(r"([0-9]+\.[0-9]+)", fib_raw or dictamen)
+                        fib_val = float(m_fib.group(1)) if m_fib else 0.50
 
-                    _upsert_puente(
-                        puente, sym, base,
-                        etapa_e1=row.get("ETAPA"),
-                        prob_ia_e1=prob_raw,
-                        precio_e1=p_ini_e1,
-                        precio_actual_e1=p_act_e1,
-                        estructura_1d_e1=row.get("ESTRUCTURA 1D") or "Suelo / Base 1d",
-                        ventana_e1=row.get("VENTANA SIMILITUD") or "2-4 días",
-                        dictamen_e1=dictamen,
-                        accion_e1=accion,
-                        ob_ratio_e1=ob_ratio,
-                        fib_e1=fib_val,
-                        rep_e1=rep_e1,
-                        fecha_e1=fecha_hoy,
-                        en_radar_activo_e1=True,
-                        en_cazador=True,
-                        graduada_90=bool(prob_raw >= UMBRAL_GRADUACION_E1 or "GRADUADA" in accion.upper() or es_prio_e2),
-                        prioridad_etapa2_hoy=es_prio_e2,
-                    )
+                        p_ini_e1 = _a_float_seguro(row.get(col_p_ini) if col_p_ini else 0.0, 0.0)
+                        p_act_e1 = _a_float_seguro(row.get(col_p_act) if col_p_act else 0.0, 0.0)
+
+                        _upsert_puente(
+                            puente, sym, base,
+                            etapa_e1=row.get(col_etapa) if col_etapa else "VERDE",
+                            prob_ia_e1=prob_raw,
+                            precio_e1=p_ini_e1,
+                            precio_actual_e1=p_act_e1,
+                            estructura_1d_e1=(row.get(col_est1d) if col_est1d else None) or "Suelo / Base 1d",
+                            ventana_e1=row.get("VENTANA SIMILITUD") or "2-4 días",
+                            dictamen_e1=dictamen,
+                            accion_e1=accion,
+                            ob_ratio_e1=ob_ratio,
+                            fib_e1=fib_val,
+                            rep_e1=rep_e1,
+                            fecha_e1=fecha_hoy,
+                            en_radar_activo_e1=True,
+                            en_cazador=True,
+                            graduada_90=bool(prob_raw >= UMBRAL_GRADUACION_E1 or "GRADUADA" in accion.upper() or es_prio_e2),
+                            prioridad_etapa2_hoy=es_prio_e2,
+                        )
 
             if "7_SEGUIMIENTO_GRADUADAS_30D" in hojas:
                 df_g30 = _leer_hoja_limpia(ruta_caz, "7_SEGUIMIENTO_GRADUADAS_30D")
@@ -731,8 +744,14 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
 
             if "3_REGISTRO_MAESTRO" in hojas:
                 df_reg = _leer_hoja_limpia(ruta_caz, "3_REGISTRO_MAESTRO")
-                if "Moneda" in df_reg.columns:
-                    df_reg["base_clean"] = df_reg["Moneda"].astype(str).str.strip().str.upper()
+                col_mon_r = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
+                col_fec_r = _buscar_columna(df_reg, ("Fecha",))
+                if col_mon_r:
+                    if col_fec_r:
+                        df_reg["_dt_sort"] = pd.to_datetime(df_reg[col_fec_r], errors="coerce")
+                        df_reg = df_reg.sort_values("_dt_sort", kind="mergesort").reset_index(drop=True)
+                    df_reg["base_clean"] = df_reg[col_mon_r].astype(str).str.strip().str.upper()
+
                     for base, grp in df_reg.groupby("base_clean"):
                         sym, b_ok = _normalizar_sym_base(base)
                         if not sym:
@@ -747,7 +766,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             75.0,
                         )
                         entrega_txt = str(ult_f.get("Entrega a Pre-Explosión (Ley 1)") or "").upper()
-                        f_ult_str = str(ult_f.get("Fecha") or fecha_hoy)[:10]
+                        f_ult_str = str(ult_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
+                        f_prim_str = str(prim_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
                         es_aprobada_hoy = ("APROBADA" in entrega_txt) and (f_ult_str == fecha_hoy)
                         _upsert_puente(
                             puente, sym, b_ok,
@@ -762,18 +782,18 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             fib_e1=_a_float_seguro(ult_f.get("Fibonacci"), 0.5),
                             rep_e1=int(len(grp)),
                             wins_e1=wins_8,
-                            fecha_e1=f_ult_str if es_aprobada_hoy else str(prim_f.get("Fecha") or fecha_hoy)[:10],
+                            fecha_e1=f_ult_str if es_aprobada_hoy else f_prim_str,
                             en_radar_activo_e1=es_aprobada_hoy,
                             en_cazador=True,
                             graduada_90=bool(es_aprobada_hoy or prob_hist >= UMBRAL_GRADUACION_E1),
                         )
 
-                    for _, r_row in df_reg.tail(250).iterrows():
-                        s_u, b_u = _normalizar_sym_base(r_row.get("Moneda"))
+                    for _, r_row in df_reg.iterrows():
+                        s_u, b_u = _normalizar_sym_base(r_row.get(col_mon_r))
                         if not s_u:
                             continue
                         cazador_unificado_rows.append({
-                            "Fecha": str(r_row.get("Fecha") or fecha_hoy)[:10],
+                            "Fecha": str(r_row.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy,
                             "Moneda": b_u,
                             "Catalogación": str(r_row.get("Catalogación") or "VERDE"),
                             "Prob. IA (%)": _normalizar_pct_100(
@@ -844,7 +864,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             en_cazador=True,
                         )
                     if not cazador_unificado_rows:
-                        for _, r_row in df_c11.tail(250).iterrows():
+                        for _, r_row in df_c11.iterrows():
                             s_u, b_u = _normalizar_sym_base(r_row.get(col_m11))
                             if not s_u:
                                 continue
@@ -993,7 +1013,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    log.info(f"Puente Unificado V8.3 cargado: {len(puente)} monedas únicas consolidadas.")
+    log.info(f"Puente Unificado V8.4 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
     return puente, cazador_unificado_rows
 
 def cargar_base_excel_existente() -> dict:
@@ -1319,7 +1339,8 @@ def _evaluar_checklist_3_niveles(r: dict) -> dict:
         "ref": ref,
         "f_ap": f_ap,
         "f_reb": f_reb,
-        "f_esc_est": f_esc + f_est,
+        "f_esc": f_esc,
+        "f_est": f_est,
     }
 
 def _catalogar_fila(r: dict) -> str:
@@ -1940,9 +1961,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     top_rojo = list(top_5_operar)
     syms_rojo = {x["symbol"] for x in top_rojo}
 
-    # BLOQUE (1/3) SINCRONIZADO:
-    # Las monedas con PRIORIDAD_ETAPA_2 o recién graduadas (<=2d) pasan aunque
-    # tengan < 4 apariciones históricas; el resto respeta el filtro de checklist.
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
@@ -2256,7 +2274,7 @@ def _poblar_hoja_7_auditoria_estados(wb: openpyxl.Workbook, nombre_hoja: str, ct
 
     headers_res = [
         "Color Semáforo", "Monedas Auditadas", "Con Cierre Ganador (+8%)",
-        "Efectividad Real %", "Activas (PENDIENTE)", "Invalidadas (<-6.5%)",
+        "Efectividad Real %", "Activas (PENDIENTE)", "Invalidadas (<-7.0%)",
         "Expiradas (>30d)", "Retorno Promedio (%)"
     ]
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers_res))
@@ -2385,13 +2403,13 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ct
     font_bold = styles["font_bold"]
     border = styles["border"]
 
-    ws.merge_cells("A1:Q1")
+    ws.merge_cells("A1:R1")
     ws["A1"] = f"CHECKLIST DE POTENCIAL EN 3 NIVELES • UMBRAL REBOTE {CHECKLIST_MIN_PROB_REBOTE:.2f} ({ts_txt})"
     ws["A1"].fill, ws["A1"].font = fill_banner, font_banner
     ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
     ws.row_dimensions[1].height = 28
 
-    ws.merge_cells("A2:Q2")
+    ws.merge_cells("A2:R2")
     ws["A2"] = (
         "4/4 = 🥇 PRIORIDAD ALTA | 3/4 = 👀 RADAR / VIGILAR | <=2/4 = ⛔ DESCARTAR / ESPERA. "
         "Editá C4, E4, G4, I4 para recalcular."
@@ -2545,7 +2563,7 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ct
         "Rank", "Moneda", "Apariciones", "Prob. Rebote %", "Escaló Color",
         "Estructura Actual", "Color Actual", "Ganadoras Hist.", "Filtros OK (0-4)",
         "Nivel / Catalogación", "Ref. Subida y Ventana", "F1: Aparic.",
-        "F2: Rebote", "F3-F4: Esc. & Est.", "Estado Registro",
+        "F2: Rebote", "F3: Escaló", "F4: No Agot.", "Estado Registro",
         "Retorno Desde Verde", "Var 24h"
     ]
     ws.row_dimensions[7].height = 24
@@ -2572,18 +2590,19 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ct
 
         f_ap = f"=IF(C{r}>=$C$4,1,0)"
         f_rb = f"=IF(D{r}>=$E$4,1,0)"
-        f_es = f'=IF($G$4="SÍ",IF(OR(ISNUMBER(SEARCH("SÍ",E{r})),ISNUMBER(SEARCH("SI",E{r}))),1,0),1)'
-        f_st = f'=IF($I$4="SÍ",IF(ISNUMBER(SEARCH("AGOTADA",F{r})),0,1),1)'
+        f_es = f'=IF($G$4="SÍ",IF(OR(ISNUMBER(SEARCH("SÍ",E{r})),ISNUMBER(SEARCH("SI",E{r})),ISNUMBER(SEARCH("🚀",E{r}))),1,0),1)'
+        f_st = f'=IF($I$4="SÍ",IF(OR(ISNUMBER(SEARCH("AGOTADA",F{r})),ISNUMBER(SEARCH("CAÍDA LIBRE",F{r}))),0,1),1)'
 
-        ws.cell(r, 9, f"=L{r}+M{r}+N{r}")
+        ws.cell(r, 9, f"=L{r}+M{r}+N{r}+O{r}")
         ws.cell(r, 10, f'=IF(I{r}=4,"🥇 PRIORIDAD ALTA (4/4)",IF(I{r}=3,"👀 RADAR / VIGILAR (3/4)","⛔ DESCARTAR / ESPERA"))')
         ws.cell(r, 11, f_row["ref"])
         ws.cell(r, 12, f_ap)
         ws.cell(r, 13, f_rb)
-        ws.cell(r, 14, f"={f_es[1:]}+{f_st[1:]}")
-        ws.cell(r, 15, est_vivo)
-        c_sv = ws.cell(r, 16, f_row["ret_v"])
-        c_24 = ws.cell(r, 17, f_row["v24_v"])
+        ws.cell(r, 14, f_es)
+        ws.cell(r, 15, f_st)
+        ws.cell(r, 16, est_vivo)
+        c_sv = ws.cell(r, 17, f_row["ret_v"])
+        c_24 = ws.cell(r, 18, f_row["v24_v"])
 
         c_rb.number_format = "0.00"
         if c_sv.value is not None:
@@ -2591,24 +2610,24 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ct
         if c_24.value is not None:
             c_24.number_format = "+0.00%;-0.00%;0.00%"
 
-        for ci in range(1, 18):
+        for ci in range(1, 19):
             cell = ws.cell(r, ci)
             cell.border = border
-            cell.font = font_bold if ci in (2, 8, 9, 10, 15) else font_body
-            if ci in (1, 3, 4, 8, 9, 12, 13, 14, 15, 16, 17):
+            cell.font = font_bold if ci in (2, 8, 9, 10, 16) else font_body
+            if ci in (1, 3, 4, 8, 9, 12, 13, 14, 15, 16, 17, 18):
                 cell.alignment = Alignment(horizontal="center", vertical="center")
             if ci == 10:
                 cell.fill = row_fl
-            if ci == 15 and est_vivo == "GANADORA":
+            if ci == 16 and est_vivo == "GANADORA":
                 cell.fill = fill_win
 
     ws.freeze_panes = "C8"
     if filas:
-        ws.auto_filter.ref = f"A7:Q{end_r}"
+        ws.auto_filter.ref = f"A7:R{end_r}"
 
-    for ci in range(1, 18):
+    for ci in range(1, 19):
         col_ltr = get_column_letter(ci)
-        ws.column_dimensions[col_ltr].width = 28 if ci in (6, 10, 11) else (16 if ci in (2, 5, 7, 8, 15) else 13)
+        ws.column_dimensions[col_ltr].width = 28 if ci in (6, 10, 11) else (16 if ci in (2, 5, 7, 8, 16) else 12)
 
 def _poblar_hoja_11_cazador_unificado(wb: openpyxl.Workbook, nombre_hoja: str, ctx: dict, ts_txt: str, styles: dict) -> None:
     if nombre_hoja in wb.sheetnames:
@@ -2642,7 +2661,7 @@ def _poblar_hoja_11_cazador_unificado(wb: openpyxl.Workbook, nombre_hoja: str, c
     ws.row_dimensions[1].height = 28
 
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=len(headers))
-    ws["A2"] = f"Trazabilidad sincronizada desde Cazador Táctico ({len(rows)} registros recientes auditados)."
+    ws["A2"] = f"Trazabilidad sincronizada desde Cazador Táctico ({len(rows)} registros auditados)."
     ws["A2"].fill, ws["A2"].font = fill_sub, font_sub
     ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
     ws.row_dimensions[2].height = 20
@@ -2750,19 +2769,19 @@ def _poblar_hoja_precision_trader_rojas(wb: openpyxl.Workbook, nombre_hoja: str,
     ws.cell(4, 2, "GANADORAS")
     ws.cell(4, 3, "🟢->🟡->🔴")
     ws.cell(4, 4, "PROCESOS OK")
-    ws.cell(4, 5, bench_ob)           # E4
-    ws.cell(4, 6, 1.25)               # F4
-    ws.cell(4, 7, 33.0)               # G4
-    ws.cell(4, 8, 2.20)               # H4
-    ws.cell(4, 9, bench_app)          # I4
-    ws.cell(4, 10, 1.35)              # J4
-    ws.cell(4, 11, 1.0)               # K4
+    ws.cell(4, 5, bench_ob)
+    ws.cell(4, 6, 1.25)
+    ws.cell(4, 7, 33.0)
+    ws.cell(4, 8, 2.20)
+    ws.cell(4, 9, bench_app)
+    ws.cell(4, 10, 1.35)
+    ws.cell(4, 11, 1.0)
     ws.cell(4, 12, "UMBRAL DISPARO")
     ws.cell(4, 13, "6/6: OB>=1.45x + Vol1h>=1.25x + RSI 33-68 + Spread<=2.20% + Ap>=4 + Vol15m>=1.35x")
     ws.cell(4, 14, "-")
-    ws.cell(4, 15, STOP_LOSS_PRECISION_PCT)  # O4
-    ws.cell(4, 16, bench_subida)             # P4
-    ws.cell(4, 17, bench_tp2)                # Q4
+    ws.cell(4, 15, STOP_LOSS_PRECISION_PCT)
+    ws.cell(4, 16, bench_subida)
+    ws.cell(4, 17, bench_tp2)
     ws.cell(4, 18, "Gatillo antes de vela explosiva")
 
     ws.cell(4, 5).number_format = "0.00\"x\""
@@ -3238,7 +3257,6 @@ def _enviar_documento_telegram(ruta_archivo: str, caption: str) -> None:
         log.warning(f"Error enviando documento Telegram: {e}")
 
 def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_pct: str, incluir_tec: bool = False) -> str:
-    lineas = [f"{titulo}\n"]
     items_limpios = [
         it for it in (items or [])
         if str(it.get("estado") or "PENDIENTE").upper() == "PENDIENTE"
@@ -3248,6 +3266,9 @@ def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_p
             or "DESCARTAR" not in str(it.get("checklist_nivel") or "").upper()
         )
     ]
+    n_ok = min(5, len(items_limpios))
+    titulo_ajustado = titulo.replace("TOP 5", f"TOP {n_ok}") if n_ok > 0 else titulo
+    lineas = [f"{titulo_ajustado}\n"]
     if not items_limpios:
         lineas.append("• <i>Sin monedas válidas en esta etapa en el ciclo actual.</i>\n")
         return "\n".join(lineas)
@@ -3257,7 +3278,9 @@ def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_p
         pct_val = _a_int_seguro(it.get(campo_pct), 0)
         ret_v = _a_float_seguro(it.get("retorno_actual_pct"), 0.0)
         v24 = _a_float_seguro(it.get("subida_24h_dia_pct"), 0.0)
-        ruta_c = html.escape(str(it.get("ruta_colores_txt", "🟢")))
+        ruta_raw = str(it.get("ruta_colores_txt") or "").strip()
+        partes_ruta = [p.strip() for p in ruta_raw.split("->") if p.strip()]
+        ruta_c = html.escape("->".join(partes_ruta) if partes_ruta else "🟢")
         u_tr = f"https://www.binance.com/es/trade/{tk}_USDT"
         if incluir_tec:
             rsi_v = _a_float_seguro(it.get("rsi_1h"), 50.0)
@@ -3372,7 +3395,7 @@ def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
 
 def main():
     dt_art = ahora_art()
-    log.info(f"Iniciando cadena bot_pre_explosion V8.3 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    log.info(f"Iniciando cadena bot_pre_explosion V8.4 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
     pipeline = [
         paso_1_hidratar_registro,
         paso_2_obtener_mercado,
@@ -3382,7 +3405,7 @@ def main():
         paso_6_notificar_telegram,
     ]
     ejecutar_cadena(pipeline, dt_art)
-    log.info("Cadena bot_pre_explosion V8.3 finalizada correctamente.")
+    log.info("Cadena bot_pre_explosion V8.4 finalizada correctamente.")
 
 if __name__ == "__main__":
     main()
