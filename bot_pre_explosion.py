@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 bot_pre_explosion.py — ETAPA 2 (V8.6 SINCRONIZACIÓN TOTAL E1 <-> E2 <-> GANADORAS BINANCE)
+PASO 1 APLICADO: Solo ingresa monedas provenientes de Cazador Táctico (sin relleno de Spot).
 """
 
 import sys
@@ -213,7 +214,6 @@ def _a_int_seguro(val, default=0) -> int:
         return default if pd.isna(f) else int(round(f))
     except Exception:
         return default
-
 
 def _limpiar_html_seguro(texto: str) -> str:
     s = str(texto or "")
@@ -1313,10 +1313,19 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     radar_activos = set(ctx.get("ultimas_cazador_syms") or [])
 
-    # 1) Prioridad absoluta: monedas activas en Radar Cazador / graduadas / prioridad E2
+    # PASO 1: Solo monedas que provengan de Cazador Táctico (sin relleno libre de Spot)
+    # 1) Prioridad: activas en Radar Cazador / prioridad Etapa 2 / graduadas
     prioritarios = []
     for s, p_info in puente.items():
         if s not in mapa_mkt:
+            continue
+        es_cazador_valido = bool(
+            p_info.get("en_cazador")
+            or s in radar_activos
+            or p_info.get("prioridad_etapa2_hoy")
+            or p_info.get("graduada_90")
+        )
+        if not es_cazador_valido:
             continue
         es_prio = bool(
             s in radar_activos
@@ -1327,24 +1336,19 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         if es_prio and s not in prioritarios:
             prioritarios.append(s)
 
-    # 2) Resto del puente / registro histórico con liquidez mínima
+    # 2) Resto válido de Cazador Táctico (excluyendo monedas fuera de Cazador)
     secundarios = []
-    for s in list(puente.keys()) + list(reg.keys()):
+    for s, p_info in puente.items():
+        if s not in mapa_mkt or s in prioritarios or s in secundarios:
+            continue
+        if p_info.get("en_cazador"):
+            secundarios.append(s)
+    for s, r_info in reg.items():
         if s in mapa_mkt and s not in prioritarios and s not in secundarios:
-            secundarios.append(s)
+            if r_info.get("en_cazador") or str(r_info.get("origen") or "").upper() == "CAZADOR_TACTICO":
+                secundarios.append(s)
 
-    # 3) Complemento con top liquidez Spot
-    top_liq = sorted(
-        [v for v in mapa_mkt.values() if v.get("vol_spot", 0.0) >= MIN_VOLUMEN_24H_MILLONES * 1_000_000],
-        key=lambda x: x.get("vol_total", 0.0),
-        reverse=True,
-    )
-    for item in top_liq[:50]:
-        s = item["symbol"]
-        if s not in prioritarios and s not in secundarios:
-            secundarios.append(s)
-
-    candidatos_syms = (prioritarios + secundarios)[:45]
+    candidatos_syms = (prioritarios + secundarios)[:10]
     resultados = []
 
     if not session or not candidatos_syms:
