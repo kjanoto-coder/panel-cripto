@@ -1,10 +1,10 @@
 {
   "etapa": "CAZADOR_TACTICO",
-  "actualizado_art": "2026-12-06 17:41:38 ART",
-  "total_senales_historicas": 2225,
-  "tasa_exito_6pct": 38.7,
-  "prom_max_gain_pct": 9.93,
-  "dd_tipico_previo_rebote_pct": -17.93,
+  "actualizado_art": "2026-12-06 17:51:28 ART",
+  "total_senales_historicas": 2226,
+  "tasa_exito_6pct": 38.9,
+  "prom_max_gain_pct": 9.94,
+  "dd_tipico_previo_rebote_pct": -18.19,
   "stop_optimo_sugerido_pct": -7.5,
   "benchmark_conversion_filtros": {
     "RECURRENCIA_3_MAS_ESCALADA": 69.8,
@@ -15,15 +15,15 @@
     "SIN_ESCALADA_NO": 20.6,
     "APARICION_SOLA_1": 6.5
   },
-  "diagnostico_global": "Base histórica de 2225 señales tácticas auditadas con filtro de conversión (Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia Pre-Exp = 65.5%). Stop óptimo calibrado en -7.5%.",
+  "diagnostico_global": "Base histórica de 2226 señales tácticas auditadas con filtro de conversión (Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia Pre-Exp = 65.5%). Stop óptimo calibrado en -7.5%.",
   "auditoria_por_etapa": [
     {
       "categoria": "3⭐⭐⭐ ROJO CERTIFICADO",
       "cantidad": 1240,
-      "aciertos_6pct": 807,
-      "efectividad_pct": 65.1,
-      "max_gain_prom_pct": 16.85,
-      "dd_previo_mediano_pct": -17.93,
+      "aciertos_6pct": 809,
+      "efectividad_pct": 65.2,
+      "max_gain_prom_pct": 16.87,
+      "dd_previo_mediano_pct": -18.19,
       "stop_optimo_pct": -7.5
     },
     {
@@ -37,11 +37,11 @@
     },
     {
       "categoria": "1⭐ VERDE",
-      "cantidad": 834,
-      "aciertos_6pct": 29,
-      "efectividad_pct": 3.5,
-      "max_gain_prom_pct": 0.77,
-      "dd_previo_mediano_pct": -0.65,
+      "cantidad": 835,
+      "aciertos_6pct": 30,
+      "efectividad_pct": 3.6,
+      "max_gain_prom_pct": 0.78,
+      "dd_previo_mediano_pct": -0.73,
       "stop_optimo_pct": -3.5
     }
   ],
@@ -49,10 +49,10 @@
     {
       "categoria": "Suelo / Base 1d",
       "cantidad": 134,
-      "aciertos_6pct": 57,
-      "efectividad_pct": 42.5,
-      "max_gain_prom_pct": 7.65,
-      "dd_previo_mediano_pct": -25.18,
+      "aciertos_6pct": 59,
+      "efectividad_pct": 44.0,
+      "max_gain_prom_pct": 7.75,
+      "dd_previo_mediano_pct": -25.37,
       "stop_optimo_pct": -7.5
     },
     {
@@ -80,7 +80,7 @@
       "ticker": "MEME",
       "etapa_actual": "AMARILLO",
       "estrellas": 2,
-      "blindaje_pct": 56,
+      "blindaje_pct": 62,
       "conv_historica_segmento_pct": 67.2,
       "accion_prioridad": "OPERAR_ESCALADA",
       "score_ley6": 65.0,
@@ -92,11 +92,34 @@
       "estructura_1d": "Suelo / Base 1d",
       "fib_tag": "Fib (0.85)",
       "rsi_1h": 46.3,
-      "vol_surge": 0.5,
+      "vol_surge": 0.51,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 72,
       "accion_matriz": "OPERAR_ESCALADA | PRIORIDAD_A_SEMANAL_LEY4",
       "dictamen_ia": "Pasó filtro Amarillo (2⭐⭐) [OPERAR_ESCALADA 67.2%]: -0.5% vs base, Vol 1h x0.19 | Fib (0.82)."
+    },
+    {
+      "symbol": "TNSRUSDT",
+      "ticker": "TNSR",
+      "etapa_actual": "VERDE",
+      "estrellas": 1,
+      "blindaje_pct": 44,
+      "conv_historica_segmento_pct": 6.5,
+      "accion_prioridad": "DESCARTAR_BAJA_CONV",
+      "score_ley6": 18.0,
+      "recurrencia": 1,
+      "en_confluencia": false,
+      "precio_inicio": 0.0148,
+      "precio_actual": 0.0148,
+      "var_seq_pct": 0.0,
+      "estructura_1d": "Caída Libre 1d",
+      "fib_tag": "Fib (0.70)",
+      "rsi_1h": 61.5,
+      "vol_surge": 0.34,
+      "stop_sugerido_pct": -8.3,
+      "horizonte_horas": 72,
+      "accion_matriz": "DESCARTAR_BAJA_CONV | RADAR_VERDE_ACUMULANDO_REP",
+      "dictamen_ia": "Destacada 1⭐ [DESCARTAR_BAJA_CONV 6.5%] (Caída Libre 1d, Rep 1, RSI 61.5)."
     }
   ]
 }
