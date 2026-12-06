@@ -413,7 +413,6 @@ def _registrar_en_ref(
     })
     entry["veces_radar"] += 1
 
-    # Priorizar fecha real confirmada y siempre conservar la primera fecha histórica más antigua
     debe_actualizar_primera = False
     if fecha_es_real and not entry.get("fecha_real_confirmada"):
         debe_actualizar_primera = True
@@ -497,7 +496,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
     fecha_base_perlas_dt = parsear_fecha_segura(perlas.get("fecha", ""))
     fecha_base_perlas = fecha_base_perlas_dt.strftime('%Y-%m-%d') if fecha_base_perlas_dt else hoy_str
 
-    # 1. JSON de Pre-Explosión (autopsia_ganadoras, trazabilidad, rankings)
     if isinstance(pre_rep, dict):
         for bloque_key in ("autopsia_ganadoras", "trazabilidad_patrones", "historial_detecciones"):
             bloque = pre_rep.get(bloque_key)
@@ -599,7 +597,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
                     fecha_es_real=bool(f_dt)
                 )
 
-    # 2. Historial de Perlas (Cazador -> Pre-Explosión)
     for fuente_dict, sem_def in [
         (perlas.get("graduadas_pre_explosion") or {}, "🟢 VERDE"),
         (perlas.get("activas") or {}, "🟢 CAZADOR_E1"),
@@ -637,7 +634,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
                 fecha_es_real=bool(f_dt)
             )
 
-    # 3. Excel de Cazador Táctico (incluye 4_RANKING_MONEDAS y 7_SEGUIMIENTO_GRADUADAS_30D con fechas reales)
     path_caz = buscar_archivo_repo(EXCEL_CAZADOR_FILE)
     if path_caz:
         try:
@@ -672,7 +668,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
         except Exception as e:
             print(f"⚠️ Error leyendo referencia desde {path_caz}: {e}")
 
-    # 4. Excel de Pre-Explosión (lee explícitamente 6_TRAZABILIDAD_Y_PATRONES y 12_AUTOPSIA_GANADORAS)
     path_pre = buscar_archivo_repo(EXCEL_PRE_EXPLOSION_UNIFICADO_FILE) or buscar_archivo_repo(EXCEL_PRE_EXPLOSION_FILE)
     if path_pre:
         try:
@@ -757,7 +752,6 @@ def absorber_verdes_desde_pre_explosion(historial, mapa_actual, ref_pre_exp=None
                     "dias_demora": None
                 }
             else:
-                # Sincronizar hacia atrás si apareció una fecha histórica real más antigua en Cazador/Pre-Explosión
                 f_reg_dt = parsear_fecha_segura(reg[sym].get("fecha_verde", ""))
                 if f_reg_dt and f_dt < f_reg_dt:
                     reg[sym]["fecha_verde"] = f_p
