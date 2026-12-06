@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.8.1 SINCRONIZACIÓN ESPEJO E1 <-> E2)
+bot_pre_explosion.py — ETAPA 2 (V8.9 ESPEJO REAL E1 <-> E2)
 - Mantiene intacta la estructura y los datos históricos del Excel.
-- Refleja a modo espejo toda moneda analizada hoy/por hora por Cazador Táctico, sin descartes permanentes.
-- Respeta el color real (VERDE / AMARILLO / ROJO) y blindaje del último corte de Cazador Táctico.
+- Refleja en espejo exacto las monedas activas de 2_RADAR_ACTIVO_IA y las analizadas hoy en 3_REGISTRO_MAESTRO.
+- Evita truncamiento en Telegram y prioriza el corte actual de Cazador Táctico sin descartes permanentes.
 """
 
 import json
@@ -156,7 +156,17 @@ def _a_float_seguro(val, default=0.0) -> float:
             return default
     return default
 
-def _normalizar_pct_100(val, default=75.0) -> float:
+def _normalizar_pct_100(val, default=65.0) -> float:
+    if val is None or isinstance(val, bool):
+        return default
+    s_raw = str(val).strip()
+    # Evitar confundir "1⭐ VERDE" o "2⭐⭐" con porcentaje
+    if "⭐" in s_raw and "%" not in s_raw:
+        if "3" in s_raw:
+            return 90.0
+        if "2" in s_raw:
+            return 65.0
+        return 50.0
     v = _a_float_seguro(val, default)
     if 0.0 < v <= 1.0:
         return round(v * 100.0, 1)
@@ -568,7 +578,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
     cazador_unificado_rows = []
     radar_live_syms = set()
 
-    # 1. Leer reporte_ia_tactico.json (fuente en vivo del último cierre de Cazador Táctico)
+    # 1. Leer reporte_ia_tactico.json si existe en el runner
     if os.path.exists(REPORTE_IA_TACTICO_FILE):
         try:
             with open(REPORTE_IA_TACTICO_FILE, "r", encoding="utf-8") as f:
@@ -633,11 +643,17 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         sym, base = _normalizar_sym_base(row.get(col_mon))
                         if not sym:
                             continue
+                        radar_live_syms.add(sym)
                         etapa_col_val = row.get(col_etapa) if col_etapa else ""
                         prob_raw = _normalizar_pct_100(row.get(col_prob) if col_prob else None, 65.0)
                         dictamen = str(row.get(col_dict) or "").strip() if col_dict else ""
                         accion = str(row.get(col_accion) or "").strip() if col_accion else ""
-                        es_prio_e2 = ("PRIORIDAD_ETAPA_2" in accion.upper()) or ("APROBADA_A_PRE_EXPLOSION" in accion.upper())
+                        es_prio_e2 = (
+                            "PRIORIDAD_ETAPA_2" in accion.upper()
+                            or "APROBADA_A_PRE_EXPLOSION" in accion.upper()
+                            or "OPERAR_ESCALADA" in accion.upper()
+                            or "PRIORIDAD_A_SEMANAL" in accion.upper()
+                        )
                         ob_col = _a_float_seguro(row.get("OB RATIO"), 0.0) if "OB RATIO" in df_act.columns else 0.0
                         m_ob = re.search(r"OB[:\s]*([0-9]+(?:\.[0-9]+)?)x", dictamen, re.IGNORECASE)
                         ob_ratio = ob_col if ob_col > 0 else (float(m_ob.group(1)) if m_ob else 1.15)
@@ -649,8 +665,6 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
 
                         p_ini_e1 = _a_float_seguro(row.get(col_p_ini) if col_p_ini else 0.0, 0.0)
                         p_act_e1 = _a_float_seguro(row.get(col_p_act) if col_p_act else 0.0, 0.0)
-
-                        activo_este_corte = (sym in radar_live_syms) if radar_live_syms else True
 
                         _upsert_puente(
                             puente, sym, base,
@@ -666,11 +680,11 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             fib_e1=fib_val,
                             rep_e1=rep_e1,
                             fecha_e1=fecha_hoy,
-                            en_radar_activo_e1=activo_este_corte,
+                            en_radar_activo_e1=True,
                             en_cazador=True,
-                            graduada_90=bool(_normalizar_etapa_e1(etapa_col_val, prob_raw) == "ROJO" or "GRADUADA" in accion.upper() or es_prio_e2),
+                            graduada_90=bool(_normalizar_etapa_e1(etapa_col_val, prob_raw) == "ROJO" or "GRADUADA" in accion.upper()),
                             prioridad_etapa2_hoy=es_prio_e2,
-                            fuente_live_cazador=not bool(radar_live_syms),
+                            fuente_live_cazador=True,
                         )
 
             if "3_REGISTRO_MAESTRO" in hojas:
@@ -705,9 +719,12 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         prob_hist = _normalizar_pct_100(ult_f.get(col_eta_r) if col_eta_r else 65.0, 65.0)
                         cat_hist = (ult_f.get(col_cat_r) if col_cat_r else None) or "VERDE"
                         entrega_txt = str(ult_f.get(col_ent_r) or "").upper() if col_ent_r else ""
-                        f_ult_str = str(ult_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
-                        f_prim_str = str(prim_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
+                        f_ult_str = str(ult_f.get(col_fec_r) or "")[:10] if col_fec_r else ""
+                        f_prim_str = str(prim_f.get(col_fec_r) or "")[:10] if col_fec_r else ""
                         es_de_hoy = (f_ult_str == fecha_hoy)
+                        if es_de_hoy:
+                            radar_live_syms.add(sym)
+
                         _upsert_puente(
                             puente, sym, b_ok,
                             etapa_e1=cat_hist,
@@ -749,7 +766,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    log.info(f"Puente Espejo V8.8.1 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
+    log.info(f"Puente Espejo V8.9 cargado: {len(puente)} monedas consolidadas | Activas hoy E1: {len(radar_live_syms)}.")
     return puente, cazador_unificado_rows
 
 # ==============================================================================
@@ -888,7 +905,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.8.1)
+# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.9)
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -897,29 +914,29 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     radar_activos = set(ctx.get("ultimas_cazador_syms") or [])
 
-    # Solo monedas provenientes de Cazador Táctico (espejo activo primero, sin relleno libre de Spot)
+    # 1) Primero todas las activas del espejo de hoy (2_RADAR_ACTIVO_IA + analizadas hoy)
     prioritarios = []
     for s, p_info in puente.items():
         if s not in mapa_mkt:
             continue
-        es_activo_hoy = bool(
-            s in radar_activos
-            or p_info.get("prioridad_etapa2_hoy")
-            or p_info.get("en_radar_activo_e1")
-        )
-        if es_activo_hoy and s not in prioritarios:
+        if p_info.get("prioridad_etapa2_hoy") or p_info.get("fuente_live_cazador"):
+            if s not in prioritarios:
+                prioritarios.append(s)
+    for s, p_info in puente.items():
+        if s not in mapa_mkt or s in prioritarios:
+            continue
+        if s in radar_activos or p_info.get("en_radar_activo_e1"):
             prioritarios.append(s)
 
-    secundarios = []
+    # 2) Luego historial reciente de Cazador Táctico ordenado por recurrencia/probabilidad (no alfabético)
+    secundarios_raw = []
     for s, p_info in puente.items():
-        if s not in mapa_mkt or s in prioritarios or s in secundarios:
+        if s not in mapa_mkt or s in prioritarios:
             continue
         if p_info.get("en_cazador"):
-            secundarios.append(s)
-    for s, r_info in reg.items():
-        if s in mapa_mkt and s not in prioritarios and s not in secundarios:
-            if r_info.get("en_cazador") or str(r_info.get("origen") or "").upper() == "CAZADOR_TACTICO":
-                secundarios.append(s)
+            secundarios_raw.append((s, p_info.get("rep_e1", 1), p_info.get("prob_ia_e1", 50.0)))
+    secundarios_raw.sort(key=lambda x: (x[1], x[2]), reverse=True)
+    secundarios = [x[0] for x in secundarios_raw]
 
     candidatos_syms = (prioritarios + secundarios)[:15]
     resultados = []
@@ -969,7 +986,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         caida_fuerte_24h = pct_24h < MIN_VAR_24H_OPERABLE
         sobrecomprada = rsi_1h > 68.0
 
-        bonus_sync = 16.0 if es_radar_e1 else (4.0 if p_caz.get("en_cazador") else 0.0)
+        bonus_sync = 18.0 if p_caz.get("prioridad_etapa2_hoy") else (14.0 if es_radar_e1 else (4.0 if p_caz.get("en_cazador") else 0.0))
         penalizacion = 0.0
         if extendida_24h:
             penalizacion += 22.0
@@ -1011,6 +1028,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             "prob_e1": prob_e1,
             "rep_e1": rep_e1,
             "es_radar_e1": es_radar_e1,
+            "es_live_radar": bool(p_caz.get("fuente_live_cazador") or p_caz.get("prioridad_etapa2_hoy")),
             "en_cazador": bool(p_caz.get("en_cazador") or sym in reg),
             "extendida_24h": extendida_24h,
             "caida_fuerte_24h": caida_fuerte_24h,
@@ -1042,6 +1060,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     resultados.sort(
         key=lambda x: (
             not (x["extendida_24h"] or x["caida_fuerte_24h"]),
+            x["es_live_radar"],
             x["es_radar_e1"],
             x["gatillo_15m"],
             x["score_comb"],
@@ -1097,13 +1116,13 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
 def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
     radar_activos_bases = []
     puente = ctx.get("puente_cazador") or {}
-    for s in (ctx.get("ultimas_cazador_syms") or []):
+    for s in sorted(ctx.get("ultimas_cazador_syms") or []):
         base = puente.get(s, {}).get("ticker") or s.replace("USDT", "")
         if base not in radar_activos_bases:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.8.1-ESPEJO",
+        "version": "V8.9-ESPEJO",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
@@ -1130,17 +1149,19 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     n_spot = len(ctx.get("mapa_mkt") or {})
     n_puente = len(ctx.get("puente_cazador") or {})
     puente = ctx.get("puente_cazador") or {}
-    radar_bases = [
+    radar_bases = sorted([
         puente.get(s, {}).get("ticker") or s.replace("USDT", "")
         for s in (ctx.get("ultimas_cazador_syms") or [])
-    ]
-    radar_txt = ", ".join(radar_bases) if radar_bases else "Sin activas en radar"
+    ])
+    radar_txt = ", ".join(radar_bases[:25]) if radar_bases else "Sin activas en radar hoy"
+    if len(radar_bases) > 25:
+        radar_txt += f" (+{len(radar_bases) - 25} más)"
     top5 = candidatos[:5]
 
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.8 — SYNC CAZADOR TÁCTICO</b>",
+        "<b>⚡ PRE-EXPLOSIÓN V8.9 — ESPEJO CAZADOR TÁCTICO</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
-        f"🎯 Radar E1 hoy: <code>{html.escape(radar_txt)}</code>",
+        f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
         "",
     ]
     if not top5:
@@ -1148,7 +1169,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     else:
         for idx, c in enumerate(top5, 1):
             ico = "🔴" if c["etapa"] == "ROJO" else ("🟡" if c["etapa"] == "AMARILLO" else "🟢")
-            tag_e1 = " [RADAR E1]" if c["es_radar_e1"] else (" [HISTÓRICO E1]" if c["en_cazador"] else "")
+            tag_e1 = " [ESPEJO E1]" if c["es_radar_e1"] else (" [HISTÓRICO E1]" if c["en_cazador"] else "")
             ext_tag = " ⚠EXT+12%" if c["extendida_24h"] else (" ⚠CAÍDA<-6%" if c["caida_fuerte_24h"] else "")
             gat = " ⚡GATILLO 15M" if c["gatillo_15m"] else ""
             lineas.append(
@@ -1187,7 +1208,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.8.1 enviado a Telegram.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.9 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1197,7 +1218,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.8-SYNC)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9-ESPEJO)",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1224,7 +1245,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.8.1-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.9-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
