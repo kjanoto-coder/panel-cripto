@@ -11,12 +11,12 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.13632,
       "precio_objetivo": 0.163584,
-      "precio_actual": 0.14004,
+      "precio_actual": 0.13971,
       "max_precio": 0.14006,
       "min_cierre": 0.13549,
       "max_drawdown_pct": -0.81,
-      "rend_neto_pct": 2.53,
-      "pnl_neto_usd": 29.52,
+      "rend_neto_pct": 2.29,
+      "pnl_neto_usd": 26.72,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -179,6 +179,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-06 10:21 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 42,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(JST +2.3%) | Neto: $-490.92 (-81.8% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-06 10:11 ART",
       "semana": "2026-W49",
@@ -2869,15 +2878,6 @@
       "diagnostico": "3 Traders (1/3 activos) | TRADER_3(TRUMP -0.5%) | Neto: $-48.18 (-8.0% de $600)",
       "autocritica": "Observación activa (cero compras al azar).",
       "veredicto": "En seguimiento activo..."
-    },
-    {
-      "fecha": "2026-12-04 08:02 ART",
-      "semana": "2026-W49",
-      "semaforo": "🟡 AJUSTANDO RUTA",
-      "factibilidad": 76,
-      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(TRUMP -0.2%) | Neto: $-45.26 (-7.5% de $600)",
-      "autocritica": "Observación activa (cero compras al azar).",
-      "veredicto": "En seguimiento activo..."
     }
   ],
   "bandejas_oro": {
@@ -2885,8 +2885,19 @@
     "TRADER_2": [],
     "TRADER_3": [
       "PARTI",
-      "JST"
+      "VANA"
     ]
   },
-  "seguimiento_compresion": []
+  "seguimiento_compresion": [
+    {
+      "trader": "TRADER_3",
+      "symbol": "VANAUSDT",
+      "base": "VANA",
+      "precio": 0.611,
+      "cambio_24h": 2.86,
+      "pulso_1m_pct": -0.16,
+      "estado_senal": "LISTA_PARA_EXPLOTAR",
+      "motivo": "En compresión/maduración (24h +2.86% | Pulso 1m -0.16%)"
+    }
+  ]
 }
