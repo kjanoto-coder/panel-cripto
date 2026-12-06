@@ -1,19 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.4 SINCRONIZACIÓN TOTAL E1 <-> E2 <-> GANADORAS BINANCE)
-Mejoras V8.4:
-1. Destrabe de monedas PRIORIDAD_ETAPA_2 / recién graduadas en bloque VERDE (1/3)
-   aunque aún no acumulen >= 4 apariciones históricas en el checklist.
-2. Exportación en reporte_ia_pre_explosion.json de bloques de retroalimentación hacia
-   Cazador Táctico y Central Web (ganadoras_confirmadas_e2, rojas_en_gatillo,
-   pre_limit_candidatas, invalidadas_e2).
-3. Refresco completo (sin recorte .tail(250) y ordenado cronológicamente) de la hoja
-   11_CAZADOR_TACTICO_UNIFICADO dentro del Excel V2 autocontenido, con mapeo exacto
-   de columnas de Cazador Táctico (ETAPA ACTUAL, BLINDAJE IA, ACCIÓN / PRIORIDAD).
-4. Umbral de invalidación unificado en -7.0% con Cazador Táctico.
-5. Fórmula Excel en 9_CHECKLIST_POTENCIAL separando F3: Escaló y F4: No Agot.
-   (1 punto cada una sobre 4) y formato limpio de ruta de colores en Telegram.
+bot_pre_explosion.py — ETAPA 2 (V8.5 SINCRONIZACIÓN TOTAL E1 <-> E2 <-> GANADORAS BINANCE)
 """
 
 import sys
@@ -24,27 +12,8 @@ import html
 import glob
 import time
 import logging
-import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, date, timezone, timedelta
-
-# ==============================================================================
-# AUTO-INSTALACIÓN SEGURA DE DEPENDENCIAS
-# ==============================================================================
-for mod, pkg in [
-    ("requests", "requests"),
-    ("pandas", "pandas"),
-    ("numpy", "numpy"),
-    ("openpyxl", "openpyxl"),
-    ("google.genai", "google-genai"),
-]:
-    try:
-        __import__(mod)
-    except ImportError:
-        try:
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
-        except Exception:
-            pass
 
 import requests
 import pandas as pd
@@ -86,22 +55,22 @@ EXCEL_PRE_FILE = "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx"
 
 MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"]
 
-# Reglas operativas, rotación y ciclo de vida (calibradas con auditoría Nov-Dic 2026)
+# Reglas operativas, rotación y ciclo de vida
 UMBRAL_GRADUACION_E1 = 90.0
 UMBRAL_GANADORA_PCT = 8.0
-UMBRAL_EXPLOSION_24H_PCT = 15.0        # Si ya subió >= +15% en 24h en Binance, ya explotó (cierra como GANADORA)
-MAX_VAR_24H_ANTES_EXPLOSION = 12.0     # Tope máximo 24h para seguir en semáforo ROJO ("antes de explosión")
-UMBRAL_STOP_INVALIDACION_PCT = -7.0    # Unificado con Cazador Táctico (-7.0%)
+UMBRAL_EXPLOSION_24H_PCT = 15.0
+MAX_VAR_24H_ANTES_EXPLOSION = 12.0
+UMBRAL_STOP_INVALIDACION_PCT = -7.0
 VENTANA_MADURACION_DIAS = 30
-MAX_HORAS_EN_ROJO_SIN_DETONAR = 168.0  # 7 días exactos
+MAX_HORAS_EN_ROJO_SIN_DETONAR = 168.0
 MAX_PRECIO_SPOT_USD = 100.0
 
-# Objetivos calibrados con las 530 Rojas ganadoras de Noviembre 2026
-STOP_LOSS_PRECISION_PCT = -0.035   # -3.5% stop ajustado en compresión
-TP1_MEDIANA_ROJAS_PCT = 0.155      # +15.5% mediana exacta de 530 Rojas ganadoras
-TP2_MEDIA_ROJAS_PCT = 0.235        # +23.5% promedio histórico de expansión
+# Objetivos calibrados
+STOP_LOSS_PRECISION_PCT = -0.035
+TP1_MEDIANA_ROJAS_PCT = 0.155
+TP2_MEDIA_ROJAS_PCT = 0.235
 
-# Umbrales base de Checklist en 3 niveles (editables en fila 4 de 9_CHECKLIST_POTENCIAL)
+# Umbrales base de Checklist en 3 niveles
 CHECKLIST_MIN_APARICIONES = 4
 CHECKLIST_MIN_PROB_REBOTE = 0.60
 CHECKLIST_EXIGIR_ESCALO = "SÍ"
@@ -123,7 +92,6 @@ EXCL_BASE = {
     "USDS", "PYUSD", "GUSD", "SUSD", "FRAX", "CREAM", "EPX", "FOR", "VGX", "WNXM",
     "BOND", "LOOM", "OAX", "MULTI", "KP3R", "AKRO", "BLZ", "WRX", "GBP", "TRY",
     "BRL", "ARS", "WBTC", "WETH", "WBETH", "STETH", "BETH",
-    # bStocks / Acciones tokenizadas terminadas en B
     "MVLLB", "USARB", "QNTB", "LITEB", "CRDOB", "CBRSB", "SOXLB", "SOXSB",
     "SHAZB", "DJTB", "UVXYB", "ALABB", "SKDDB", "AAOIB", "AAPLB", "SNXXB", "MSTRB",
     "MINIMAXB", "KORUB", "SKUUB", "MUUB", "CRWDB", "NBISB", "ANTB", "AXTIB",
@@ -608,6 +576,7 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
 def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
     puente = {}
     cazador_unificado_rows = []
+    cazador_leido_ok = False
 
     gan_files = sorted(glob.glob("AUDITORIA_VERDE_GANADORAS*.xlsx"), key=lambda p: -os.path.getmtime(p))
     for ruta_g in gan_files[:1]:
@@ -746,7 +715,18 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                 df_reg = _leer_hoja_limpia(ruta_caz, "3_REGISTRO_MAESTRO")
                 col_mon_r = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
                 col_fec_r = _buscar_columna(df_reg, ("Fecha",))
+                col_cat_r = _buscar_columna(df_reg, ("Catalogación", "Etapa"))
+                col_eta_r = _buscar_columna(df_reg, ("Etapa / Blindaje", "Prob. IA (%)", "Blindaje (%)"))
+                col_pin_r = _buscar_columna(df_reg, ("Precio Inicial ($)",))
+                col_e1d_r = _buscar_columna(df_reg, ("Estructura 1D",))
+                col_ent_r = _buscar_columna(df_reg, ("Entrega a Pre-Explosión (Ley 1)", "Entrega Pre-Explosión"))
+                col_res_r = _buscar_columna(df_reg, ("Resultado Auditado",))
+                col_mot_r = _buscar_columna(df_reg, ("Motivo / Diagnóstico 6 Leyes", "Diagnóstico 6 Leyes"))
+                col_ven_r = _buscar_columna(df_reg, ("Ventana Tiempo Subida (Similitud)",))
+                col_fib_r = _buscar_columna(df_reg, ("Fibonacci",))
+
                 if col_mon_r:
+                    cazador_leido_ok = True
                     if col_fec_r:
                         df_reg["_dt_sort"] = pd.to_datetime(df_reg[col_fec_r], errors="coerce")
                         df_reg = df_reg.sort_values("_dt_sort", kind="mergesort").reset_index(drop=True)
@@ -756,30 +736,27 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         sym, b_ok = _normalizar_sym_base(base)
                         if not sym:
                             continue
-                        wins_8 = int(grp["Resultado Auditado"].astype(str).str.contains("REBOTE_EXITOSO|GANADORA", na=False).sum()) if "Resultado Auditado" in grp.columns else 0
+                        wins_8 = int(grp[col_res_r].astype(str).str.contains("REBOTE_EXITOSO|GANADORA", na=False).sum()) if col_res_r else 0
                         ult_f = grp.iloc[-1]
                         prim_f = grp.iloc[0]
-                        p_ult = _a_float_seguro(ult_f.get("Precio Inicial ($)"), 0.0)
-                        p_ref = _a_float_seguro(prim_f.get("Precio Inicial ($)"), 0.0) or p_ult
-                        prob_hist = _normalizar_pct_100(
-                            ult_f.get("Prob. IA (%)") if "Prob. IA (%)" in grp.columns else ult_f.get("Blindaje (%)"),
-                            75.0,
-                        )
-                        entrega_txt = str(ult_f.get("Entrega a Pre-Explosión (Ley 1)") or "").upper()
+                        p_ult = _a_float_seguro(ult_f.get(col_pin_r) if col_pin_r else 0.0, 0.0)
+                        p_ref = _a_float_seguro(prim_f.get(col_pin_r) if col_pin_r else 0.0, 0.0) or p_ult
+                        prob_hist = _normalizar_pct_100(ult_f.get(col_eta_r) if col_eta_r else 75.0, 75.0)
+                        entrega_txt = str(ult_f.get(col_ent_r) or "").upper() if col_ent_r else ""
                         f_ult_str = str(ult_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
                         f_prim_str = str(prim_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
                         es_aprobada_hoy = ("APROBADA" in entrega_txt) and (f_ult_str == fecha_hoy)
                         _upsert_puente(
                             puente, sym, b_ok,
-                            etapa_e1=ult_f.get("Catalogación") or "VERDE",
+                            etapa_e1=(ult_f.get(col_cat_r) if col_cat_r else None) or "VERDE",
                             prob_ia_e1=91.0 if es_aprobada_hoy and prob_hist < 90.0 else prob_hist,
                             precio_e1=p_ref,
                             precio_actual_e1=p_ult,
-                            estructura_1d_e1=ult_f.get("Estructura 1D") or "Suelo / Base 1d",
-                            ventana_e1=ult_f.get("Ventana Tiempo Subida (Similitud)") or "2-4 días",
-                            dictamen_e1=ult_f.get("Motivo / Diagnóstico 6 Leyes") or "",
+                            estructura_1d_e1=(ult_f.get(col_e1d_r) if col_e1d_r else None) or "Suelo / Base 1d",
+                            ventana_e1=(ult_f.get(col_ven_r) if col_ven_r else None) or "2-4 días",
+                            dictamen_e1=(ult_f.get(col_mot_r) if col_mot_r else "") or "",
                             accion_e1=entrega_txt,
-                            fib_e1=_a_float_seguro(ult_f.get("Fibonacci"), 0.5),
+                            fib_e1=_a_float_seguro(ult_f.get(col_fib_r) if col_fib_r else 0.5, 0.5),
                             rep_e1=int(len(grp)),
                             wins_e1=wins_8,
                             fecha_e1=f_ult_str if es_aprobada_hoy else f_prim_str,
@@ -792,19 +769,20 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         s_u, b_u = _normalizar_sym_base(r_row.get(col_mon_r))
                         if not s_u:
                             continue
+                        cat_u = str(r_row.get(col_cat_r) or "VERDE").strip().upper() if col_cat_r else "VERDE"
+                        ent_u = str(r_row.get(col_ent_r) or "").strip() if col_ent_r else ""
+                        if not ent_u or ent_u.upper() == "NAN":
+                            ent_u = "APROBADA_A_PRE_EXPLOSION" if "VERD" in cat_u else "EVALUADA_EN_CAZADOR"
                         cazador_unificado_rows.append({
                             "Fecha": str(r_row.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy,
                             "Moneda": b_u,
-                            "Catalogación": str(r_row.get("Catalogación") or "VERDE"),
-                            "Prob. IA (%)": _normalizar_pct_100(
-                                r_row.get("Prob. IA (%)") if "Prob. IA (%)" in df_reg.columns else r_row.get("Blindaje (%)"),
-                                75.0,
-                            ),
-                            "Precio Inicial ($)": _a_float_seguro(r_row.get("Precio Inicial ($)"), 0.0),
-                            "Estructura 1D": str(r_row.get("Estructura 1D") or "Suelo / Base 1d"),
-                            "Entrega Pre-Explosión": str(r_row.get("Entrega a Pre-Explosión (Ley 1)") or "SEGUIMIENTO"),
-                            "Resultado Auditado": str(r_row.get("Resultado Auditado") or "PENDIENTE"),
-                            "Diagnóstico 6 Leyes": str(r_row.get("Motivo / Diagnóstico 6 Leyes") or ""),
+                            "Catalogación": cat_u,
+                            "Prob. IA (%)": _normalizar_pct_100(r_row.get(col_eta_r) if col_eta_r else 75.0, 75.0),
+                            "Precio Inicial ($)": _a_float_seguro(r_row.get(col_pin_r) if col_pin_r else 0.0, 0.0),
+                            "Estructura 1D": str(r_row.get(col_e1d_r) or "Suelo / Base 1d") if col_e1d_r else "Suelo / Base 1d",
+                            "Entrega Pre-Explosión": ent_u,
+                            "Resultado Auditado": str(r_row.get(col_res_r) or "PENDIENTE") if col_res_r else "PENDIENTE",
+                            "Diagnóstico 6 Leyes": str(r_row.get(col_mot_r) or "") if col_mot_r else "",
                         })
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
@@ -838,7 +816,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         graduada_90=bool("SÍ" in cert_s or prob_b >= UMBRAL_GRADUACION_E1),
                     )
 
-            if "11_CAZADOR_TACTICO_UNIFICADO" in hojas_v2:
+            if not cazador_leido_ok and "11_CAZADOR_TACTICO_UNIFICADO" in hojas_v2:
                 df_c11 = _leer_hoja_limpia(EXCEL_PRE_FILE, "11_CAZADOR_TACTICO_UNIFICADO")
                 col_m11 = _buscar_columna(df_c11, ("Moneda", "Ticker", "Symbol"))
                 if col_m11:
@@ -852,7 +830,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         prim = grp.iloc[0]
                         _upsert_puente(
                             puente, sym, b_ok,
-                            etapa_e1=ult.get("Catalogación") or ult.get("Etapa / Blindaje") or "VERDE",
+                            etapa_e1=ult.get("Catalogación") or "VERDE",
                             prob_ia_e1=85.0,
                             precio_e1=_a_float_seguro(ult.get("Precio Inicial ($)"), 0.0) or _a_float_seguro(prim.get("Precio Inicial ($)"), 0.0),
                             estructura_1d_e1=ult.get("Estructura 1D") or "Suelo / Base 1d",
@@ -863,22 +841,21 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             en_radar_activo_e1=False,
                             en_cazador=True,
                         )
-                    if not cazador_unificado_rows:
-                        for _, r_row in df_c11.iterrows():
-                            s_u, b_u = _normalizar_sym_base(r_row.get(col_m11))
-                            if not s_u:
-                                continue
-                            cazador_unificado_rows.append({
-                                "Fecha": str(r_row.get("Fecha") or fecha_hoy)[:10],
-                                "Moneda": b_u,
-                                "Catalogación": str(r_row.get("Catalogación") or "VERDE"),
-                                "Prob. IA (%)": _normalizar_pct_100(r_row.get("Prob. IA (%)"), 85.0),
-                                "Precio Inicial ($)": _a_float_seguro(r_row.get("Precio Inicial ($)"), 0.0),
-                                "Estructura 1D": str(r_row.get("Estructura 1D") or "Suelo / Base 1d"),
-                                "Entrega Pre-Explosión": str(r_row.get("Entrega Pre-Explosión") or "SEGUIMIENTO"),
-                                "Resultado Auditado": str(r_row.get("Resultado Auditado") or "PENDIENTE"),
-                                "Diagnóstico 6 Leyes": str(r_row.get("Diagnóstico 6 Leyes") or ""),
-                            })
+                    for _, r_row in df_c11.iterrows():
+                        s_u, b_u = _normalizar_sym_base(r_row.get(col_m11))
+                        if not s_u:
+                            continue
+                        cazador_unificado_rows.append({
+                            "Fecha": str(r_row.get("Fecha") or fecha_hoy)[:10],
+                            "Moneda": b_u,
+                            "Catalogación": str(r_row.get("Catalogación") or "VERDE"),
+                            "Prob. IA (%)": _normalizar_pct_100(r_row.get("Prob. IA (%)"), 85.0),
+                            "Precio Inicial ($)": _a_float_seguro(r_row.get("Precio Inicial ($)"), 0.0),
+                            "Estructura 1D": str(r_row.get("Estructura 1D") or "Suelo / Base 1d"),
+                            "Entrega Pre-Explosión": str(r_row.get("Entrega Pre-Explosión") or "SEGUIMIENTO"),
+                            "Resultado Auditado": str(r_row.get("Resultado Auditado") or "PENDIENTE"),
+                            "Diagnóstico 6 Leyes": str(r_row.get("Diagnóstico 6 Leyes") or ""),
+                        })
 
             if "3_REGISTRO_MAESTRO" in hojas_v2:
                 df_m3 = _leer_hoja_limpia(EXCEL_PRE_FILE, "3_REGISTRO_MAESTRO")
@@ -1013,7 +990,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    log.info(f"Puente Unificado V8.4 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
+    log.info(f"Puente Unificado V8.5 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
     return puente, cazador_unificado_rows
 
 def cargar_base_excel_existente() -> dict:
@@ -1315,7 +1292,7 @@ def _evaluar_checklist_3_niveles(r: dict) -> dict:
 
     f_ap = 1 if app >= CHECKLIST_MIN_APARICIONES else 0
     f_reb = 1 if prob_reb >= CHECKLIST_MIN_PROB_REBOTE else 0
-    f_esc = 1 if ("SÍ" in esc_raw or "SI" in esc_raw or "🚀" in esc_raw) else 0
+    f_esc = 1 if ("SÍ" in esc_raw or "SI" in esc_raw or "🚀" in esc_raw) and ("PENDIENTE" not in esc_raw) else 0
     f_est = 0 if ("AGOTADA" in est_raw or "CAÍDA LIBRE" in est_raw) else 1
     pts = f_ap + f_reb + f_esc + f_est
 
@@ -1360,7 +1337,7 @@ def _catalogar_fila(r: dict) -> str:
     pos_r = _normalizar_ratio_0_1(r.get("pos_rango_pct"), 0.5)
     esc = str(r.get("escalo_color") or "")
     est = str(r.get("estructura_actual") or "")
-    if app >= 12 and ("SÍ" in esc.upper() or "SI" in esc.upper() or prob_reb >= 0.68 or pos_r <= 0.20):
+    if app >= 12 and (("SÍ" in esc.upper() or "SI" in esc.upper() or "🚀" in esc) and "PENDIENTE" not in esc.upper() or prob_reb >= 0.68 or pos_r <= 0.20):
         tags.append("RESORTE_PISO")
     elif app >= 5:
         tags.append("REINCIDENTE")
@@ -1500,7 +1477,7 @@ def _construir_autopsia_ganadoras(ganadoras_spot_top15: list, reg: dict, puente_
         })
     return autopsia[:15]
 
-def _evaluar_precision_trader_roja(it: dict, bench_ob: float = 1.45, bench_app: int = 4) -> dict:
+def _evaluar_precision_trader_roja(it: dict, bench_ob: float = 1.43, bench_app: int = 4) -> dict:
     ob_v = _a_float_seguro(it.get("ob_ratio_real"), 1.0)
     vs_v = _a_float_seguro(it.get("vol_surge"), 1.0)
     rsi_v = _a_float_seguro(it.get("rsi_1h"), 50.0)
@@ -1593,12 +1570,13 @@ def _evaluar_precision_trader_roja(it: dict, bench_ob: float = 1.45, bench_app: 
 
 def _calcular_bench_ob_y_app(base_excel: dict) -> tuple:
     df_reg = base_excel.get("registro_maestro", pd.DataFrame())
-    bench_ob = 1.45
+    bench_ob = 1.43
     bench_app = CHECKLIST_MIN_APARICIONES
     if not df_reg.empty and "Estado" in df_reg.columns:
         gan_df = df_reg[df_reg["Estado"].astype(str).str.contains("GANADORA", na=False)].copy()
         if len(gan_df) > 0 and "Bids/Asks" in gan_df.columns:
             s_ob = pd.to_numeric(gan_df["Bids/Asks"], errors="coerce").dropna()
+            s_ob = s_ob[s_ob > 0]
             if len(s_ob) > 0:
                 bench_ob = round(float(s_ob.median()), 2)
     return bench_ob, bench_app
@@ -1862,7 +1840,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
                     info["ts_alerta_limit"] = ts_now
                     alertas_pre_limit.append(dict(info))
 
-        # 1) Score VERDE / GRADUADAS CAZADOR
         p_verde = 32.0
         if info.get("prioridad_etapa2_hoy"):
             p_verde += 28.0
@@ -1882,19 +1859,17 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             p_verde -= 30.0
         info["prioridad_verde_pct"] = int(max(10, min(99, round(p_verde))))
 
-        # 2) Score AMARILLO
         p_resorte = (prob_reb * 55.0) + min(18.0, app_int * 1.1)
         if gan_int >= 1:
             p_resorte += min(10.0, 4.0 + gan_int * 2.0)
         if ob_real >= 1.25:
             p_resorte += min(12.0, (ob_real - 1.0) * 14.0)
-        if "SÍ" in str(info.get("escalo_color") or "").upper() or "🚀" in str(info.get("escalo_color") or ""):
+        if ("SÍ" in str(info.get("escalo_color") or "").upper() or "🚀" in str(info.get("escalo_color") or "")) and "PENDIENTE" not in str(info.get("escalo_color") or "").upper():
             p_resorte += 6.0
         if retorno_real > MAX_SUBIDA_VERDE_BLOQUE_AMARILLO or pct_24h > MAX_SUBIDA_24H_BLOQUE_AMARILLO:
             p_resorte -= 30.0
         info["evolucion_resorte_pct"] = int(max(15, min(97, round(p_resorte))))
 
-        # 3) Score ROJO
         p_rojo = (score_tec * 0.40) + (prob_ia_e1 * 0.24) + (prob_reb * 16.0)
         if "ROJ" in str(info.get("color_actual")).upper():
             p_rojo += 8.0
@@ -2590,8 +2565,12 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ct
 
         f_ap = f"=IF(C{r}>=$C$4,1,0)"
         f_rb = f"=IF(D{r}>=$E$4,1,0)"
-        f_es = f'=IF($G$4="SÍ",IF(OR(ISNUMBER(SEARCH("SÍ",E{r})),ISNUMBER(SEARCH("SI",E{r})),ISNUMBER(SEARCH("🚀",E{r}))),1,0),1)'
-        f_st = f'=IF($I$4="SÍ",IF(OR(ISNUMBER(SEARCH("AGOTADA",F{r})),ISNUMBER(SEARCH("CAÍDA LIBRE",F{r}))),0,1),1)'
+        f_es = (
+            f'=IF(OR(UPPER(TRIM($G$4))="SÍ",UPPER(TRIM($G$4))="SI"),'
+            f'IF(AND(NOT(ISNUMBER(SEARCH("PENDIENTE",E{r}))),'
+            f'OR(ISNUMBER(SEARCH("SÍ",E{r})),ISNUMBER(SEARCH("SI",E{r})),ISNUMBER(SEARCH("🚀",E{r})))),1,0),1)'
+        )
+        f_st = f'=IF(OR(UPPER(TRIM($I$4))="SÍ",UPPER(TRIM($I$4))="SI"),IF(OR(ISNUMBER(SEARCH("AGOTADA",F{r})),ISNUMBER(SEARCH("CAÍDA LIBRE",F{r}))),0,1),1)'
 
         ws.cell(r, 9, f"=L{r}+M{r}+N{r}+O{r}")
         ws.cell(r, 10, f'=IF(I{r}=4,"🥇 PRIORIDAD ALTA (4/4)",IF(I{r}=3,"👀 RADAR / VIGILAR (3/4)","⛔ DESCARTAR / ESPERA"))')
@@ -2725,12 +2704,12 @@ def _poblar_hoja_precision_trader_rojas(wb: openpyxl.Workbook, nombre_hoja: str,
     border = styles["border"]
 
     df_reg = ctx.get("base_excel", {}).get("registro_maestro", pd.DataFrame())
-    bench_ob = ctx.get("bench_ob", 1.45)
+    bench_ob = ctx.get("bench_ob", 1.43)
     bench_app = ctx.get("bench_app", CHECKLIST_MIN_APARICIONES)
     bench_subida = TP1_MEDIANA_ROJAS_PCT
     bench_tp2 = TP2_MEDIA_ROJAS_PCT
-    total_gan_hist = 725
-    pct_gan_rojo = 0.731
+    total_gan_hist = 1084
+    pct_gan_rojo = 0.661
 
     if not df_reg.empty and "Estado" in df_reg.columns:
         gan_df = df_reg[df_reg["Estado"].astype(str).str.contains("GANADORA", na=False)].copy()
@@ -2777,7 +2756,7 @@ def _poblar_hoja_precision_trader_rojas(wb: openpyxl.Workbook, nombre_hoja: str,
     ws.cell(4, 10, 1.35)
     ws.cell(4, 11, 1.0)
     ws.cell(4, 12, "UMBRAL DISPARO")
-    ws.cell(4, 13, "6/6: OB>=1.45x + Vol1h>=1.25x + RSI 33-68 + Spread<=2.20% + Ap>=4 + Vol15m>=1.35x")
+    ws.cell(4, 13, f"6/6: OB>={bench_ob:.2f}x + Vol1h>=1.25x + RSI 33-68 + Spread<=2.20% + Ap>={bench_app} + Vol15m>=1.35x")
     ws.cell(4, 14, "-")
     ws.cell(4, 15, STOP_LOSS_PRECISION_PCT)
     ws.cell(4, 16, bench_subida)
@@ -3395,7 +3374,7 @@ def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
 
 def main():
     dt_art = ahora_art()
-    log.info(f"Iniciando cadena bot_pre_explosion V8.4 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    log.info(f"Iniciando cadena bot_pre_explosion V8.5 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
     pipeline = [
         paso_1_hidratar_registro,
         paso_2_obtener_mercado,
@@ -3405,7 +3384,7 @@ def main():
         paso_6_notificar_telegram,
     ]
     ejecutar_cadena(pipeline, dt_art)
-    log.info("Cadena bot_pre_explosion V8.4 finalizada correctamente.")
+    log.info("Cadena bot_pre_explosion V8.5 finalizada correctamente.")
 
 if __name__ == "__main__":
     main()
