@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.2 SINCRONIZACIÓN TOTAL E1 -> E2 -> GANADORAS BINANCE)
-Correcciones V8.2:
-1. Cierre inmediato como GANADORA de toda moneda que ingrese al Top Ganadoras 24h de
-   Binance Spot o supere +15% en 24h, bloqueando su paso a ROJO ("antes de explosión").
-2. Ingreso limpio en color VERDE (🟢) y reinicio de ciclo para las monedas con
-   PRIORIDAD_ETAPA_2 enviadas por Cazador Táctico (incluso con ciclos viejos cerrados).
-3. Sincronización 100% idéntica entre Telegram (1/3) y hoja 8_RESUMEN_VER_AMA_ROJ
-   (mismo filtro checklist y exclusión de bStocks como BNCB).
-4. Sincronización exacta entre Telegram (3/3), 0_TOP_OPERATIVO_MATRIZ, 8_RESUMEN_VER_AMA_ROJ
-   y 13_PRECISION_TRADER_ROJAS.
+bot_pre_explosion.py — ETAPA 2 (V8.3 SINCRONIZACIÓN TOTAL E1 <-> E2 <-> GANADORAS BINANCE)
+Mejoras V8.3:
+1. Destrabe de monedas PRIORIDAD_ETAPA_2 / recién graduadas en bloque VERDE (1/3)
+   aunque aún no acumulen >= 4 apariciones históricas en el checklist.
+2. Exportación en reporte_ia_pre_explosion.json de bloques de retroalimentación hacia
+   Cazador Táctico y Central Web (ganadoras_confirmadas_e2, rojas_en_gatillo,
+   pre_limit_candidatas, invalidadas_e2).
+3. Refresco de la hoja 11_CAZADOR_TACTICO_UNIFICADO dentro del Excel V2 autocontenido.
+4. Alineación de fórmula Excel en 9_CHECKLIST_POTENCIAL para "SÍ" / "SI".
 """
 
 import sys
@@ -602,8 +601,9 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
         if kwargs.get("dictamen_e1") and not it["dictamen_e1"]:
             it["dictamen_e1"] = str(kwargs.get("dictamen_e1")).strip()
 
-def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
+def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
     puente = {}
+    cazador_unificado_rows = []
 
     gan_files = sorted(glob.glob("AUDITORIA_VERDE_GANADORAS*.xlsx"), key=lambda p: -os.path.getmtime(p))
     for ruta_g in gan_files[:1]:
@@ -767,6 +767,25 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                             en_cazador=True,
                             graduada_90=bool(es_aprobada_hoy or prob_hist >= UMBRAL_GRADUACION_E1),
                         )
+
+                    for _, r_row in df_reg.tail(250).iterrows():
+                        s_u, b_u = _normalizar_sym_base(r_row.get("Moneda"))
+                        if not s_u:
+                            continue
+                        cazador_unificado_rows.append({
+                            "Fecha": str(r_row.get("Fecha") or fecha_hoy)[:10],
+                            "Moneda": b_u,
+                            "Catalogación": str(r_row.get("Catalogación") or "VERDE"),
+                            "Prob. IA (%)": _normalizar_pct_100(
+                                r_row.get("Prob. IA (%)") if "Prob. IA (%)" in df_reg.columns else r_row.get("Blindaje (%)"),
+                                75.0,
+                            ),
+                            "Precio Inicial ($)": _a_float_seguro(r_row.get("Precio Inicial ($)"), 0.0),
+                            "Estructura 1D": str(r_row.get("Estructura 1D") or "Suelo / Base 1d"),
+                            "Entrega Pre-Explosión": str(r_row.get("Entrega a Pre-Explosión (Ley 1)") or "SEGUIMIENTO"),
+                            "Resultado Auditado": str(r_row.get("Resultado Auditado") or "PENDIENTE"),
+                            "Diagnóstico 6 Leyes": str(r_row.get("Motivo / Diagnóstico 6 Leyes") or ""),
+                        })
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
@@ -824,6 +843,22 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
                             en_radar_activo_e1=False,
                             en_cazador=True,
                         )
+                    if not cazador_unificado_rows:
+                        for _, r_row in df_c11.tail(250).iterrows():
+                            s_u, b_u = _normalizar_sym_base(r_row.get(col_m11))
+                            if not s_u:
+                                continue
+                            cazador_unificado_rows.append({
+                                "Fecha": str(r_row.get("Fecha") or fecha_hoy)[:10],
+                                "Moneda": b_u,
+                                "Catalogación": str(r_row.get("Catalogación") or "VERDE"),
+                                "Prob. IA (%)": _normalizar_pct_100(r_row.get("Prob. IA (%)"), 85.0),
+                                "Precio Inicial ($)": _a_float_seguro(r_row.get("Precio Inicial ($)"), 0.0),
+                                "Estructura 1D": str(r_row.get("Estructura 1D") or "Suelo / Base 1d"),
+                                "Entrega Pre-Explosión": str(r_row.get("Entrega Pre-Explosión") or "SEGUIMIENTO"),
+                                "Resultado Auditado": str(r_row.get("Resultado Auditado") or "PENDIENTE"),
+                                "Diagnóstico 6 Leyes": str(r_row.get("Diagnóstico 6 Leyes") or ""),
+                            })
 
             if "3_REGISTRO_MAESTRO" in hojas_v2:
                 df_m3 = _leer_hoja_limpia(EXCEL_PRE_FILE, "3_REGISTRO_MAESTRO")
@@ -958,8 +993,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> dict:
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    log.info(f"Puente Unificado V8.2 cargado: {len(puente)} monedas únicas consolidadas.")
-    return puente
+    log.info(f"Puente Unificado V8.3 cargado: {len(puente)} monedas únicas consolidadas.")
+    return puente, cazador_unificado_rows
 
 def cargar_base_excel_existente() -> dict:
     otros = sorted(
@@ -1070,7 +1105,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
         except Exception as e:
             log.warning(f"Error leyendo {HISTORIAL_GANADORAS_FILE}: {e}")
 
-    puente_caz = cargar_puente_cazador_tactico(fecha_hoy)
+    puente_caz, cazador_unificado_rows = cargar_puente_cazador_tactico(fecha_hoy)
     reg = data["registro_verdes"]
     ultimas_cazador_syms = set()
 
@@ -1175,6 +1210,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
                 _registrar_transicion_color(reg[sym], etapa_e1, ts_now)
 
     ctx["puente_cazador"] = puente_caz
+    ctx["cazador_unificado_rows"] = cazador_unificado_rows
     ctx["ultimas_cazador_syms"] = ultimas_cazador_syms
     ctx["base_excel"] = cargar_base_excel_existente()
     data["ultima_actualizacion"] = ts_now
@@ -1289,6 +1325,8 @@ def _evaluar_checklist_3_niveles(r: dict) -> dict:
 def _catalogar_fila(r: dict) -> str:
     chk = _evaluar_checklist_3_niveles(r)
     tags = [chk["nivel"]]
+    if r.get("prioridad_etapa2_hoy"):
+        tags.append("🎯 PRIORIDAD_E2")
     if r.get("gatillo_15m"):
         tags.append("⚡ GATILLO_15M")
     if _a_int_seguro(r.get("wins_mes_actual"), 0) >= 1:
@@ -1301,7 +1339,7 @@ def _catalogar_fila(r: dict) -> str:
     pos_r = _normalizar_ratio_0_1(r.get("pos_rango_pct"), 0.5)
     esc = str(r.get("escalo_color") or "")
     est = str(r.get("estructura_actual") or "")
-    if app >= 12 and ("SÍ" in esc.upper() or prob_reb >= 0.68 or pos_r <= 0.20):
+    if app >= 12 and ("SÍ" in esc.upper() or "SI" in esc.upper() or prob_reb >= 0.68 or pos_r <= 0.20):
         tags.append("RESORTE_PISO")
     elif app >= 5:
         tags.append("REINCIDENTE")
@@ -1363,7 +1401,7 @@ def construir_embudo_top10_top5(activas_ranking: list, rojas_precision: list) ->
                 continue
             if _a_float_seguro(c.get("subida_24h_dia_pct"), 0.0) >= MAX_VAR_24H_ANTES_EXPLOSION:
                 continue
-            if "DESCARTAR" in str(c.get("checklist_nivel") or "").upper():
+            if "DESCARTAR" in str(c.get("checklist_nivel") or "").upper() and not c.get("prioridad_etapa2_hoy"):
                 continue
             est_1d = str(c.get("estructura_1d") or c.get("estructura_actual") or "")
             if "CAÍDA LIBRE" in est_1d.upper() or "TRAMO ALTO" in est_1d.upper():
@@ -1622,6 +1660,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     alertas_disparo = []
     alertas_gatillo_15m = []
     alertas_pre_limit = []
+    invalidadas_ciclo = []
     activas_ranking = []
 
     for sym, info in list(reg.items()):
@@ -1654,8 +1693,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         info["dias_desde_verde"] = dias_trans
         info["reciente_cazador"] = sym in ultimas_cazador
 
-        # REGLA V8.2: Si ya está en el Top Ganadoras de Binance 24h o subió >= +15% en 24h
-        # o acumuló >= +8% desde Verde, cierra como GANADORA y NO pasa a ROJO "antes de explosión".
         ya_exploto_binance = (sym in syms_ganadoras_binance) or (pct_24h >= UMBRAL_EXPLOSION_24H_PCT)
         cumplio_objetivo = (retorno_real >= UMBRAL_GANADORA_PCT) or (max_sub_actual >= UMBRAL_GANADORA_PCT) or ya_exploto_binance
 
@@ -1680,6 +1717,13 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
             info["estado"] = "PENDIENTE"
         elif retorno_real <= UMBRAL_STOP_INVALIDACION_PCT:
             info["estado"] = "INVALIDADA"
+            invalidadas_ciclo.append({
+                "ticker": tk,
+                "symbol": sym,
+                "retorno_pct": retorno_real,
+                "precio_verde": p_ini,
+                "precio_actual": p_act,
+            })
         elif dias_trans > VENTANA_MADURACION_DIAS and estado_prev == "PENDIENTE":
             info["estado"] = "EXPIRADA"
         else:
@@ -1753,7 +1797,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         vol_m = _a_float_seguro(info["vol_24h_m"], 0.0)
         horas_rojo_act = 0.0
 
-        # Solo las monedas PENDIENTE que aún NO explotaron (Var 24h < +12%) pueden escalar de color
         if info.get("estado") == "PENDIENTE" and pct_24h < MAX_VAR_24H_ANTES_EXPLOSION:
             color_actual = str(info.get("color_actual") or "VERDE").upper()
             if "ROJ" in color_actual and info.get("ts_rojo"):
@@ -1875,7 +1918,6 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
         reverse=True,
     )
 
-    # Rojas activas antes de explosión (excluye GANADORA y monedas que ya subieron >= +12% en 24h)
     rojas_precision = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
@@ -1898,22 +1940,24 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     top_rojo = list(top_5_operar)
     syms_rojo = {x["symbol"] for x in top_rojo}
 
-    # BLOQUE (1/3) SINCRONIZADO 100% ENTRE EXCEL HOJA 8 Y TELEGRAM:
-    # Prioriza las monedas graduadas con PRIORIDAD_ETAPA_2 de Cazador Táctico
-    # que aún están en acumulación (Var 24h < +12%, no explotadas y aprobadas en checklist).
+    # BLOQUE (1/3) SINCRONIZADO:
+    # Las monedas con PRIORIDAD_ETAPA_2 o recién graduadas (<=2d) pasan aunque
+    # tengan < 4 apariciones históricas; el resto respeta el filtro de checklist.
     cand_verde = [
         c for c in activas_ranking
         if c.get("estado") == "PENDIENTE"
         and c.get("symbol") not in syms_ganadoras_binance
-        and "DESCARTAR" not in str(c.get("checklist_nivel") or "").upper()
         and _a_float_seguro(c.get("subida_24h_dia_pct"), 0.0) < MAX_VAR_24H_ANTES_EXPLOSION
         and _a_float_seguro(c.get("vol_24h_m"), 0.0) >= MIN_VOLUMEN_24H_MILLONES
         and (
             bool(c.get("prioridad_etapa2_hoy"))
-            or "VERD" in str(c.get("color_actual")).upper()
             or (
                 (c.get("graduada_90") or c.get("reciente_cazador"))
                 and _a_int_seguro(c.get("dias_desde_verde"), 99) <= 2
+            )
+            or (
+                "VERD" in str(c.get("color_actual")).upper()
+                and "DESCARTAR" not in str(c.get("checklist_nivel") or "").upper()
             )
         )
     ]
@@ -1969,6 +2013,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
     ctx["alertas_disparo"] = alertas_disparo
     ctx["alertas_gatillo_15m"] = alertas_gatillo_15m
     ctx["alertas_pre_limit"] = alertas_pre_limit
+    ctx["invalidadas_ciclo"] = invalidadas_ciclo
     ctx["top_verde"] = top_verde
     ctx["top_amarillo"] = top_amarillo
     ctx["top_rojo"] = top_rojo
@@ -1979,7 +2024,7 @@ def paso_3_evaluar_verdes_y_perdedoras(ctx: dict) -> dict:
 def paso_4_dictamen_ia(ctx: dict) -> dict:
     if not ctx.get("mercado_ok"):
         return ctx
-    log.info("[PASO 4/6] Generando dictamen IA y JSON contrato para Matriz Central y Ganadoras...")
+    log.info("[PASO 4/6] Generando dictamen IA y JSON contrato para Cazador, Matriz Central y Ganadoras...")
     activas = ctx.get("activas_ranking", [])
     perdedoras = ctx.get("perdedoras", [])
     ganadoras_24h = ctx.get("ganadoras_24h", [])
@@ -2037,6 +2082,10 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
         "autopsia_ganadoras": ctx.get("autopsia_ganadoras", []),
         "perdedoras_vigiladas": perdedoras[:7],
         "alertas_disparo_registro": ctx.get("alertas_disparo", []),
+        "ganadoras_confirmadas_e2": ctx.get("alertas_disparo", []),
+        "rojas_en_gatillo": ctx.get("alertas_gatillo_15m", []),
+        "pre_limit_candidatas": ctx.get("alertas_pre_limit", []),
+        "invalidadas_e2": ctx.get("invalidadas_ciclo", []),
         "alertas_gatillo_15m": ctx.get("alertas_gatillo_15m", []),
         "alertas_pre_limit": ctx.get("alertas_pre_limit", []),
         "perdedoras_piso_rebote": rebotes_perd[:4],
@@ -2053,7 +2102,7 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. GENERACIÓN DE EXCEL UNIFICADO (PESTAÑAS 0, 7, 8, 9, 10, 12, 13 SINCRONIZADAS)
+# 6. GENERACIÓN DE EXCEL UNIFICADO (PESTAÑAS 0, 7, 8, 9, 10, 11, 12, 13)
 # ==============================================================================
 def _poblar_hoja_top_operativo(wb: openpyxl.Workbook, nombre_hoja: str, pos_idx, ctx: dict, ts_txt: str, styles: dict) -> None:
     if nombre_hoja in wb.sheetnames:
@@ -2523,7 +2572,7 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ct
 
         f_ap = f"=IF(C{r}>=$C$4,1,0)"
         f_rb = f"=IF(D{r}>=$E$4,1,0)"
-        f_es = f'=IF($G$4="SÍ",IF(ISNUMBER(SEARCH("SÍ",E{r})),1,0),1)'
+        f_es = f'=IF($G$4="SÍ",IF(OR(ISNUMBER(SEARCH("SÍ",E{r})),ISNUMBER(SEARCH("SI",E{r}))),1,0),1)'
         f_st = f'=IF($I$4="SÍ",IF(ISNUMBER(SEARCH("AGOTADA",F{r})),0,1),1)'
 
         ws.cell(r, 9, f"=L{r}+M{r}+N{r}")
@@ -2560,6 +2609,78 @@ def _poblar_hoja_checklist_3_niveles(wb: openpyxl.Workbook, nombre_hoja: str, ct
     for ci in range(1, 18):
         col_ltr = get_column_letter(ci)
         ws.column_dimensions[col_ltr].width = 28 if ci in (6, 10, 11) else (16 if ci in (2, 5, 7, 8, 15) else 13)
+
+def _poblar_hoja_11_cazador_unificado(wb: openpyxl.Workbook, nombre_hoja: str, ctx: dict, ts_txt: str, styles: dict) -> None:
+    if nombre_hoja in wb.sheetnames:
+        del wb[nombre_hoja]
+
+    ws = wb.create_sheet(nombre_hoja)
+    ws.views.sheetView[0].showGridLines = True
+    ws.sheet_properties.tabColor = "7C3AED"
+
+    fill_banner = styles["fill_banner"]
+    fill_sub = styles["fill_sub"]
+    fill_hdr = styles["fill_hdr"]
+    fill_zebra = PatternFill("solid", fgColor="F8FAFC")
+    font_banner = styles["font_banner"]
+    font_sub = styles["font_sub"]
+    font_hdr = styles["font_hdr"]
+    font_body = styles["font_body"]
+    font_bold = styles["font_bold"]
+    border = styles["border"]
+
+    headers = [
+        "Fecha", "Moneda", "Catalogación", "Prob. IA (%)", "Precio Inicial ($)",
+        "Estructura 1D", "Entrega Pre-Explosión", "Resultado Auditado", "Diagnóstico 6 Leyes"
+    ]
+    rows = ctx.get("cazador_unificado_rows", [])
+
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+    ws["A1"] = f"PUENTE CAZADOR TÁCTICO (ETAPA 1) -> PRE-EXPLOSIÓN (ETAPA 2) ({ts_txt})"
+    ws["A1"].fill, ws["A1"].font = fill_banner, font_banner
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=len(headers))
+    ws["A2"] = f"Trazabilidad sincronizada desde Cazador Táctico ({len(rows)} registros recientes auditados)."
+    ws["A2"].fill, ws["A2"].font = fill_sub, font_sub
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 20
+
+    ws.row_dimensions[4].height = 24
+    for ci, h in enumerate(headers, 1):
+        c = ws.cell(4, ci, h)
+        c.fill, c.font, c.border = fill_hdr, font_hdr, border
+        c.alignment = Alignment(horizontal="center", vertical="center")
+
+    for idx, r_it in enumerate(rows, 5):
+        ws.row_dimensions[idx].height = 19
+        fl = fill_zebra if idx % 2 == 0 else PatternFill(fill_type=None)
+        ws.cell(idx, 1, r_it.get("Fecha", ""))
+        ws.cell(idx, 2, r_it.get("Moneda", ""))
+        ws.cell(idx, 3, r_it.get("Catalogación", ""))
+        ws.cell(idx, 4, _a_float_seguro(r_it.get("Prob. IA (%)"), 75.0))
+        c_pi = ws.cell(idx, 5, _a_float_seguro(r_it.get("Precio Inicial ($)"), 0.0))
+        ws.cell(idx, 6, r_it.get("Estructura 1D", ""))
+        ws.cell(idx, 7, r_it.get("Entrega Pre-Explosión", ""))
+        ws.cell(idx, 8, r_it.get("Resultado Auditado", ""))
+        ws.cell(idx, 9, r_it.get("Diagnóstico 6 Leyes", ""))
+        c_pi.number_format = "$#,##0.00000"
+        for ci in range(1, len(headers) + 1):
+            cell = ws.cell(idx, ci)
+            if fl.fill_type:
+                cell.fill = fl
+            cell.font = font_bold if ci in (2, 7) else font_body
+            cell.border = border
+            if ci in (1, 2, 3, 4, 8):
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    ws.freeze_panes = "C5"
+    if rows:
+        ws.auto_filter.ref = f"A4:I{4 + len(rows)}"
+    for ci in range(1, len(headers) + 1):
+        ltr = get_column_letter(ci)
+        ws.column_dimensions[ltr].width = 44 if ci == 9 else (24 if ci in (6, 7) else 15)
 
 def _poblar_hoja_precision_trader_rojas(wb: openpyxl.Workbook, nombre_hoja: str, ctx: dict, ts_txt: str, styles: dict) -> None:
     if nombre_hoja in wb.sheetnames:
@@ -2774,6 +2895,7 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
         "9_PERDEDORAS_NUEVO",
         "10_CORTE_Y_AUTOPSIA",
         "10_AUTOPSIA_GANADORAS",
+        "11_CAZADOR_TACTICO_UNIFICADO",
         "12_AUTOPSIA_GANADORAS",
         "13_PRECISION_TRADER_ROJAS",
     ]
@@ -2993,6 +3115,8 @@ def paso_5_actualizar_excel(ctx: dict) -> dict:
     if activas_list:
         ws10.auto_filter.ref = f"A4:R{4 + len(activas_list)}"
 
+    _poblar_hoja_11_cazador_unificado(wb, "11_CAZADOR_TACTICO_UNIFICADO", ctx, ts_txt, styles)
+
     ws12 = wb.create_sheet("12_AUTOPSIA_GANADORAS")
     ws12.sheet_properties.tabColor = "16A34A"
     headers_12 = [
@@ -3119,7 +3243,10 @@ def _formatear_bloque_lista(titulo: str, items: list, campo_pct: str, etiqueta_p
         it for it in (items or [])
         if str(it.get("estado") or "PENDIENTE").upper() == "PENDIENTE"
         and _a_float_seguro(it.get("subida_24h_dia_pct"), 0.0) < MAX_VAR_24H_ANTES_EXPLOSION
-        and "DESCARTAR" not in str(it.get("checklist_nivel") or "").upper()
+        and (
+            bool(it.get("prioridad_etapa2_hoy"))
+            or "DESCARTAR" not in str(it.get("checklist_nivel") or "").upper()
+        )
     ]
     if not items_limpios:
         lineas.append("• <i>Sin monedas válidas en esta etapa en el ciclo actual.</i>\n")
@@ -3228,7 +3355,7 @@ def paso_6_notificar_telegram(ctx: dict) -> dict:
     _enviar_documento_telegram(
         excel_path,
         f"📎 <b>{html.escape(EXCEL_PRE_FILE)}</b>\n🔄 Corte: <code>{ts_txt}</code> | "
-        f"Hojas 0, 7, 8, 12 y 13 sincronizadas ({len(ctx.get('rojas_precision', []))} Rojas antes de explosión | Ganadoras Binance cerradas)."
+        f"Hojas 0, 7, 8, 11, 12 y 13 sincronizadas ({len(ctx.get('rojas_precision', []))} Rojas antes de explosión | Ganadoras Binance cerradas)."
     )
     return ctx
 
@@ -3245,7 +3372,7 @@ def ejecutar_cadena(pipeline: list, dt_art: datetime) -> dict:
 
 def main():
     dt_art = ahora_art()
-    log.info(f"Iniciando cadena bot_pre_explosion V8.2 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
+    log.info(f"Iniciando cadena bot_pre_explosion V8.3 ({dt_art.strftime('%Y-%m-%d %H:%M:%S')} ART)...")
     pipeline = [
         paso_1_hidratar_registro,
         paso_2_obtener_mercado,
@@ -3255,7 +3382,7 @@ def main():
         paso_6_notificar_telegram,
     ]
     ejecutar_cadena(pipeline, dt_art)
-    log.info("Cadena bot_pre_explosion V8.2 finalizada correctamente.")
+    log.info("Cadena bot_pre_explosion V8.3 finalizada correctamente.")
 
 if __name__ == "__main__":
     main()
