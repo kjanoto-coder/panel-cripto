@@ -21,7 +21,6 @@ import numpy as np
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
-from openpyxl.chart import BarChart, Reference
 
 try:
     from google import genai
@@ -47,6 +46,7 @@ GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
 MAX_WORKERS_BINANCE = max(2, min(12, int(os.getenv("MAX_WORKERS_BINANCE", "8"))))
 BORRAR_DUPLICADOS_EXCEL = os.getenv("BORRAR_DUPLICADOS_EXCEL", "1").strip() in ("1", "true", "TRUE", "yes", "YES")
+ENVIAR_EXCEL_TELEGRAM = os.getenv("ENVIAR_EXCEL_TELEGRAM", "1").strip() in ("1", "true", "TRUE", "yes", "YES")
 
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 HISTORIAL_PERLAS_FILE = "historial_perlas.json"
@@ -118,32 +118,6 @@ def _extraer_dt_art(ctx_o_dt) -> datetime:
         return ctx_o_dt
     return ahora_art()
 
-def _parsear_fecha(val) -> date:
-    if isinstance(val, datetime):
-        return val.date()
-    if isinstance(val, date):
-        return val
-    if isinstance(val, str):
-        s = val.strip()
-        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d", "%d-%m-%Y"):
-            try:
-                return datetime.strptime(s[:10], fmt).date()
-            except ValueError:
-                continue
-    return ahora_art().date()
-
-def _parsear_ts_art(val, fallback: datetime) -> datetime:
-    if not val:
-        return fallback
-    s = str(val).strip()
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
-        try:
-            dt = datetime.strptime(s[:len(fmt)], fmt)
-            return dt.replace(tzinfo=TZ_ART)
-        except ValueError:
-            continue
-    return fallback
-
 def formatear_precio(p) -> str:
     if p is None or p <= 0:
         return "$0.00"
@@ -201,12 +175,6 @@ def _normalizar_pct_100(val, default=75.0) -> float:
         return round(v * 100.0, 1)
     return round(v, 1)
 
-def _normalizar_ratio_0_1(val, default=0.5) -> float:
-    v = _a_float_seguro(val, default)
-    if v > 1.0:
-        return round(v / 100.0, 4)
-    return round(v, 4)
-
 def _a_int_seguro(val, default=0) -> int:
     f = _a_float_seguro(val, float(default))
     try:
@@ -232,7 +200,6 @@ def _limpiar_html_seguro(texto: str) -> str:
     if corte < 1000:
         corte = 3950
     recortado = s[:corte]
-    # Cerrar etiquetas básicas abiertas si quedaron sin cerrar
     for tag in ("b", "i", "code", "pre"):
         opens = len(re.findall(rf"<{tag}(?:\s|>)", recortado, flags=re.IGNORECASE))
         closes = len(re.findall(rf"</{tag}\s*>", recortado, flags=re.IGNORECASE))
@@ -1258,7 +1225,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     web_spot = []
     for t in tickers:
         sym = t.get("symbol", "")
-        if not sym.endswith("USDT") or sym not in activos:
+        if not sym.endswith("USDT") or (activos and sym not in activos):
             continue
         _, base = _normalizar_sym_base(sym)
         if not base:
@@ -1289,81 +1256,12 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
                 web_spot.append(item)
         except Exception:
             continue
+    log.info(f"[PASO 2/6] Mercado cargado: {len(mapa_mkt)} pares Spot USDT válidos.")
     ctx["mapa_mkt"] = mapa_mkt
     ctx["web_spot"] = web_spot
     ctx["mercado_ok"] = bool(mapa_mkt)
     return ctx
 
-def _enviar_telegram(texto: str, topic_id: str = None) -> bool:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        log.info(f"[TELEGRAM OFF] {texto[:300]}...")
-        return False
-    msg_limpio = _limpiar_html_seguro(texto)
-    tid = str(topic_id or TELEGRAM_TOPIC_ID or "").strip()
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "text": msg_limpio,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    if tid and tid not in ("0", "NONE", "NULL"):
-        try:
-            payload["message_thread_id"] = int(tid)
-        except ValueError:
-            pass
-    try:
-        r = requests.post(
-            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-            json=payload,
-            timeout=12,
-        )
-        if r.status_code == 200:
-            return True
-        if r.status_code == 400 and "message_thread_id" in payload:
-            payload.pop("message_thread_id", None)
-            r2 = requests.post(
-                f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-                json=payload,
-                timeout=12,
-            )
-            return r2.status_code == 200
-        log.warning(f"Telegram HTTP {r.status_code}: {r.text[:200]}")
-        return False
-    except Exception as e:
-        log.warning(f"Error enviando a Telegram: {e}")
-        return False
-
-def paso_6_notificar_y_cerrar(ctx: dict) -> dict:
-    log.info("[PASO 6/6] Persistiendo JSONs y despachando resumen...")
-    data = ctx.get("data_ganadoras") or {}
-    ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
-    data["ultima_actualizacion"] = ts_now
-    try:
-        with open(HISTORIAL_GANADORAS_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        log.warning(f"No se pudo guardar {HISTORIAL_GANADORAS_FILE}: {e}")
-
-    resumen = ctx.get("resumen_telegram") or f"🤖 <b>ETAPA 2 PRE-EXPLOSIÓN</b> · <code>{html.escape(ts_now)}</code>"
-    _enviar_telegram(resumen, TELEGRAM_TOPIC_ID)
-    ctx["pipeline_ok"] = True
-    return ctx
-
-def ejecutar_pipeline(dt_override: datetime = None) -> dict:
-    ctx = {"dt_art": dt_override or ahora_art()}
-    for fn in (
-        paso_1_hidratar_registro,
-        paso_2_obtener_mercado,
-        paso_6_notificar_y_cerrar,
-    ):
-        ctx = fn(ctx)
-    return ctx
-
-if __name__ == "__main__":
-    ejecutar_pipeline()
-# ==============================================================================
-# 5. PASOS DEL PIPELINE EN CADENA (SINCRONIZADO EXCEL <-> TELEGRAM)
-# ==============================================================================
 def _evaluar_candidata_spot(item: dict, session: requests.Session, puente: dict, hoy_dt: datetime) -> dict:
     sym = item["symbol"]
     base = item["base"]
@@ -1437,7 +1335,7 @@ def _evaluar_candidata_spot(item: dict, session: requests.Session, puente: dict,
         "pct_24h": round(pct_24h, 2),
         "vol_24h_usd": round(vol_tot, 2),
         "vol_24h_m": round(vol_m, 2),
-        "pos_rango_24h": round(pos_rango * 100.0, 1),
+        "pos_rango_24h": round(pos_r24 * 100.0, 1),
         "estructura_1d": tec.get("estructura_1d", "Suelo / Base 1d"),
         "rsi_1h": tec.get("rsi_1h", 50.0),
         "var_1h": tec.get("var_1h", 0.0),
@@ -1474,7 +1372,7 @@ def paso_3_evaluar_universo(ctx: dict) -> dict:
         dict.fromkeys(
             list(puente.keys())
             + [
-                k for k, v in sorted(
+                k for k, _ in sorted(
                     mapa_mkt.items(),
                     key=lambda kv: kv[1].get("vol_total", 0.0),
                     reverse=True,
@@ -1542,6 +1440,10 @@ def paso_3_evaluar_universo(ctx: dict) -> dict:
         "top_candidatas": evaluadas[:25],
     }
 
+    log.info(
+        f"[PASO 3/6] Evaluadas: {len(evaluadas)} | Aptas: {sum(1 for r in evaluadas if r['apto_entrada'])} "
+        f"| Gatillos 15m: {sum(1 for r in evaluadas if r['gatillo_15m'])} | Ganadoras hoy: {len(ganadoras_hoy)}"
+    )
     ctx["evaluadas"] = evaluadas
     ctx["aptas_entrada"] = [r for r in evaluadas if r["apto_entrada"]]
     ctx["gatillos_15m_lista"] = [r for r in evaluadas if r["gatillo_15m"]]
@@ -1551,13 +1453,16 @@ def paso_3_evaluar_universo(ctx: dict) -> dict:
 def paso_4_dictamen_ia(ctx: dict) -> dict:
     log.info("[PASO 4/6] Generando dictamen estructurado de IA...")
     aptas = ctx.get("aptas_entrada") or []
+    evaluadas = ctx.get("evaluadas") or []
     gatillos = ctx.get("gatillos_15m_lista") or []
     ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
 
+    base_lista = aptas if aptas else evaluadas
     resumen_top = [
         {
             "moneda": r["moneda"],
             "bloque": r["bloque"],
+            "apto": r["apto_entrada"],
             "score": r["score_total"],
             "precio": r["precio_actual"],
             "pct_24h": r["pct_24h"],
@@ -1565,7 +1470,7 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
             "rsi_1h": r["rsi_1h"],
             "ob_ratio": r["ob_ratio"],
         }
-        for r in aptas[:12]
+        for r in base_lista[:12]
     ]
 
     dictamen_texto = ""
@@ -1594,18 +1499,25 @@ def paso_4_dictamen_ia(ctx: dict) -> dict:
             log.warning(f"Gemini no disponible para dictamen: {e}")
 
     if not dictamen_texto:
-        if resumen_top:
+        if aptas:
             top_names = ", ".join(f"{x['moneda']} ({x['score']})" for x in resumen_top[:5])
             dictamen_texto = (
                 f"Se detectaron {len(aptas)} monedas aptas y {len(gatillos)} gatillos 15m activos. "
                 f"Mayor confluencia técnica y liquidez en: {top_names}."
             )
+        elif evaluadas:
+            top_obs = ", ".join(f"{x['moneda']} ({x['score']})" for x in resumen_top[:5])
+            dictamen_texto = (
+                f"Sin entradas aptas bajo filtros estrictos; {len(gatillos)} gatillos 15m activos. "
+                f"Mejores monitoreadas: {top_obs}."
+            )
         else:
-            dictamen_texto = "Sin candidatas aptas bajo los filtros anti-FOMO y liquidez actuales."
+            dictamen_texto = "Sin candidatas evaluadas en este ciclo."
 
     reporte_ia = {
         "actualizado": ts_now,
         "modelo": modelo_usado,
+        "total_evaluadas": len(evaluadas),
         "total_aptas": len(aptas),
         "total_gatillos_15m": len(gatillos),
         "dictamen": dictamen_texto,
@@ -1682,7 +1594,7 @@ def paso_5_generar_excel(ctx: dict) -> dict:
 
     ws_cand = wb.create_sheet(title="2_CANDIDATAS_PRE_EXPLOSION")
     headers_c = [
-        "Moneda", "Bloque", "Score", "Precio Actual", "Var 24h %", "Ret Ref %",
+        "Moneda", "Bloque", "Apta", "Score", "Precio Actual", "Var 24h %", "Ret Ref %",
         "Vol 24h ($M)", "Gatillo 15m", "RSI 1H", "OB Ratio", "Estructura 1D", "SL Prec", "TP1 (+15.5%)", "TP2 (+23.5%)"
     ]
     for c_idx, h_txt in enumerate(headers_c, start=1):
@@ -1697,6 +1609,7 @@ def paso_5_generar_excel(ctx: dict) -> dict:
         vals = [
             row_d.get("moneda", ""),
             row_d.get("bloque", "VERDE"),
+            "SÍ" if row_d.get("apto_entrada") else "NO",
             row_d.get("score_total", 0.0),
             row_d.get("precio_actual", 0.0),
             row_d.get("pct_24h", 0.0),
@@ -1714,9 +1627,9 @@ def paso_5_generar_excel(ctx: dict) -> dict:
             cell = ws_cand.cell(row=r_offset, column=c_idx, value=val)
             cell.font = body_font
             cell.border = borde_celda
-            if c_idx in (3, 5, 6, 7, 9, 10):
+            if c_idx in (4, 6, 7, 8, 10, 11):
                 cell.number_format = "0.00"
-            elif c_idx in (4, 12, 13, 14):
+            elif c_idx in (5, 13, 14, 15):
                 cell.number_format = "0.000000"
 
     ws_gan = wb.create_sheet(title="3_GANADORAS_HOY")
@@ -1749,12 +1662,95 @@ def paso_5_generar_excel(ctx: dict) -> dict:
             ws.column_dimensions[col_letter].width = max(ancho_actual, min(48, max_len + 4))
 
     wb.save(EXCEL_PRE_FILE)
+    log.info(f"[PASO 5/6] Excel guardado correctamente en '{EXCEL_PRE_FILE}' ({os.path.getsize(EXCEL_PRE_FILE)} bytes).")
     ctx["excel_generado"] = EXCEL_PRE_FILE
     return ctx
 
 # ==============================================================================
 # 6. NOTIFICAR Y CERRAR
 # ==============================================================================
+def _enviar_telegram(texto: str, topic_id: str = None) -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        log.info(f"[TELEGRAM OFF] {texto[:300]}...")
+        return False
+    msg_limpio = _limpiar_html_seguro(texto)
+    tid = str(topic_id or TELEGRAM_TOPIC_ID or "").strip()
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": msg_limpio,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if tid and tid not in ("0", "NONE", "NULL"):
+        try:
+            payload["message_thread_id"] = int(tid)
+        except ValueError:
+            pass
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+            json=payload,
+            timeout=12,
+        )
+        if r.status_code == 200:
+            return True
+        if r.status_code == 400 and "message_thread_id" in payload:
+            payload.pop("message_thread_id", None)
+            r2 = requests.post(
+                f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                json=payload,
+                timeout=12,
+            )
+            return r2.status_code == 200
+        log.warning(f"Telegram HTTP {r.status_code}: {r.text[:200]}")
+        return False
+    except Exception as e:
+        log.warning(f"Error enviando a Telegram: {e}")
+        return False
+
+def _enviar_documento_telegram(ruta_archivo: str, caption: str = "", topic_id: str = None) -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(ruta_archivo):
+        return False
+    tid = str(topic_id or TELEGRAM_TOPIC_ID or "").strip()
+    data = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "caption": caption[:1024],
+        "parse_mode": "HTML",
+    }
+    if tid and tid not in ("0", "NONE", "NULL"):
+        try:
+            data["message_thread_id"] = int(tid)
+        except ValueError:
+            pass
+    try:
+        with open(ruta_archivo, "rb") as f:
+            r = requests.post(
+                f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument",
+                data=data,
+                files={"document": (os.path.basename(ruta_archivo), f)},
+                timeout=30,
+            )
+        if r.status_code == 200:
+            log.info(f"Excel '{ruta_archivo}' enviado por Telegram correctamente.")
+            return True
+        if r.status_code == 400 and "message_thread_id" in data:
+            data.pop("message_thread_id", None)
+            with open(ruta_archivo, "rb") as f2:
+                r2 = requests.post(
+                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument",
+                    data=data,
+                    files={"document": (os.path.basename(ruta_archivo), f2)},
+                    timeout=30,
+                )
+            if r2.status_code == 200:
+                log.info(f"Excel '{ruta_archivo}' enviado por Telegram sin thread_id.")
+                return True
+        log.warning(f"Telegram sendDocument HTTP {r.status_code}: {r.text[:200]}")
+        return False
+    except Exception as e:
+        log.warning(f"Error enviando documento '{ruta_archivo}' a Telegram: {e}")
+        return False
+
 def paso_6_notificar_y_cerrar(ctx: dict) -> dict:
     log.info("[PASO 6/6] Persistiendo JSONs y despachando resumen...")
     data = ctx.get("data_ganadoras") or {}
@@ -1766,6 +1762,7 @@ def paso_6_notificar_y_cerrar(ctx: dict) -> dict:
     except Exception as e:
         log.warning(f"No se pudo guardar {HISTORIAL_GANADORAS_FILE}: {e}")
 
+    evaluadas = ctx.get("evaluadas") or []
     aptas = ctx.get("aptas_entrada") or []
     gatillos = ctx.get("gatillos_15m_lista") or []
     ganadoras = ctx.get("ganadoras_hoy") or []
@@ -1773,7 +1770,7 @@ def paso_6_notificar_y_cerrar(ctx: dict) -> dict:
 
     lineas = [
         f"📡 <b>PRE-EXPLOSIÓN SPOT</b> · <code>{html.escape(ts_now)}</code>",
-        f"• Evaluadas: <b>{len(ctx.get('evaluadas') or [])}</b> | Aptas: <b>{len(aptas)}</b> | Gatillos 15m: <b>{len(gatillos)}</b>",
+        f"• Evaluadas: <b>{len(evaluadas)}</b> | Aptas: <b>{len(aptas)}</b> | Gatillos 15m: <b>{len(gatillos)}</b>",
         f"• Ganadoras hoy (&gt;=8%): <b>{len(ganadoras)}</b>",
     ]
     if aptas:
@@ -1782,12 +1779,27 @@ def paso_6_notificar_y_cerrar(ctx: dict) -> dict:
             for r in aptas[:6]
         )
         lineas.append(f"• Top aptas: {top_str}")
+    elif evaluadas:
+        top_obs = ", ".join(
+            f"<code>{html.escape(r['moneda'])}</code> ({r['score_total']:.1f} | {formatear_precio(r['precio_actual'])})"
+            for r in evaluadas[:5]
+        )
+        lineas.append(f"• Top monitoreadas: {top_obs}")
     if dictamen:
         lineas.append(f"• <i>IA:</i> {dictamen[:320]}")
 
     resumen = "\n".join(lineas)
     ctx["resumen_telegram"] = resumen
     _enviar_telegram(resumen, TELEGRAM_TOPIC_ID)
+
+    excel_path = ctx.get("excel_generado") or EXCEL_PRE_FILE
+    if ENVIAR_EXCEL_TELEGRAM and os.path.exists(excel_path):
+        _enviar_documento_telegram(
+            excel_path,
+            caption=f"📊 <code>{html.escape(os.path.basename(excel_path))}</code> · <code>{html.escape(ts_now)}</code>",
+            topic_id=TELEGRAM_TOPIC_ID,
+        )
+
     ctx["pipeline_ok"] = True
     return ctx
 
