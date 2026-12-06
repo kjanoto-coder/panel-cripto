@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9.1 SINCRONIZACIÓN ESPEJO E1 <-> E2)
+bot_pre_explosion.py — ETAPA 2 (V8.9.2 SINCRONIZACIÓN ESPEJO E1 <-> E2)
 - Mantiene intacta la estructura y los datos históricos del Excel.
 - Refleja en espejo exacto las monedas activas de 2_RADAR_ACTIVO_IA y las del último corte horario de hoy en 3_REGISTRO_MAESTRO.
-- Evita truncamiento en Telegram y prioriza el corte actual de Cazador Táctico sin descartes permanentes.
+- Sincroniza 1_RESUMEN_EJECUTIVO (A2) y Ret Ref % en 2_CANDIDATAS_PRE_EXPLOSION.
 """
 
 import json
@@ -577,7 +577,6 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
     cazador_unificado_rows = []
     radar_live_syms = set()
 
-    # 1. Leer reporte_ia_tactico.json si existe en el runner
     if os.path.exists(REPORTE_IA_TACTICO_FILE):
         try:
             with open(REPORTE_IA_TACTICO_FILE, "r", encoding="utf-8") as f:
@@ -619,7 +618,6 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    # 2. Leer HISTORICO_CAZADOR_TACTICO*.xlsx (solo lectura, sin modificarlo)
     caz_files = sorted(glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx"), key=lambda p: -os.path.getmtime(p))
     for ruta_caz in caz_files[:1]:
         try:
@@ -712,7 +710,6 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         if col_fec_r
                         else df_reg.iloc[0:0].copy()
                     )
-                    ult_hora_hoy = ""
                     if not df_hoy.empty and col_hor_r:
                         horas_val = df_hoy[col_hor_r].dropna().astype(str).str.strip()
                         horas_val = horas_val[horas_val != ""]
@@ -752,7 +749,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    log.info(f"Puente Espejo V8.9.1 cargado: {len(puente)} monedas consolidadas | Activas hoy E1: {len(radar_live_syms)}.")
+    log.info(f"Puente Espejo V8.9.2 cargado: {len(puente)} monedas consolidadas | Activas hoy E1: {len(radar_live_syms)}.")
     return puente, cazador_unificado_rows
 
 # ==============================================================================
@@ -891,7 +888,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.9.1)
+# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.9.2)
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -939,6 +936,10 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         spread_15m = _a_float_seguro(tec.get("spread_ma_pct"), 9.99)
         gatillo_15m = bool(tec.get("gatillo_15m"))
         pct_24h = float(mkt["pct_24h"])
+
+        precio = float(mkt["precio_f"])
+        p_ref_e1 = _a_float_seguro(p_caz.get("precio_e1"), 0.0) or _a_float_seguro(r_reg.get("precio_verde"), 0.0)
+        ret_ref_pct = round(((precio - p_ref_e1) / p_ref_e1) * 100.0, 2) if p_ref_e1 > 0 else 0.0
 
         c_ob = ob_vivo >= 1.43
         c_v1h = vol_1h >= 1.25
@@ -992,7 +993,6 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             round((0.45 * (checks_ok / 6.0) + 0.35 * min(1.0, prob_e1 / 100.0) + 0.20 * (1.0 if es_radar_e1 else 0.6)) * 100)
         )
 
-        precio = float(mkt["precio_f"])
         sl_prec = precio * (1.0 + STOP_LOSS_PRECISION_PCT)
         tp1_prec = precio * (1.0 + TP1_MEDIANA_ROJAS_PCT)
         tp2_prec = precio * (1.0 + TP2_MEDIA_ROJAS_PCT)
@@ -1002,6 +1002,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             "base": mkt["base"],
             "precio": precio,
             "pct_24h": pct_24h,
+            "ret_ref_pct": ret_ref_pct,
             "vol_24h_m": round(mkt.get("vol_spot", 0.0) / 1_000_000.0, 2),
             "etapa": etapa_e1,
             "prob_e1": prob_e1,
@@ -1066,6 +1067,10 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                 nuevo_a1 = re.sub(r"\d+\s+MONEDAS", f"{n_spot} MONEDAS", nuevo_a1)
                 ws["A1"].value = nuevo_a1
 
+        if "1_RESUMEN_EJECUTIVO" in wb.sheetnames:
+            ws1 = wb["1_RESUMEN_EJECUTIVO"]
+            ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO V8.9.2"
+
         if "2_CANDIDATAS_PRE_EXPLOSION" in wb.sheetnames and candidatos:
             ws2 = wb["2_CANDIDATAS_PRE_EXPLOSION"]
             max_fill = min(len(candidatos), max(0, ws2.max_row - 1))
@@ -1078,6 +1083,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                 ws2.cell(row=row_excel, column=4, value=c["score_comb"])
                 ws2.cell(row=row_excel, column=5, value=c["precio"])
                 ws2.cell(row=row_excel, column=6, value=c["pct_24h"])
+                ws2.cell(row=row_excel, column=7, value=c.get("ret_ref_pct", 0.0))
                 ws2.cell(row=row_excel, column=8, value=c["vol_24h_m"])
                 ws2.cell(row=row_excel, column=9, value="SÍ" if c["gatillo_15m"] else "NO")
                 ws2.cell(row=row_excel, column=10, value=c["rsi_1h"])
@@ -1101,7 +1107,7 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.9.1-ESPEJO",
+        "version": "V8.9.2-ESPEJO",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
@@ -1138,7 +1144,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     top5 = candidatos[:5]
 
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.9.1 — ESPEJO CAZADOR TÁCTICO</b>",
+        "<b>⚡ PRE-EXPLOSIÓN V8.9.2 — ESPEJO CAZADOR TÁCTICO</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
         "",
@@ -1187,7 +1193,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.9.1 enviado a Telegram.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.9.2 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1197,7 +1203,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.1-ESPEJO)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.2-ESPEJO)",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1224,7 +1230,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.9.1-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.9.2-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
