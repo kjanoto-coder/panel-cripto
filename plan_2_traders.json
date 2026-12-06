@@ -11,12 +11,12 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.13632,
       "precio_objetivo": 0.163584,
-      "precio_actual": 0.13689,
-      "max_precio": 0.1369,
+      "precio_actual": 0.13691,
+      "max_precio": 0.13691,
       "min_cierre": 0.13549,
       "max_drawdown_pct": -0.81,
-      "rend_neto_pct": 0.22,
-      "pnl_neto_usd": 2.57,
+      "rend_neto_pct": 0.23,
+      "pnl_neto_usd": 2.68,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -179,6 +179,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-06 00:41 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 40,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(JST +0.2%) | Neto: $-514.96 (-85.8% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-06 00:31 ART",
       "semana": "2026-W49",
@@ -2869,35 +2878,15 @@
       "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +7.9%) | Neto: $+92.87 (+15.5% de $600)",
       "autocritica": "Observación activa (cero compras al azar).",
       "veredicto": "En seguimiento activo..."
-    },
-    {
-      "fecha": "2026-12-03 22:02 ART",
-      "semana": "2026-W49",
-      "semaforo": "🟢 EN CAMINO A META",
-      "factibilidad": 85,
-      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +7.4%) | Neto: $+84.30 (+14.0% de $600)",
-      "autocritica": "Observación activa (cero compras al azar).",
-      "veredicto": "En seguimiento activo..."
     }
   ],
   "bandejas_oro": {
     "TRADER_1": [],
     "TRADER_2": [],
     "TRADER_3": [
-      "MMT",
-      "MITO"
+      "MITO",
+      "MMT"
     ]
   },
-  "seguimiento_compresion": [
-    {
-      "trader": "TRADER_3",
-      "symbol": "MMTUSDT",
-      "base": "MMT",
-      "precio": 0.0965,
-      "cambio_24h": 1.15,
-      "pulso_1m_pct": -0.1,
-      "estado_senal": "LISTA_PARA_EXPLOTAR",
-      "motivo": "En compresión/maduración (24h +1.15% | Pulso 1m -0.10%)"
-    }
-  ]
+  "seguimiento_compresion": []
 }
