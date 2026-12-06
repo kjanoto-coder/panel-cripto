@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9.2 SINCRONIZACIÓN ESPEJO E1 <-> E2)
-- Mantiene intacta la estructura y los datos históricos del Excel.
-- Refleja en espejo exacto las monedas activas de 2_RADAR_ACTIVO_IA y las no descartadas del último corte horario de hoy en 3_REGISTRO_MAESTRO.
-- Sincroniza 1_RESUMEN_EJECUTIVO (A2) y Ret Ref % en 2_CANDIDATAS_PRE_EXPLOSION.
+bot_pre_explosion.py — ETAPA 2 (V8.9.3 CONTROL AMARILLAS: VERDE PREVIO + HISTORIAL EN EXCEL)
+- Mantiene la sincronización espejo E1 <-> E2 y la exclusión de filas DESCARTADA en 3_REGISTRO_MAESTRO.
+- Ordena y clasifica monedas AMARILLAS según su procedencia y paso previo por VERDE:
+    * VALIDA_VERDE_PREVIO: registró VERDE antes de su primera AMARILLA en Cazador Táctico.
+    * INVESTIGACION_DIRECTA_AMARILLA: apareció directo en AMARILLA sin registro previo.
+    * INVESTIGACION_DESDE_ROJA: pasó de ROJA a AMARILLA sin VERDE previo.
+- Regla vigente desde ahora: ninguna moneda puede aparecer/habilitarse como AMARILLA si no
+  pasó primero por Cazador Táctico y por Pre-Explosión en color VERDE; de lo contrario queda
+  marcada en INVESTIGACION_AMARILLA y no pasa como AMARILLA válida.
+- Registra y actualiza el historial en la pestaña '14_HISTORIAL_ORDEN_AMARILLAS' del Excel.
 """
 
 import json
@@ -20,11 +26,6 @@ from datetime import datetime, timezone, timedelta
 import requests
 import pandas as pd
 import openpyxl
-
-try:
-    from google import genai
-except Exception:
-    genai = None
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("bot_pre_explosion")
@@ -42,39 +43,30 @@ TELEGRAM_TOPIC_ID = (
     or os.getenv("TOPIC_ID_CENTRAL")
     or "1"
 ).strip()
-GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
 MAX_WORKERS_BINANCE = max(2, min(12, int(os.getenv("MAX_WORKERS_BINANCE", "8"))))
-BORRAR_DUPLICADOS_EXCEL = os.getenv("BORRAR_DUPLICADOS_EXCEL", "0").strip() in ("1", "true", "TRUE", "yes", "YES")
 
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
-HISTORIAL_PERLAS_FILE = "historial_perlas.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 EXCEL_CAZADOR_FILE = "HISTORICO_CAZADOR_TACTICO.xlsx"
 
 REPORTE_IA_PRE_FILE = "reporte_ia_pre_explosion.json"
 EXCEL_PRE_FILE = "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx"
-
-MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"]
+HOJA_ORDEN_AMARILLAS = "14_HISTORIAL_ORDEN_AMARILLAS"
 
 # Reglas operativas, rotación y ciclo de vida
 UMBRAL_GRADUACION_E1 = 90.0
-UMBRAL_GANADORA_PCT = 8.0
-UMBRAL_EXPLOSION_24H_PCT = 15.0
 MAX_VAR_24H_ANTES_EXPLOSION = 12.0
-UMBRAL_STOP_INVALIDACION_PCT = -7.0
-VENTANA_MADURACION_DIAS = 30
-MAX_HORAS_EN_ROJO_SIN_DETONAR = 168.0
+MIN_VAR_24H_OPERABLE = -6.0
 MAX_PRECIO_SPOT_USD = 100.0
+
+# Regla estricta de color AMARILLO (debe haber pasado por Cazador Táctico y Pre-Explosión en VERDE)
+EXIGIR_VERDE_PREVIO_AMARILLA = True
 
 # Objetivos calibrados
 STOP_LOSS_PRECISION_PCT = -0.035
 TP1_MEDIANA_ROJAS_PCT = 0.155
 TP2_MEDIA_ROJAS_PCT = 0.235
-
-# Topes anti-FOMO y liquidez
-MIN_VAR_24H_OPERABLE = -6.0
-MIN_VOLUMEN_24H_MILLONES = 0.40
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "BUSD", "AEUR", "EURI",
@@ -92,7 +84,7 @@ EXCL_BASE = {
 _CACHE_TECNICO = {}
 
 # ==============================================================================
-# 2. UTILIDADES DE FECHA, FORMATO, NORMALIZACIÓN Y FILTRO SPOT PURO
+# 2. UTILIDADES DE FECHA, FORMATO Y NORMALIZACIÓN
 # ==============================================================================
 def ahora_art() -> datetime:
     return datetime.now(TZ_ART)
@@ -201,6 +193,16 @@ def _buscar_columna(df: pd.DataFrame, candidatas: tuple):
         if cand.upper() in mapa:
             return mapa[cand.upper()]
     return None
+
+def _etiqueta_color_simple(raw_val: str) -> str:
+    s = str(raw_val or "").strip().upper()
+    if "ROJ" in s:
+        return "ROJA"
+    if "AMARILL" in s:
+        return "AMARILLA"
+    if "VERD" in s:
+        return "VERDE"
+    return s
 
 # ==============================================================================
 # 3. CONEXIÓN A BINANCE, GATILLO 15M (MA7/25/99 + MACD) Y ORDER BOOK EN VIVO
@@ -460,7 +462,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     }
 
 # ==============================================================================
-# 4. PUENTE UNIFICADO ESPEJO (CAZADOR TÁCTICO -> PRE-EXPLOSIÓN)
+# 4. PUENTE UNIFICADO ESPEJO Y CONTROL DE PROCEDENCIA DE COLOR AMARILLO
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -494,6 +496,102 @@ def _normalizar_etapa_e1(raw_etapa: str, prob_ia: float) -> str:
         return "AMARILLO"
     return "VERDE"
 
+def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -> dict:
+    """
+    Construye el registro de orden y procedencia para monedas con AMARILLA:
+    - VALIDA_VERDE_PREVIO: registró VERDE antes de su primera AMARILLA en Cazador Táctico.
+    - INVESTIGACION_DIRECTA_AMARILLA: apareció directo en AMARILLA sin registro previo.
+    - INVESTIGACION_DESDE_ROJA: pasó de ROJA a AMARILLA sin VERDE previo.
+    """
+    auditoria = {}
+    if df_reg is None or df_reg.empty:
+        return auditoria
+
+    col_mon_r = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
+    col_fec_r = _buscar_columna(df_reg, ("Fecha",))
+    col_hor_r = _buscar_columna(df_reg, ("Hora",))
+    col_cat_r = _buscar_columna(df_reg, ("Catalogación", "Etapa"))
+    if not col_mon_r or not col_cat_r:
+        return auditoria
+
+    work = df_reg.copy()
+    work["Moneda_clean"] = work[col_mon_r].astype(str).str.strip().str.upper()
+    work["hora_clean"] = work[col_hor_r].astype(str).str.strip() if col_hor_r else ""
+    fec_str = work[col_fec_r].astype(str).str[:10] if col_fec_r else ""
+    work["fecha_clean"] = fec_str
+    work["ts_orden"] = pd.to_datetime(
+        fec_str + " " + work["hora_clean"].replace("", "00:00"),
+        errors="coerce",
+    )
+    work["cat_s"] = work[col_cat_r].apply(_etiqueta_color_simple)
+    sort_cols = ["Moneda_clean", "ts_orden"] + (["ID"] if "ID" in work.columns else [])
+    work = work.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
+
+    monedas_ama = sorted(work[work["cat_s"] == "AMARILLA"]["Moneda_clean"].unique())
+    for m in monedas_ama:
+        sym, base = _normalizar_sym_base(m)
+        if not sym:
+            continue
+        sub = work[work["Moneda_clean"] == m]
+        cats = sub["cat_s"].tolist()
+        fechas = sub["fecha_clean"].tolist()
+        horas = sub["hora_clean"].tolist()
+
+        idx_prim_ama = cats.index("AMARILLA")
+        tuvo_verde_antes_caz = any(c == "VERDE" for c in cats[:idx_prim_ama])
+        tuvo_verde_en_caz = any(c == "VERDE" for c in cats)
+
+        # Verificar también si tuvo paso previo por VERDE en Pre-Explosión / registro consolidado
+        r_prev = reg_prev.get(sym, {}) if isinstance(reg_prev, dict) else {}
+        tuvo_verde_pre_exp = bool(
+            r_prev.get("paso_por_verde_pre_explosion")
+            or r_prev.get("fecha_verde")
+            or _etiqueta_color_simple(r_prev.get("color_verde_previo")) == "VERDE"
+        )
+
+        comp = []
+        for c in cats:
+            if not comp or comp[-1] != c:
+                comp.append(c)
+
+        if tuvo_verde_antes_caz:
+            clasif_hist = "VALIDA_VERDE_PREVIO"
+            procedencia = "Pasó por VERDE antes de 1ra AMARILLA"
+        elif cats[0] == "AMARILLA":
+            clasif_hist = "INVESTIGACION_DIRECTA_AMARILLA"
+            procedencia = "Apareció directo en AMARILLA (sin registro previo)"
+        else:
+            clasif_hist = "INVESTIGACION_DESDE_ROJA"
+            procedencia = "Vino desde ROJA hacia AMARILLA (sin VERDE previo)"
+
+        cumple_regla_nueva = bool(tuvo_verde_antes_caz and (tuvo_verde_en_caz or tuvo_verde_pre_exp))
+        regla_nueva_txt = (
+            "CUMPLIDA (Cazador Táctico + Pre-Explosión VERDE)"
+            if cumple_regla_nueva
+            else "INVESTIGACION_AMARILLA (sin paso previo por VERDE en E1 y E2)"
+        )
+
+        auditoria[sym] = {
+            "Moneda": base,
+            "Clasificacion_Historial": clasif_hist,
+            "Procedencia": procedencia,
+            "Paso_Por_Verde_En_Cazador": "SI" if tuvo_verde_en_caz else "NO",
+            "Verde_Antes_1ra_Ama": "SI" if tuvo_verde_antes_caz else "NO",
+            "Paso_Por_Verde_Pre_Explosion": "SI" if tuvo_verde_pre_exp else "NO",
+            "Cumple_Regla_Nueva": cumple_regla_nueva,
+            "Regla_Nueva_Amarilla": regla_nueva_txt,
+            "Total_Regs": int(len(sub)),
+            "1ra_Fecha": fechas[0] if fechas else "",
+            "1ra_Cat": cats[0] if cats else "",
+            "1ra_Ama_Fecha": fechas[idx_prim_ama] if idx_prim_ama < len(fechas) else "",
+            "Ult_Fecha": fechas[-1] if fechas else "",
+            "Ult_Hora": horas[-1] if horas else "",
+            "Ult_Cat": cats[-1] if cats else "",
+            "Secuencia_Etapas": " -> ".join(comp),
+        }
+
+    return auditoria
+
 def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
     prob_v = _normalizar_pct_100(kwargs.get("prob_ia_e1"), 65.0)
     et_norm = _normalizar_etapa_e1(kwargs.get("etapa_e1"), prob_v)
@@ -512,6 +610,7 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
     prio_e2 = bool(kwargs.get("prioridad_etapa2_hoy", False))
     es_fuente_live = bool(kwargs.get("fuente_live_cazador", False))
     f_e1 = str(kwargs.get("fecha_e1") or "")[:10]
+    paso_verde_caz = bool(kwargs.get("paso_por_verde_cazador", False) or et_norm == "VERDE")
 
     if sym not in puente:
         puente[sym] = {
@@ -538,6 +637,7 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
             "graduada_90": grad_flag,
             "prioridad_etapa2_hoy": prio_e2,
             "fuente_live_cazador": es_fuente_live,
+            "paso_por_verde_cazador": paso_verde_caz,
         }
     else:
         it = puente[sym]
@@ -552,6 +652,8 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
             if en_activo:
                 it["en_radar_activo_e1"] = True
 
+        if paso_verde_caz:
+            it["paso_por_verde_cazador"] = True
         it["ob_ratio_e1"] = max(it["ob_ratio_e1"], ob_v)
         it["rep_e1"] = max(it["rep_e1"], rep_v)
         it["rep_hist_e1"] = max(it.get("rep_hist_e1", 1), rep_v)
@@ -572,10 +674,11 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
         if kwargs.get("dictamen_e1"):
             it["dictamen_e1"] = str(kwargs.get("dictamen_e1")).strip()
 
-def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
+def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tuple:
     puente = {}
     cazador_unificado_rows = []
     radar_live_syms = set()
+    auditoria_amarillas = {}
 
     if os.path.exists(REPORTE_IA_TACTICO_FILE):
         try:
@@ -614,6 +717,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             graduada_90=bool(es_prio or it.get("graduada") or _normalizar_etapa_e1(etapa_raw, prob_v) == "ROJO"),
                             prioridad_etapa2_hoy=es_prio,
                             fuente_live_cazador=True,
+                            paso_por_verde_cazador=(_etiqueta_color_simple(etapa_raw) == "VERDE"),
                         )
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
@@ -623,6 +727,20 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         try:
             xls = pd.ExcelFile(ruta_caz)
             hojas = set(xls.sheet_names)
+
+            verdes_hist_caz = set()
+            if "3_REGISTRO_MAESTRO" in hojas:
+                df_reg = _leer_hoja_limpia(ruta_caz, "3_REGISTRO_MAESTRO")
+                auditoria_amarillas = _construir_historial_orden_amarillas(df_reg, reg_prev or {})
+                col_mon_r = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
+                col_cat_r = _buscar_columna(df_reg, ("Catalogación", "Etapa"))
+                if col_mon_r and col_cat_r:
+                    for _, r_h in df_reg.iterrows():
+                        if _etiqueta_color_simple(r_h.get(col_cat_r)) == "VERDE":
+                            s_h, _ = _normalizar_sym_base(r_h.get(col_mon_r))
+                            if s_h:
+                                verdes_hist_caz.add(s_h)
+
             if "2_RADAR_ACTIVO_IA" in hojas:
                 df_act = _leer_hoja_limpia(ruta_caz, "2_RADAR_ACTIVO_IA")
                 col_mon = _buscar_columna(df_act, ("MONEDA", "TICKER", "SYMBOL"))
@@ -682,6 +800,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             graduada_90=bool(_normalizar_etapa_e1(etapa_col_val, prob_raw) == "ROJO" or "GRADUADA" in accion.upper()),
                             prioridad_etapa2_hoy=es_prio_e2,
                             fuente_live_cazador=True,
+                            paso_por_verde_cazador=(sym in verdes_hist_caz or _etiqueta_color_simple(etapa_col_val) == "VERDE"),
                         )
 
             if "3_REGISTRO_MAESTRO" in hojas:
@@ -694,7 +813,6 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                 col_pin_r = _buscar_columna(df_reg, ("Precio Inicial ($)",))
                 col_e1d_r = _buscar_columna(df_reg, ("Estructura 1D",))
                 col_ent_r = _buscar_columna(df_reg, ("Entrega a Pre-Explosión (Ley 1)", "Entrega Pre-Explosión"))
-                col_res_r = _buscar_columna(df_reg, ("Resultado Auditado",))
                 col_mot_r = _buscar_columna(df_reg, ("Motivo / Diagnóstico 6 Leyes", "Diagnóstico 6 Leyes"))
                 col_ven_r = _buscar_columna(df_reg, ("Ventana Tiempo Subida (Similitud)",))
                 col_fib_r = _buscar_columna(df_reg, ("Fibonacci",))
@@ -750,12 +868,46 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             en_cazador=True,
                             graduada_90=bool(_normalizar_etapa_e1(cat_hist, prob_hist) == "ROJO"),
                             fuente_live_cazador=True,
+                            paso_por_verde_cazador=(sym in verdes_hist_caz or _etiqueta_color_simple(cat_hist) == "VERDE"),
                         )
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    log.info(f"Puente Espejo V8.9.2 cargado: {len(puente)} monedas consolidadas | Activas hoy E1: {len(radar_live_syms)}.")
-    return puente, cazador_unificado_rows
+    log.info(f"Puente Espejo V8.9.3 cargado: {len(puente)} monedas | Activas hoy E1: {len(radar_live_syms)} | Aud Amarillas: {len(auditoria_amarillas)}.")
+    return puente, cazador_unificado_rows, auditoria_amarillas
+
+def _evaluar_estado_amarillo_valido(sym: str, etapa_raw: str, p_caz: dict, r_reg: dict, aud_ama: dict) -> tuple:
+    """
+    Devuelve (etapa_efectiva, motivo_amarilla).
+    Si la moneda queda en AMARILLO y EXIGIR_VERDE_PREVIO_AMARILLA es True, exige que haya
+    pasado por Cazador Táctico y por Pre-Explosión en color VERDE; si no, pasa a
+    INVESTIGACION_AMARILLA y no se habilita como AMARILLA válida.
+    """
+    et = _normalizar_etapa_e1(etapa_raw, _normalizar_pct_100(p_caz.get("prob_ia_e1"), 65.0))
+    if et != "AMARILLO":
+        return et, ""
+
+    paso_caz = bool(p_caz.get("paso_por_verde_cazador") or r_reg.get("paso_por_verde_cazador"))
+    paso_pre = bool(
+        r_reg.get("paso_por_verde_pre_explosion")
+        or r_reg.get("fecha_verde")
+        or _etiqueta_color_simple(r_reg.get("color_verde_previo")) == "VERDE"
+    )
+    info_aud = aud_ama.get(sym, {})
+    aud_ok = bool(info_aud.get("Cumple_Regla_Nueva")) if info_aud else False
+
+    if not EXIGIR_VERDE_PREVIO_AMARILLA:
+        return "AMARILLO", "AMARILLA_HABILITADA"
+
+    if paso_caz and (paso_pre or aud_ok):
+        return "AMARILLO", "AMARILLA_VALIDA (Cazador + Pre-Exp VERDE)"
+
+    faltantes = []
+    if not paso_caz:
+        faltantes.append("sin VERDE previo en Cazador Táctico")
+    if not (paso_pre or aud_ok):
+        faltantes.append("sin VERDE previo en Pre-Explosión")
+    return "INVESTIGACION_AMARILLA", "INVESTIGACION_AMARILLA (" + ", ".join(faltantes) + ")"
 
 # ==============================================================================
 # 5. PASOS DEL PIPELINE EN CADENA (SINCRONIZADO EXCEL <-> TELEGRAM)
@@ -786,9 +938,11 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
         except Exception as e:
             log.warning(f"Error leyendo {HISTORIAL_GANADORAS_FILE}: {e}")
 
-    puente_caz, cazador_unificado_rows = cargar_puente_cazador_tactico(fecha_hoy)
+    reg_prev = data["registro_verdes"]
+    puente_caz, cazador_unificado_rows, auditoria_amarillas = cargar_puente_cazador_tactico(fecha_hoy, reg_prev)
     reg = data["registro_verdes"]
     ultimas_cazador_syms = set()
+    amarillas_investigacion = []
 
     for sym, info_c in puente_caz.items():
         es_activo_hoy = bool(info_c.get("en_radar_activo_e1") or info_c.get("prioridad_etapa2_hoy"))
@@ -802,21 +956,41 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
         en_caz = bool(info_c.get("en_cazador", False))
         p_nuevo_ciclo = _a_float_seguro(info_c.get("precio_actual_e1"), 0.0) or _a_float_seguro(info_c.get("precio_e1"), 0.0)
 
+        r_cur = reg.get(sym, {})
+        if etapa_e1 == "VERDE":
+            r_cur["paso_por_verde_pre_explosion"] = True
+            r_cur["color_verde_previo"] = "VERDE"
+            if not r_cur.get("fecha_verde"):
+                r_cur["fecha_verde"] = fecha_hoy
+
+        etapa_ef, motivo_ama = _evaluar_estado_amarillo_valido(sym, etapa_e1, info_c, r_cur, auditoria_amarillas)
+        if etapa_ef == "INVESTIGACION_AMARILLA":
+            amarillas_investigacion.append({
+                "symbol": sym,
+                "ticker": base,
+                "motivo": motivo_ama,
+                "procedencia": auditoria_amarillas.get(sym, {}).get("Procedencia", "Sin VERDE previo en E1/E2"),
+                "secuencia": auditoria_amarillas.get(sym, {}).get("Secuencia_Etapas", "AMARILLA"),
+            })
+
         if sym not in reg:
             reg[sym] = {
                 "symbol": sym,
                 "ticker": base,
-                "fecha_verde": fecha_hoy,
-                "ts_verde": ts_now,
-                "precio_verde": p_nuevo_ciclo,
+                "fecha_verde": fecha_hoy if etapa_e1 == "VERDE" else "",
+                "ts_verde": ts_now if etapa_e1 == "VERDE" else "",
+                "precio_verde": p_nuevo_ciclo if etapa_e1 == "VERDE" else 0.0,
+                "paso_por_verde_pre_explosion": (etapa_e1 == "VERDE"),
+                "color_verde_previo": "VERDE" if etapa_e1 == "VERDE" else "",
                 "en_radar_activo_e1": es_activo_hoy,
                 "prioridad_etapa2_hoy": bool(info_c.get("prioridad_etapa2_hoy", False)),
                 "en_cazador": en_caz,
                 "origen": "CAZADOR_TACTICO" if en_caz else "PRE_EXPLOSION",
-                "estado": "PENDIENTE",
+                "estado": "INVESTIGACION_AMARILLA" if etapa_ef == "INVESTIGACION_AMARILLA" else "PENDIENTE",
+                "motivo_amarilla": motivo_ama,
                 "recurrencia_cazador": rep_e1,
                 "ganadoras_hist": wins_e1,
-                "color_actual": etapa_e1,
+                "color_actual": etapa_ef,
                 "prob_ia_e1": prob_ia_e1,
                 "ob_ratio_e1": _a_float_seguro(info_c.get("ob_ratio_e1"), 1.15),
                 "fib_e1": _a_float_seguro(info_c.get("fib_e1"), 0.50),
@@ -830,14 +1004,25 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             if en_caz:
                 reg[sym]["en_cazador"] = True
                 reg[sym]["origen"] = "CAZADOR_TACTICO"
-            if str(reg[sym].get("estado") or "").upper() in ("DESCARTADA", "INVALIDADA", "BLOQUEADA"):
+            if etapa_e1 == "VERDE":
+                reg[sym]["paso_por_verde_pre_explosion"] = True
+                reg[sym]["color_verde_previo"] = "VERDE"
+                if not reg[sym].get("fecha_verde"):
+                    reg[sym]["fecha_verde"] = fecha_hoy
+            if etapa_ef == "INVESTIGACION_AMARILLA":
+                reg[sym]["estado"] = "INVESTIGACION_AMARILLA"
+                reg[sym]["motivo_amarilla"] = motivo_ama
+            elif str(reg[sym].get("estado") or "").upper() in ("DESCARTADA", "INVALIDADA", "BLOQUEADA", "INVESTIGACION_AMARILLA"):
                 reg[sym]["estado"] = "PENDIENTE"
-            reg[sym]["color_actual"] = etapa_e1
+                reg[sym]["motivo_amarilla"] = motivo_ama
+            reg[sym]["color_actual"] = etapa_ef
             reg[sym]["prob_ia_e1"] = prob_ia_e1
             reg[sym]["recurrencia_cazador"] = max(_a_int_seguro(reg[sym].get("recurrencia_cazador"), 1), rep_e1)
 
     ctx["puente_cazador"] = puente_caz
     ctx["cazador_unificado_rows"] = cazador_unificado_rows
+    ctx["auditoria_amarillas"] = auditoria_amarillas
+    ctx["amarillas_investigacion"] = amarillas_investigacion
     ctx["ultimas_cazador_syms"] = ultimas_cazador_syms
     data["ultima_actualizacion"] = ts_now
     ctx["data_ganadoras"] = data
@@ -893,7 +1078,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.9.2)
+# 6. EVALUACIÓN TÉCNICA, REPORTE TELEGRAM Y ACTUALIZACIÓN DEL EXCEL (V8.9.3)
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -901,6 +1086,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     puente = ctx.get("puente_cazador") or {}
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     radar_activos = set(ctx.get("ultimas_cazador_syms") or [])
+    aud_ama = ctx.get("auditoria_amarillas") or {}
 
     prioritarios = []
     for s, p_info in puente.items():
@@ -931,7 +1117,9 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         p_caz = puente.get(sym, {})
         r_reg = reg.get(sym, {})
 
-        etapa_e1 = str(p_caz.get("etapa_e1") or r_reg.get("color_actual") or "VERDE").upper()
+        etapa_raw = p_caz.get("etapa_e1") or r_reg.get("color_actual") or "VERDE"
+        etapa_ef, motivo_ama = _evaluar_estado_amarillo_valido(sym, etapa_raw, p_caz, r_reg, aud_ama)
+
         prob_e1 = _normalizar_pct_100(p_caz.get("prob_ia_e1") if p_caz.get("prob_ia_e1") is not None else r_reg.get("prob_ia_e1"), 65.0)
         rep_e1 = max(1, _a_int_seguro(p_caz.get("rep_e1") or r_reg.get("recurrencia_cazador"), 1))
         ob_vivo = _a_float_seguro(tec.get("ob_ratio_live"), _a_float_seguro(p_caz.get("ob_ratio_e1"), 1.15))
@@ -979,6 +1167,8 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             penalizacion += 18.0
         if sobrecomprada:
             penalizacion += 10.0
+        if etapa_ef == "INVESTIGACION_AMARILLA":
+            penalizacion += 15.0
 
         score_comb = round(
             max(
@@ -1009,7 +1199,8 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             "pct_24h": pct_24h,
             "ret_ref_pct": ret_ref_pct,
             "vol_24h_m": round(mkt.get("vol_spot", 0.0) / 1_000_000.0, 2),
-            "etapa": etapa_e1,
+            "etapa": etapa_ef,
+            "motivo_amarilla": motivo_ama,
             "prob_e1": prob_e1,
             "rep_e1": rep_e1,
             "es_radar_e1": es_radar_e1,
@@ -1044,6 +1235,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
 
     resultados.sort(
         key=lambda x: (
+            x["etapa"] != "INVESTIGACION_AMARILLA",
             not (x["extendida_24h"] or x["caida_fuerte_24h"]),
             x["es_live_radar"],
             x["es_radar_e1"],
@@ -1054,6 +1246,37 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     )
     return resultados
 
+def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, ts_now: str) -> None:
+    if HOJA_ORDEN_AMARILLAS in wb.sheetnames:
+        del wb[HOJA_ORDEN_AMARILLAS]
+    ws = wb.create_sheet(title=HOJA_ORDEN_AMARILLAS)
+    ws["A1"] = f"HISTORIAL DE ORDEN Y PROCEDENCIA — MONEDAS AMARILLAS ({ts_now} ART)"
+    ws["A2"] = "Regla vigente: ninguna moneda pasa a AMARILLA si no transitó primero por Cazador Táctico y Pre-Explosión en VERDE. Las sin VERDE previo quedan en INVESTIGACIÓN."
+
+    headers = [
+        "Moneda", "Clasificacion_Historial", "Procedencia",
+        "Paso_Por_Verde_En_Cazador", "Verde_Antes_1ra_Ama",
+        "Paso_Por_Verde_Pre_Explosion", "Regla_Nueva_Amarilla",
+        "Total_Regs", "1ra_Fecha", "1ra_Cat", "1ra_Ama_Fecha",
+        "Ult_Fecha", "Ult_Hora", "Ult_Cat", "Secuencia_Etapas"
+    ]
+    for col_idx, h in enumerate(headers, start=1):
+        ws.cell(row=4, column=col_idx, value=h)
+
+    orden_prio = {
+        "VALIDA_VERDE_PREVIO": 0,
+        "INVESTIGACION_DIRECTA_AMARILLA": 1,
+        "INVESTIGACION_DESDE_ROJA": 2,
+    }
+    filas = sorted(
+        aud_ama.values(),
+        key=lambda d: (orden_prio.get(d.get("Clasificacion_Historial", ""), 9), str(d.get("Moneda", ""))),
+    )
+    for r_idx, item in enumerate(filas):
+        excel_r = 5 + r_idx
+        for c_idx, h in enumerate(headers, start=1):
+            ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
+
 def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
     if not os.path.exists(EXCEL_PRE_FILE):
         log.warning(f"No existe {EXCEL_PRE_FILE} para actualizar.")
@@ -1061,6 +1284,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
 
     ts_now = str(ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M"))
     n_spot = len(ctx.get("mapa_mkt") or {})
+    aud_ama = ctx.get("auditoria_amarillas") or {}
 
     try:
         wb = openpyxl.load_workbook(EXCEL_PRE_FILE)
@@ -1074,7 +1298,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
 
         if "1_RESUMEN_EJECUTIVO" in wb.sheetnames:
             ws1 = wb["1_RESUMEN_EJECUTIVO"]
-            ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO V8.9.2"
+            ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO V8.9.3"
 
         if "2_CANDIDATAS_PRE_EXPLOSION" in wb.sheetnames and candidatos:
             ws2 = wb["2_CANDIDATAS_PRE_EXPLOSION"]
@@ -1098,8 +1322,9 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                 ws2.cell(row=row_excel, column=14, value=round(c["tp1_prec"], 8))
                 ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
 
+        _actualizar_hoja_historial_amarillas(wb, aud_ama, ts_now)
         wb.save(EXCEL_PRE_FILE)
-        log.info(f"Excel '{EXCEL_PRE_FILE}' sincronizado con corte {ts_now} ART.")
+        log.info(f"Excel '{EXCEL_PRE_FILE}' sincronizado con corte {ts_now} ART y {HOJA_ORDEN_AMARILLAS}.")
     except Exception as e:
         log.warning(f"No se pudo actualizar '{EXCEL_PRE_FILE}': {e}")
 
@@ -1112,12 +1337,13 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.9.2-ESPEJO",
+        "version": "V8.9.3-AMARILLAS-VERDE-PREVIO",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
         "puente_consolidado": len(puente),
         "radar_activo_e1": radar_activos_bases,
+        "amarillas_investigacion": ctx.get("amarillas_investigacion") or [],
         "top_candidatos": candidatos[:15],
     }
     try:
@@ -1148,17 +1374,30 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
         radar_txt += f" (+{len(radar_bases) - 25} más)"
     top5 = candidatos[:5]
 
+    inv_ama = ctx.get("amarillas_investigacion") or []
+    inv_txt = ", ".join(sorted({x.get("ticker", "") for x in inv_ama if x.get("ticker")}))
+
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.9.2 — ESPEJO CAZADOR TÁCTICO</b>",
+        "<b>⚡ PRE-EXPLOSIÓN V8.9.3 — ESPEJO CAZADOR TÁCTICO</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
-        "",
     ]
+    if inv_txt:
+        lineas.append(f"🔎 Amarillas en investigación (sin VERDE previo): <code>{html.escape(inv_txt)}</code>")
+    lineas.append("")
+
     if not top5:
         lineas.append("<i>Sin candidatos técnicos activos en esta corrida.</i>")
     else:
         for idx, c in enumerate(top5, 1):
-            ico = "🔴" if c["etapa"] == "ROJO" else ("🟡" if c["etapa"] == "AMARILLO" else "🟢")
+            if c["etapa"] == "ROJO":
+                ico = "🔴"
+            elif c["etapa"] == "AMARILLO":
+                ico = "🟡"
+            elif c["etapa"] == "INVESTIGACION_AMARILLA":
+                ico = "🔎🟡"
+            else:
+                ico = "🟢"
             tag_e1 = " [ESPEJO E1]" if c["es_radar_e1"] else (" [HISTÓRICO E1]" if c["en_cazador"] else "")
             ext_tag = " ⚠EXT+12%" if c["extendida_24h"] else (" ⚠CAÍDA<-6%" if c["caida_fuerte_24h"] else "")
             gat = " ⚡GATILLO 15M" if c["gatillo_15m"] else ""
@@ -1176,7 +1415,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
             )
 
     lineas.append("")
-    lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code>")
+    lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> ({html.escape(HOJA_ORDEN_AMARILLAS)})")
     return "\n".join(lineas)
 
 def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
@@ -1198,7 +1437,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.9.2 enviado a Telegram.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.9.3 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1208,7 +1447,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.2-ESPEJO)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.3-AMARILLAS)",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1235,7 +1474,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.9.2-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.9.3-AMARILLAS] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
