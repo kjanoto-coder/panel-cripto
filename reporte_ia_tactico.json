@@ -1,9 +1,9 @@
 {
   "etapa": "CAZADOR_TACTICO",
-  "actualizado_art": "2026-12-06 18:11:39 ART",
+  "actualizado_art": "2026-12-06 18:14:27 ART",
   "total_senales_historicas": 2226,
   "tasa_exito_6pct": 39.0,
-  "prom_max_gain_pct": 9.96,
+  "prom_max_gain_pct": 9.97,
   "dd_tipico_previo_rebote_pct": -18.47,
   "stop_optimo_sugerido_pct": -7.5,
   "benchmark_conversion_filtros": {
@@ -20,9 +20,9 @@
     {
       "categoria": "3⭐⭐⭐ ROJO CERTIFICADO",
       "cantidad": 1240,
-      "aciertos_6pct": 811,
-      "efectividad_pct": 65.4,
-      "max_gain_prom_pct": 16.91,
+      "aciertos_6pct": 812,
+      "efectividad_pct": 65.5,
+      "max_gain_prom_pct": 16.92,
       "dd_previo_mediano_pct": -18.47,
       "stop_optimo_pct": -7.5
     },
@@ -52,7 +52,7 @@
       "aciertos_6pct": 59,
       "efectividad_pct": 44.0,
       "max_gain_prom_pct": 7.85,
-      "dd_previo_mediano_pct": -25.48,
+      "dd_previo_mediano_pct": -25.18,
       "stop_optimo_pct": -7.5
     },
     {
@@ -87,16 +87,39 @@
       "recurrencia": 2,
       "en_confluencia": true,
       "precio_inicio": 0.000426,
-      "precio_actual": 0.000414,
-      "var_seq_pct": -2.82,
+      "precio_actual": 0.000413,
+      "var_seq_pct": -3.05,
       "estructura_1d": "Suelo / Base 1d",
-      "fib_tag": "Fib (0.84)",
-      "rsi_1h": 50.0,
-      "vol_surge": 0.2,
+      "fib_tag": "Fib (0.85)",
+      "rsi_1h": 49.6,
+      "vol_surge": 0.21,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 72,
       "accion_matriz": "OPERAR_ESCALADA | PRIORIDAD_A_SEMANAL_LEY4",
       "dictamen_ia": "Pasó filtro Amarillo (2⭐⭐) [OPERAR_ESCALADA 67.2%]: -0.5% vs base, Vol 1h x0.19 | Fib (0.82)."
+    },
+    {
+      "symbol": "KMNOUSDT",
+      "ticker": "KMNO",
+      "etapa_actual": "VERDE",
+      "estrellas": 1,
+      "blindaje_pct": 37,
+      "conv_historica_segmento_pct": 65.5,
+      "accion_prioridad": "OPERAR_CONFLUENCIA",
+      "score_ley6": 30.0,
+      "recurrencia": 1,
+      "en_confluencia": true,
+      "precio_inicio": 0.01927,
+      "precio_actual": 0.01927,
+      "var_seq_pct": 0.0,
+      "estructura_1d": "Caída Libre 1d",
+      "fib_tag": "Fib (0.83)",
+      "rsi_1h": 46.7,
+      "vol_surge": 0.04,
+      "stop_sugerido_pct": -8.3,
+      "horizonte_horas": 72,
+      "accion_matriz": "OPERAR_CONFLUENCIA | MODO_1_VERDE_TOP",
+      "dictamen_ia": "Destacada 1⭐ [OPERAR_CONFLUENCIA 65.5%] (Caída Libre 1d, Rep 1, RSI 46.7)."
     }
   ]
 }
