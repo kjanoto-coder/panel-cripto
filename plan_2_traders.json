@@ -11,12 +11,12 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.13632,
       "precio_objetivo": 0.163584,
-      "precio_actual": 0.13901,
+      "precio_actual": 0.13898,
       "max_precio": 0.13971,
       "min_cierre": 0.13549,
       "max_drawdown_pct": -0.81,
-      "rend_neto_pct": 1.77,
-      "pnl_neto_usd": 20.65,
+      "rend_neto_pct": 1.75,
+      "pnl_neto_usd": 20.42,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -179,6 +179,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-06 08:02 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 42,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(JST +1.8%) | Neto: $-497.22 (-82.9% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-06 07:51 ART",
       "semana": "2026-W49",
@@ -2869,23 +2878,14 @@
       "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +2.1%) | Neto: $-8.81 (-1.5% de $600)",
       "autocritica": "Observación activa (cero compras al azar).",
       "veredicto": "En seguimiento activo..."
-    },
-    {
-      "fecha": "2026-12-04 05:31 ART",
-      "semana": "2026-W49",
-      "semaforo": "🟡 AJUSTANDO RUTA",
-      "factibilidad": 76,
-      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +0.5%) | Neto: $-36.45 (-6.1% de $600)",
-      "autocritica": "Observación activa (cero compras al azar).",
-      "veredicto": "En seguimiento activo..."
     }
   ],
   "bandejas_oro": {
     "TRADER_1": [],
     "TRADER_2": [],
     "TRADER_3": [
-      "PARTI",
-      "JST"
+      "MMT",
+      "POL"
     ]
   },
   "seguimiento_compresion": []
