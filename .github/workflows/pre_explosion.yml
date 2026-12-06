@@ -1,4 +1,4 @@
-name: Bot Pre-Explosión (Etapa 2 - V8.9)
+name: Bot Pre-Explosión (Etapa 2 - V8.9.4)
 
 on:
   push:
@@ -52,7 +52,7 @@ jobs:
           ls -la AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx 2>/dev/null || echo "Aviso: No se encontró AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx; se creará o migrará desde base previa si existe."
           ls -la HISTORICO_CAZADOR_TACTICO*.xlsx AUDITORIA_VERDE_GANADORAS*.xlsx historial_perlas.json reporte_ia_tactico.json 2>/dev/null || echo "Aviso: Faltan archivos puente externos; se usará la base histórica existente."
 
-      - name: 5. Ejecutar bot_pre_explosion.py (V8.9)
+      - name: 5. Ejecutar bot_pre_explosion.py (V8.9.4)
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -63,6 +63,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MAX_WORKERS_BINANCE: "8"
           BORRAR_DUPLICADOS_EXCEL: "0"
+          EXIGIR_VERDE_PREVIO_AMARILLA: "1"
         run: |
           python bot_pre_explosion.py
 
@@ -78,7 +79,11 @@ jobs:
             [ -f "$f" ] && cp -f "$f" /tmp/pre_exp_out/
           done
 
-          BRANCH="${GITHUB_REF_NAME:-main}"
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            BRANCH="${{ github.event.workflow_run.head_branch }}"
+          else
+            BRANCH="${GITHUB_REF_NAME:-main}"
+          fi
           if [ -z "$BRANCH" ] || [ "$BRANCH" = "HEAD" ]; then
             BRANCH="main"
           fi
@@ -98,7 +103,7 @@ jobs:
               break
             fi
 
-            git commit -m "Corte Pre-Explosión V8.9 [skip ci]"
+            git commit -m "Corte Pre-Explosión V8.9.4 [skip ci]"
             if git push origin "HEAD:$BRANCH"; then
               echo "Push exitoso en intento $i."
               break
