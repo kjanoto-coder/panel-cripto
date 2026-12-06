@@ -106,11 +106,30 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.001637,
       "precio_objetivo": 0.0019644,
-      "precio_actual": 0.001591,
+      "precio_actual": 0.001567,
       "max_precio": 0.00165,
-      "max_drawdown_pct": -3.01,
-      "rend_neto_pct": -3.01,
-      "pnl_neto_usd": -35.12,
+      "max_drawdown_pct": -4.48,
+      "rend_neto_pct": -4.48,
+      "pnl_neto_usd": -52.27,
+      "fecha_cierre": "2026-12-05 21:51 ART",
+      "estado": "CERRADA"
+    },
+    {
+      "op_id": "TRADER_3|JSTUSDT|2026-12-05 21:51 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_3",
+      "fecha_entrada": "2026-12-05 21:51 ART",
+      "moneda": "JST",
+      "patron_origen": "ETAPA 2 • FUERA RADAR (2-4 días)",
+      "dictamen": "Gatillo OK | 24h -1.16% | Pulso 1m +0.01% (ETAPA 2 • FUERA RADAR (2-4 días)) | Base fuera de radar (2-4 días) | 24h -1.2% | 🥇 PRIORIDAD ALTA (4/4) | GRADUADA_90% | RESORTE_PISO | CON_HISTORIAL_GANADOR | EN_BASE_PISO",
+      "capital_usd": 1166.67,
+      "precio_entrada": 0.13632,
+      "precio_objetivo": 0.163584,
+      "precio_actual": 0.13632,
+      "max_precio": 0.13632,
+      "max_drawdown_pct": 0.0,
+      "rend_neto_pct": -0.2,
+      "pnl_neto_usd": -2.33,
       "fecha_cierre": "",
       "estado": "ABIERTA"
     }
@@ -167,9 +186,31 @@
       "min_registrado": 0.0967,
       "var_max_pct": 27.82,
       "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
+    },
+    {
+      "cierre_id": "TRADER_3|LINEAUSDT|2026-12-05 19:20 ART|2026-12-05 21:51 ART",
+      "semana": "2026-W49",
+      "trader": "TRADER_3",
+      "moneda": "LINEA",
+      "fecha_cierre": "2026-12-05 21:51 ART",
+      "pnl_cierre_usd": -52.27,
+      "precio_cierre": 0.001567,
+      "max_registrado": 0.00165,
+      "min_registrado": 0.001567,
+      "var_max_pct": 5.3,
+      "dictamen_autopsia": "⚠️ POSIBLE SALIDA TEMPRANA"
     }
   ],
   "auditorias_historicas": [
+    {
+      "fecha": "2026-12-05 21:51 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 40,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(JST -0.2%) | Neto: $-519.97 (-86.7% de $600)",
+      "autocritica": "⚡ TRADER_3 ejecutó JST @ $0.13632 (ETAPA 2 • FUERA RADAR (2-4 días)) | 🔔 TRADER_3 (LINEA): Cerrada (-4.48% | $-52.27).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-05 21:41 ART",
       "semana": "2026-W49",

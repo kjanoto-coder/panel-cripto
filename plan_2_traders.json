@@ -3,26 +3,26 @@
   "capital_total_usd": 3500.0,
   "posiciones": [
     {
-      "op_id": "TRADER_3|LINEAUSDT|2026-12-05 19:20 ART",
+      "op_id": "TRADER_3|JSTUSDT|2026-12-05 21:51 ART",
       "trader": "TRADER_3",
       "carril": "ETAPA 2 • FUERA RADAR (2-4 días)",
-      "symbol": "LINEAUSDT",
-      "base": "LINEA",
+      "symbol": "JSTUSDT",
+      "base": "JST",
       "capital_usd": 1166.67,
-      "precio_entrada": 0.001637,
-      "precio_objetivo": 0.0019644,
-      "precio_actual": 0.001591,
-      "max_precio": 0.00165,
-      "min_cierre": 0.001591,
-      "max_drawdown_pct": -3.01,
-      "rend_neto_pct": -3.01,
-      "pnl_neto_usd": -35.12,
+      "precio_entrada": 0.13632,
+      "precio_objetivo": 0.163584,
+      "precio_actual": 0.13632,
+      "max_precio": 0.13632,
+      "min_cierre": 0.13632,
+      "max_drawdown_pct": 0.0,
+      "rend_neto_pct": -0.2,
+      "pnl_neto_usd": -2.33,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
-      "fecha_entrada": "2026-12-05 19:20 ART",
+      "fecha_entrada": "2026-12-05 21:51 ART",
       "dias_objetivo": 2,
-      "motivo_entrada": "Gatillo OK | 24h +5.61% | Pulso 1m +0.00% (ETAPA 2 • FUERA RADAR (2-4 días)) | Base fuera de radar (2-4 días) | 24h +5.6% | 👀 RADAR / VIGILAR (3/4) | 🌊 OLA_2 | GRADUADA_90% | REINCIDENTE | CON_HISTORIAL_GANADOR | EN_BASE_PISO",
+      "motivo_entrada": "Gatillo OK | 24h -1.16% | Pulso 1m +0.01% (ETAPA 2 • FUERA RADAR (2-4 días)) | Base fuera de radar (2-4 días) | 24h -1.2% | 🥇 PRIORIDAD ALTA (4/4) | GRADUADA_90% | RESORTE_PISO | CON_HISTORIAL_GANADOR | EN_BASE_PISO",
       "estado": "ABIERTA"
     }
   ],
@@ -151,9 +151,43 @@
       "estado": "CERRADA",
       "fecha_cierre": "2026-12-04 20:01 ART",
       "max_cierre": 0.1236
+    },
+    {
+      "op_id": "TRADER_3|LINEAUSDT|2026-12-05 19:20 ART",
+      "trader": "TRADER_3",
+      "carril": "ETAPA 2 • FUERA RADAR (2-4 días)",
+      "symbol": "LINEAUSDT",
+      "base": "LINEA",
+      "capital_usd": 1166.67,
+      "precio_entrada": 0.001637,
+      "precio_objetivo": 0.0019644,
+      "precio_actual": 0.001567,
+      "max_precio": 0.00165,
+      "min_cierre": 0.001567,
+      "max_drawdown_pct": -4.48,
+      "rend_neto_pct": -4.48,
+      "pnl_neto_usd": -52.27,
+      "stop_pct": -4.2,
+      "tp1_alcanzado": false,
+      "tp2_alcanzado": false,
+      "fecha_entrada": "2026-12-05 19:20 ART",
+      "dias_objetivo": 2,
+      "motivo_entrada": "Gatillo OK | 24h +5.61% | Pulso 1m +0.00% (ETAPA 2 • FUERA RADAR (2-4 días)) | Base fuera de radar (2-4 días) | 24h +5.6% | 👀 RADAR / VIGILAR (3/4) | 🌊 OLA_2 | GRADUADA_90% | REINCIDENTE | CON_HISTORIAL_GANADOR | EN_BASE_PISO",
+      "estado": "CERRADA",
+      "fecha_cierre": "2026-12-05 21:51 ART",
+      "max_cierre": 0.00165
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-05 21:51 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 40,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(JST -0.2%) | Neto: $-519.97 (-86.7% de $600)",
+      "autocritica": "⚡ TRADER_3 ejecutó JST @ $0.13632 (ETAPA 2 • FUERA RADAR (2-4 días)) | 🔔 TRADER_3 (LINEA): Cerrada (-4.48% | $-52.27).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-05 21:41 ART",
       "semana": "2026-W49",
@@ -2844,23 +2878,13 @@
       "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +7.8%) | Neto: $+90.77 (+15.1% de $600)",
       "autocritica": "Observación activa (cero compras al azar).",
       "veredicto": "En seguimiento activo..."
-    },
-    {
-      "fecha": "2026-12-03 19:11 ART",
-      "semana": "2026-W49",
-      "semaforo": "🟢 EN CAMINO A META",
-      "factibilidad": 85,
-      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +7.4%) | Neto: $+84.30 (+14.0% de $600)",
-      "autocritica": "Observación activa (cero compras al azar).",
-      "veredicto": "En seguimiento activo..."
     }
   ],
   "bandejas_oro": {
     "TRADER_1": [],
     "TRADER_2": [],
     "TRADER_3": [
-      "MMT",
-      "MITO"
+      "JST"
     ]
   },
   "seguimiento_compresion": []
