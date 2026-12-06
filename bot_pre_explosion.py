@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.8 SINCRONIZACIÓN ESTRICTA E1 <-> E2)
+bot_pre_explosion.py — ETAPA 2 (V8.8.1 SINCRONIZACIÓN ESPEJO E1 <-> E2)
+- Mantiene intacta la estructura y los datos históricos del Excel.
+- Refleja a modo espejo toda moneda analizada hoy/por hora por Cazador Táctico, sin descartes permanentes.
 - Respeta el color real (VERDE / AMARILLO / ROJO) y blindaje del último corte de Cazador Táctico.
-- Marca [RADAR E1] únicamente en monedas activas del último corte de Etapa 1; el resto como [HISTÓRICO E1].
-- Mantiene filtro anti-extensión (>12% 24h), anti-caída (<-6% 24h) y penalización RSI > 68.
 """
 
 import json
@@ -451,7 +451,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     }
 
 # ==============================================================================
-# 4. PUENTE UNIFICADO (CAZADOR TÁCTICO -> PRE-EXPLOSIÓN)
+# 4. PUENTE UNIFICADO ESPEJO (CAZADOR TÁCTICO -> PRE-EXPLOSIÓN)
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -610,7 +610,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    # 2. Leer HISTORICO_CAZADOR_TACTICO*.xlsx
+    # 2. Leer HISTORICO_CAZADOR_TACTICO*.xlsx (solo lectura, sin modificarlo)
     caz_files = sorted(glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx"), key=lambda p: -os.path.getmtime(p))
     for ruta_caz in caz_files[:1]:
         try:
@@ -650,7 +650,6 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         p_ini_e1 = _a_float_seguro(row.get(col_p_ini) if col_p_ini else 0.0, 0.0)
                         p_act_e1 = _a_float_seguro(row.get(col_p_act) if col_p_act else 0.0, 0.0)
 
-                        # Si reporte_ia_tactico.json ya informó las activas del último cierre, solo esas quedan en radar activo
                         activo_este_corte = (sym in radar_live_syms) if radar_live_syms else True
 
                         _upsert_puente(
@@ -708,8 +707,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         entrega_txt = str(ult_f.get(col_ent_r) or "").upper() if col_ent_r else ""
                         f_ult_str = str(ult_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
                         f_prim_str = str(prim_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
-                        es_bloqueada_o_retenida = ("DESCARTADA" in entrega_txt) or ("RETENER" in entrega_txt)
-                        es_aprobada_hoy = ("APROBADA" in entrega_txt) and (not es_bloqueada_o_retenida) and (f_ult_str == fecha_hoy)
+                        es_de_hoy = (f_ult_str == fecha_hoy)
                         _upsert_puente(
                             puente, sym, b_ok,
                             etapa_e1=cat_hist,
@@ -723,8 +721,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             fib_e1=_a_float_seguro(ult_f.get(col_fib_r) if col_fib_r else 0.5, 0.5),
                             rep_e1=int(len(grp)),
                             wins_e1=wins_8,
-                            fecha_e1=f_ult_str if es_aprobada_hoy else f_prim_str,
-                            en_radar_activo_e1=es_aprobada_hoy and (not es_bloqueada_o_retenida),
+                            fecha_e1=f_ult_str if es_de_hoy else f_prim_str,
+                            en_radar_activo_e1=bool(sym in radar_live_syms or es_de_hoy),
                             en_cazador=True,
                             graduada_90=bool(_normalizar_etapa_e1(cat_hist, prob_hist) == "ROJO"),
                         )
@@ -751,7 +749,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    log.info(f"Puente Unificado V8.8 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
+    log.info(f"Puente Espejo V8.8.1 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
     return puente, cazador_unificado_rows
 
 # ==============================================================================
@@ -827,6 +825,8 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             if en_caz:
                 reg[sym]["en_cazador"] = True
                 reg[sym]["origen"] = "CAZADOR_TACTICO"
+            if str(reg[sym].get("estado") or "").upper() in ("DESCARTADA", "INVALIDADA", "BLOQUEADA"):
+                reg[sym]["estado"] = "PENDIENTE"
             reg[sym]["color_actual"] = etapa_e1
             reg[sym]["prob_ia_e1"] = prob_ia_e1
             reg[sym]["recurrencia_cazador"] = max(_a_int_seguro(reg[sym].get("recurrencia_cazador"), 1), rep_e1)
@@ -888,7 +888,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.8)
+# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.8.1)
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -897,7 +897,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     radar_activos = set(ctx.get("ultimas_cazador_syms") or [])
 
-    # Solo monedas provenientes de Cazador Táctico (sin relleno libre de Spot)
+    # Solo monedas provenientes de Cazador Táctico (espejo activo primero, sin relleno libre de Spot)
     prioritarios = []
     for s, p_info in puente.items():
         if s not in mapa_mkt:
@@ -921,7 +921,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             if r_info.get("en_cazador") or str(r_info.get("origen") or "").upper() == "CAZADOR_TACTICO":
                 secundarios.append(s)
 
-    candidatos_syms = (prioritarios + secundarios)[:10]
+    candidatos_syms = (prioritarios + secundarios)[:15]
     resultados = []
 
     if not session or not candidatos_syms:
@@ -1103,7 +1103,7 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.8-SYNC",
+        "version": "V8.8.1-ESPEJO",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
@@ -1187,7 +1187,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.8 enviado a Telegram.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.8.1 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1224,7 +1224,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.8-SYNC] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.8.1-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
