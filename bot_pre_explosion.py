@@ -3,7 +3,7 @@
 """
 bot_pre_explosion.py — ETAPA 2 (V8.9.2 SINCRONIZACIÓN ESPEJO E1 <-> E2)
 - Mantiene intacta la estructura y los datos históricos del Excel.
-- Refleja en espejo exacto las monedas activas de 2_RADAR_ACTIVO_IA y las del último corte horario de hoy en 3_REGISTRO_MAESTRO.
+- Refleja en espejo exacto las monedas activas de 2_RADAR_ACTIVO_IA y las no descartadas del último corte horario de hoy en 3_REGISTRO_MAESTRO.
 - Sincroniza 1_RESUMEN_EJECUTIVO (A2) y Ret Ref % en 2_CANDIDATAS_PRE_EXPLOSION.
 """
 
@@ -716,6 +716,11 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         if not horas_val.empty:
                             ult_hora_hoy = horas_val.max()
                             df_hoy = df_hoy[df_hoy[col_hor_r].astype(str).str.strip() == ult_hora_hoy].copy()
+
+                    if not df_hoy.empty and col_ent_r:
+                        df_hoy = df_hoy[
+                            ~df_hoy[col_ent_r].astype(str).str.upper().str.contains("DESCARTAD", na=False)
+                        ].copy()
 
                     for base, grp in df_hoy.groupby("base_clean"):
                         sym, b_ok = _normalizar_sym_base(base)
