@@ -1,4 +1,4 @@
-name: Bot Pre-Explosión (Etapa 2 - V8.1)
+name: Bot Pre-Explosión (Etapa 2 - V8.3)
 
 on:
   workflow_run:
@@ -41,10 +41,10 @@ jobs:
 
       - name: 4. Verificar base unificada y archivos puente de Etapa 1
         run: |
-          ls -la AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx 2>/dev/null || echo "⚠️ Aviso: No se encontró AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx, se migrará desde base previa si existe."
+          ls -la AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx 2>/dev/null || echo "⚠️ Aviso: No se encontró AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx, se creará o migrará desde base previa si existe."
           ls -la HISTORICO_CAZADOR_TACTICO*.xlsx AUDITORIA_VERDE_GANADORAS*.xlsx historial_perlas.json reporte_ia_tactico.json 2>/dev/null || echo "⚠️ Aviso: Faltan archivos puente externos, se usará la base histórica existente."
 
-      - name: 5. Ejecutar bot_pre_explosion.py
+      - name: 5. Ejecutar bot_pre_explosion.py (V8.3)
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -61,9 +61,13 @@ jobs:
           git config --local user.name "github-actions[bot]"
 
           mkdir -p /tmp/pre_exp_out
-          cp -f historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx /tmp/pre_exp_out/ 2>/dev/null || true
+          for f in historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx; do
+            [ -f "$f" ] && cp -f "$f" /tmp/pre_exp_out/
+          done
 
-          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          BRANCH=$(git branch --show-current || true)
+          [ -z "$BRANCH" ] && BRANCH="main"
+
           git fetch origin "$BRANCH"
           git reset --hard "origin/$BRANCH"
 
@@ -71,13 +75,13 @@ jobs:
 
           git add -A historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION*.xlsx
           if ! git diff --staged --quiet; then
-            git commit -m "🤖 Corte Pre-Explosión V8.1 [skip ci]"
+            git commit -m "🤖 Corte Pre-Explosión V8.3 [skip ci]"
             for i in 1 2 3; do
               git push origin "$BRANCH" && break
               echo "⚠️ Colisión al hacer push (intento $i/3), re-sincronizando..."
               git fetch origin "$BRANCH"
               git reset --soft "origin/$BRANCH"
-              git commit -m "🤖 Corte Pre-Explosión V8.1 [skip ci]" || true
+              git commit -m "🤖 Corte Pre-Explosión V8.3 [skip ci]" || true
               sleep 2
             done
           else
