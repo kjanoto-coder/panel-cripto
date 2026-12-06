@@ -1,10 +1,10 @@
 {
   "etapa": "CAZADOR_TACTICO",
-  "actualizado_art": "2026-12-06 15:41:33 ART",
-  "total_senales_historicas": 2224,
-  "tasa_exito_6pct": 38.4,
-  "prom_max_gain_pct": 9.78,
-  "dd_tipico_previo_rebote_pct": -17.77,
+  "actualizado_art": "2026-12-06 15:51:24 ART",
+  "total_senales_historicas": 2225,
+  "tasa_exito_6pct": 38.5,
+  "prom_max_gain_pct": 9.79,
+  "dd_tipico_previo_rebote_pct": -17.79,
   "stop_optimo_sugerido_pct": -7.5,
   "benchmark_conversion_filtros": {
     "RECURRENCIA_3_MAS_ESCALADA": 69.8,
@@ -15,15 +15,15 @@
     "SIN_ESCALADA_NO": 20.6,
     "APARICION_SOLA_1": 6.5
   },
-  "diagnostico_global": "Base histórica de 2224 señales tácticas auditadas con filtro de conversión (Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia Pre-Exp = 65.5%). Stop óptimo calibrado en -7.5%.",
+  "diagnostico_global": "Base histórica de 2225 señales tácticas auditadas con filtro de conversión (Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia Pre-Exp = 65.5%). Stop óptimo calibrado en -7.5%.",
   "auditoria_por_etapa": [
     {
       "categoria": "3⭐⭐⭐ ROJO CERTIFICADO",
       "cantidad": 1240,
-      "aciertos_6pct": 800,
-      "efectividad_pct": 64.5,
-      "max_gain_prom_pct": 16.59,
-      "dd_previo_mediano_pct": -17.79,
+      "aciertos_6pct": 802,
+      "efectividad_pct": 64.7,
+      "max_gain_prom_pct": 16.62,
+      "dd_previo_mediano_pct": -17.85,
       "stop_optimo_pct": -7.5
     },
     {
@@ -37,7 +37,7 @@
     },
     {
       "categoria": "1⭐ VERDE",
-      "cantidad": 833,
+      "cantidad": 834,
       "aciertos_6pct": 29,
       "efectividad_pct": 3.5,
       "max_gain_prom_pct": 0.77,
@@ -49,10 +49,10 @@
     {
       "categoria": "Suelo / Base 1d",
       "cantidad": 134,
-      "aciertos_6pct": 51,
-      "efectividad_pct": 38.1,
-      "max_gain_prom_pct": 6.95,
-      "dd_previo_mediano_pct": -24.95,
+      "aciertos_6pct": 55,
+      "efectividad_pct": 41.0,
+      "max_gain_prom_pct": 7.0,
+      "dd_previo_mediano_pct": -25.09,
       "stop_optimo_pct": -7.5
     },
     {
@@ -67,11 +67,11 @@
     {
       "categoria": "Tramo Alto 1d",
       "cantidad": 10,
-      "aciertos_6pct": 3,
-      "efectividad_pct": 30.0,
-      "max_gain_prom_pct": 4.99,
-      "dd_previo_mediano_pct": -3.72,
-      "stop_optimo_pct": -4.9
+      "aciertos_6pct": 2,
+      "efectividad_pct": 20.0,
+      "max_gain_prom_pct": 3.17,
+      "dd_previo_mediano_pct": -2.37,
+      "stop_optimo_pct": -3.6
     }
   ],
   "senales_activas_evaluadas": [
@@ -87,39 +87,39 @@
       "recurrencia": 2,
       "en_confluencia": true,
       "precio_inicio": 0.000426,
-      "precio_actual": 0.000419,
-      "var_seq_pct": -1.64,
+      "precio_actual": 0.000418,
+      "var_seq_pct": -1.88,
       "estructura_1d": "Suelo / Base 1d",
       "fib_tag": "Fib (0.83)",
-      "rsi_1h": 47.2,
-      "vol_surge": 0.25,
+      "rsi_1h": 46.9,
+      "vol_surge": 0.26,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 72,
       "accion_matriz": "OPERAR_ESCALADA | PRIORIDAD_A_SEMANAL_LEY4",
       "dictamen_ia": "Pasó filtro Amarillo (2⭐⭐) [OPERAR_ESCALADA 67.2%]: -0.5% vs base, Vol 1h x0.19 | Fib (0.82)."
     },
     {
-      "symbol": "SXTUSDT",
-      "ticker": "SXT",
+      "symbol": "VTHOUSDT",
+      "ticker": "VTHO",
       "etapa_actual": "VERDE",
       "estrellas": 1,
-      "blindaje_pct": 50,
-      "conv_historica_segmento_pct": 65.5,
-      "accion_prioridad": "OPERAR_CONFLUENCIA",
-      "score_ley6": 30.0,
+      "blindaje_pct": 44,
+      "conv_historica_segmento_pct": 6.5,
+      "accion_prioridad": "DESCARTAR_BAJA_CONV",
+      "score_ley6": 18.0,
       "recurrencia": 1,
-      "en_confluencia": true,
-      "precio_inicio": 0.00703,
-      "precio_actual": 0.00703,
+      "en_confluencia": false,
+      "precio_inicio": 0.000339,
+      "precio_actual": 0.000339,
       "var_seq_pct": 0.0,
       "estructura_1d": "Caída Libre 1d",
-      "fib_tag": "Fib (0.90)",
-      "rsi_1h": 59.0,
-      "vol_surge": 0.39,
+      "fib_tag": "Fib (0.72)",
+      "rsi_1h": 63.2,
+      "vol_surge": 0.12,
       "stop_sugerido_pct": -8.3,
       "horizonte_horas": 72,
-      "accion_matriz": "OPERAR_CONFLUENCIA | MODO_1_VERDE_TOP",
-      "dictamen_ia": "Destacada 1⭐ [OPERAR_CONFLUENCIA 65.5%] (Caída Libre 1d, Rep 1, RSI 59.0)."
+      "accion_matriz": "DESCARTAR_BAJA_CONV | RADAR_VERDE_ACUMULANDO_REP",
+      "dictamen_ia": "Destacada 1⭐ [DESCARTAR_BAJA_CONV 6.5%] (Caída Libre 1d, Rep 1, RSI 63.2)."
     }
   ]
 }
