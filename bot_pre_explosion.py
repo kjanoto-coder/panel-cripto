@@ -1304,31 +1304,47 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
 
 
 # ==============================================================================
-# 6. ANÁLISIS TÉCNICO, ACTUALIZACIÓN DE REPORTES Y ENVÍO A TELEGRAM (V8.6)
+# 6. SINCRONIZACIÓN E1 <-> E2, ACTUALIZACIÓN EXCEL Y REPORTE TELEGRAM (V8.6)
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
     mapa_mkt = ctx.get("mapa_mkt") or {}
     puente = ctx.get("puente_cazador") or {}
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
+    radar_activos = set(ctx.get("ultimas_cazador_syms") or [])
 
-    # Priorizar monedas en puente/registro + top liquidez spot
-    candidatos_syms = []
+    # 1) Prioridad absoluta: monedas activas en Radar Cazador / graduadas / prioridad E2
+    prioritarios = []
+    for s, p_info in puente.items():
+        if s not in mapa_mkt:
+            continue
+        es_prio = bool(
+            s in radar_activos
+            or p_info.get("prioridad_etapa2_hoy")
+            or p_info.get("en_radar_activo_e1")
+            or p_info.get("graduada_90")
+        )
+        if es_prio and s not in prioritarios:
+            prioritarios.append(s)
+
+    # 2) Resto del puente / registro histórico con liquidez mínima
+    secundarios = []
     for s in list(puente.keys()) + list(reg.keys()):
-        if s in mapa_mkt and s not in candidatos_syms:
-            candidatos_syms.append(s)
+        if s in mapa_mkt and s not in prioritarios and s not in secundarios:
+            secundarios.append(s)
 
+    # 3) Complemento con top liquidez Spot
     top_liq = sorted(
         [v for v in mapa_mkt.values() if v.get("vol_spot", 0.0) >= MIN_VOLUMEN_24H_MILLONES * 1_000_000],
         key=lambda x: x.get("vol_total", 0.0),
         reverse=True,
     )
-    for item in top_liq[:60]:
+    for item in top_liq[:50]:
         s = item["symbol"]
-        if s not in candidatos_syms:
-            candidatos_syms.append(s)
+        if s not in prioritarios and s not in secundarios:
+            secundarios.append(s)
 
-    candidatos_syms = candidatos_syms[:45]
+    candidatos_syms = (prioritarios + secundarios)[:45]
     resultados = []
 
     if not session or not candidatos_syms:
@@ -1339,26 +1355,74 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         tec = analizar_tecnico_pre_explosion(session, sym)
         p_caz = puente.get(sym, {})
         r_reg = reg.get(sym, {})
+
+        etapa_e1 = str(p_caz.get("etapa_e1") or r_reg.get("color_actual") or "VERDE").upper()
         prob_e1 = _normalizar_pct_100(p_caz.get("prob_ia_e1") or r_reg.get("prob_ia_e1"), 75.0)
-        etapa = str(p_caz.get("etapa_e1") or r_reg.get("color_actual") or "VERDE").upper()
-        score_comb = round(0.55 * tec.get("score_tecnico", 50) + 0.45 * prob_e1, 1)
+        rep_e1 = max(1, _a_int_seguro(p_caz.get("rep_e1") or r_reg.get("recurrencia_cazador"), 1))
+        ob_vivo = _a_float_seguro(tec.get("ob_ratio_live"), _a_float_seguro(p_caz.get("ob_ratio_e1"), 1.15))
+        vol_1h = _a_float_seguro(tec.get("vol_surge"), 1.0)
+        vol_15m = _a_float_seguro(tec.get("vol_ratio_15m"), 1.0)
+        rsi_1h = _a_float_seguro(tec.get("rsi_1h"), 50.0)
+        spread_15m = _a_float_seguro(tec.get("spread_ma_pct"), 9.99)
+        gatillo_15m = bool(tec.get("gatillo_15m"))
+
+        # Checklist de Precisión (6 leyes / criterios operativos)
+        c_ob = ob_vivo >= 1.43
+        c_v1h = vol_1h >= 1.25
+        c_rsi = 33.0 <= rsi_1h <= 68.0
+        c_spr = spread_15m <= 2.20
+        c_rep = rep_e1 >= 3
+        c_v15 = vol_15m >= 1.35
+        checks_ok = int(c_ob) + int(c_v1h) + int(c_rsi) + int(c_spr) + int(c_rep) + int(c_v15)
+
+        faltantes = []
+        if not c_v1h:
+            faltantes.append(f"Vol 1h ({vol_1h:.2f}x -> >=1.25x)")
+        if not c_v15:
+            faltantes.append(f"Vol 15m ({vol_15m:.2f}x -> >=1.35x)")
+        if not c_spr:
+            faltantes.append(f"Spread 15m ({spread_15m:.2f}% -> <=2.20%)")
+        if not c_ob:
+            faltantes.append(f"OB ({ob_vivo:.2f}x -> >=1.43x)")
+        if not c_rsi:
+            faltantes.append(f"RSI 1h ({rsi_1h:.1f} -> 33-68)")
+
+        es_radar_e1 = sym in radar_activos or bool(p_caz.get("en_radar_activo_e1")) or bool(p_caz.get("prioridad_etapa2_hoy"))
+        bonus_sync = 18.0 if es_radar_e1 else (6.0 if p_caz.get("en_cazador") else 0.0)
+        score_comb = round(min(99.9, 0.50 * tec.get("score_tecnico", 50) + 0.35 * prob_e1 + 0.15 * (checks_ok / 6.0 * 100.0) + bonus_sync), 1)
+        precision_pct = int(round((0.45 * (checks_ok / 6.0) + 0.35 * min(1.0, prob_e1 / 100.0) + 0.20 * (1.0 if es_radar_e1 else 0.6)) * 100))
+
+        precio = float(mkt["precio_f"])
+        sl_prec = precio * (1.0 + STOP_LOSS_PRECISION_PCT)
+        tp1_prec = precio * (1.0 + TP1_MEDIANA_ROJAS_PCT)
+        tp2_prec = precio * (1.0 + TP2_MEDIA_ROJAS_PCT)
+
         return {
             "symbol": sym,
             "base": mkt["base"],
-            "precio": mkt["precio_f"],
-            "pct_24h": mkt["pct_24h"],
+            "precio": precio,
+            "pct_24h": float(mkt["pct_24h"]),
             "vol_24h_m": round(mkt.get("vol_spot", 0.0) / 1_000_000.0, 2),
-            "etapa": etapa,
+            "etapa": etapa_e1,
             "prob_e1": prob_e1,
+            "rep_e1": rep_e1,
+            "es_radar_e1": es_radar_e1,
+            "en_cazador": bool(p_caz.get("en_cazador") or sym in reg),
             "score_comb": score_comb,
-            "gatillo_15m": bool(tec.get("gatillo_15m")),
-            "rsi_1h": tec.get("rsi_1h", 50.0),
-            "vol_surge": tec.get("vol_surge", 1.0),
-            "vol_ratio_15m": tec.get("vol_ratio_15m", 1.0),
-            "ob_ratio": tec.get("ob_ratio_live", 1.0),
-            "spread_ma_pct": tec.get("spread_ma_pct", 9.99),
+            "precision_pct": precision_pct,
+            "checks_ok": checks_ok,
+            "faltantes_txt": " + ".join(faltantes[:2]) if faltantes else "Listo / Gatillo",
+            "gatillo_15m": gatillo_15m,
+            "rsi_1h": rsi_1h,
+            "vol_surge": vol_1h,
+            "vol_ratio_15m": vol_15m,
+            "ob_ratio": ob_vivo,
+            "spread_ma_pct": spread_15m,
             "estructura_1d": tec.get("estructura_1d", "Suelo / Base 1d"),
             "motivo_15m": tec.get("motivo_15m", ""),
+            "sl_prec": sl_prec,
+            "tp1_prec": tp1_prec,
+            "tp2_prec": tp2_prec,
         }
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
@@ -1369,16 +1433,72 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             except Exception as e:
                 log.debug(f"Error evaluando {futuros[fut]}: {e}")
 
-    resultados.sort(key=lambda x: (x["gatillo_15m"], x["score_comb"]), reverse=True)
+    # Ordenar: primero Radar E1 activo + Gatillo 15m, luego Score combinado
+    resultados.sort(
+        key=lambda x: (x["es_radar_e1"], x["gatillo_15m"], x["score_comb"]),
+        reverse=True,
+    )
     return resultados
 
+def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
+    if not os.path.exists(EXCEL_PRE_FILE):
+        log.warning(f"No existe {EXCEL_PRE_FILE} para actualizar.")
+        return
+
+    ts_now = str(ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M"))
+    n_spot = len(ctx.get("mapa_mkt") or {})
+
+    try:
+        wb = openpyxl.load_workbook(EXCEL_PRE_FILE)
+        for sh_name in wb.sheetnames:
+            ws = wb[sh_name]
+            val_a1 = ws["A1"].value
+            if isinstance(val_a1, str) and "ART" in val_a1:
+                nuevo_a1 = re.sub(r"\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+ART", f"{ts_now} ART", val_a1)
+                nuevo_a1 = re.sub(r"\d+\s+MONEDAS", f"{n_spot} MONEDAS", nuevo_a1)
+                ws["A1"].value = nuevo_a1
+
+        if "2_CANDIDATAS_PRE_EXPLOSION" in wb.sheetnames and candidatos:
+            ws2 = wb["2_CANDIDATAS_PRE_EXPLOSION"]
+            max_fill = min(len(candidatos), max(0, ws2.max_row - 1))
+            for idx in range(max_fill):
+                row_excel = idx + 2
+                c = candidatos[idx]
+                ws2.cell(row=row_excel, column=1, value=c["base"])
+                ws2.cell(row=row_excel, column=2, value=c["etapa"])
+                ws2.cell(row=row_excel, column=3, value="SÍ" if c["checks_ok"] >= 3 else "PARCIAL")
+                ws2.cell(row=row_excel, column=4, value=c["score_comb"])
+                ws2.cell(row=row_excel, column=5, value=c["precio"])
+                ws2.cell(row=row_excel, column=6, value=c["pct_24h"])
+                ws2.cell(row=row_excel, column=8, value=c["vol_24h_m"])
+                ws2.cell(row=row_excel, column=9, value="SÍ" if c["gatillo_15m"] else "NO")
+                ws2.cell(row=row_excel, column=10, value=c["rsi_1h"])
+                ws2.cell(row=row_excel, column=11, value=c["ob_ratio"])
+                ws2.cell(row=row_excel, column=12, value=c["estructura_1d"])
+                ws2.cell(row=row_excel, column=13, value=round(c["sl_prec"], 8))
+                ws2.cell(row=row_excel, column=14, value=round(c["tp1_prec"], 8))
+                ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
+
+        wb.save(EXCEL_PRE_FILE)
+        log.info(f"Excel '{EXCEL_PRE_FILE}' sincronizado con corte {ts_now} ART.")
+    except Exception as e:
+        log.warning(f"No se pudo actualizar '{EXCEL_PRE_FILE}': {e}")
+
 def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
+    radar_activos_bases = []
+    puente = ctx.get("puente_cazador") or {}
+    for s in (ctx.get("ultimas_cazador_syms") or []):
+        base = puente.get(s, {}).get("ticker") or s.replace("USDT", "")
+        if base not in radar_activos_bases:
+            radar_activos_bases.append(base)
+
     payload = {
-        "version": "V8.6",
+        "version": "V8.6-SYNC",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
-        "puente_consolidado": len(ctx.get("puente_cazador") or {}),
+        "puente_consolidado": len(puente),
+        "radar_activo_e1": radar_activos_bases,
         "top_candidatos": candidatos[:15],
     }
     try:
@@ -1399,11 +1519,18 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
     n_spot = len(ctx.get("mapa_mkt") or {})
     n_puente = len(ctx.get("puente_cazador") or {})
+    puente = ctx.get("puente_cazador") or {}
+    radar_bases = [
+        puente.get(s, {}).get("ticker") or s.replace("USDT", "")
+        for s in (ctx.get("ultimas_cazador_syms") or [])
+    ]
+    radar_txt = ", ".join(radar_bases) if radar_bases else "Sin activas en radar"
     top5 = candidatos[:5]
 
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.6 — REPORTE SINCRONIZADO</b>",
+        "<b>⚡ PRE-EXPLOSIÓN V8.6 — SYNC CAZADOR TÁCTICO</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
+        f"🎯 Radar E1 activo: <code>{html.escape(radar_txt)}</code>",
         "",
     ]
     if not top5:
@@ -1411,19 +1538,23 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     else:
         for idx, c in enumerate(top5, 1):
             ico = "🔴" if c["etapa"] == "ROJO" else ("🟡" if c["etapa"] == "AMARILLO" else "🟢")
+            tag_e1 = " [RADAR E1]" if c["es_radar_e1"] else (" [CAZADOR]" if c["en_cazador"] else "")
             gat = " ⚡GATILLO 15M" if c["gatillo_15m"] else ""
             lineas.append(
-                f"<b>{idx}. {html.escape(c['base'])}</b> {ico}{gat} | Score <b>{c['score_comb']:.1f}</b>"
+                f"<b>{idx}. {html.escape(c['base'])}</b> {ico}<code>{html.escape(c['etapa'])}</code>{html.escape(tag_e1)}{gat} | Prec <b>{c['precision_pct']}%</b> | Sc <b>{c['score_comb']:.1f}</b>"
             )
             lineas.append(
-                f"   • Precio: <code>{formatear_precio(c['precio'])}</code> (24h: <code>{c['pct_24h']:+.2f}%</code>) | Vol: <code>${c['vol_24h_m']:.2f}M</code>"
+                f"   • <code>{formatear_precio(c['precio'])}</code> (24h: <code>{c['pct_24h']:+.2f}%</code>) | Blind E1: <code>{c['prob_e1']:.0f}%</code> | Rep: <code>{c['rep_e1']}x</code>"
             )
             lineas.append(
-                f"   • RSI 1h: <code>{c['rsi_1h']:.1f}</code> | Vol 1h/15m: <code>{c['vol_surge']:.2f}x</code> / <code>{c['vol_ratio_15m']:.2f}x</code> | OB: <code>{c['ob_ratio']:.2f}x</code>"
+                f"   • RSI1h <code>{c['rsi_1h']:.1f}</code> | V1h/15m <code>{c['vol_surge']:.2f}x</code>/<code>{c['vol_ratio_15m']:.2f}x</code> | OB <code>{c['ob_ratio']:.2f}x</code> | ({c['checks_ok']}/6)"
+            )
+            lineas.append(
+                f"   • Falta: <i>{html.escape(c['faltantes_txt'])}</i> | SL <code>{formatear_precio(c['sl_prec'])}</code> | TP1 <code>{formatear_precio(c['tp1_prec'])}</code>"
             )
 
     lineas.append("")
-    lineas.append(f"📁 Base Excel: <code>{html.escape(EXCEL_PRE_FILE)}</code>")
+    lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code>")
     return "\n".join(lineas)
 
 def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
@@ -1445,7 +1576,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje de Pre-Explosión V8.6 enviado a Telegram correctamente.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.6 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1455,7 +1586,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.6)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.6-SYNC)",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1467,7 +1598,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
                     timeout=25,
                 )
             if rd.status_code == 200:
-                log.info("Archivo Excel adjunto enviado a Telegram correctamente.")
+                log.info("Archivo Excel sincronizado enviado a Telegram.")
             else:
                 log.warning(f"Fallo al enviar Excel a Telegram ({rd.status_code}): {rd.text[:250]}")
         except Exception as e:
@@ -1479,9 +1610,10 @@ def main() -> dict:
     ctx = paso_2_obtener_mercado(ctx)
     candidatos = _evaluar_candidatos_tecnicos(ctx)
     ctx["candidatos_tecnicos"] = candidatos
+    _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.6] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.6-SYNC] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
