@@ -6,8 +6,8 @@ on:
     types:
       - completed
   schedule:
-    # Respaldo cada 30 min en :15 y :45 (cuando Etapa 1 y Etapa 2 ya terminaron)
-    - cron: '15,45 * * * *'
+    # Ejecución cada 15 minutos (UTC)
+    - cron: '*/15 * * * *'
   workflow_dispatch:            # Ejecución manual bajo demanda
 
 permissions:
