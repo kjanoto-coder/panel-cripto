@@ -1361,3 +1361,448 @@ def ejecutar_pipeline(dt_override: datetime = None) -> dict:
 
 if __name__ == "__main__":
     ejecutar_pipeline()
+# ==============================================================================
+# 5. PASOS DEL PIPELINE EN CADENA (SINCRONIZADO EXCEL <-> TELEGRAM)
+# ==============================================================================
+def _evaluar_candidata_spot(item: dict, session: requests.Session, puente: dict, hoy_dt: datetime) -> dict:
+    sym = item["symbol"]
+    base = item["base"]
+    p_act = item["precio_f"]
+    pct_24h = item["pct_24h"]
+    vol_tot = item["vol_total"]
+    pos_r24 = item["pos_rango_24h"]
+
+    tec = analizar_tecnico_pre_explosion(session, sym)
+    p_caz = puente.get(sym, {})
+    en_caz = bool(p_caz.get("en_cazador", False))
+    grad_90 = bool(p_caz.get("graduada_90", False))
+    prob_e1 = _normalizar_pct_100(p_caz.get("prob_ia_e1"), 75.0)
+    rep_e1 = max(1, _a_int_seguro(p_caz.get("rep_e1"), 1))
+    wins_e1 = max(0, _a_int_seguro(p_caz.get("wins_hist_e1"), 0))
+    ob_e1 = _a_float_seguro(p_caz.get("ob_ratio_e1"), 1.15)
+    fib_e1 = _a_float_seguro(p_caz.get("fib_e1"), 0.50)
+
+    p_ref = _a_float_seguro(p_caz.get("precio_actual_e1"), 0.0) or _a_float_seguro(p_caz.get("precio_e1"), 0.0)
+    if p_ref <= 0:
+        p_ref = p_act
+
+    ret_desde_ref = ((p_act - p_ref) / p_ref * 100.0) if p_ref > 0 else 0.0
+
+    if grad_90 or prob_e1 >= UMBRAL_GRADUACION_E1 or wins_e1 >= 2:
+        bloque = "ROJO"
+        max_sub_v = MAX_SUBIDA_VERDE_BLOQUE_ROJO
+        max_24h = MAX_SUBIDA_24H_BLOQUE_ROJO
+    elif en_caz or prob_e1 >= 78.0 or wins_e1 == 1:
+        bloque = "AMARILLO"
+        max_sub_v = MAX_SUBIDA_VERDE_BLOQUE_AMARILLO
+        max_24h = MAX_SUBIDA_24H_BLOQUE_AMARILLO
+    else:
+        bloque = "VERDE"
+        max_sub_v = MAX_SUBIDA_VERDE_BLOQUE_VERDE
+        max_24h = MAX_SUBIDA_24H_BLOQUE_VERDE
+
+    vol_m = vol_tot / 1_000_000.0
+    score_base = float(tec.get("score_tecnico", 30))
+    if grad_90:
+        score_base += 14.0
+    elif en_caz:
+        score_base += 8.0
+    if wins_e1 > 0:
+        score_base += min(10.0, wins_e1 * 4.0)
+    if vol_m >= 2.0:
+        score_base += 6.0
+    elif vol_m >= MIN_VOLUMEN_24H_MILLONES:
+        score_base += 3.0
+
+    apto_entrada = (
+        vol_m >= MIN_VOLUMEN_24H_MILLONES
+        and MIN_VAR_24H_OPERABLE <= pct_24h <= max_24h
+        and ret_desde_ref <= max_sub_v
+        and str(tec.get("estructura_1d", "")) != "Caída Libre 1d"
+    )
+
+    sl_prec = round(p_act * (1.0 + STOP_LOSS_PRECISION_PCT), 8)
+    tp1_prec = round(p_act * (1.0 + TP1_MEDIANA_ROJAS_PCT), 8)
+    tp2_prec = round(p_act * (1.0 + TP2_MEDIA_ROJAS_PCT), 8)
+
+    return {
+        "symbol": sym,
+        "moneda": base,
+        "bloque": bloque,
+        "apto_entrada": apto_entrada,
+        "score_total": round(max(5.0, min(99.5, score_base)), 1),
+        "precio_actual": p_act,
+        "precio_ref": p_ref,
+        "ret_desde_ref_pct": round(ret_desde_ref, 2),
+        "pct_24h": round(pct_24h, 2),
+        "vol_24h_usd": round(vol_tot, 2),
+        "vol_24h_m": round(vol_m, 2),
+        "pos_rango_24h": round(pos_rango * 100.0, 1),
+        "estructura_1d": tec.get("estructura_1d", "Suelo / Base 1d"),
+        "rsi_1h": tec.get("rsi_1h", 50.0),
+        "var_1h": tec.get("var_1h", 0.0),
+        "var_15m": tec.get("var_15m", 0.0),
+        "vol_surge": tec.get("vol_surge", 1.0),
+        "ob_ratio": max(tec.get("ob_ratio_live", 1.0), ob_e1),
+        "fib": fib_e1,
+        "gatillo_15m": bool(tec.get("gatillo_15m", False)),
+        "acomodo_parcial_15m": bool(tec.get("acomodo_parcial_15m", False)),
+        "motivo_15m": tec.get("motivo_15m", ""),
+        "en_cazador": en_caz,
+        "graduada_90": grad_90,
+        "prob_e1": prob_e1,
+        "rep_e1": rep_e1,
+        "wins_e1": wins_e1,
+        "sl_prec": sl_prec,
+        "tp1_prec": tp1_prec,
+        "tp2_prec": tp2_prec,
+        "ts_eval": hoy_dt.strftime("%Y-%m-%d %H:%M"),
+    }
+
+def paso_3_evaluar_universo(ctx: dict) -> dict:
+    log.info("[PASO 3/6] Evaluando señales pre-explosión y sincronizando ciclo de vida...")
+    mapa_mkt = ctx.get("mapa_mkt") or {}
+    session = ctx.get("session") or crear_sesion_binance()
+    puente = ctx.get("puente_cazador") or {}
+    hoy_dt = ctx.get("dt_art") or ahora_art()
+    fecha_hoy = ctx.get("fecha_hoy") or hoy_dt.strftime("%Y-%m-%d")
+    ts_now = ctx.get("ts_now") or hoy_dt.strftime("%Y-%m-%d %H:%M")
+    data = ctx.get("data_ganadoras") or {"dias": {}, "registro_verdes": {}}
+    reg = data.setdefault("registro_verdes", {})
+
+    candidatos_syms = list(
+        dict.fromkeys(
+            list(puente.keys())
+            + [
+                k for k, v in sorted(
+                    mapa_mkt.items(),
+                    key=lambda kv: kv[1].get("vol_total", 0.0),
+                    reverse=True,
+                )[:120]
+            ]
+        )
+    )
+    validos = [mapa_mkt[s] for s in candidatos_syms if s in mapa_mkt]
+
+    evaluadas = []
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
+        futuros = {ex.submit(_evaluar_candidata_spot, it, session, puente, hoy_dt): it["symbol"] for it in validos}
+        for fut in as_completed(futuros):
+            try:
+                res = fut.result()
+                if res:
+                    evaluadas.append(res)
+            except Exception as e:
+                log.debug(f"Error evaluando {futuros[fut]}: {e}")
+
+    evaluadas.sort(key=lambda r: (r["apto_entrada"], r["gatillo_15m"], r["score_total"]), reverse=True)
+
+    ganadoras_hoy = []
+    for sym, info in reg.items():
+        if sym not in mapa_mkt:
+            continue
+        p_now = mapa_mkt[sym]["precio_f"]
+        p_ref = _a_float_seguro(info.get("precio_verde"), 0.0) or p_now
+        if p_ref <= 0:
+            p_ref = p_now
+            info["precio_verde"] = p_ref
+        ret_pct = round(((p_now - p_ref) / p_ref) * 100.0, 2) if p_ref > 0 else 0.0
+        max_prev = _a_float_seguro(info.get("max_subida_pct"), 0.0)
+        max_sub = round(max(max_prev, ret_pct), 2)
+        info["retorno_actual_pct"] = ret_pct
+        info["max_subida_pct"] = max_sub
+
+        est_act = str(info.get("estado") or "PENDIENTE").upper()
+        if est_act == "PENDIENTE":
+            if max_sub >= UMBRAL_GANADORA_PCT or ret_pct >= UMBRAL_GANADORA_PCT:
+                info["estado"] = "GANADORA"
+                info["fecha_ganadora"] = fecha_hoy
+                info["ts_ganadora"] = ts_now
+                info["precio_ganadora"] = p_now
+                ganadoras_hoy.append({
+                    "symbol": sym,
+                    "moneda": info.get("ticker", sym[:-4]),
+                    "precio_entrada": p_ref,
+                    "precio_actual": p_now,
+                    "retorno_pct": ret_pct,
+                    "max_subida_pct": max_sub,
+                    "fecha_verde": info.get("fecha_verde", fecha_hoy),
+                })
+            elif ret_pct <= UMBRAL_STOP_INVALIDACION_PCT:
+                info["estado"] = "INVALIDADA"
+
+    dias_map = data.setdefault("dias", {})
+    dias_map[fecha_hoy] = {
+        "fecha": fecha_hoy,
+        "actualizado": ts_now,
+        "total_evaluadas": len(evaluadas),
+        "aptas_entrada": sum(1 for r in evaluadas if r["apto_entrada"]),
+        "gatillos_15m": sum(1 for r in evaluadas if r["gatillo_15m"]),
+        "ganadoras_detectadas": len(ganadoras_hoy),
+        "top_candidatas": evaluadas[:25],
+    }
+
+    ctx["evaluadas"] = evaluadas
+    ctx["aptas_entrada"] = [r for r in evaluadas if r["apto_entrada"]]
+    ctx["gatillos_15m_lista"] = [r for r in evaluadas if r["gatillo_15m"]]
+    ctx["ganadoras_hoy"] = ganadoras_hoy
+    return ctx
+
+def paso_4_dictamen_ia(ctx: dict) -> dict:
+    log.info("[PASO 4/6] Generando dictamen estructurado de IA...")
+    aptas = ctx.get("aptas_entrada") or []
+    gatillos = ctx.get("gatillos_15m_lista") or []
+    ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
+
+    resumen_top = [
+        {
+            "moneda": r["moneda"],
+            "bloque": r["bloque"],
+            "score": r["score_total"],
+            "precio": r["precio_actual"],
+            "pct_24h": r["pct_24h"],
+            "gatillo_15m": r["gatillo_15m"],
+            "rsi_1h": r["rsi_1h"],
+            "ob_ratio": r["ob_ratio"],
+        }
+        for r in aptas[:12]
+    ]
+
+    dictamen_texto = ""
+    modelo_usado = "heuristico_local"
+
+    if GEMINI_API_KEY and genai is not None and resumen_top:
+        try:
+            client = genai.Client(api_key=GEMINI_API_KEY)
+            prompt = (
+                "Eres un analista cuantitativo de cripto spot en Binance. "
+                "Analiza estas candidatas pre-explosión en español, sé conciso (máximo 5 líneas) "
+                "y destaca riesgo de liquidez/FOMO y gatillos 15m:\n"
+                + json.dumps(resumen_top, ensure_ascii=False)
+            )
+            for mod in MODELOS_GEMINI:
+                try:
+                    resp = client.models.generate_content(model=mod, contents=prompt)
+                    txt = (getattr(resp, "text", "") or "").strip()
+                    if txt:
+                        dictamen_texto = txt
+                        modelo_usado = mod
+                        break
+                except Exception:
+                    continue
+        except Exception as e:
+            log.warning(f"Gemini no disponible para dictamen: {e}")
+
+    if not dictamen_texto:
+        if resumen_top:
+            top_names = ", ".join(f"{x['moneda']} ({x['score']})" for x in resumen_top[:5])
+            dictamen_texto = (
+                f"Se detectaron {len(aptas)} monedas aptas y {len(gatillos)} gatillos 15m activos. "
+                f"Mayor confluencia técnica y liquidez en: {top_names}."
+            )
+        else:
+            dictamen_texto = "Sin candidatas aptas bajo los filtros anti-FOMO y liquidez actuales."
+
+    reporte_ia = {
+        "actualizado": ts_now,
+        "modelo": modelo_usado,
+        "total_aptas": len(aptas),
+        "total_gatillos_15m": len(gatillos),
+        "dictamen": dictamen_texto,
+        "top_candidatas": resumen_top,
+    }
+    try:
+        with open(REPORTE_IA_PRE_FILE, "w", encoding="utf-8") as f:
+            json.dump(reporte_ia, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        log.warning(f"No se pudo guardar {REPORTE_IA_PRE_FILE}: {e}")
+
+    ctx["reporte_ia"] = reporte_ia
+    ctx["dictamen_ia"] = dictamen_texto
+    return ctx
+
+def paso_5_generar_excel(ctx: dict) -> dict:
+    log.info(f"[PASO 5/6] Generando workbook consolidado '{EXCEL_PRE_FILE}'...")
+    aptas = ctx.get("aptas_entrada") or []
+    evaluadas = ctx.get("evaluadas") or []
+    ganadoras_hoy = ctx.get("ganadoras_hoy") or []
+    reporte_ia = ctx.get("reporte_ia") or {}
+    ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
+
+    if BORRAR_DUPLICADOS_EXCEL:
+        for dup in (ctx.get("base_excel") or {}).get("otros_archivos_duplicados") or []:
+            try:
+                if os.path.exists(dup) and os.path.abspath(dup) != os.path.abspath(EXCEL_PRE_FILE):
+                    os.remove(dup)
+            except Exception as e:
+                log.warning(f"No se pudo eliminar duplicado '{dup}': {e}")
+
+    wb = openpyxl.Workbook()
+    ws_res = wb.active
+    ws_res.title = "1_RESUMEN_EJECUTIVO"
+
+    hdr_fill = PatternFill("solid", fgColor="1B263B")
+    sub_fill = PatternFill("solid", fgColor="E9ECEF")
+    hdr_font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    body_font = Font(name="Arial", size=10, color="111111")
+    bold_font = Font(name="Arial", size=10, bold=True, color="111111")
+    thin_side = Side(border_style="thin", color="D0D7DE")
+    borde_celda = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    ws_res["A1"] = "AUDITORÍA PRE-EXPLOSIÓN UNIFICADA"
+    ws_res["A1"].font = Font(name="Arial", size=13, bold=True, color="1B263B")
+    ws_res["A2"] = f"Actualizado: {ts_now} | Modelo IA: {reporte_ia.get('modelo', 'heuristico_local')}"
+    ws_res["A2"].font = Font(name="Arial", size=9, italic=True, color="495057")
+
+    kpis = [
+        ("Métrica", "Valor"),
+        ("Total Evaluadas", len(evaluadas)),
+        ("Aptas Entrada", len(aptas)),
+        ("Gatillos 15m Activos", len(ctx.get("gatillos_15m_lista") or [])),
+        ("Ganadoras Hoy (>=8%)", len(ganadoras_hoy)),
+    ]
+    start_row = 4
+    for r_idx, (k_lbl, k_val) in enumerate(kpis, start=start_row):
+        c1 = ws_res.cell(row=r_idx, column=1, value=k_lbl)
+        c2 = ws_res.cell(row=r_idx, column=2, value=k_val)
+        if r_idx == start_row:
+            c1.fill, c2.fill = hdr_fill, hdr_fill
+            c1.font, c2.font = hdr_font, hdr_font
+        else:
+            c1.font, c2.font = bold_font, body_font
+            c1.fill = sub_fill
+        c1.border, c2.border = borde_celda, borde_celda
+
+    ws_res["A10"] = "Dictamen IA:"
+    ws_res["A10"].font = bold_font
+    ws_res["B10"] = str(reporte_ia.get("dictamen") or "")
+    ws_res["B10"].font = body_font
+    ws_res["B10"].alignment = Alignment(wrap_text=True, vertical="top")
+    ws_res.row_dimensions[10].height = 48
+
+    ws_cand = wb.create_sheet(title="2_CANDIDATAS_PRE_EXPLOSION")
+    headers_c = [
+        "Moneda", "Bloque", "Score", "Precio Actual", "Var 24h %", "Ret Ref %",
+        "Vol 24h ($M)", "Gatillo 15m", "RSI 1H", "OB Ratio", "Estructura 1D", "SL Prec", "TP1 (+15.5%)", "TP2 (+23.5%)"
+    ]
+    for c_idx, h_txt in enumerate(headers_c, start=1):
+        cell = ws_cand.cell(row=1, column=c_idx, value=h_txt)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = borde_celda
+
+    filas_fuente = aptas if aptas else evaluadas[:30]
+    for r_offset, row_d in enumerate(filas_fuente, start=2):
+        vals = [
+            row_d.get("moneda", ""),
+            row_d.get("bloque", "VERDE"),
+            row_d.get("score_total", 0.0),
+            row_d.get("precio_actual", 0.0),
+            row_d.get("pct_24h", 0.0),
+            row_d.get("ret_desde_ref_pct", 0.0),
+            row_d.get("vol_24h_m", 0.0),
+            "SÍ" if row_d.get("gatillo_15m") else "NO",
+            row_d.get("rsi_1h", 50.0),
+            row_d.get("ob_ratio", 1.0),
+            row_d.get("estructura_1d", ""),
+            row_d.get("sl_prec", 0.0),
+            row_d.get("tp1_prec", 0.0),
+            row_d.get("tp2_prec", 0.0),
+        ]
+        for c_idx, val in enumerate(vals, start=1):
+            cell = ws_cand.cell(row=r_offset, column=c_idx, value=val)
+            cell.font = body_font
+            cell.border = borde_celda
+            if c_idx in (3, 5, 6, 7, 9, 10):
+                cell.number_format = "0.00"
+            elif c_idx in (4, 12, 13, 14):
+                cell.number_format = "0.000000"
+
+    ws_gan = wb.create_sheet(title="3_GANADORAS_HOY")
+    headers_g = ["Moneda", "Precio Entrada", "Precio Actual", "Retorno %", "Max Subida %", "Fecha Verde"]
+    for c_idx, h_txt in enumerate(headers_g, start=1):
+        cell = ws_gan.cell(row=1, column=c_idx, value=h_txt)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+        cell.border = borde_celda
+
+    for r_offset, g_row in enumerate(ganadoras_hoy, start=2):
+        g_vals = [
+            g_row.get("moneda", ""),
+            g_row.get("precio_entrada", 0.0),
+            g_row.get("precio_actual", 0.0),
+            g_row.get("retorno_pct", 0.0),
+            g_row.get("max_subida_pct", 0.0),
+            g_row.get("fecha_verde", ""),
+        ]
+        for c_idx, val in enumerate(g_vals, start=1):
+            cell = ws_gan.cell(row=r_offset, column=c_idx, value=val)
+            cell.font = body_font
+            cell.border = borde_celda
+
+    for ws in wb.worksheets:
+        for col in ws.columns:
+            col_letter = get_column_letter(col[0].column)
+            ancho_actual = ws.column_dimensions[col_letter].width or 0
+            max_len = max((len(str(c.value or "")) for c in col), default=8)
+            ws.column_dimensions[col_letter].width = max(ancho_actual, min(48, max_len + 4))
+
+    wb.save(EXCEL_PRE_FILE)
+    ctx["excel_generado"] = EXCEL_PRE_FILE
+    return ctx
+
+# ==============================================================================
+# 6. NOTIFICAR Y CERRAR
+# ==============================================================================
+def paso_6_notificar_y_cerrar(ctx: dict) -> dict:
+    log.info("[PASO 6/6] Persistiendo JSONs y despachando resumen...")
+    data = ctx.get("data_ganadoras") or {}
+    ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
+    data["ultima_actualizacion"] = ts_now
+    try:
+        with open(HISTORIAL_GANADORAS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        log.warning(f"No se pudo guardar {HISTORIAL_GANADORAS_FILE}: {e}")
+
+    aptas = ctx.get("aptas_entrada") or []
+    gatillos = ctx.get("gatillos_15m_lista") or []
+    ganadoras = ctx.get("ganadoras_hoy") or []
+    dictamen = html.escape(str(ctx.get("dictamen_ia") or ""))
+
+    lineas = [
+        f"📡 <b>PRE-EXPLOSIÓN SPOT</b> · <code>{html.escape(ts_now)}</code>",
+        f"• Evaluadas: <b>{len(ctx.get('evaluadas') or [])}</b> | Aptas: <b>{len(aptas)}</b> | Gatillos 15m: <b>{len(gatillos)}</b>",
+        f"• Ganadoras hoy (&gt;=8%): <b>{len(ganadoras)}</b>",
+    ]
+    if aptas:
+        top_str = ", ".join(
+            f"<code>{html.escape(r['moneda'])}</code> ({r['score_total']:.1f} | {formatear_precio(r['precio_actual'])})"
+            for r in aptas[:6]
+        )
+        lineas.append(f"• Top aptas: {top_str}")
+    if dictamen:
+        lineas.append(f"• <i>IA:</i> {dictamen[:320]}")
+
+    resumen = "\n".join(lineas)
+    ctx["resumen_telegram"] = resumen
+    _enviar_telegram(resumen, TELEGRAM_TOPIC_ID)
+    ctx["pipeline_ok"] = True
+    return ctx
+
+def ejecutar_pipeline(dt_override: datetime = None) -> dict:
+    ctx = {"dt_art": dt_override or ahora_art()}
+    for fn in (
+        paso_1_hidratar_registro,
+        paso_2_obtener_mercado,
+        paso_3_evaluar_universo,
+        paso_4_dictamen_ia,
+        paso_5_generar_excel,
+        paso_6_notificar_y_cerrar,
+    ):
+        ctx = fn(ctx)
+    return ctx
+
+if __name__ == "__main__":
+    ejecutar_pipeline()
