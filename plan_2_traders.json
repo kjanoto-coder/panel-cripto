@@ -11,12 +11,12 @@
       "capital_usd": 1166.67,
       "precio_entrada": 0.13632,
       "precio_objetivo": 0.163584,
-      "precio_actual": 0.1376,
+      "precio_actual": 0.13758,
       "max_precio": 0.13769,
       "min_cierre": 0.13549,
       "max_drawdown_pct": -0.81,
-      "rend_neto_pct": 0.74,
-      "pnl_neto_usd": 8.63,
+      "rend_neto_pct": 0.72,
+      "pnl_neto_usd": 8.4,
       "stop_pct": -4.2,
       "tp1_alcanzado": false,
       "tp2_alcanzado": false,
@@ -179,6 +179,15 @@
     }
   ],
   "auditoria_24h": [
+    {
+      "fecha": "2026-12-06 03:41 ART",
+      "semana": "2026-W49",
+      "semaforo": "🟡 AJUSTANDO RUTA",
+      "factibilidad": 41,
+      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(JST +0.7%) | Neto: $-509.24 (-84.9% de $600)",
+      "autocritica": "Observación activa (cero compras al azar).",
+      "veredicto": "En seguimiento activo..."
+    },
     {
       "fecha": "2026-12-06 03:31 ART",
       "semana": "2026-W49",
@@ -2869,15 +2878,6 @@
       "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +3.0%) | Neto: $+8.00 (+1.3% de $600)",
       "autocritica": "Observación activa (cero compras al azar).",
       "veredicto": "En seguimiento activo..."
-    },
-    {
-      "fecha": "2026-12-04 01:11 ART",
-      "semana": "2026-W49",
-      "semaforo": "🟢 EN CAMINO A META",
-      "factibilidad": 79,
-      "diagnostico": "3 Traders (1/3 activos) | TRADER_3(NEAR +3.0%) | Neto: $+6.24 (+1.0% de $600)",
-      "autocritica": "Observación activa (cero compras al azar).",
-      "veredicto": "En seguimiento activo..."
     }
   ],
   "bandejas_oro": {
@@ -2885,7 +2885,7 @@
     "TRADER_2": [],
     "TRADER_3": [
       "VANA",
-      "PARTI"
+      "MMT"
     ]
   },
   "seguimiento_compresion": []
