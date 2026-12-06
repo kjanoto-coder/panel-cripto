@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9 ESPEJO REAL E1 <-> E2)
+bot_pre_explosion.py — ETAPA 2 (V8.9.1 SINCRONIZACIÓN ESPEJO E1 <-> E2)
 - Mantiene intacta la estructura y los datos históricos del Excel.
-- Refleja en espejo exacto las monedas activas de 2_RADAR_ACTIVO_IA y las analizadas hoy en 3_REGISTRO_MAESTRO.
+- Refleja en espejo exacto las monedas activas de 2_RADAR_ACTIVO_IA y las del último corte horario de hoy en 3_REGISTRO_MAESTRO.
 - Evita truncamiento en Telegram y prioriza el corte actual de Cazador Táctico sin descartes permanentes.
 """
 
@@ -160,7 +160,6 @@ def _normalizar_pct_100(val, default=65.0) -> float:
     if val is None or isinstance(val, bool):
         return default
     s_raw = str(val).strip()
-    # Evitar confundir "1⭐ VERDE" o "2⭐⭐" con porcentaje
     if "⭐" in s_raw and "%" not in s_raw:
         if "3" in s_raw:
             return 90.0
@@ -691,6 +690,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                 df_reg = _leer_hoja_limpia(ruta_caz, "3_REGISTRO_MAESTRO")
                 col_mon_r = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
                 col_fec_r = _buscar_columna(df_reg, ("Fecha",))
+                col_hor_r = _buscar_columna(df_reg, ("Hora",))
                 col_cat_r = _buscar_columna(df_reg, ("Catalogación", "Etapa"))
                 col_eta_r = _buscar_columna(df_reg, ("Etapa / Blindaje", "Prob. IA (%)", "Blindaje (%)"))
                 col_pin_r = _buscar_columna(df_reg, ("Precio Inicial ($)",))
@@ -707,29 +707,35 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         df_reg = df_reg.sort_values("_dt_sort", kind="mergesort").reset_index(drop=True)
                     df_reg["base_clean"] = df_reg[col_mon_r].astype(str).str.strip().str.upper()
 
-                    for base, grp in df_reg.groupby("base_clean"):
+                    df_hoy = (
+                        df_reg[df_reg[col_fec_r].astype(str).str.startswith(fecha_hoy)].copy()
+                        if col_fec_r
+                        else df_reg.iloc[0:0].copy()
+                    )
+                    ult_hora_hoy = ""
+                    if not df_hoy.empty and col_hor_r:
+                        horas_val = df_hoy[col_hor_r].dropna().astype(str).str.strip()
+                        horas_val = horas_val[horas_val != ""]
+                        if not horas_val.empty:
+                            ult_hora_hoy = horas_val.max()
+                            df_hoy = df_hoy[df_hoy[col_hor_r].astype(str).str.strip() == ult_hora_hoy].copy()
+
+                    for base, grp in df_hoy.groupby("base_clean"):
                         sym, b_ok = _normalizar_sym_base(base)
                         if not sym:
                             continue
-                        wins_8 = int(grp[col_res_r].astype(str).str.contains("REBOTE_EXITOSO|GANADORA", na=False).sum()) if col_res_r else 0
+                        radar_live_syms.add(sym)
                         ult_f = grp.iloc[-1]
-                        prim_f = grp.iloc[0]
                         p_ult = _a_float_seguro(ult_f.get(col_pin_r) if col_pin_r else 0.0, 0.0)
-                        p_ref = _a_float_seguro(prim_f.get(col_pin_r) if col_pin_r else 0.0, 0.0) or p_ult
                         prob_hist = _normalizar_pct_100(ult_f.get(col_eta_r) if col_eta_r else 65.0, 65.0)
                         cat_hist = (ult_f.get(col_cat_r) if col_cat_r else None) or "VERDE"
                         entrega_txt = str(ult_f.get(col_ent_r) or "").upper() if col_ent_r else ""
-                        f_ult_str = str(ult_f.get(col_fec_r) or "")[:10] if col_fec_r else ""
-                        f_prim_str = str(prim_f.get(col_fec_r) or "")[:10] if col_fec_r else ""
-                        es_de_hoy = (f_ult_str == fecha_hoy)
-                        if es_de_hoy:
-                            radar_live_syms.add(sym)
 
                         _upsert_puente(
                             puente, sym, b_ok,
                             etapa_e1=cat_hist,
                             prob_ia_e1=prob_hist,
-                            precio_e1=p_ref,
+                            precio_e1=p_ult,
                             precio_actual_e1=p_ult,
                             estructura_1d_e1=(ult_f.get(col_e1d_r) if col_e1d_r else None) or "Suelo / Base 1d",
                             ventana_e1=(ult_f.get(col_ven_r) if col_ven_r else None) or "2-4 días",
@@ -737,36 +743,16 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             accion_e1=entrega_txt,
                             fib_e1=_a_float_seguro(ult_f.get(col_fib_r) if col_fib_r else 0.5, 0.5),
                             rep_e1=int(len(grp)),
-                            wins_e1=wins_8,
-                            fecha_e1=f_ult_str if es_de_hoy else f_prim_str,
-                            en_radar_activo_e1=bool(sym in radar_live_syms or es_de_hoy),
+                            fecha_e1=fecha_hoy,
+                            en_radar_activo_e1=True,
                             en_cazador=True,
                             graduada_90=bool(_normalizar_etapa_e1(cat_hist, prob_hist) == "ROJO"),
+                            fuente_live_cazador=True,
                         )
-
-                    for _, r_row in df_reg.iterrows():
-                        s_u, b_u = _normalizar_sym_base(r_row.get(col_mon_r))
-                        if not s_u:
-                            continue
-                        cat_u = str(r_row.get(col_cat_r) or "VERDE").strip().upper() if col_cat_r else "VERDE"
-                        ent_u = str(r_row.get(col_ent_r) or "").strip() if col_ent_r else ""
-                        if not ent_u or ent_u.upper() == "NAN":
-                            ent_u = "APROBADA_A_PRE_EXPLOSION" if "VERD" in cat_u else "EVALUADA_EN_CAZADOR"
-                        cazador_unificado_rows.append({
-                            "Fecha": str(r_row.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy,
-                            "Moneda": b_u,
-                            "Catalogación": cat_u,
-                            "Prob. IA (%)": _normalizar_pct_100(r_row.get(col_eta_r) if col_eta_r else 65.0, 65.0),
-                            "Precio Inicial ($)": _a_float_seguro(r_row.get(col_pin_r) if col_pin_r else 0.0, 0.0),
-                            "Estructura 1D": str(r_row.get(col_e1d_r) or "Suelo / Base 1d") if col_e1d_r else "Suelo / Base 1d",
-                            "Entrega Pre-Explosión": ent_u,
-                            "Resultado Auditado": str(r_row.get(col_res_r) or "PENDIENTE") if col_res_r else "PENDIENTE",
-                            "Diagnóstico 6 Leyes": str(r_row.get(col_mot_r) or "") if col_mot_r else "",
-                        })
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    log.info(f"Puente Espejo V8.9 cargado: {len(puente)} monedas consolidadas | Activas hoy E1: {len(radar_live_syms)}.")
+    log.info(f"Puente Espejo V8.9.1 cargado: {len(puente)} monedas consolidadas | Activas hoy E1: {len(radar_live_syms)}.")
     return puente, cazador_unificado_rows
 
 # ==============================================================================
@@ -905,7 +891,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.9)
+# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.9.1)
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -914,21 +900,14 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     radar_activos = set(ctx.get("ultimas_cazador_syms") or [])
 
-    # 1) Primero todas las activas del espejo de hoy (2_RADAR_ACTIVO_IA + analizadas hoy)
     prioritarios = []
     for s, p_info in puente.items():
         if s not in mapa_mkt:
             continue
-        if p_info.get("prioridad_etapa2_hoy") or p_info.get("fuente_live_cazador"):
+        if p_info.get("prioridad_etapa2_hoy") or p_info.get("fuente_live_cazador") or s in radar_activos:
             if s not in prioritarios:
                 prioritarios.append(s)
-    for s, p_info in puente.items():
-        if s not in mapa_mkt or s in prioritarios:
-            continue
-        if s in radar_activos or p_info.get("en_radar_activo_e1"):
-            prioritarios.append(s)
 
-    # 2) Luego historial reciente de Cazador Táctico ordenado por recurrencia/probabilidad (no alfabético)
     secundarios_raw = []
     for s, p_info in puente.items():
         if s not in mapa_mkt or s in prioritarios:
@@ -1122,7 +1101,7 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.9-ESPEJO",
+        "version": "V8.9.1-ESPEJO",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
@@ -1159,7 +1138,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     top5 = candidatos[:5]
 
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.9 — ESPEJO CAZADOR TÁCTICO</b>",
+        "<b>⚡ PRE-EXPLOSIÓN V8.9.1 — ESPEJO CAZADOR TÁCTICO</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
         "",
@@ -1208,7 +1187,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.9 enviado a Telegram.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.9.1 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1218,7 +1197,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9-ESPEJO)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.1-ESPEJO)",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1245,7 +1224,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.9-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.9.1-ESPEJO] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
