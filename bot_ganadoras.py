@@ -6,7 +6,7 @@ BOT MONEDAS GANADORAS V6.7 (SINCRONIZADO CON PRE-EXPLOSION + CRUCE REAL JSON + E
 - CRUCE_Y_PATRONES lee directamente historial_ganadoras.json y reporte_ia_pre_explosion.json
   (incluyendo autopsia_ganadoras) para reflejar fecha real de 1a detección y ruta de colores (🟢 -> 🔴)
 - Cierre automático como ACIERTO al superar +15.0% en 24h o entrar al Top Ganadoras
-- Refresco de precios y % en vivo justo antes de enviar el reporte a Telegram
+- Refresco de precios y % en vivo justo antes de enviar el reporte a Telegram y generar/enviar el Excel
 - Exporta reporte_ia_ganadoras.json con cruce_patrones_resumen para Matriz Central
 """
 
@@ -398,15 +398,9 @@ def _registrar_en_ref(
 
 
 def cargar_referencia_pre_explosion(historial_ganadoras=None):
-    """
-    Carga referencia completa de Etapa 1 (Cazador Táctico) y Etapa 2 (Pre-Explosión),
-    priorizando reporte_ia_pre_explosion.json (incluyendo autopsia_ganadoras) e
-    historial_ganadoras.json para reflejar fecha real de 1.ª detección y ruta de colores.
-    """
     ref = {}
     hoy_str = ahora_art().strftime('%Y-%m-%d')
 
-    # Primeras apariciones reales en historial_ganadoras.json
     primera_win_map = {}
     if isinstance(historial_ganadoras, dict):
         for f_str in sorted((historial_ganadoras.get("dias") or {}).keys()):
@@ -420,7 +414,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
     pre_ia_legacy = cargar_json_dict(DATOS_PRE_EXPLOSION_FILE)
     fecha_base_perlas = (parsear_fecha_segura(perlas.get("fecha", "")) or ahora_art().date()).strftime('%Y-%m-%d')
 
-    # 1. Lectura directa de autopsia_ganadoras y demás estructuras de reporte_ia_pre_explosion.json
     if isinstance(pre_rep, dict):
         autopsia = pre_rep.get("autopsia_ganadoras")
         if isinstance(autopsia, dict):
@@ -430,7 +423,7 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
         else:
             autopsia_items = []
 
-        for k_idx, it in enumerate(autopsia_items):
+        for it in autopsia_items:
             if not isinstance(it, dict):
                 continue
             sym = str(it.get("symbol") or it.get("ticker") or it.get("base") or "").upper().strip()
@@ -514,7 +507,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
                     subida_cierre_pct=float(it.get("cambio_24h") or 0.0) if es_cerrada else 0.0
                 )
 
-    # 2. JSONs complementarios (historial_perlas.json + datos_pre_explosion_ia.json)
     for fuente_dict, sem_def in [
         (perlas.get("graduadas_pre_explosion") or {}, "🟢 VERDE"),
         (perlas.get("activas") or {}, "🟢 CAZADOR_E1"),
@@ -551,7 +543,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
                 subida_cierre_pct=float(val.get("subida_24h_pct") or val.get("cambio_24h") or 0.0) if es_cerrada else 0.0
             )
 
-    # 3. Excel de Etapa 1: HISTORICO_CAZADOR_TACTICO.xlsx (3_REGISTRO_MAESTRO y 2_RADAR_ACTIVO_IA)
     path_caz = buscar_archivo_repo(EXCEL_CAZADOR_FILE)
     if path_caz:
         try:
@@ -584,7 +575,6 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
         except Exception as e:
             print(f"⚠️ Error leyendo referencia desde {path_caz}: {e}")
 
-    # 4. Excel Unificado de Etapa 2: AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx (fallback AUDITORIA_PRE_EXPLOSION.xlsx)
     path_pre = buscar_archivo_repo(EXCEL_PRE_EXPLOSION_UNIFICADO_FILE) or buscar_archivo_repo(EXCEL_PRE_EXPLOSION_FILE)
     if path_pre:
         try:
@@ -800,7 +790,6 @@ def construir_tabla_cruce_y_patrones(historial, mapa_actual, ref_pre_exp):
             except Exception:
                 d_ant = None
 
-            # Refleja siempre la fecha real de 1.ª detección del JSON de Pre-Explosión
             f_rad = f_rad_raw if f_rad_raw and f_rad_raw != "-" else "-"
             if f_rad == "-":
                 ant_txt = "Sin fecha previa"
@@ -1341,8 +1330,9 @@ def ejecutar_asistente_ia_ganadoras(historial, mapa_actual, reinas_semanales, se
     return reporte_json
 
 
-def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, segunda_ola):
-    ref_pre_exp = cargar_referencia_pre_explosion(historial)
+def ejecutar_etapa_3_auditoria_verde(historial, mapa_actual, reinas_semanales, segunda_ola, ref_pre_exp=None):
+    if ref_pre_exp is None:
+        ref_pre_exp = cargar_referencia_pre_explosion(historial)
     absorber_verdes_desde_pre_explosion(historial, mapa_actual, ref_pre_exp)
     reg = historial.get("registro_verdes", {})
     dias_dict = historial.get("dias", {})
@@ -2023,6 +2013,8 @@ def enviar_telegram_documento(doc_path, caption_text):
                 payload.pop("message_thread_id", None)
                 doc.seek(0)
                 res = requests.post(url, data=payload, files={"document": doc}, timeout=45).json()
+            if not res.get("ok"):
+                print(f"⚠️ Telegram sendDocument respondió ok=False: {res}")
             return bool(res.get("ok"))
     except Exception as e:
         print(f"❌ Error enviando documento Telegram: {e}")
@@ -2129,13 +2121,13 @@ def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
 
 def publicar_excel_diario(stats, fecha_cierre_str):
     caption = (
-        f"📊 <b>Planilla Excel Diaria Actualizada ({fecha_cierre_str}):</b> "
+        f"📊 <b>Planilla Excel Actualizada ({fecha_cierre_str}):</b> "
         f"Mes Completo + Asistente IA + Cruce Pre-Explosión & Patrones ({stats['total_aciertos']} aciertos)."
     )
     return enviar_telegram_documento(EXCEL_AUDITORIA_FILE, caption)
 
 
-def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats, reporte_ia=None):
+def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats, reporte_ia=None, enviar_excel=True):
     fecha_str = ahora_art().strftime('%Y-%m-%d %H:%M ART')
     if reinas:
         fname = generar_grafico_semanal(reinas, dias_count)
@@ -2193,11 +2185,12 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
                 f"(<b>{a['dias_demora']}d</b> | <b>+{a['subida_24h_dia_pct']:.1f}%</b>)\n"
             )
     enviar_texto_telegram(msg_auditoria)
-    time.sleep(0.5)
-    enviar_telegram_documento(
-        EXCEL_AUDITORIA_FILE,
-        f"📊 <b>Planilla Excel Actualizada:</b> Mes Completo + Asistente IA + Cruce Pre-Explosión & Patrones ({stats['total_aciertos']} aciertos)."
-    )
+    if enviar_excel:
+        time.sleep(0.5)
+        enviar_telegram_documento(
+            EXCEL_AUDITORIA_FILE,
+            f"📊 <b>Planilla Excel Actualizada:</b> Mes Completo + Asistente IA + Cruce Pre-Explosión & Patrones ({stats['total_aciertos']} aciertos)."
+        )
 
 
 if __name__ == "__main__":
@@ -2210,6 +2203,7 @@ if __name__ == "__main__":
     if datos and simbolos_activos:
         historial = cargar_historial_ganadoras()
         completar_historial_mes_binance(session, simbolos_activos, historial)
+        ref_pre_exp = cargar_referencia_pre_explosion(historial)
 
         top_10_dia, mapa_actual = ejecutar_etapa_1_diaria(datos, simbolos_activos, historial, orden_binance)
         total_dias = len(historial.get("dias", {}))
@@ -2217,50 +2211,42 @@ if __name__ == "__main__":
         reinas, segunda_ola, dias_count = ejecutar_etapa_2_semanal(historial, mapa_actual)
 
         aciertos, pendientes, stats, reporte_ia = ejecutar_etapa_3_auditoria_verde(
-            historial, mapa_actual, reinas, segunda_ola
+            historial, mapa_actual, reinas, segunda_ola, ref_pre_exp
         )
         sincronizar_con_radar_pre_explosion(segunda_ola, historial, mapa_actual)
 
-        # Refresco instantáneo en vivo justo antes de enviar a Telegram para espejo 1:1 con Binance
+        # Refresco instantáneo en vivo justo antes de enviar a Telegram y actualizar el Excel
         datos_live = obtener_datos_binance(session)
         if datos_live:
             top_20_live, mapa_live = procesar_tickers_espejo_binance(datos_live, simbolos_activos, orden_binance)
             if top_20_live:
                 top_10_dia = top_20_live[:10]
+                mapa_actual.update(mapa_live)
                 hoy_live_str = ahora_art().strftime('%Y-%m-%d')
                 historial["dias"][hoy_live_str] = top_20_live
                 historial["ultima_actualizacion"] = ahora_art().strftime('%Y-%m-%d %H:%M:%S ART')
                 guardar_historial_ganadoras(historial)
+                reinas, segunda_ola, dias_count = ejecutar_etapa_2_semanal(historial, mapa_actual)
+                aciertos, pendientes, stats, reporte_ia = ejecutar_etapa_3_auditoria_verde(
+                    historial, mapa_actual, reinas, segunda_ola, ref_pre_exp
+                )
+                sincronizar_con_radar_pre_explosion(segunda_ola, historial, mapa_actual)
 
         publicar_reporte_diario(top_10_dia, total_dias, reporte_ia)
 
         hoy = ahora_art()
         hoy_str = hoy.strftime('%Y-%m-%d')
-        ayer_str = (hoy - timedelta(days=1)).strftime('%Y-%m-%d')
         forzar_semanal = os.getenv("FORZAR_SEMANAL", "").strip() == "1"
-        es_ejecucion_manual = (os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")
         es_domingo = (hoy.weekday() == 6)
 
-        excel_ya_enviado_en_ciclo = False
         if (es_domingo or forzar_semanal or total_dias % 7 == 0) and historial.get("ultimo_reporte_semanal") != hoy_str and dias_count >= 1:
             time.sleep(0.5)
-            publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats, reporte_ia)
+            publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciertos, stats, reporte_ia, enviar_excel=False)
             historial["ultimo_reporte_semanal"] = hoy_str
-            historial["ultimo_envio_excel"] = hoy_str
-            guardar_historial_ganadoras(historial)
-            excel_ya_enviado_en_ciclo = True
 
-        if not excel_ya_enviado_en_ciclo:
-            ultimo_excel = historial.get("ultimo_envio_excel", "")
-            es_cierre_diario = (hoy.hour == 23 and hoy.minute >= 30 and ultimo_excel != hoy_str)
-            es_cierre_recuperado = (hoy.hour <= 2 and ultimo_excel != ayer_str)
-
-            if es_cierre_diario or es_cierre_recuperado or es_ejecucion_manual:
-                fecha_cierre_label = ayer_str if (es_cierre_recuperado and not es_cierre_diario) else hoy_str
-                time.sleep(0.5)
-                if publicar_excel_diario(stats, fecha_cierre_label):
-                    if not es_ejecucion_manual:
-                        historial["ultimo_envio_excel"] = fecha_cierre_label
-                    guardar_historial_ganadoras(historial)
+        time.sleep(0.5)
+        if publicar_excel_diario(stats, hoy.strftime('%Y-%m-%d %H:%M ART')):
+            historial["ultimo_envio_excel"] = hoy.strftime('%Y-%m-%d %H:%M:%S ART')
+        guardar_historial_ganadoras(historial)
     else:
         print("❌ ERROR: Sin datos o sin símbolos activos de Binance.")
