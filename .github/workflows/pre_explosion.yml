@@ -60,8 +60,10 @@ jobs:
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
 
+          TARGETS="historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx"
+
           mkdir -p /tmp/pre_exp_out
-          for f in historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx; do
+          for f in $TARGETS; do
             [ -f "$f" ] && cp -f "$f" /tmp/pre_exp_out/
           done
 
@@ -75,7 +77,10 @@ jobs:
 
           cp -f /tmp/pre_exp_out/* . 2>/dev/null || true
 
-          git add historial_ganadoras.json reporte_ia_pre_explosion.json AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx
+          for f in $TARGETS; do
+            [ -f "$f" ] && git add "$f"
+          done
+
           if ! git diff --staged --quiet; then
             git commit -m "Corte Pre-Explosión V8.4 [skip ci]"
             for i in 1 2 3; do
