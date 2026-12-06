@@ -1301,3 +1301,188 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     ctx["web_spot"] = web_spot
     ctx["mercado_ok"] = bool(mapa_mkt)
     return ctx
+
+
+# ==============================================================================
+# 6. ANÁLISIS TÉCNICO, ACTUALIZACIÓN DE REPORTES Y ENVÍO A TELEGRAM (V8.6)
+# ==============================================================================
+def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
+    session = ctx.get("session")
+    mapa_mkt = ctx.get("mapa_mkt") or {}
+    puente = ctx.get("puente_cazador") or {}
+    reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
+
+    # Priorizar monedas en puente/registro + top liquidez spot
+    candidatos_syms = []
+    for s in list(puente.keys()) + list(reg.keys()):
+        if s in mapa_mkt and s not in candidatos_syms:
+            candidatos_syms.append(s)
+
+    top_liq = sorted(
+        [v for v in mapa_mkt.values() if v.get("vol_spot", 0.0) >= MIN_VOLUMEN_24H_MILLONES * 1_000_000],
+        key=lambda x: x.get("vol_total", 0.0),
+        reverse=True,
+    )
+    for item in top_liq[:60]:
+        s = item["symbol"]
+        if s not in candidatos_syms:
+            candidatos_syms.append(s)
+
+    candidatos_syms = candidatos_syms[:45]
+    resultados = []
+
+    if not session or not candidatos_syms:
+        return resultados
+
+    def _worker(sym: str):
+        mkt = mapa_mkt[sym]
+        tec = analizar_tecnico_pre_explosion(session, sym)
+        p_caz = puente.get(sym, {})
+        r_reg = reg.get(sym, {})
+        prob_e1 = _normalizar_pct_100(p_caz.get("prob_ia_e1") or r_reg.get("prob_ia_e1"), 75.0)
+        etapa = str(p_caz.get("etapa_e1") or r_reg.get("color_actual") or "VERDE").upper()
+        score_comb = round(0.55 * tec.get("score_tecnico", 50) + 0.45 * prob_e1, 1)
+        return {
+            "symbol": sym,
+            "base": mkt["base"],
+            "precio": mkt["precio_f"],
+            "pct_24h": mkt["pct_24h"],
+            "vol_24h_m": round(mkt.get("vol_spot", 0.0) / 1_000_000.0, 2),
+            "etapa": etapa,
+            "prob_e1": prob_e1,
+            "score_comb": score_comb,
+            "gatillo_15m": bool(tec.get("gatillo_15m")),
+            "rsi_1h": tec.get("rsi_1h", 50.0),
+            "vol_surge": tec.get("vol_surge", 1.0),
+            "vol_ratio_15m": tec.get("vol_ratio_15m", 1.0),
+            "ob_ratio": tec.get("ob_ratio_live", 1.0),
+            "spread_ma_pct": tec.get("spread_ma_pct", 9.99),
+            "estructura_1d": tec.get("estructura_1d", "Suelo / Base 1d"),
+            "motivo_15m": tec.get("motivo_15m", ""),
+        }
+
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
+        futuros = {ex.submit(_worker, s): s for s in candidatos_syms}
+        for fut in as_completed(futuros):
+            try:
+                resultados.append(fut.result())
+            except Exception as e:
+                log.debug(f"Error evaluando {futuros[fut]}: {e}")
+
+    resultados.sort(key=lambda x: (x["gatillo_15m"], x["score_comb"]), reverse=True)
+    return resultados
+
+def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
+    payload = {
+        "version": "V8.6",
+        "fecha_art": ctx.get("fecha_hoy"),
+        "timestamp_art": ctx.get("ts_now"),
+        "universo_spot": len(ctx.get("mapa_mkt") or {}),
+        "puente_consolidado": len(ctx.get("puente_cazador") or {}),
+        "top_candidatos": candidatos[:15],
+    }
+    try:
+        with open(REPORTE_IA_PRE_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        log.warning(f"No se pudo guardar {REPORTE_IA_PRE_FILE}: {e}")
+
+    try:
+        data_g = ctx.get("data_ganadoras") or {}
+        data_g["ultima_actualizacion"] = ctx.get("ts_now")
+        with open(HISTORIAL_GANADORAS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data_g, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        log.warning(f"No se pudo guardar {HISTORIAL_GANADORAS_FILE}: {e}")
+
+def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
+    ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
+    n_spot = len(ctx.get("mapa_mkt") or {})
+    n_puente = len(ctx.get("puente_cazador") or {})
+    top5 = candidatos[:5]
+
+    lineas = [
+        "<b>⚡ PRE-EXPLOSIÓN V8.6 — REPORTE SINCRONIZADO</b>",
+        f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
+        "",
+    ]
+    if not top5:
+        lineas.append("<i>Sin candidatos técnicos activos en esta corrida.</i>")
+    else:
+        for idx, c in enumerate(top5, 1):
+            ico = "🔴" if c["etapa"] == "ROJO" else ("🟡" if c["etapa"] == "AMARILLO" else "🟢")
+            gat = " ⚡GATILLO 15M" if c["gatillo_15m"] else ""
+            lineas.append(
+                f"<b>{idx}. {html.escape(c['base'])}</b> {ico}{gat} | Score <b>{c['score_comb']:.1f}</b>"
+            )
+            lineas.append(
+                f"   • Precio: <code>{formatear_precio(c['precio'])}</code> (24h: <code>{c['pct_24h']:+.2f}%</code>) | Vol: <code>${c['vol_24h_m']:.2f}M</code>"
+            )
+            lineas.append(
+                f"   • RSI 1h: <code>{c['rsi_1h']:.1f}</code> | Vol 1h/15m: <code>{c['vol_surge']:.2f}x</code> / <code>{c['vol_ratio_15m']:.2f}x</code> | OB: <code>{c['ob_ratio']:.2f}x</code>"
+            )
+
+    lineas.append("")
+    lineas.append(f"📁 Base Excel: <code>{html.escape(EXCEL_PRE_FILE)}</code>")
+    return "\n".join(lineas)
+
+def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        log.warning("Telegram no configurado (falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID). Se omite envío.")
+        return
+
+    texto = _limpiar_html_seguro(_construir_mensaje_telegram(ctx, candidatos))
+    base_api = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": texto,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
+        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+
+    try:
+        r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
+        if r.status_code == 200:
+            log.info("Mensaje de Pre-Explosión V8.6 enviado a Telegram correctamente.")
+        else:
+            log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
+    except Exception as e:
+        log.error(f"Error de red enviando mensaje a Telegram: {e}")
+
+    if os.path.exists(EXCEL_PRE_FILE):
+        try:
+            doc_payload = {
+                "chat_id": TELEGRAM_CHAT_ID,
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.6)",
+            }
+            if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
+                doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+            with open(EXCEL_PRE_FILE, "rb") as f_doc:
+                rd = requests.post(
+                    f"{base_api}/sendDocument",
+                    data=doc_payload,
+                    files={"document": (EXCEL_PRE_FILE, f_doc, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                    timeout=25,
+                )
+            if rd.status_code == 200:
+                log.info("Archivo Excel adjunto enviado a Telegram correctamente.")
+            else:
+                log.warning(f"Fallo al enviar Excel a Telegram ({rd.status_code}): {rd.text[:250]}")
+        except Exception as e:
+            log.error(f"Error de red enviando Excel a Telegram: {e}")
+
+def main() -> dict:
+    ctx = {"dt_art": ahora_art()}
+    ctx = paso_1_hidratar_registro(ctx)
+    ctx = paso_2_obtener_mercado(ctx)
+    candidatos = _evaluar_candidatos_tecnicos(ctx)
+    ctx["candidatos_tecnicos"] = candidatos
+    _guardar_reporte_json(ctx, candidatos)
+    enviar_reporte_telegram(ctx, candidatos)
+    log.info(f"[FIN V8.6] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    return ctx
+
+if __name__ == "__main__":
+    main()
