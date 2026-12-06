@@ -2672,7 +2672,3 @@ if __name__ == "__main__":
                 guardar_historial(hist)
     else:
         print("⚠️ No se pudieron obtener datos de mercado en este ciclo.")
-
-
-if __name__ == "__main__":
-    main()
