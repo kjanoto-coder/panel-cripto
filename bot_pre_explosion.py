@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.7 SINCRONIZACIÓN E1 <-> E2 + FILTRO ANTI-EXTENSIÓN 24H)
-- Solo ingresa monedas provenientes de Cazador Táctico (sin relleno libre de Spot).
-- Distingue [RADAR E1] activo vs [HISTÓRICO E1] y penaliza extensiones >12% / caídas <-6% / RSI >68.
+bot_pre_explosion.py — ETAPA 2 (V8.8 SINCRONIZACIÓN ESTRICTA E1 <-> E2)
+- Respeta el color real (VERDE / AMARILLO / ROJO) y blindaje del último corte de Cazador Táctico.
+- Marca [RADAR E1] únicamente en monedas activas del último corte de Etapa 1; el resto como [HISTÓRICO E1].
+- Mantiene filtro anti-extensión (>12% 24h), anti-caída (<-6% 24h) y penalización RSI > 68.
 """
 
 import json
@@ -14,7 +15,7 @@ import glob
 import time
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, date, timezone, timedelta
+from datetime import datetime, timezone, timedelta
 
 import requests
 import pandas as pd
@@ -71,19 +72,7 @@ STOP_LOSS_PRECISION_PCT = -0.035
 TP1_MEDIANA_ROJAS_PCT = 0.155
 TP2_MEDIA_ROJAS_PCT = 0.235
 
-# Umbrales base de Checklist en 3 niveles
-CHECKLIST_MIN_APARICIONES = 4
-CHECKLIST_MIN_PROB_REBOTE = 0.60
-CHECKLIST_EXIGIR_ESCALO = "SÍ"
-CHECKLIST_EXIGIR_NO_AGOTADA = "SÍ"
-
-# Topes anti-FOMO y liquidez por bloque
-MAX_SUBIDA_VERDE_BLOQUE_VERDE = 6.5
-MAX_SUBIDA_24H_BLOQUE_VERDE = 11.5
-MAX_SUBIDA_VERDE_BLOQUE_AMARILLO = 6.8
-MAX_SUBIDA_24H_BLOQUE_AMARILLO = 9.5
-MAX_SUBIDA_VERDE_BLOQUE_ROJO = 8.5
-MAX_SUBIDA_24H_BLOQUE_ROJO = 12.0
+# Topes anti-FOMO y liquidez
 MIN_VAR_24H_OPERABLE = -6.0
 MIN_VOLUMEN_24H_MILLONES = 0.40
 
@@ -171,7 +160,7 @@ def _normalizar_pct_100(val, default=75.0) -> float:
     v = _a_float_seguro(val, default)
     if 0.0 < v <= 1.0:
         return round(v * 100.0, 1)
-    return round(v, 1)
+    return round(min(100.0, max(0.0, v)), 1)
 
 def _a_int_seguro(val, default=0) -> int:
     f = _a_float_seguro(val, float(default))
@@ -462,7 +451,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     }
 
 # ==============================================================================
-# 4. PUENTE UNIFICADO (CAZADOR + GANADORAS DIARIAS + JSONs + EXCEL V2)
+# 4. PUENTE UNIFICADO (CAZADOR TÁCTICO -> PRE-EXPLOSIÓN)
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -483,15 +472,21 @@ def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     return df.dropna(how="all").reset_index(drop=True)
 
 def _normalizar_etapa_e1(raw_etapa: str, prob_ia: float) -> str:
-    s = str(raw_etapa or "").upper()
-    if "ROJ" in s or prob_ia >= UMBRAL_GRADUACION_E1:
+    s = str(raw_etapa or "").strip().upper()
+    if "ROJ" in s:
         return "ROJO"
-    if "AMARILL" in s or prob_ia >= 78.0:
+    if "AMARILL" in s:
+        return "AMARILLO"
+    if "VERD" in s:
+        return "VERDE"
+    if prob_ia >= UMBRAL_GRADUACION_E1:
+        return "ROJO"
+    if prob_ia >= 60.0:
         return "AMARILLO"
     return "VERDE"
 
 def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
-    prob_v = _normalizar_pct_100(kwargs.get("prob_ia_e1"), 75.0)
+    prob_v = _normalizar_pct_100(kwargs.get("prob_ia_e1"), 65.0)
     et_norm = _normalizar_etapa_e1(kwargs.get("etapa_e1"), prob_v)
     p_ref = _a_float_seguro(kwargs.get("precio_e1"), 0.0)
     p_act_e1 = _a_float_seguro(kwargs.get("precio_actual_e1"), 0.0)
@@ -502,10 +497,11 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
     rep_v = max(1, _a_int_seguro(kwargs.get("rep_e1"), 1))
     wins_v = max(0, _a_int_seguro(kwargs.get("wins_e1"), 0))
     wins_mes_v = max(0, _a_int_seguro(kwargs.get("wins_mes_actual"), 0))
-    grad_flag = bool(kwargs.get("graduada_90") or prob_v >= UMBRAL_GRADUACION_E1)
+    grad_flag = bool(kwargs.get("graduada_90") or et_norm == "ROJO" or prob_v >= UMBRAL_GRADUACION_E1)
     en_activo = bool(kwargs.get("en_radar_activo_e1", False))
     en_caz = bool(kwargs.get("en_cazador", False))
     prio_e2 = bool(kwargs.get("prioridad_etapa2_hoy", False))
+    es_fuente_live = bool(kwargs.get("fuente_live_cazador", False))
     f_e1 = str(kwargs.get("fecha_e1") or "")[:10]
 
     if sym not in puente:
@@ -532,19 +528,26 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
             "en_cazador": en_caz,
             "graduada_90": grad_flag,
             "prioridad_etapa2_hoy": prio_e2,
+            "fuente_live_cazador": es_fuente_live,
         }
     else:
         it = puente[sym]
-        if et_norm == "ROJO" or (et_norm == "AMARILLO" and it["etapa_e1"] == "VERDE"):
+        if es_fuente_live:
             it["etapa_e1"] = et_norm
-        it["prob_ia_e1"] = max(it["prob_ia_e1"], prob_v)
+            it["prob_ia_e1"] = prob_v
+            it["fuente_live_cazador"] = True
+            it["en_radar_activo_e1"] = en_activo
+        elif not it.get("fuente_live_cazador"):
+            it["etapa_e1"] = et_norm
+            it["prob_ia_e1"] = prob_v
+            if en_activo:
+                it["en_radar_activo_e1"] = True
+
         it["ob_ratio_e1"] = max(it["ob_ratio_e1"], ob_v)
         it["rep_e1"] = max(it["rep_e1"], rep_v)
         it["rep_hist_e1"] = max(it.get("rep_hist_e1", 1), rep_v)
         it["wins_hist_e1"] = max(it.get("wins_hist_e1", 0), wins_v)
         it["wins_mes_actual"] = max(it.get("wins_mes_actual", 0), wins_mes_v)
-        if en_activo:
-            it["en_radar_activo_e1"] = True
         if en_caz:
             it["en_cazador"] = True
         if grad_flag:
@@ -557,14 +560,57 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
             it["precio_actual_e1"] = p_act_e1
         if f_e1 and (not it["fecha_primera_e1"] or f_e1 < it["fecha_primera_e1"]):
             it["fecha_primera_e1"] = f_e1
-        if kwargs.get("dictamen_e1") and not it["dictamen_e1"]:
+        if kwargs.get("dictamen_e1"):
             it["dictamen_e1"] = str(kwargs.get("dictamen_e1")).strip()
 
 def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
     puente = {}
     cazador_unificado_rows = []
-    cazador_leido_ok = False
+    radar_live_syms = set()
 
+    # 1. Leer reporte_ia_tactico.json (fuente en vivo del último cierre de Cazador Táctico)
+    if os.path.exists(REPORTE_IA_TACTICO_FILE):
+        try:
+            with open(REPORTE_IA_TACTICO_FILE, "r", encoding="utf-8") as f:
+                rt = json.load(f)
+            if isinstance(rt, dict):
+                for lista_k in ("prioridad_etapa2", "seguimiento_semanal", "radar_activo", "candidatas"):
+                    es_prio = lista_k == "prioridad_etapa2"
+                    for it in rt.get(lista_k) or []:
+                        if not isinstance(it, dict):
+                            continue
+                        sym, base = _normalizar_sym_base(it.get("symbol") or it.get("moneda") or it.get("base"))
+                        if not sym:
+                            continue
+                        radar_live_syms.add(sym)
+                        etapa_raw = it.get("etapa") or it.get("catalogacion") or it.get("color") or ""
+                        prob_v = _normalizar_pct_100(it.get("prob_ia") or it.get("blindaje_pct"), 65.0)
+                        p_ini_rt = _a_float_seguro(it.get("precio_inicio") or it.get("precio_entrada"), 0.0)
+                        p_act_rt = _a_float_seguro(it.get("precio_actual") or it.get("precio"), 0.0)
+                        _upsert_puente(
+                            puente, sym, base,
+                            etapa_e1=etapa_raw,
+                            prob_ia_e1=prob_v,
+                            precio_e1=p_ini_rt,
+                            precio_actual_e1=p_act_rt,
+                            estructura_1d_e1=it.get("estructura_1d") or "Suelo / Base 1d",
+                            ventana_e1=it.get("ventana") or it.get("ventana_tiempo_est") or "2-4 días",
+                            dictamen_e1=it.get("dictamen") or "",
+                            accion_e1=it.get("accion") or ("GRADUADA_ETAPA_2" if es_prio else "SEGUIMIENTO_E1"),
+                            ob_ratio_e1=_a_float_seguro(it.get("ob_ratio"), 1.15),
+                            fib_e1=_a_float_seguro(it.get("fib_30d") or it.get("fibonacci"), 0.5),
+                            rep_e1=_a_int_seguro(it.get("recurrencia") or it.get("apariciones"), 1),
+                            fecha_e1=fecha_hoy,
+                            en_radar_activo_e1=True,
+                            en_cazador=True,
+                            graduada_90=bool(es_prio or it.get("graduada") or _normalizar_etapa_e1(etapa_raw, prob_v) == "ROJO"),
+                            prioridad_etapa2_hoy=es_prio,
+                            fuente_live_cazador=True,
+                        )
+        except Exception as e:
+            log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
+
+    # 2. Leer HISTORICO_CAZADOR_TACTICO*.xlsx
     caz_files = sorted(glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx"), key=lambda p: -os.path.getmtime(p))
     for ruta_caz in caz_files[:1]:
         try:
@@ -587,7 +633,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         sym, base = _normalizar_sym_base(row.get(col_mon))
                         if not sym:
                             continue
-                        prob_raw = _normalizar_pct_100(row.get(col_prob) if col_prob else None, 75.0)
+                        etapa_col_val = row.get(col_etapa) if col_etapa else ""
+                        prob_raw = _normalizar_pct_100(row.get(col_prob) if col_prob else None, 65.0)
                         dictamen = str(row.get(col_dict) or "").strip() if col_dict else ""
                         accion = str(row.get(col_accion) or "").strip() if col_accion else ""
                         es_prio_e2 = ("PRIORIDAD_ETAPA_2" in accion.upper()) or ("APROBADA_A_PRE_EXPLOSION" in accion.upper())
@@ -603,9 +650,12 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         p_ini_e1 = _a_float_seguro(row.get(col_p_ini) if col_p_ini else 0.0, 0.0)
                         p_act_e1 = _a_float_seguro(row.get(col_p_act) if col_p_act else 0.0, 0.0)
 
+                        # Si reporte_ia_tactico.json ya informó las activas del último cierre, solo esas quedan en radar activo
+                        activo_este_corte = (sym in radar_live_syms) if radar_live_syms else True
+
                         _upsert_puente(
                             puente, sym, base,
-                            etapa_e1=row.get(col_etapa) if col_etapa else "VERDE",
+                            etapa_e1=etapa_col_val,
                             prob_ia_e1=prob_raw,
                             precio_e1=p_ini_e1,
                             precio_actual_e1=p_act_e1,
@@ -617,10 +667,11 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             fib_e1=fib_val,
                             rep_e1=rep_e1,
                             fecha_e1=fecha_hoy,
-                            en_radar_activo_e1=True,
+                            en_radar_activo_e1=activo_este_corte,
                             en_cazador=True,
-                            graduada_90=bool(prob_raw >= UMBRAL_GRADUACION_E1 or "GRADUADA" in accion.upper() or es_prio_e2),
+                            graduada_90=bool(_normalizar_etapa_e1(etapa_col_val, prob_raw) == "ROJO" or "GRADUADA" in accion.upper() or es_prio_e2),
                             prioridad_etapa2_hoy=es_prio_e2,
+                            fuente_live_cazador=not bool(radar_live_syms),
                         )
 
             if "3_REGISTRO_MAESTRO" in hojas:
@@ -638,7 +689,6 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                 col_fib_r = _buscar_columna(df_reg, ("Fibonacci",))
 
                 if col_mon_r:
-                    cazador_leido_ok = True
                     if col_fec_r:
                         df_reg["_dt_sort"] = pd.to_datetime(df_reg[col_fec_r], errors="coerce")
                         df_reg = df_reg.sort_values("_dt_sort", kind="mergesort").reset_index(drop=True)
@@ -653,7 +703,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         prim_f = grp.iloc[0]
                         p_ult = _a_float_seguro(ult_f.get(col_pin_r) if col_pin_r else 0.0, 0.0)
                         p_ref = _a_float_seguro(prim_f.get(col_pin_r) if col_pin_r else 0.0, 0.0) or p_ult
-                        prob_hist = _normalizar_pct_100(ult_f.get(col_eta_r) if col_eta_r else 75.0, 75.0)
+                        prob_hist = _normalizar_pct_100(ult_f.get(col_eta_r) if col_eta_r else 65.0, 65.0)
+                        cat_hist = (ult_f.get(col_cat_r) if col_cat_r else None) or "VERDE"
                         entrega_txt = str(ult_f.get(col_ent_r) or "").upper() if col_ent_r else ""
                         f_ult_str = str(ult_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
                         f_prim_str = str(prim_f.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy
@@ -661,8 +712,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                         es_aprobada_hoy = ("APROBADA" in entrega_txt) and (not es_bloqueada_o_retenida) and (f_ult_str == fecha_hoy)
                         _upsert_puente(
                             puente, sym, b_ok,
-                            etapa_e1=(ult_f.get(col_cat_r) if col_cat_r else None) or "VERDE",
-                            prob_ia_e1=91.0 if es_aprobada_hoy and prob_hist < 90.0 else prob_hist,
+                            etapa_e1=cat_hist,
+                            prob_ia_e1=prob_hist,
                             precio_e1=p_ref,
                             precio_actual_e1=p_ult,
                             estructura_1d_e1=(ult_f.get(col_e1d_r) if col_e1d_r else None) or "Suelo / Base 1d",
@@ -675,7 +726,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             fecha_e1=f_ult_str if es_aprobada_hoy else f_prim_str,
                             en_radar_activo_e1=es_aprobada_hoy and (not es_bloqueada_o_retenida),
                             en_cazador=True,
-                            graduada_90=bool(es_aprobada_hoy or prob_hist >= UMBRAL_GRADUACION_E1),
+                            graduada_90=bool(_normalizar_etapa_e1(cat_hist, prob_hist) == "ROJO"),
                         )
 
                     for _, r_row in df_reg.iterrows():
@@ -690,7 +741,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
                             "Fecha": str(r_row.get(col_fec_r) or fecha_hoy)[:10] if col_fec_r else fecha_hoy,
                             "Moneda": b_u,
                             "Catalogación": cat_u,
-                            "Prob. IA (%)": _normalizar_pct_100(r_row.get(col_eta_r) if col_eta_r else 75.0, 75.0),
+                            "Prob. IA (%)": _normalizar_pct_100(r_row.get(col_eta_r) if col_eta_r else 65.0, 65.0),
                             "Precio Inicial ($)": _a_float_seguro(r_row.get(col_pin_r) if col_pin_r else 0.0, 0.0),
                             "Estructura 1D": str(r_row.get(col_e1d_r) or "Suelo / Base 1d") if col_e1d_r else "Suelo / Base 1d",
                             "Entrega Pre-Explosión": ent_u,
@@ -700,45 +751,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str) -> tuple:
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    if os.path.exists(REPORTE_IA_TACTICO_FILE):
-        try:
-            with open(REPORTE_IA_TACTICO_FILE, "r", encoding="utf-8") as f:
-                rt = json.load(f)
-            if isinstance(rt, dict):
-                for lista_k in ("prioridad_etapa2", "seguimiento_semanal"):
-                    es_prio = lista_k == "prioridad_etapa2"
-                    for it in rt.get(lista_k) or []:
-                        if not isinstance(it, dict):
-                            continue
-                        sym, base = _normalizar_sym_base(it.get("symbol") or it.get("moneda") or it.get("base"))
-                        if not sym:
-                            continue
-                        prob_v = _normalizar_pct_100(it.get("prob_ia") or it.get("blindaje_pct"), 85.0)
-                        p_ini_rt = _a_float_seguro(it.get("precio_inicio") or it.get("precio_entrada"), 0.0)
-                        p_act_rt = _a_float_seguro(it.get("precio_actual") or it.get("precio"), 0.0)
-                        _upsert_puente(
-                            puente, sym, base,
-                            etapa_e1=it.get("etapa") or it.get("catalogacion"),
-                            prob_ia_e1=prob_v,
-                            precio_e1=p_ini_rt,
-                            precio_actual_e1=p_act_rt,
-                            estructura_1d_e1=it.get("estructura_1d") or "Suelo / Base 1d",
-                            ventana_e1=it.get("ventana") or it.get("ventana_tiempo_est") or "2-4 días",
-                            dictamen_e1=it.get("dictamen") or "",
-                            accion_e1="GRADUADA_ETAPA_2" if es_prio else "SEGUIMIENTO_E1",
-                            ob_ratio_e1=_a_float_seguro(it.get("ob_ratio"), 1.15),
-                            fib_e1=_a_float_seguro(it.get("fib_30d") or it.get("fibonacci"), 0.5),
-                            rep_e1=_a_int_seguro(it.get("recurrencia") or it.get("apariciones"), 1),
-                            fecha_e1=fecha_hoy,
-                            en_radar_activo_e1=es_prio,
-                            en_cazador=True,
-                            graduada_90=bool(es_prio or it.get("graduada") or prob_v >= UMBRAL_GRADUACION_E1),
-                            prioridad_etapa2_hoy=es_prio,
-                        )
-        except Exception as e:
-            log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
-
-    log.info(f"Puente Unificado V8.7 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
+    log.info(f"Puente Unificado V8.8 cargado: {len(puente)} monedas únicas consolidadas ({len(cazador_unificado_rows)} filas Cazador).")
     return puente, cazador_unificado_rows
 
 # ==============================================================================
@@ -779,7 +792,8 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
         if es_activo_hoy:
             ultimas_cazador_syms.add(sym)
         base = info_c["ticker"]
-        prob_ia_e1 = _normalizar_pct_100(info_c.get("prob_ia_e1"), 75.0)
+        prob_ia_e1 = _normalizar_pct_100(info_c.get("prob_ia_e1"), 65.0)
+        etapa_e1 = str(info_c.get("etapa_e1") or "VERDE").upper()
         rep_e1 = max(_a_int_seguro(info_c.get("rep_e1"), 1), _a_int_seguro(info_c.get("rep_hist_e1"), 1))
         wins_e1 = _a_int_seguro(info_c.get("wins_hist_e1"), 0)
         en_caz = bool(info_c.get("en_cazador", False))
@@ -799,7 +813,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
                 "estado": "PENDIENTE",
                 "recurrencia_cazador": rep_e1,
                 "ganadoras_hist": wins_e1,
-                "color_actual": str(info_c.get("etapa_e1") or "VERDE").upper(),
+                "color_actual": etapa_e1,
                 "prob_ia_e1": prob_ia_e1,
                 "ob_ratio_e1": _a_float_seguro(info_c.get("ob_ratio_e1"), 1.15),
                 "fib_e1": _a_float_seguro(info_c.get("fib_e1"), 0.50),
@@ -813,8 +827,8 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             if en_caz:
                 reg[sym]["en_cazador"] = True
                 reg[sym]["origen"] = "CAZADOR_TACTICO"
-            reg[sym]["color_actual"] = str(info_c.get("etapa_e1") or reg[sym].get("color_actual") or "VERDE").upper()
-            reg[sym]["prob_ia_e1"] = max(_normalizar_pct_100(reg[sym].get("prob_ia_e1"), 0.0), prob_ia_e1)
+            reg[sym]["color_actual"] = etapa_e1
+            reg[sym]["prob_ia_e1"] = prob_ia_e1
             reg[sym]["recurrencia_cazador"] = max(_a_int_seguro(reg[sym].get("recurrencia_cazador"), 1), rep_e1)
 
     ctx["puente_cazador"] = puente_caz
@@ -874,7 +888,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.7)
+# 6. EVALUACIÓN TÉCNICA, ORDENAMIENTO ANTI-EXTENSIÓN Y REPORTE TELEGRAM (V8.8)
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -920,7 +934,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         r_reg = reg.get(sym, {})
 
         etapa_e1 = str(p_caz.get("etapa_e1") or r_reg.get("color_actual") or "VERDE").upper()
-        prob_e1 = _normalizar_pct_100(p_caz.get("prob_ia_e1") or r_reg.get("prob_ia_e1"), 75.0)
+        prob_e1 = _normalizar_pct_100(p_caz.get("prob_ia_e1") if p_caz.get("prob_ia_e1") is not None else r_reg.get("prob_ia_e1"), 65.0)
         rep_e1 = max(1, _a_int_seguro(p_caz.get("rep_e1") or r_reg.get("recurrencia_cazador"), 1))
         ob_vivo = _a_float_seguro(tec.get("ob_ratio_live"), _a_float_seguro(p_caz.get("ob_ratio_e1"), 1.15))
         vol_1h = _a_float_seguro(tec.get("vol_surge"), 1.0)
@@ -1025,7 +1039,6 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             except Exception as e:
                 log.debug(f"Error evaluando {futuros[fut]}: {e}")
 
-    # Prioriza monedas no extendidas/no caídas en 24h, luego Radar E1 activo, Gatillo 15m y Score
     resultados.sort(
         key=lambda x: (
             not (x["extendida_24h"] or x["caida_fuerte_24h"]),
@@ -1090,7 +1103,7 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.7-SYNC",
+        "version": "V8.8-SYNC",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
@@ -1125,7 +1138,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     top5 = candidatos[:5]
 
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.7 — SYNC CAZADOR TÁCTICO</b>",
+        "<b>⚡ PRE-EXPLOSIÓN V8.8 — SYNC CAZADOR TÁCTICO</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Radar E1 hoy: <code>{html.escape(radar_txt)}</code>",
         "",
@@ -1174,7 +1187,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.7 enviado a Telegram.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.8 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1184,7 +1197,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.7-SYNC)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.8-SYNC)",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1211,7 +1224,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.7-SYNC] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.8-SYNC] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
