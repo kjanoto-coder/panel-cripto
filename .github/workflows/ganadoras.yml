@@ -39,6 +39,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TOPIC_ID_GANADORAS: ${{ secrets.TOPIC_ID_GANADORAS }}
           TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
+          ENVIAR_EXCEL_SIEMPRE: "1"
           FORZAR_SEMANAL: ${{ github.event.inputs.forzar_semanal }}
         run: |
           python bot_ganadoras.py
@@ -47,9 +48,9 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
+          git pull --rebase origin main || true
           git add -A
           if ! git diff --staged --quiet; then
             git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y trazabilidad"
+            git push
           fi
-          git pull --rebase origin main || true
-          git push
