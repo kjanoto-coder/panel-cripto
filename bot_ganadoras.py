@@ -7,9 +7,6 @@ from datetime import datetime, timedelta, timezone
 import requests
 import openpyxl
 from openpyxl.styles import Font, Alignment, Border, Side
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 # ==============================================================================
 # CONFIGURACIÓN PRINCIPAL (UNIFICADO SOBRE AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx)
@@ -20,7 +17,6 @@ EXCEL_AUDITORIA_FILE = EXCEL_UNIFICADO_FILE
 
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 RADAR_HISTORIAL_FILE = "radar_pre_explosion_historial.json"
-DASHBOARD_GANADORAS_IMG = "dashboard_monedas_ganadoras.png"
 
 HOJAS_UNIFICADAS = [
     "NOVIEMBRE 2026",
@@ -97,34 +93,94 @@ def es_spot_puro(simbolo: str) -> bool:
 
 
 def obtener_tickers_binance() -> dict:
-    """Obtiene precios actuales y variación 24h desde Binance Spot."""
-    url = "https://api.binance.com/api/v3/ticker/24hr"
-    r = requests.get(url, timeout=20)
-    r.raise_for_status()
-    data = r.json()
-    resultado = {}
-    for item in data:
-        sym = item.get("symbol", "")
-        if not sym.endswith("USDT"):
-            continue
-        base = sym[:-4]
-        if any(base.endswith(suf) for suf in ["UP", "DOWN", "BULL", "BEAR"]):
-            continue
+    """Obtiene precios actuales y variación 24h con fallback ante bloqueo HTTP 451 en runners."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json",
+    }
+    endpoints_binance = [
+        "https://data-api.binance.vision/api/v3/ticker/24hr",
+        "https://api-gcp.binance.com/api/v3/ticker/24hr",
+        "https://api1.binance.com/api/v3/ticker/24hr",
+        "https://api2.binance.com/api/v3/ticker/24hr",
+        "https://api3.binance.com/api/v3/ticker/24hr",
+        "https://api.binance.com/api/v3/ticker/24hr",
+    ]
+
+    errores = []
+    for url in endpoints_binance:
         try:
-            precio = float(item.get("lastPrice", 0) or 0)
-            pct = float(item.get("priceChangePercent", 0) or 0)
-            vol = float(item.get("quoteVolume", 0) or 0)
-        except Exception:
-            continue
-        if precio > 0:
-            resultado[base] = {
-                "simbolo": base,
-                "par": sym,
-                "precio": precio,
-                "pct_24h": pct,
-                "volumen_usdt": vol,
-            }
-    return resultado
+            r = requests.get(url, headers=headers, timeout=20)
+            r.raise_for_status()
+            data = r.json()
+            resultado = {}
+            for item in data:
+                sym = item.get("symbol", "")
+                if not sym.endswith("USDT"):
+                    continue
+                base = sym[:-4]
+                if any(base.endswith(suf) for suf in ["UP", "DOWN", "BULL", "BEAR"]):
+                    continue
+                try:
+                    precio = float(item.get("lastPrice", 0) or 0)
+                    pct = float(item.get("priceChangePercent", 0) or 0)
+                    vol = float(item.get("quoteVolume", 0) or 0)
+                except Exception:
+                    continue
+                if precio > 0:
+                    resultado[base] = {
+                        "simbolo": base,
+                        "par": sym,
+                        "precio": precio,
+                        "pct_24h": pct,
+                        "volumen_usdt": vol,
+                    }
+            if resultado:
+                print(f"[INFO] Tickers obtenidos desde: {url} ({len(resultado)} pares)")
+                return resultado
+        except Exception as e:
+            errores.append(f"{url} -> {e}")
+
+    # Fallback secundario: CoinGecko markets si los nodos Binance devuelven 451 o error
+    try:
+        cg_url = "https://api.coingecko.com/api/v3/coins/markets"
+        params = {
+            "vs_currency": "usd",
+            "order": "market_cap_desc",
+            "per_page": 250,
+            "page": 1,
+            "sparkline": "false",
+            "price_change_percentage": "24h",
+        }
+        r = requests.get(cg_url, params=params, headers=headers, timeout=25)
+        r.raise_for_status()
+        coins = r.json()
+        resultado = {}
+        for c in coins:
+            base = normalizar_simbolo(c.get("symbol", ""))
+            if not base:
+                continue
+            try:
+                precio = float(c.get("current_price") or 0)
+                pct = float(c.get("price_change_percentage_24h") or 0)
+                vol = float(c.get("total_volume") or 0)
+            except Exception:
+                continue
+            if precio > 0:
+                resultado[base] = {
+                    "simbolo": base,
+                    "par": f"{base}USDT",
+                    "precio": precio,
+                    "pct_24h": pct,
+                    "volumen_usdt": vol,
+                }
+        if resultado:
+            print(f"[INFO] Tickers fallback obtenidos desde CoinGecko ({len(resultado)} monedas)")
+            return resultado
+    except Exception as e:
+        errores.append(f"CoinGecko -> {e}")
+
+    raise RuntimeError("Sin acceso a endpoints de mercado: " + " | ".join(errores))
 
 
 def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
@@ -813,19 +869,26 @@ def main():
         print(f"[WARN] No se pudieron consultar tickers en vivo ({e}). Se conserva historial previo.")
 
     ruta_excel = ejecutar_etapa_3_auditoria_verde(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
+    topic_destino = TOPIC_ID_GANADORAS or TOPIC_ID_CENTRAL
 
     if datos_hoy:
         lineas = [f"<b>🟢 MONEDAS GANADORAS ({fecha_hoy_str})</b>"]
         for i, item in enumerate(datos_hoy[:10], 1):
             lineas.append(f"{i}. <b>{item['simbolo']}</b>: +{item['pct_24h']:.2f}% (${item['precio']})")
-        enviar_telegram_mensaje("\n".join(lineas), topic_id=TOPIC_ID_GANADORAS or TOPIC_ID_CENTRAL)
+        enviar_telegram_mensaje("\n".join(lineas), topic_id=topic_destino)
+    else:
+        aviso = (
+            f"<b>ℹ️ MONEDAS GANADORAS ({fecha_hoy_str})</b>\n"
+            f"Sin nuevas ganadoras en vivo por ahora; libro unificado <code>{EXCEL_UNIFICADO_FILE}</code> actualizado."
+        )
+        enviar_telegram_mensaje(aviso, topic_id=topic_destino)
 
     es_domingo_o_forzado = (ahora_dt.weekday() == 6) or (FORZAR_SEMANAL.strip() in ("1", "true", "yes", "si"))
     if es_domingo_o_forzado and os.path.exists(ruta_excel):
         enviar_telegram_documento(
             ruta_excel,
             caption=f"📊 Auditoría Unificada Ganadoras — {fecha_hoy_str}",
-            topic_id=TOPIC_ID_GANADORAS or TOPIC_ID_CENTRAL,
+            topic_id=topic_destino,
         )
 
 
