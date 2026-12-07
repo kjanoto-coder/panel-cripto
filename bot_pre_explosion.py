@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9.6 UNIFICADO: ESPEJO E1<->E2 + LIMPIEZA AMARILLAS + AUDITORÍA ROJAS V3)
+bot_pre_explosion.py — ETAPA 2 (V8.9.7 UNIFICADO: ESPEJO E1<->E2 + SINCRONIZACIÓN TOTAL DE PESTAÑAS V3)
 - Migra y protege 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx' (clona automáticamente desde -v2.xlsx si falta).
 - Prioriza endpoints de Binance con respaldo ('data-api.binance.vision' + api1/api2/api3) para evitar bloqueos HTTP 451.
 - Mantiene la sincronización espejo E1 <-> E2 y la exclusión de filas DESCARTADA en 3_REGISTRO_MAESTRO.
 - Regla quirúrgica de color AMARILLO:
   * Ninguna moneda puede quedar habilitada como AMARILLO si no transitó primero por Cazador Táctico (E1)
     y por Pre-Explosión (E2) en color VERDE; sin ese recorrido pasa a 'INVESTIGACION_AMARILLA' (Apta = 'INVESTIGACION').
-- Deduplica '2_CANDIDATAS_PRE_EXPLOSION' por moneda (evita duplicados históricos como MEME, 1000SATS, XLM, MON)
-  y recalcula '1_RESUMEN_EJECUTIVO'.
-- Sincroniza '13_PRECISION_TRADER_ROJAS' colocando arriba las monedas ROJAS activas del Espejo E1 con sus fórmulas.
-- Actualiza y limpia:
+- Deduplica '2_CANDIDATAS_PRE_EXPLOSION' por moneda y actualiza dinámicamente '1_RESUMEN_EJECUTIVO'
+  (incluyendo Total Evaluadas, Aptas Entrada, Gatillos 15m, Ganadoras Hoy y el texto de Dictamen IA).
+- Sincroniza en vivo todas las pestañas ejecutivas y de auditoría:
+  * '0_TOP_OPERATIVO_MATRIZ'
+  * '1_RESUMEN_EJECUTIVO'
   * '2_CANDIDATAS_PRE_EXPLOSION'
+  * '7_AUDITORIA_ESTADOS_Y_ROTACION'
+  * '8_RESUMEN_VER_AMA_ROJ'
   * '13_PRECISION_TRADER_ROJAS'
   * '14_HISTORIAL_ORDEN_AMARILLAS'
   * '15_HISTORIAL_ORDEN_ROJAS' + 'historial_patrones_rojas_completo.json'
@@ -39,7 +42,7 @@ log = logging.getLogger("bot_pre_explosion")
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-VERSION_TAG = "V8.9.6-ESPEJO-AMARILLAS-ROJAS-V3"
+VERSION_TAG = "V8.9.7-SYNC-COMPLETO-V3"
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -231,11 +234,6 @@ def _tiene_subsecuencia(seq_list: list, target: list) -> bool:
     return all(item in it for item in target)
 
 def _asegurar_excel_pre_file() -> str:
-    """
-    Garantiza que EXCEL_PRE_FILE (-v3.xlsx) exista con la estructura completa de pestañas.
-    Si no existe o fue sobrescrito con un libro vacío sin '2_CANDIDATAS_PRE_EXPLOSION',
-    lo clona automáticamente desde EXCEL_PRE_V2_FALLBACK (-v2.xlsx).
-    """
     necesita_clon = False
     if not os.path.exists(EXCEL_PRE_FILE):
         necesita_clon = True
@@ -636,10 +634,6 @@ def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -
     return auditoria
 
 def _construir_historial_orden_rojas(df_reg: pd.DataFrame) -> dict:
-    """
-    Construye la trazabilidad completa de todas las monedas con etapa ROJA,
-    detectando la secuencia exacta V -> A -> R (3 procesos), A -> R, V -> R o directa.
-    """
     auditoria_rojas = {}
     work = _preparar_registro_maestro(df_reg)
     if work.empty:
@@ -1185,7 +1179,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, LIMPIEZA QUIRÚRGICA EN EXCEL Y REPORTE TELEGRAM
+# 6. EVALUACIÓN TÉCNICA, SINCRONIZACIÓN TOTAL DE EXCEL Y REPORTE TELEGRAM
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -1329,6 +1323,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             "ob_ratio": ob_vivo,
             "spread_ma_pct": spread_15m,
             "estructura_1d": tec.get("estructura_1d", "Suelo / Base 1d"),
+            "ventana_e1": str(p_caz.get("ventana_e1") or "2-4 días"),
             "motivo_15m": tec.get("motivo_15m", ""),
             "sl_prec": sl_prec,
             "tp1_prec": tp1_prec,
@@ -1356,15 +1351,9 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     )
     return resultados
 
-def _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos: list, aud_ama: dict, reg: dict, puente: dict) -> int:
-    """
-    1. Aplica regla quirúrgica amarilla en todas las filas de '2_CANDIDATAS_PRE_EXPLOSION'.
-    2. Deduplica por Moneda (una sola fila por activo, priorizando el estado vigente de la corrida
-       y evitando duplicados históricos como MEME, 1000SATS, XLM o MON).
-    Devuelve la cantidad de filas aptas ('SÍ' o 'PARCIAL').
-    """
+def _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos: list, aud_ama: dict, reg: dict, puente: dict) -> list:
     if ws2 is None or ws2.max_row < 2:
-        return 0
+        return []
 
     cand_live = {c["base"].upper(): c for c in (candidatos or [])}
     rows_raw = []
@@ -1382,7 +1371,6 @@ def _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos: list, aud_ama: dict, 
         sym, _ = _normalizar_sym_base(mon_val)
         bloque_val = str(row[1] or "").strip().upper()
 
-        # Corregir amarillas sin verde previo
         if "AMARILL" in bloque_val:
             info_aud = aud_ama.get(sym, {})
             r_reg = reg.get(sym, {})
@@ -1442,13 +1430,9 @@ def _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos: list, aud_ama: dict, 
         for c, val in enumerate(rvals, start=1):
             ws2.cell(idx, c).value = val
 
-    return sum(1 for r in clean_rows if str(r[2] or "").strip().upper() in ("SÍ", "SI", "PARCIAL"))
+    return clean_rows
 
 def _sincronizar_hoja_precision_rojas(wb: openpyxl.Workbook, candidatos: list, puente: dict) -> None:
-    """
-    Sube al inicio de '13_PRECISION_TRADER_ROJAS' las monedas ROJAS activas del Espejo E1
-    con sus métricas en vivo y conserva las fórmulas de Precisión, Decisión, SL, TP1 y TP2.
-    """
     if "13_PRECISION_TRADER_ROJAS" not in wb.sheetnames:
         return
     ws13 = wb["13_PRECISION_TRADER_ROJAS"]
@@ -1502,6 +1486,234 @@ def _sincronizar_hoja_precision_rojas(wb: openpyxl.Workbook, candidatos: list, p
         ws13.cell(idx, 15).value = f"=N{idx}*(1+$O$4)"
         ws13.cell(idx, 16).value = f"=N{idx}*(1+$P$4)"
         ws13.cell(idx, 17).value = f"=N{idx}*(1+$Q$4)"
+
+def _sincronizar_top_operativo_y_paneles(
+    wb: openpyxl.Workbook,
+    candidatos: list,
+    clean_rows: list,
+    mapa_mkt: dict,
+    puente: dict,
+    reg: dict,
+    aud_ama: dict,
+    aud_roj: dict,
+) -> None:
+    """
+    Mantiene sincronizados los paneles ejecutivos y de estado con el corte vivo:
+    - '0_TOP_OPERATIVO_MATRIZ': Top 5 Rojas de Precisión + Top 10 Potencial sin monedas en investigación ni extendidas >=+12%.
+    - '7_AUDITORIA_ESTADOS_Y_ROTACION': actualiza precios/retornos/semáforos y conteos activos reales.
+    - '8_RESUMEN_VER_AMA_ROJ': actualiza los bloques VERDE / AMARILLO (solo válidas) / ROJO Top 5 y su cuadro de efectividad.
+    """
+    n_spot = len(mapa_mkt or {})
+    cand_map = {c["base"].upper(): c for c in (candidatos or [])}
+
+    # --- A. 0_TOP_OPERATIVO_MATRIZ ---
+    if "0_TOP_OPERATIVO_MATRIZ" in wb.sheetnames:
+        ws0 = wb["0_TOP_OPERATIVO_MATRIZ"]
+        ws0["A2"].value = f"Universo auditado: {n_spot} monedas Spot en vivo | Solo monedas antes de explosión (Var 24h < +12%)."
+
+        operativas = []
+        vistos = set()
+        for c in (candidatos or []):
+            b = c["base"].upper()
+            if c["etapa"] == "INVESTIGACION_AMARILLA" or c["pct_24h"] >= MAX_VAR_24H_ANTES_EXPLOSION:
+                continue
+            vistos.add(b)
+            p_caz = puente.get(c["symbol"], {})
+            ruta = "🟢->🟡->🔴" if (c["etapa"] == "ROJO" and p_caz.get("paso_por_verde_cazador")) else ("🟢->🔴" if c["etapa"] == "ROJO" else "🟢->🟡")
+            operativas.append({
+                "base": b,
+                "etapa": c["etapa"],
+                "ruta": ruta,
+                "senal": f"⏳ Pre-Limit ({c['checks_ok']}/6) • Falta: {c['faltantes_txt']}" if c["checks_ok"] < 6 else "🟢 6/6 DISPARO LISTO",
+                "precision": c["precision_pct"],
+                "prob_rojo": int(round(c["score_comb"])) if c["etapa"] == "ROJO" else 60,
+                "prob_e1": round(c["prob_e1"], 1),
+                "precio": c["precio"],
+                "sl": round(c["sl_prec"], 8),
+                "tp1": round(c["tp1_prec"], 8),
+                "var_24h": round(c["pct_24h"] / 100.0, 4),
+                "rsi_1h": c["rsi_1h"],
+                "vol_surge": c["vol_surge"],
+                "ob_ratio": c["ob_ratio"],
+                "est_1d": c["estructura_1d"],
+                "ventana": c.get("ventana_e1") or "2-4 días",
+                "checks_ok": c["checks_ok"],
+            })
+
+        extras = sorted(
+            [
+                r for r in (clean_rows or [])
+                if str(r[0]).upper() not in vistos
+                and str(r[1]).upper() != "INVESTIGACION_AMARILLA"
+                and _a_float_seguro(r[5], 0.0) < MAX_VAR_24H_ANTES_EXPLOSION
+            ],
+            key=lambda x: (str(x[1]).upper() == "ROJO", _a_float_seguro(x[3], 0.0)),
+            reverse=True,
+        )
+        for r in extras:
+            if len(operativas) >= 10:
+                break
+            b = str(r[0]).upper()
+            et = str(r[1]).upper()
+            p_act = _a_float_seguro(r[4], 0.0)
+            operativas.append({
+                "base": b,
+                "etapa": et,
+                "ruta": "🟢->🔴" if et == "ROJO" else "🟢->🟡",
+                "senal": f"Score {r[3]} | RSI {r[9]} | OB {r[10]}x",
+                "precision": int(round(min(99.0, _a_float_seguro(r[3], 50.0)))),
+                "prob_rojo": int(round(_a_float_seguro(r[3], 50.0))),
+                "prob_e1": 85.0,
+                "precio": p_act,
+                "sl": round(_a_float_seguro(r[12], p_act * 0.965), 8),
+                "tp1": round(_a_float_seguro(r[13], p_act * 1.155), 8),
+                "var_24h": round(_a_float_seguro(r[5], 0.0) / 100.0, 4),
+                "rsi_1h": _a_float_seguro(r[9], 50.0),
+                "vol_surge": 1.0,
+                "ob_ratio": _a_float_seguro(r[10], 1.1),
+                "est_1d": str(r[11] or "Suelo / Base 1d"),
+                "ventana": "2-4 días",
+                "checks_ok": 3,
+            })
+
+        for idx, op in enumerate(operativas[:10], start=1):
+            row_i = 4 + idx
+            es_top5 = idx <= 5 and op["etapa"] == "ROJO"
+            estado_emb = (
+                f"🔥 TOP 5 OPERAR (#{idx}) • ROJA PRECISIÓN ({op['checks_ok']}/6)"
+                if es_top5
+                else f"👁️ TOP 10 POTENCIAL (#{idx}) • VIGILAR GATILLO"
+            )
+            vals_0 = [
+                idx,
+                idx if es_top5 else "-",
+                op["base"],
+                op["ruta"],
+                estado_emb,
+                op["senal"],
+                op["precision"],
+                op["prob_rojo"],
+                op["prob_e1"],
+                op["precio"],
+                op["sl"],
+                op["tp1"],
+                op["var_24h"],
+                op["rsi_1h"],
+                op["vol_surge"],
+                op["ob_ratio"],
+                op["est_1d"],
+                op["ventana"],
+            ]
+            for c_i, v_i in enumerate(vals_0, start=1):
+                ws0.cell(row_i, c_i).value = v_i
+
+    # --- B. 7_AUDITORIA_ESTADOS_Y_ROTACION ---
+    total_auditadas_7 = 345
+    if "7_AUDITORIA_ESTADOS_Y_ROTACION" in wb.sheetnames:
+        ws7 = wb["7_AUDITORIA_ESTADOS_Y_ROTACION"]
+        act_v, act_a, act_r = 0, 0, 0
+        for r in range(11, ws7.max_row + 1):
+            mon = str(ws7.cell(r, 2).value or "").strip().upper()
+            if not mon:
+                continue
+            sym, _ = _normalizar_sym_base(mon)
+            r_reg = reg.get(sym, {})
+            mkt = mapa_mkt.get(sym, {})
+
+            col_actual = str(r_reg.get("color_actual") or ws7.cell(r, 3).value or "").strip().upper()
+            if col_actual in ("VERDE", "AMARILLO", "ROJO", "INVESTIGACION_AMARILLA"):
+                ws7.cell(r, 3).value = col_actual
+
+            est_actual = str(ws7.cell(r, 4).value or "").strip().upper()
+            if col_actual == "INVESTIGACION_AMARILLA":
+                ws7.cell(r, 4).value = "INVESTIGACION"
+                est_actual = "INVESTIGACION"
+
+            p_base = _a_float_seguro(r_reg.get("precio_verde"), 0.0)
+            p_live = float(mkt.get("precio_f", 0.0)) if mkt else 0.0
+            if p_base > 0 and p_live > 0:
+                ret_live = round((p_live - p_base) / p_base, 4)
+                ws7.cell(r, 6).value = ret_live
+                prev_max = _a_float_seguro(ws7.cell(r, 7).value, ret_live)
+                if ret_live > prev_max:
+                    ws7.cell(r, 7).value = ret_live
+
+            sem_f = str(ws7.cell(r, 3).value or "").strip().upper()
+            if est_actual == "PENDIENTE":
+                if sem_f == "VERDE":
+                    act_v += 1
+                elif sem_f == "AMARILLO":
+                    act_a += 1
+                elif sem_f == "ROJO":
+                    act_r += 1
+
+        ws7.cell(5, 5).value = act_v
+        ws7.cell(6, 5).value = act_a
+        ws7.cell(7, 5).value = act_r
+        total_auditadas_7 = sum(_a_int_seguro(ws7.cell(rr, 2).value, 0) for rr in (5, 6, 7))
+        ws7["A2"].value = f"Base única consolidada: {total_auditadas_7} monedas Spot auditadas en vivo (alimenta el cuadro resumen de 8_RESUMEN_VER_AMA_ROJ)."
+
+    # --- C. 8_RESUMEN_VER_AMA_ROJ ---
+    if "8_RESUMEN_VER_AMA_ROJ" in wb.sheetnames:
+        ws8 = wb["8_RESUMEN_VER_AMA_ROJ"]
+        ws8["A2"].value = f"Universo completo de {total_auditadas_7} monedas auditadas sin duplicados ni invalidadas."
+
+        verdes_c = [c for c in (candidatos or []) if c["etapa"] == "VERDE"]
+        if verdes_c:
+            v0 = verdes_c[0]
+            ws8.cell(5, 3).value = v0["base"]
+            ws8.cell(5, 4).value = "🟢 VERDE"
+            ws8.cell(5, 5).value = v0["precio"]
+            ws8.cell(5, 6).value = round(v0.get("ret_ref_pct", 0.0) / 100.0, 4)
+            ws8.cell(5, 7).value = round(v0["pct_24h"] / 100.0, 4)
+            ws8.cell(5, 8).value = int(round(v0["score_comb"]))
+            ws8.cell(5, 9).value = v0.get("motivo_15m") or f"Score {v0['score_comb']:.1f}"
+
+        amas_validas = [c for c in (candidatos or []) if c["etapa"] == "AMARILLO"]
+        if amas_validas:
+            a0 = amas_validas[0]
+            ws8.cell(6, 3).value = a0["base"]
+            ws8.cell(6, 4).value = "🟢->🟡"
+            ws8.cell(6, 5).value = a0["precio"]
+            ws8.cell(6, 6).value = round(a0.get("ret_ref_pct", 0.0) / 100.0, 4)
+            ws8.cell(6, 7).value = round(a0["pct_24h"] / 100.0, 4)
+            ws8.cell(6, 8).value = int(round(a0["score_comb"]))
+            ws8.cell(6, 9).value = a0.get("motivo_amarilla") or a0.get("motivo_15m")
+        else:
+            valid_syms = [
+                s for s, info in (aud_ama or {}).items()
+                if info.get("Cumple_Regla_Nueva") and s in (mapa_mkt or {})
+            ]
+            if valid_syms:
+                s_best = valid_syms[0]
+                m_b = mapa_mkt[s_best]
+                ws8.cell(6, 3).value = m_b["base"]
+                ws8.cell(6, 4).value = "🟢->🟡"
+                ws8.cell(6, 5).value = m_b["precio_f"]
+                ws8.cell(6, 7).value = round(m_b["pct_24h"] / 100.0, 4)
+                ws8.cell(6, 9).value = "AMARILLA_VALIDA (Cazador + Pre-Exp VERDE)"
+
+        rojas_top = [c for c in (candidatos or []) if c["etapa"] == "ROJO"]
+        for i_r, r_c in enumerate(rojas_top[:5]):
+            rr = 7 + i_r
+            p_caz = puente.get(r_c["symbol"], {})
+            ws8.cell(rr, 3).value = r_c["base"]
+            ws8.cell(rr, 4).value = "🟢->🟡->🔴" if p_caz.get("paso_por_verde_cazador") else "🟢->🔴"
+            ws8.cell(rr, 5).value = r_c["precio"]
+            ws8.cell(rr, 6).value = round(r_c.get("ret_ref_pct", 0.0) / 100.0, 4)
+            ws8.cell(rr, 7).value = round(r_c["pct_24h"] / 100.0, 4)
+            ws8.cell(rr, 8).value = r_c["precision_pct"]
+            ws8.cell(rr, 9).value = (
+                f"⏳ Pre-Limit ({r_c['checks_ok']}/6) • Falta: {r_c['faltantes_txt']}"
+                if r_c["checks_ok"] < 6
+                else "🟢 6/6 DISPARO LISTO"
+            )
+
+        if "7_AUDITORIA_ESTADOS_Y_ROTACION" in wb.sheetnames:
+            ws7 = wb["7_AUDITORIA_ESTADOS_Y_ROTACION"]
+            for off in range(3):
+                ws8.cell(18 + off, 2).value = ws7.cell(5 + off, 2).value
+                ws8.cell(18 + off, 3).value = ws7.cell(5 + off, 3).value
 
 def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, ts_now: str) -> None:
     if HOJA_ORDEN_AMARILLAS in wb.sheetnames:
@@ -1567,7 +1779,8 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
         return
 
     ts_now = str(ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M"))
-    n_spot = len(ctx.get("mapa_mkt") or {})
+    mapa_mkt = ctx.get("mapa_mkt") or {}
+    n_spot = len(mapa_mkt)
     aud_ama = ctx.get("auditoria_amarillas") or {}
     aud_roj = ctx.get("auditoria_rojas") or {}
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
@@ -1583,7 +1796,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                 nuevo_a1 = re.sub(r"\d+\s+MONEDAS", f"{n_spot} MONEDAS", nuevo_a1)
                 ws["A1"].value = nuevo_a1
 
-        aptas_dedup = 0
+        clean_rows = []
         if "2_CANDIDATAS_PRE_EXPLOSION" in wb.sheetnames:
             ws2 = wb["2_CANDIDATAS_PRE_EXPLOSION"]
             if candidatos:
@@ -1606,14 +1819,33 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                     ws2.cell(row=row_excel, column=13, value=round(c["sl_prec"], 8))
                     ws2.cell(row=row_excel, column=14, value=round(c["tp1_prec"], 8))
                     ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
-            aptas_dedup = _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos, aud_ama, reg, puente)
+            clean_rows = _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos, aud_ama, reg, puente)
+
+        aptas_dedup = sum(1 for r in clean_rows if str(r[2] or "").strip().upper() in ("SÍ", "SI", "PARCIAL"))
+        gatillos_15m_cnt = sum(1 for r in clean_rows if str(r[8] or "").strip().upper() in ("SÍ", "SI"))
+        ganadoras_hoy_cnt = sum(1 for r in clean_rows if _a_float_seguro(r[5], 0.0) >= 8.0)
 
         if "1_RESUMEN_EJECUTIVO" in wb.sheetnames:
             ws1 = wb["1_RESUMEN_EJECUTIVO"]
             ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO {VERSION_TAG}"
-            if aptas_dedup > 0:
-                ws1["B6"].value = aptas_dedup
+            if n_spot > 0:
+                ws1["B5"].value = n_spot
+            ws1["B6"].value = aptas_dedup
+            ws1["B7"].value = gatillos_15m_cnt
+            ws1["B8"].value = ganadoras_hoy_cnt
 
+            top_validas = sorted(
+                [r for r in clean_rows if str(r[1] or "").strip().upper() != "INVESTIGACION_AMARILLA"],
+                key=lambda x: _a_float_seguro(x[3], 0.0),
+                reverse=True,
+            )[:5]
+            top_txt = ", ".join(f"{r[0]} ({_a_float_seguro(r[3], 0.0):.1f})" for r in top_validas) if top_validas else "Sin confluencias activas"
+            ws1["B10"].value = (
+                f"Se detectaron {aptas_dedup} monedas aptas y {gatillos_15m_cnt} gatillos 15m activos. "
+                f"Mayor confluencia técnica y liquidez en: {top_txt}."
+            )
+
+        _sincronizar_top_operativo_y_paneles(wb, candidatos, clean_rows, mapa_mkt, puente, reg, aud_ama, aud_roj)
         _sincronizar_hoja_precision_rojas(wb, candidatos, puente)
         _actualizar_hoja_historial_amarillas(wb, aud_ama, ts_now)
         _actualizar_hoja_historial_rojas(wb, aud_roj, ts_now)
