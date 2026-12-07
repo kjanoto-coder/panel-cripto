@@ -1,6 +1,9 @@
 import os
 import json
 import logging
+import time
+import urllib.request
+import urllib.parse
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from urllib.parse import quote
@@ -43,7 +46,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S"
 )
-logger = logging.getLogger("AlertasCriptoBot")
+logger = logging.getLogger("BotPreExplosion")
 
 
 # ==============================================================================
@@ -202,7 +205,7 @@ def calcular_niveles_escalonados(precio_actual: float, soporte_cercano: Optional
 
 
 # ==============================================================================
-# CONSTRUCCIÓN DE URL DE DASHBOARD ("ALERTAS CRIPTO")
+# CONSTRUCCIÓN DE URL DE DASHBOARD ("BOT PRE-EXPLOSIÓN")
 # ==============================================================================
 def construir_url_dashboard(symbol: str, price: float, change_24h: float) -> str:
     coin = symbol.replace("USDT", "") if symbol.endswith("USDT") else symbol
@@ -214,18 +217,26 @@ def construir_url_dashboard(symbol: str, price: float, change_24h: float) -> str
 # CLIENTE DE MERCADO (BINANCE SPOT REST)
 # ==============================================================================
 class BinanceSpotClient:
-    def __init__(self, base_url: str = BINANCE_BASE_URL):
+    def __init__(self, base_url: str = BINANCE_BASE_URL, retries: int = 3, backoff: float = 0.6):
         self.base_url = base_url.rstrip("/")
+        self.retries = retries
+        self.backoff = backoff
 
     def _get_json(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        import urllib.request
-        import urllib.parse
-
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
         url = f"{self.base_url}{path}{query}"
-        req = urllib.request.Request(url, headers={"User-Agent": "AlertasCriptoBot/3.0"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, self.retries + 1):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "BotPreExplosion/3.0"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            except Exception as exc:
+                last_exc = exc
+                if attempt < self.retries:
+                    time.sleep(self.backoff * attempt)
+        assert last_exc is not None
+        raise last_exc
 
     def get_ticker_24h(self, symbol: str) -> Dict[str, Any]:
         return self._get_json("/api/v3/ticker/24hr", {"symbol": symbol})
@@ -318,7 +329,6 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
             f"Lectura técnica local para {analisis['coin']}: "
             f"alerta {analisis['tipo_alerta']} con variación 24h de {analisis['cambio_24h_pct']:.2f}%."
         )
-    import urllib.request
 
     prompt = (
         "Actúa como analista cuantitativo spot (sin apalancamiento). "
@@ -355,28 +365,39 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
 
 
 # ==============================================================================
-# NOTIFICACIÓN A TELEGRAM (CANAL / TOPIC "ALERTAS CRIPTO")
+# NOTIFICACIÓN A TELEGRAM (CANAL / TOPIC "BOT PRE-EXPLOSIÓN")
 # ==============================================================================
+def _resolver_thread_id() -> Optional[int]:
+    for raw in (TELEGRAM_TOPIC_ALERTAS_CRIPTO, os.getenv("TOPIC_ID_PRE_EXPLOSION", ""), os.getenv("TELEGRAM_TOPIC_ID", "")):
+        val = (raw or "").strip()
+        if val:
+            try:
+                return int(val)
+            except ValueError:
+                logger.warning("Topic ID no numérico ignorado: %s", val)
+    return None
+
+
 def enviar_alerta_telegram(analisis: Dict[str, Any], lectura_ia: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         logger.info("Telegram no configurado; omitiendo envío para %s", analisis["symbol"])
         return
-    import urllib.request
 
     tf_1h = analisis["timeframes"].get("1h", {})
-    rsi_str = f"{tf_1h.get('rsi14'):.1f}" if tf_1h.get("rsi14") is not None else "N/A"
+    rsi_val = tf_1h.get("rsi14")
+    rsi_str = f"{rsi_val:.1f}" if isinstance(rsi_val, (int, float)) else "N/A"
     cebos_txt = "\n".join(
         f"  • {c['tramo']}: {c['precio_limite']:.8f} (-{c['descuento_pct']}%, {c['asignacion_pct']}%)"
         for c in analisis["cebos_limit"]
     )
     mensaje = (
-        f"🚨 *ALERTAS CRIPTO — {analisis['coin']}/USDT*\n"
+        f"🚨 *BOT PRE-EXPLOSIÓN — {analisis['coin']}/USDT*\n"
         f"• Tipo: `{analisis['tipo_alerta']}`\n"
         f"• Precio: `{analisis['precio']:.8f}` ({analisis['cambio_24h_pct']:+.2f}% 24h)\n"
         f"• RSI 1H: `{rsi_str}` | Vol Ratio 1H: `{tf_1h.get('vol_ratio', 'N/A')}x`\n"
         f"• *Cebos limitados (spot sin apalancamiento):*\n{cebos_txt}\n"
         f"• *Lectura:* {lectura_ia}\n"
-        f"• [Abrir Dashboard Alertas Cripto]({analisis['dashboard_url']})"
+        f"• [Abrir Dashboard Bot Pre-Explosión]({analisis['dashboard_url']})"
     )
 
     body: Dict[str, Any] = {
@@ -385,8 +406,9 @@ def enviar_alerta_telegram(analisis: Dict[str, Any], lectura_ia: str) -> None:
         "parse_mode": "Markdown",
         "disable_web_page_preview": False
     }
-    if TELEGRAM_TOPIC_ALERTAS_CRIPTO:
-        body["message_thread_id"] = int(TELEGRAM_TOPIC_ALERTAS_CRIPTO)
+    thread_id = _resolver_thread_id()
+    if thread_id is not None:
+        body["message_thread_id"] = thread_id
 
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     req = urllib.request.Request(
@@ -412,7 +434,7 @@ def guardar_auditoria_excel(resultados: List[Dict[str, Any]], filepath: str = AU
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "Alertas_Cripto"
+    ws.title = "Pre_Explosion"
 
     headers = [
         "Timestamp UTC", "Par", "Activo", "Tipo Alerta", "Precio",
@@ -530,4 +552,3 @@ if __name__ == "__main__":
         "excel": resumen["excel"],
         "json": resumen["json"]
     }, indent=2, ensure_ascii=False))
-Novedades incluidas en
