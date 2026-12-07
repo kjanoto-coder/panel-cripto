@@ -1,5 +1,5 @@
 {
-  "ultima_actualizacion": "2026-12-06 23:01",
+  "ultima_actualizacion": "2026-12-06 23:03",
   "dias": {
     "2026-12-06": [
       {
@@ -1343,7 +1343,6 @@
     ]
   },
   "ultimo_reporte_semanal": "2026-12-06",
-  "ultimo_envio_excel": "2026-12-06 23:02:16 ART",
   "registro_verdes": {
     "ALGOUSDT": {
       "symbol": "ALGOUSDT",
@@ -1952,7 +1951,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 52.0,
+      "prob_ia_e1": 62.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "2-4 días",
@@ -20233,13 +20232,13 @@
       "prioridad_etapa2_hoy": true,
       "en_cazador": true,
       "origen": "CAZADOR_TACTICO",
-      "estado": "ACIERTO",
+      "estado": "INVESTIGACION_AMARILLA",
       "cumple_ley1": true,
       "recurrencia_cazador": 3,
       "apariciones_total": 3,
       "ganadoras_hist": 1,
       "wins_mes_actual": 1,
-      "color_actual": "VERDE",
+      "color_actual": "INVESTIGACION_AMARILLA",
       "historial_colores": [
         {
           "color": "VERDE",
@@ -20283,7 +20282,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🟡->🔴->🟡->🔴->🟡->🔴->🟡->🔴->🟡",
-      "prob_ia_e1": 55.0,
+      "prob_ia_e1": 61.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.05,
       "ventana_tiempo_est": "6-8 días",
@@ -20336,7 +20335,8 @@
       "dias_esperando": 50,
       "en_radar_activo_e1": true,
       "paso_por_verde_pre_explosion": true,
-      "color_verde_previo": "VERDE"
+      "color_verde_previo": "VERDE",
+      "motivo_amarilla": "INVESTIGACION_AMARILLA (sin VERDE previo en Cazador Táctico)"
     },
     "AUDIOUSDT": {
       "symbol": "AUDIOUSDT",
@@ -28716,7 +28716,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 50.0,
+      "prob_ia_e1": 61.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.84,
       "ventana_tiempo_est": "nan",
@@ -32699,5 +32699,6 @@
       "color_actual": "ROJO",
       "prob_ia_e1": 50.0
     }
-  }
+  },
+  "ultimo_envio_excel": "2026-12-06 23:02:16 ART"
 }
