@@ -38,9 +38,9 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install requests pandas numpy matplotlib openpyxl google-genai
+          pip install requests matplotlib openpyxl google-genai
 
-      - name: Ejecutar Bot Ganadoras
+      - name: Ejecutar Bot Ganadoras V6.8
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -65,7 +65,7 @@ jobs:
           done
 
           if ! git diff --staged --quiet; then
-            git commit -m "chore: actualizar historial ganadoras, reporte IA y excel [skip ci]"
+            git commit -m "chore: actualizar ganadoras V6.8 (historial, reporte IA y excel) [skip ci]"
 
             for i in 1 2 3; do
               if git pull --rebase -X ours origin main; then
