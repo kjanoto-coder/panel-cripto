@@ -1,22 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9.9 UNIFICADO: AUDITORÍA COMPLETA AMARILLAS Y ROJAS + CRUCE GANADORAS V3)
-- Migra y protege 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx' (clona automáticamente desde -v2.xlsx si falta).
-- Prioriza endpoints de Binance con respaldo ('data-api.binance.vision' + api1/api2/api3) para evitar bloqueos HTTP 451.
-- Regla quirúrgica de color AMARILLO:
-  * Ninguna moneda puede quedar habilitada como AMARILLO si no transitó primero por Cazador Táctico (E1)
-    y por Pre-Explosión (E2) en color VERDE; sin ese recorrido pasa a 'INVESTIGACION_AMARILLA' (Apta = 'INVESTIGACION').
-- Pestaña dedicada '14_HISTORIAL_ORDEN_AMARILLAS':
-  * Cuadro ejecutivo superior + registro limpio desde octubre de todas las monedas amarillas con cruce de ganadoras (>=+8%).
-- Pestaña dedicada '15_HISTORIAL_ORDEN_ROJAS':
-  * Cuadro ejecutivo superior separando:
-    1. Total monedas rojas únicas
-    2. Proceso completo 3_PROCESOS (V -> A -> R)
-    3. Escalada parcial desde VERDE (V -> R) y desde AMARILLA (A -> R)
-    4. Rojas directas con rotación (>=2 registros)
-    5. Rojas directas aisladas (1 solo registro - investigación)
-    + cruce directo con Retorno Actual (%), Retorno Máximo (%) y Ganadora (>=+8%) para comparar efectividad.
+bot_pre_explosion.py — ETAPA 2 (V9.0.0 UNIFICADO: ENLACE GANADORAS + AUDITORÍA AMARILLAS Y ROJAS V3)
+- Enlaza 'AUDITORIA_VERDE_GANADORAS.xlsx' con 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx'.
+- Puebla la pestaña '3_GANADORAS_HOY' con todo el historial de monedas ganadoras (Moneda, Precio Entrada,
+  Precio Actual, Retorno %, Max Subida %, Fecha Verde + columnas de cruce Pre-Explosión y cuadro comparativo
+  Ganadoras/día vs Rojas en compresión, Cobertura y Efectividad %).
+- Mantiene regla quirúrgica de color AMARILLO (exige VERDE previo en E1 y E2; sin eso va a INVESTIGACION_AMARILLA).
+- Actualiza '14_HISTORIAL_ORDEN_AMARILLAS' y '15_HISTORIAL_ORDEN_ROJAS' con el cruce real de ganadoras.
 """
 
 import json
@@ -40,7 +31,7 @@ log = logging.getLogger("bot_pre_explosion")
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-VERSION_TAG = "V8.9.9-AUDITORIA-ROJAS-AMARILLAS-V3"
+VERSION_TAG = "V9.0.0-ENLACE-GANADORAS-V3"
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -65,6 +56,7 @@ BINANCE_SPOT_ENDPOINTS = [
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 EXCEL_CAZADOR_FILE = "HISTORICO_CAZADOR_TACTICO.xlsx"
+EXCEL_GANADORAS_FILE = "AUDITORIA_VERDE_GANADORAS.xlsx"
 
 REPORTE_IA_PRE_FILE = "reporte_ia_pre_explosion.json"
 HISTORIAL_PATRONES_ROJAS_FILE = "historial_patrones_rojas_completo.json"
@@ -74,6 +66,7 @@ EXCEL_PRE_FILE = (
     or "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx"
 ).strip()
 
+HOJA_GANADORAS_HIST = "3_GANADORAS_HOY"
 HOJA_ORDEN_AMARILLAS = "14_HISTORIAL_ORDEN_AMARILLAS"
 HOJA_ORDEN_ROJAS = "15_HISTORIAL_ORDEN_ROJAS"
 
@@ -503,14 +496,14 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     }
 
 # ==============================================================================
-# 4. PUENTE UNIFICADO ESPEJO, AUDITORÍA DE AMARILLAS Y AUDITORÍA DE ROJAS
+# 4. PUENTE UNIFICADO ESPEJO, ENLACE GANADORAS Y AUDITORÍA AMARILLAS/ROJAS
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
     hdr_idx = None
-    for idx in range(min(12, len(raw))):
+    for idx in range(min(15, len(raw))):
         vals = [str(v).strip().upper() for v in raw.iloc[idx] if pd.notna(v)]
-        if any(v in ("MONEDA", "TICKER", "SYMBOL", "BLOQUE", "SETUP", "ID", "RANK") for v in vals):
+        if any(v in ("MONEDA", "TICKER", "SYMBOL", "BLOQUE", "SETUP", "ID", "RANK", "FECHA") for v in vals):
             hdr_idx = idx
             break
     if hdr_idx is None:
@@ -538,6 +531,123 @@ def _normalizar_etapa_e1(raw_etapa: str, prob_ia: float) -> str:
     if prob_ia >= 60.0:
         return "AMARILLO"
     return "VERDE"
+
+def _cargar_historial_ganadoras_excel(reg_pre: dict, mapa_mkt: dict) -> list:
+    """
+    Lee 'AUDITORIA_VERDE_GANADORAS*.xlsx' (y/o 'historial_ganadoras.json') para construir
+    el historial consolidado de monedas ganadoras y cruzarlo con Pre-Explosión.
+    """
+    registros = []
+    vistos_clave = set()
+
+    gan_files = sorted(glob.glob("AUDITORIA_VERDE_GANADORAS*.xlsx"), key=lambda p: -os.path.getmtime(p))
+    for ruta_g in gan_files[:1]:
+        try:
+            xls = pd.ExcelFile(ruta_g)
+            for sh in xls.sheet_names:
+                df_g = _leer_hoja_limpia(ruta_g, sh)
+                col_mon = _buscar_columna(df_g, ("Moneda", "Ticker", "Symbol", "MONEDA"))
+                if not col_mon:
+                    continue
+                col_pin = _buscar_columna(df_g, ("Precio Entrada", "Precio Inicial", "Precio Verde", "Precio Base", "Precio Inicio"))
+                col_pact = _buscar_columna(df_g, ("Precio Actual", "Precio Cierre", "Precio Max", "Precio"))
+                col_ret = _buscar_columna(df_g, ("Retorno %", "Retorno Actual %", "Ganancia %", "Var %", "Subida %"))
+                col_max = _buscar_columna(df_g, ("Max Subida %", "Retorno Max %", "Maximo %", "Max %"))
+                col_fec = _buscar_columna(df_g, ("Fecha Verde", "Fecha", "Fecha Ganadora", "Fecha Entrada"))
+                col_fgan = _buscar_columna(df_g, ("Fecha Ganadora", "Fecha Acierto", "Fecha Explosion"))
+                col_dem = _buscar_columna(df_g, ("Demora", "Demora (d)", "Dias"))
+
+                for _, row in df_g.iterrows():
+                    sym, base = _normalizar_sym_base(row.get(col_mon))
+                    if not sym:
+                        continue
+                    p_ent = _a_float_seguro(row.get(col_pin) if col_pin else 0.0, 0.0)
+                    p_act = _a_float_seguro(row.get(col_pact) if col_pact else 0.0, 0.0)
+                    if p_act <= 0 and sym in (mapa_mkt or {}):
+                        p_act = float(mapa_mkt[sym].get("precio_f", 0.0))
+
+                    ret_raw = _a_float_seguro(row.get(col_ret) if col_ret else 0.0, 0.0)
+                    if -1.5 < ret_raw < 5.0 and abs(ret_raw) <= 2.5 and ret_raw != 0.0:
+                        ret_pct = round(ret_raw * 100.0, 2)
+                    else:
+                        ret_pct = round(ret_raw, 2)
+                    if ret_pct == 0.0 and p_ent > 0 and p_act > 0:
+                        ret_pct = round(((p_act - p_ent) / p_ent) * 100.0, 2)
+
+                    max_raw = _a_float_seguro(row.get(col_max) if col_max else ret_pct, ret_pct)
+                    if -1.5 < max_raw < 10.0 and abs(max_raw) <= 5.0 and max_raw != 0.0:
+                        max_pct = round(max_raw * 100.0, 2)
+                    else:
+                        max_pct = round(max_raw, 2)
+                    max_pct = max(max_pct, ret_pct)
+
+                    f_verde = str(row.get(col_fec) or "").strip()[:10] if col_fec else ""
+                    f_gan = str(row.get(col_fgan) or f_verde).strip()[:10] if col_fgan else f_verde
+                    demora_d = _a_float_seguro(row.get(col_dem) if col_dem else 0.0, 0.0)
+
+                    clave = (base, f_verde, f_gan, round(max_pct, 1))
+                    if clave in vistos_clave:
+                        continue
+                    vistos_clave.add(clave)
+
+                    r_pre = (reg_pre or {}).get(sym, {})
+                    en_pre = bool(r_pre)
+                    color_pre = str(r_pre.get("color_actual") or ("VERDE" if r_pre.get("fecha_verde") else "NO_REGISTRADA")).upper()
+                    if not f_verde and r_pre.get("fecha_verde"):
+                        f_verde = str(r_pre.get("fecha_verde"))[:10]
+
+                    registros.append({
+                        "Moneda": base,
+                        "Precio Entrada": p_ent,
+                        "Precio Actual": p_act,
+                        "Retorno %": ret_pct,
+                        "Max Subida %": max_pct,
+                        "Fecha Verde": f_verde,
+                        "Fecha Ganadora": f_gan,
+                        "En_Pre_Explosion": "SÍ" if en_pre else "NO",
+                        "Color_Pre_Explosion": color_pre if en_pre else "NO_EN_PRE_EXP",
+                        "Demora_Dias": demora_d,
+                        "Fuente": sh,
+                    })
+        except Exception as e:
+            log.warning(f"No se pudo leer {ruta_g}: {e}")
+
+    # Respaldo / complemento desde registro_verdes en historial_ganadoras.json
+    for sym, r_pre in (reg_pre or {}).items():
+        if not isinstance(r_pre, dict):
+            continue
+        est = str(r_pre.get("estado") or "").upper()
+        max_g = _a_float_seguro(r_pre.get("max_ganancia_pct") or r_pre.get("retorno_max_pct"), 0.0)
+        if "GANADOR" not in est and max_g < UMBRAL_GANADORA_PCT:
+            continue
+        _, base = _normalizar_sym_base(sym)
+        if not base:
+            continue
+        f_verde = str(r_pre.get("fecha_verde") or "")[:10]
+        f_gan = str(r_pre.get("fecha_ganadora") or f_verde)[:10]
+        clave = (base, f_verde, f_gan, round(max_g, 1))
+        if clave in vistos_clave:
+            continue
+        vistos_clave.add(clave)
+        p_ent = _a_float_seguro(r_pre.get("precio_verde"), 0.0)
+        p_act = float((mapa_mkt or {}).get(sym, {}).get("precio_f", 0.0)) or p_ent
+        ret_pct = round(((p_act - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else max_g
+        registros.append({
+            "Moneda": base,
+            "Precio Entrada": p_ent,
+            "Precio Actual": p_act,
+            "Retorno %": ret_pct,
+            "Max Subida %": max(max_g, ret_pct),
+            "Fecha Verde": f_verde,
+            "Fecha Ganadora": f_gan,
+            "En_Pre_Explosion": "SÍ",
+            "Color_Pre_Explosion": str(r_pre.get("color_actual") or "VERDE").upper(),
+            "Demora_Dias": _a_float_seguro(r_pre.get("demora_dias"), 0.0),
+            "Fuente": "historial_ganadoras.json",
+        })
+
+    registros.sort(key=lambda x: (str(x.get("Fecha Ganadora") or x.get("Fecha Verde") or ""), x.get("Max Subida %", 0.0)), reverse=True)
+    return registros
 
 def _preparar_registro_maestro(df_reg: pd.DataFrame) -> pd.DataFrame:
     if df_reg is None or df_reg.empty:
@@ -708,11 +818,8 @@ def _enriquecer_auditorias_con_resultados(
     reg: dict,
     mapa_mkt: dict,
     excel_path: str,
+    ganadoras_hist: list = None,
 ) -> None:
-    """
-    Cruza el estado real (GANADORA / PENDIENTE), Retorno Actual (%) y Retorno Máximo (%)
-    desde '7_AUDITORIA_ESTADOS_Y_ROTACION', 'registro_verdes' y precios Spot en vivo.
-    """
     estados_map = {}
 
     if os.path.exists(excel_path):
@@ -729,14 +836,8 @@ def _enriquecer_auditorias_con_resultados(
                     est_txt = str(row[3] or "PENDIENTE").strip().upper()
                     ret_act = _a_float_seguro(row[5], 0.0)
                     ret_max = _a_float_seguro(row[6], 0.0)
-                    if -1.5 < ret_act < 5.0 and abs(ret_act) <= 2.5:
-                        ret_act_pct = round(ret_act * 100.0, 2)
-                    else:
-                        ret_act_pct = round(ret_act, 2)
-                    if -1.5 < ret_max < 10.0 and abs(ret_max) <= 5.0:
-                        ret_max_pct = round(ret_max * 100.0, 2)
-                    else:
-                        ret_max_pct = round(ret_max, 2)
+                    ret_act_pct = round(ret_act * 100.0, 2) if (-1.5 < ret_act < 5.0 and abs(ret_act) <= 2.5) else round(ret_act, 2)
+                    ret_max_pct = round(ret_max * 100.0, 2) if (-1.5 < ret_max < 10.0 and abs(ret_max) <= 5.0) else round(ret_max, 2)
                     estados_map[sym] = {
                         "estado": est_txt,
                         "ret_act_pct": ret_act_pct,
@@ -745,6 +846,20 @@ def _enriquecer_auditorias_con_resultados(
             wb_r.close()
         except Exception as e:
             log.debug(f"No se pudo leer estados históricos desde {excel_path}: {e}")
+
+    for item_g in (ganadoras_hist or []):
+        sym, _ = _normalizar_sym_base(item_g.get("Moneda"))
+        if not sym:
+            continue
+        max_g = _a_float_seguro(item_g.get("Max Subida %"), 0.0)
+        ret_g = _a_float_seguro(item_g.get("Retorno %"), max_g)
+        prev = estados_map.get(sym, {"estado": "PENDIENTE", "ret_act_pct": 0.0, "ret_max_pct": 0.0})
+        best_max = max(prev["ret_max_pct"], max_g)
+        estados_map[sym] = {
+            "estado": "GANADORA",
+            "ret_act_pct": round(ret_g if ret_g != 0.0 else prev["ret_act_pct"], 2),
+            "ret_max_pct": round(best_max, 2),
+        }
 
     for sym, r_reg in (reg or {}).items():
         if not isinstance(r_reg, dict):
@@ -1514,6 +1629,88 @@ def _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos: list, aud_ama: dict, 
 
     return clean_rows
 
+def _actualizar_hoja_ganadoras_hoy(
+    wb: openpyxl.Workbook,
+    ganadoras_hist: list,
+    candidatos: list,
+    reg: dict,
+    ts_now: str,
+    fecha_hoy: str,
+) -> dict:
+    """
+    Puebla '3_GANADORAS_HOY' (antes vacía) con todo el historial de monedas ganadoras
+    desde 'AUDITORIA_VERDE_GANADORAS.xlsx' + cuadro comparativo:
+    1) Ganadoras por día vs Rojas en compresión
+    2) Cobertura en Pre-Explosión
+    3) % de efectividad real
+    """
+    if HOJA_GANADORAS_HIST in wb.sheetnames:
+        del wb[HOJA_GANADORAS_HIST]
+    ws = wb.create_sheet(title=HOJA_GANADORAS_HIST, index=3 if len(wb.sheetnames) >= 3 else len(wb.sheetnames))
+
+    headers = [
+        "Moneda", "Precio Entrada", "Precio Actual", "Retorno %",
+        "Max Subida %", "Fecha Verde", "Fecha Ganadora",
+        "En_Pre_Explosion", "Color_Pre_Explosion", "Demora_Dias", "Fuente"
+    ]
+    for col_idx, h in enumerate(headers, start=1):
+        ws.cell(row=1, column=col_idx, value=h)
+
+    for r_idx, item in enumerate(ganadoras_hist or [], start=2):
+        for c_idx, h in enumerate(headers, start=1):
+            ws.cell(row=r_idx, column=c_idx, value=item.get(h, ""))
+
+    # Métricas comparativas en columnas M:O (mantiene filas 1..N limpias para filtros en A:K)
+    tot_gan = len(ganadoras_hist or [])
+    fechas_unicas = {
+        str(x.get("Fecha Ganadora") or x.get("Fecha Verde") or "")[:10]
+        for x in (ganadoras_hist or [])
+        if str(x.get("Fecha Ganadora") or x.get("Fecha Verde") or "").strip()
+    }
+    dias_auditados = max(1, len(fechas_unicas))
+    prom_gan_dia = round(tot_gan / dias_auditados, 1) if tot_gan > 0 else 0.0
+    gan_hoy = sum(
+        1 for x in (ganadoras_hist or [])
+        if str(x.get("Fecha Ganadora") or x.get("Fecha Verde") or "").startswith(fecha_hoy)
+    )
+    en_pre_cnt = sum(1 for x in (ganadoras_hist or []) if x.get("En_Pre_Explosion") == "SÍ")
+    cobertura_pre_pct = round((en_pre_cnt / tot_gan) * 100.0, 1) if tot_gan > 0 else 0.0
+
+    rojas_compresion = [
+        c for c in (candidatos or [])
+        if c.get("etapa") == "ROJO" and not c.get("extendida_24h")
+    ]
+    tot_pre_auditadas = max(1, len(reg or {}))
+    gan_unicas_pre = len({
+        x["Moneda"] for x in (ganadoras_hist or []) if x.get("En_Pre_Explosion") == "SÍ"
+    })
+    efectividad_pre_pct = round((gan_unicas_pre / tot_pre_auditadas) * 100.0, 1) if tot_pre_auditadas > 0 else 0.0
+
+    ws["M1"] = f"COMPARATIVA GANADORAS VS PRE-EXPLOSIÓN ({ts_now} ART)"
+    ws["N1"] = "VALOR"
+    ws["O1"] = "DETALLE"
+
+    comp_rows = [
+        ("1. Total registros históricos en Ganadoras", tot_gan, f"En {dias_auditados} días con cierre auditado"),
+        ("2. Promedio monedas ganadoras por día", prom_gan_dia, f"Ganadoras en corte de hoy ({fecha_hoy}): {gan_hoy}"),
+        ("3. Monedas en ROJO listas / en compresión hoy", len(rojas_compresion), ", ".join(c["base"] for c in rojas_compresion[:8]) or "Ninguna activa"),
+        ("4. Ganadoras que pasaron por Pre-Explosión", en_pre_cnt, f"Cobertura: {cobertura_pre_pct}% ({tot_gan - en_pre_cnt} explotaron directo sin alerta previa)"),
+        ("5. Efectividad real universo Pre-Explosión", f"{efectividad_pre_pct}%", f"{gan_unicas_pre} monedas ganadoras de {tot_pre_auditadas} auditadas en Pre-Explosión"),
+    ]
+    for idx_c, (lbl, val, det) in enumerate(comp_rows, start=2):
+        ws.cell(row=idx_c, column=13, value=lbl)
+        ws.cell(row=idx_c, column=14, value=val)
+        ws.cell(row=idx_c, column=15, value=det)
+
+    return {
+        "tot_gan": tot_gan,
+        "prom_gan_dia": prom_gan_dia,
+        "gan_hoy": gan_hoy,
+        "rojas_compresion": len(rojas_compresion),
+        "cobertura_pre_pct": cobertura_pre_pct,
+        "efectividad_pre_pct": efectividad_pre_pct,
+    }
+
 def _sincronizar_hoja_precision_rojas(wb: openpyxl.Workbook, candidatos: list, puente: dict) -> None:
     if "13_PRECISION_TRADER_ROJAS" not in wb.sheetnames:
         return
@@ -1853,10 +2050,6 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
             ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
 
 def _actualizar_hoja_historial_rojas(wb: openpyxl.Workbook, aud_roj: dict, ts_now: str) -> None:
-    """
-    Pestaña dedicada '15_HISTORIAL_ORDEN_ROJAS' con cuadro ejecutivo superior separando
-    procedencia, proceso completo desde Cazador Táctico, directas con/sin rotación y cruce con ganadoras.
-    """
     if not aud_roj:
         return
     if HOJA_ORDEN_ROJAS in wb.sheetnames:
@@ -1946,6 +2139,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
         return
 
     ts_now = str(ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M"))
+    fecha_hoy = str(ctx.get("fecha_hoy") or ahora_art().strftime("%Y-%m-%d"))
     mapa_mkt = ctx.get("mapa_mkt") or {}
     n_spot = len(mapa_mkt)
     aud_ama = ctx.get("auditoria_amarillas") or {}
@@ -1953,7 +2147,9 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     puente = ctx.get("puente_cazador") or {}
 
-    _enriquecer_auditorias_con_resultados(aud_ama, aud_roj, reg, mapa_mkt, excel_path)
+    ganadoras_hist = _cargar_historial_ganadoras_excel(reg, mapa_mkt)
+    ctx["ganadoras_hist"] = ganadoras_hist
+    _enriquecer_auditorias_con_resultados(aud_ama, aud_roj, reg, mapa_mkt, excel_path, ganadoras_hist)
 
     try:
         wb = openpyxl.load_workbook(excel_path)
@@ -1990,9 +2186,12 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                     ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
             clean_rows = _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos, aud_ama, reg, puente)
 
+        stats_gan = _actualizar_hoja_ganadoras_hoy(wb, ganadoras_hist, candidatos, reg, ts_now, fecha_hoy)
+        ctx["stats_ganadoras"] = stats_gan
+
         aptas_dedup = sum(1 for r in clean_rows if str(r[2] or "").strip().upper() in ("SÍ", "SI", "PARCIAL"))
         gatillos_15m_cnt = sum(1 for r in clean_rows if str(r[8] or "").strip().upper() in ("SÍ", "SI"))
-        ganadoras_hoy_cnt = sum(1 for r in clean_rows if _a_float_seguro(r[5], 0.0) >= 8.0)
+        ganadoras_hoy_cnt = stats_gan.get("gan_hoy", 0) or sum(1 for r in clean_rows if _a_float_seguro(r[5], 0.0) >= 8.0)
 
         if "1_RESUMEN_EJECUTIVO" in wb.sheetnames:
             ws1 = wb["1_RESUMEN_EJECUTIVO"]
@@ -2011,7 +2210,8 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
             top_txt = ", ".join(f"{r[0]} ({_a_float_seguro(r[3], 0.0):.1f})" for r in top_validas) if top_validas else "Sin confluencias activas"
             ws1["B10"].value = (
                 f"Se detectaron {aptas_dedup} monedas aptas y {gatillos_15m_cnt} gatillos 15m activos. "
-                f"Mayor confluencia técnica y liquidez en: {top_txt}."
+                f"Enlace Ganadoras: {stats_gan['tot_gan']} registros ({stats_gan['prom_gan_dia']}/día | Cobertura Pre-Exp: {stats_gan['cobertura_pre_pct']}% | Efectividad: {stats_gan['efectividad_pre_pct']}%). "
+                f"Mayor confluencia en: {top_txt}."
             )
 
         _sincronizar_top_operativo_y_paneles(wb, candidatos, clean_rows, mapa_mkt, puente, reg, aud_ama)
@@ -2019,7 +2219,10 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
         _actualizar_hoja_historial_amarillas(wb, aud_ama, ts_now)
         _actualizar_hoja_historial_rojas(wb, aud_roj, ts_now)
         wb.save(excel_path)
-        log.info(f"Excel '{excel_path}' limpio y sincronizado con corte {ts_now} ART (Amarillas: {len(aud_ama)} | Rojas: {len(aud_roj)}).")
+        log.info(
+            f"Excel '{excel_path}' sincronizado ({ts_now} ART) | "
+            f"Ganadoras enlazadas: {stats_gan['tot_gan']} | Amarillas: {len(aud_ama)} | Rojas: {len(aud_roj)}."
+        )
     except Exception as e:
         log.warning(f"No se pudo actualizar '{excel_path}': {e}")
 
@@ -2038,6 +2241,7 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
         "excel_sync": EXCEL_PRE_FILE,
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
         "puente_consolidado": len(puente),
+        "stats_ganadoras": ctx.get("stats_ganadoras") or {},
         "radar_activo_e1": radar_activos_bases,
         "amarillas_investigacion": ctx.get("amarillas_investigacion") or [],
         "top_candidatos": candidatos[:15],
@@ -2097,12 +2301,17 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
 
     inv_ama = ctx.get("amarillas_investigacion") or []
     inv_txt = ", ".join(sorted({x.get("ticker", "") for x in inv_ama if x.get("ticker")}))
+    st_g = ctx.get("stats_ganadoras") or {}
 
     lineas = [
         f"<b>⚡ PRE-EXPLOSIÓN {html.escape(VERSION_TAG)}</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
     ]
+    if st_g:
+        lineas.append(
+            f"🏆 Ganadoras enlazadas: <b>{st_g.get('tot_gan', 0)}</b> ({st_g.get('prom_gan_dia', 0)}/día vs {st_g.get('rojas_compresion', 0)} rojas) | Cob: <b>{st_g.get('cobertura_pre_pct', 0)}%</b> | Efect: <b>{st_g.get('efectividad_pre_pct', 0)}%</b>"
+        )
     if inv_txt:
         lineas.append(f"🔎 Amarillas en investigación (sin VERDE previo): <code>{html.escape(inv_txt)}</code>")
     lineas.append("")
@@ -2136,7 +2345,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
             )
 
     lineas.append("")
-    lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> ({html.escape(HOJA_ORDEN_AMARILLAS)} + {html.escape(HOJA_ORDEN_ROJAS)})")
+    lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> ({html.escape(HOJA_GANADORAS_HIST)} + {html.escape(HOJA_ORDEN_AMARILLAS)} + {html.escape(HOJA_ORDEN_ROJAS)})")
     return "\n".join(lineas)
 
 def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
