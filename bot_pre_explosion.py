@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V9.1.0: PRECISIÓN TOTAL, SNAPSHOT INMUTABLE ROJAS + 16_PATRONES_GANADORAS_VS_ROJAS)
-- Enlaza 'AUDITORIA_VERDE_GANADORAS.xlsx' con 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx'.
+bot_pre_explosion.py — ETAPA 2 (V9.2.0: PRECISIÓN TOTAL, PICO HISTÓRICO + GUARDADO ATÓMICO)
+- Basado en V9.1.0: enlaza 'AUDITORIA_VERDE_GANADORAS.xlsx' con 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx'.
 - Guarda una foto técnica inmutable al entrar en ROJA ('snapshots_entrada_roja') sin pisarla luego,
   y rastrea retorno máximo posterior, aciertos >= +8.0% y >= +15.5%.
 - Puebla y ordena '3_GANADORAS_HOY', '14_HISTORIAL_ORDEN_AMARILLAS' y '15_HISTORIAL_ORDEN_ROJAS',
   y crea '16_PATRONES_GANADORAS_VS_ROJAS' con comparativa de efectividad, filtros técnicos y autopsia.
-- Agrega Control de Integridad y completitud de datos en JSON, Excel y Telegram.
+- Agrega Control de Integridad, exclusión de temporales '~$', pico histórico en Ganadoras y guardado atómico.
 """
 
 import json
+import math
 import os
 import re
 import html
@@ -31,7 +32,7 @@ log = logging.getLogger("bot_pre_explosion")
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-VERSION_TAG = "V9.1.0-PRECISION-TOTAL-PATRONES"
+VERSION_TAG = "V9.2.0-PRECISION-TOTAL-PICO-HIST"
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -156,13 +157,14 @@ def _a_float_seguro(val, default=0.0) -> float:
     if val is None or isinstance(val, bool):
         return default
     if isinstance(val, (int, float)):
-        return default if pd.isna(val) else float(val)
+        f = float(val)
+        return default if (pd.isna(f) or math.isnan(f) or math.isinf(f)) else f
     s = str(val).replace("%", "").replace("+", "").replace("$", "").replace(",", ".").strip()
     m = re.search(r"-?\d+(?:\.\d+)?", s)
     if m:
         try:
             f = float(m.group(0))
-            return default if pd.isna(f) else f
+            return default if (pd.isna(f) or math.isnan(f) or math.isinf(f)) else f
         except Exception:
             return default
     return default
@@ -188,6 +190,22 @@ def _a_int_seguro(val, default=0) -> int:
         return default if pd.isna(f) else int(round(f))
     except Exception:
         return default
+
+def _valor_celda_seguro(val):
+    if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+        return 0.0
+    return val
+
+def _guardar_workbook_atomico(wb: openpyxl.Workbook, excel_path: str) -> None:
+    for sh_name in wb.sheetnames:
+        ws = wb[sh_name]
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, float) and (math.isnan(cell.value) or math.isinf(cell.value)):
+                    cell.value = 0.0
+    tmp_path = f"{excel_path}.tmp"
+    wb.save(tmp_path)
+    os.replace(tmp_path, excel_path)
 
 def _limpiar_html_seguro(texto: str) -> str:
     s = str(texto or "")
@@ -535,10 +553,6 @@ def _normalizar_etapa_e1(raw_etapa: str, prob_ia: float) -> str:
     return "VERDE"
 
 def _registrar_snapshot_entrada_roja(reg_item: dict, ts_now: str, precio: float, tec: dict, patron: str, checks_ok: int) -> None:
-    """
-    Registra una foto técnica inmutable al entrar en ROJA por primera vez sin pisarla luego,
-    y actualiza el máximo retorno posterior a la señal roja.
-    """
     if not isinstance(reg_item, dict) or not tec or not tec.get("ok"):
         return
     snaps = reg_item.setdefault("snapshots_entrada_roja", [])
@@ -575,7 +589,10 @@ def _cargar_historial_ganadoras_excel(reg_pre: dict, mapa_mkt: dict) -> list:
     registros = []
     vistos_clave = set()
 
-    gan_files = sorted(glob.glob("AUDITORIA_VERDE_GANADORAS*.xlsx"), key=lambda p: -os.path.getmtime(p))
+    gan_files = sorted(
+        [p for p in glob.glob("AUDITORIA_VERDE_GANADORAS*.xlsx") if not os.path.basename(p).startswith("~$")],
+        key=lambda p: -os.path.getmtime(p),
+    )
     for ruta_g in gan_files[:1]:
         try:
             xls = pd.ExcelFile(ruta_g)
@@ -584,13 +601,15 @@ def _cargar_historial_ganadoras_excel(reg_pre: dict, mapa_mkt: dict) -> list:
                 col_mon = _buscar_columna(df_g, ("Moneda", "Ticker", "Symbol", "MONEDA"))
                 if not col_mon:
                     continue
-                col_pin = _buscar_columna(df_g, ("Precio Entrada", "Precio Inicial", "Precio Verde", "Precio Base", "Precio Inicio"))
-                col_pact = _buscar_columna(df_g, ("Precio Actual", "Precio Cierre", "Precio Max", "Precio"))
-                col_ret = _buscar_columna(df_g, ("Retorno %", "Retorno Actual %", "Ganancia %", "Var %", "Subida %"))
-                col_max = _buscar_columna(df_g, ("Max Subida %", "Retorno Max %", "Maximo %", "Max %"))
-                col_fec = _buscar_columna(df_g, ("Fecha Verde", "Fecha", "Fecha Ganadora", "Fecha Entrada"))
-                col_fgan = _buscar_columna(df_g, ("Fecha Ganadora", "Fecha Acierto", "Fecha Explosion"))
-                col_dem = _buscar_columna(df_g, ("Demora", "Demora (d)", "Dias"))
+                col_pin = _buscar_columna(df_g, ("Precio Entrada", "Precio Inicial", "Precio Verde", "Precio Base", "PRECIO RADAR", "$ BASE", "Precio Inicio"))
+                col_pact = _buscar_columna(df_g, ("Precio Actual", "Precio Cierre", "Precio Max", "PRECIO GANADORA", "$ ACTUAL", "Precio"))
+                col_ret = _buscar_columna(df_g, ("Retorno %", "Retorno Actual %", "SUBIDA DESDE RADAR %", "Ganancia %", "Var %", "Subida %"))
+                col_max = _buscar_columna(df_g, ("Max Subida %", "Retorno Max %", "SUBIDA DÍA GANADORA %", "Maximo %", "Max %"))
+                col_pmax = _buscar_columna(df_g, ("$ MÁXIMO", "PRECIO MAX", "MÁXIMO $"))
+                col_mmes = _buscar_columna(df_g, ("MÁX MES %", "MAX MES %"))
+                col_fec = _buscar_columna(df_g, ("Fecha Verde", "FECHA RADAR", "1ª FECHA RADAR", "Fecha", "Fecha Ganadora", "Fecha Entrada"))
+                col_fgan = _buscar_columna(df_g, ("Fecha Ganadora", "FECHA GANADORA", "ÚLT. WIN", "Fecha Acierto", "Fecha Explosion"))
+                col_dem = _buscar_columna(df_g, ("Demora", "DÍAS DEMORA (ACIERTO)", "Demora (d)", "Dias"))
 
                 for _, row in df_g.iterrows():
                     sym, base = _normalizar_sym_base(row.get(col_mon))
@@ -614,7 +633,19 @@ def _cargar_historial_ganadoras_excel(reg_pre: dict, mapa_mkt: dict) -> list:
                         max_pct = round(max_raw * 100.0, 2)
                     else:
                         max_pct = round(max_raw, 2)
-                    max_pct = max(max_pct, ret_pct)
+
+                    pico_hist = 0.0
+                    if col_pmax and p_ent > 0:
+                        p_max_v = _a_float_seguro(row.get(col_pmax), 0.0)
+                        if p_max_v > 0:
+                            pico_hist = max(pico_hist, round(((p_max_v - p_ent) / p_ent) * 100.0, 2))
+                    if col_mmes:
+                        m_mes_v = _a_float_seguro(row.get(col_mmes), 0.0)
+                        if m_mes_v != 0.0:
+                            m_mes_pct = round(m_mes_v * 100.0, 2) if abs(m_mes_v) <= 2.5 else round(m_mes_v, 2)
+                            pico_hist = max(pico_hist, m_mes_pct)
+
+                    max_pct = max(max_pct, ret_pct, pico_hist)
 
                     f_verde = str(row.get(col_fec) or "").strip()[:10] if col_fec else ""
                     f_gan = str(row.get(col_fgan) or f_verde).strip()[:10] if col_fgan else f_verde
@@ -637,6 +668,7 @@ def _cargar_historial_ganadoras_excel(reg_pre: dict, mapa_mkt: dict) -> list:
                         "Precio Actual": p_act,
                         "Retorno %": ret_pct,
                         "Max Subida %": max_pct,
+                        "Pico Hist / Mes %": pico_hist,
                         "Win_8Pct": "SI" if max_pct >= UMBRAL_GANADORA_PCT else "NO",
                         "Win_15_5Pct": "SI" if max_pct >= UMBRAL_EXPLOSION_TP1_PCT else "NO",
                         "Fecha Verde": f_verde,
@@ -675,6 +707,7 @@ def _cargar_historial_ganadoras_excel(reg_pre: dict, mapa_mkt: dict) -> list:
             "Precio Actual": p_act,
             "Retorno %": ret_pct,
             "Max Subida %": best_max,
+            "Pico Hist / Mes %": 0.0,
             "Win_8Pct": "SI" if best_max >= UMBRAL_GANADORA_PCT else "NO",
             "Win_15_5Pct": "SI" if best_max >= UMBRAL_EXPLOSION_TP1_PCT else "NO",
             "Fecha Verde": f_verde,
@@ -1074,7 +1107,10 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    caz_files = sorted(glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx"), key=lambda p: -os.path.getmtime(p))
+    caz_files = sorted(
+        [p for p in glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx") if not os.path.basename(p).startswith("~$")],
+        key=lambda p: -os.path.getmtime(p),
+    )
     for ruta_caz in caz_files[:1]:
         try:
             xls = pd.ExcelFile(ruta_caz)
@@ -1686,7 +1722,7 @@ def _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos: list, aud_ama: dict, 
 
     for idx, rvals in enumerate(clean_rows, start=2):
         for c, val in enumerate(rvals, start=1):
-            ws2.cell(idx, c).value = val
+            ws2.cell(idx, c).value = _valor_celda_seguro(val)
 
     return clean_rows
 
@@ -1706,14 +1742,14 @@ def _actualizar_hoja_ganadoras_hoy(
         "Moneda", "Precio Entrada", "Precio Actual", "Retorno %",
         "Max Subida %", "Win_8Pct", "Win_15_5Pct", "Fecha Verde",
         "Fecha Ganadora", "En_Pre_Explosion", "Color_Pre_Explosion",
-        "Demora_Dias", "Fuente"
+        "Demora_Dias", "Fuente", "Pico Hist / Mes %"
     ]
     for col_idx, h in enumerate(headers, start=1):
         ws.cell(row=1, column=col_idx, value=h)
 
     for r_idx, item in enumerate(ganadoras_hist or [], start=2):
         for c_idx, h in enumerate(headers, start=1):
-            ws.cell(row=r_idx, column=c_idx, value=item.get(h, ""))
+            ws.cell(row=r_idx, column=c_idx, value=_valor_celda_seguro(item.get(h, "")))
 
     tot_gan = len(ganadoras_hist or [])
     fechas_unicas = {
@@ -1754,7 +1790,7 @@ def _actualizar_hoja_ganadoras_hoy(
     ]
     for idx_c, (lbl, val, det) in enumerate(comp_rows, start=2):
         ws.cell(row=idx_c, column=15, value=lbl)
-        ws.cell(row=idx_c, column=16, value=val)
+        ws.cell(row=idx_c, column=16, value=_valor_celda_seguro(val))
         ws.cell(row=idx_c, column=17, value=det)
 
     return {
@@ -1815,7 +1851,7 @@ def _sincronizar_hoja_precision_rojas(wb: openpyxl.Workbook, candidatos: list, p
     for idx, rvals in enumerate(all_rows, start=7):
         ws13.cell(idx, 1).value = idx - 6
         for col_i in (2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 18):
-            ws13.cell(idx, col_i).value = rvals[col_i - 1]
+            ws13.cell(idx, col_i).value = _valor_celda_seguro(rvals[col_i - 1])
         ws13.cell(idx, 11).value = f"=ROUND(((IF(E{idx}>=$E$4,1,0)+IF(F{idx}>=$F$4,1,0)+IF(AND(G{idx}>=$G$4,G{idx}<=68),1,0)+IF(H{idx}<=$H$4,1,0)+IF(I{idx}>=$I$4,1,0)+IF(J{idx}>=$J$4,1,0))/6),2)"
         ws13.cell(idx, 12).value = f'=IF(K{idx}>=1,"🟢 DISPARO DE PRECISIÓN (COMPRAR MERCADO AHORA)",IF(K{idx}>=0.66,"🟡 PRE-GATILLO LIMIT (50% SPOT + 50% -1.8%)","🔴 EN COMPRESIÓN (ESPERAR CIERRE 15M)"))'
         ws13.cell(idx, 15).value = f"=N{idx}*(1+$O$4)"
@@ -1931,7 +1967,7 @@ def _sincronizar_top_operativo_y_paneles(
                 op["ventana"],
             ]
             for c_i, v_i in enumerate(vals_0, start=1):
-                ws0.cell(row_i, c_i).value = v_i
+                ws0.cell(row_i, c_i).value = _valor_celda_seguro(v_i)
 
     total_auditadas_7 = 345
     if "7_AUDITORIA_ESTADOS_Y_ROTACION" in wb.sheetnames:
@@ -1958,10 +1994,10 @@ def _sincronizar_top_operativo_y_paneles(
             p_live = float(mkt.get("precio_f", 0.0)) if mkt else 0.0
             if p_base > 0 and p_live > 0:
                 ret_live = round((p_live - p_base) / p_base, 4)
-                ws7.cell(r, 6).value = ret_live
+                ws7.cell(r, 6).value = _valor_celda_seguro(ret_live)
                 prev_max = _a_float_seguro(ws7.cell(r, 7).value, ret_live)
                 if ret_live > prev_max:
-                    ws7.cell(r, 7).value = ret_live
+                    ws7.cell(r, 7).value = _valor_celda_seguro(ret_live)
 
             sem_f = str(ws7.cell(r, 3).value or "").strip().upper()
             if est_actual == "PENDIENTE":
@@ -1987,9 +2023,9 @@ def _sincronizar_top_operativo_y_paneles(
             v0 = verdes_c[0]
             ws8.cell(5, 3).value = v0["base"]
             ws8.cell(5, 4).value = "🟢 VERDE"
-            ws8.cell(5, 5).value = v0["precio"]
-            ws8.cell(5, 6).value = round(v0.get("ret_ref_pct", 0.0) / 100.0, 4)
-            ws8.cell(5, 7).value = round(v0["pct_24h"] / 100.0, 4)
+            ws8.cell(5, 5).value = _valor_celda_seguro(v0["precio"])
+            ws8.cell(5, 6).value = _valor_celda_seguro(round(v0.get("ret_ref_pct", 0.0) / 100.0, 4))
+            ws8.cell(5, 7).value = _valor_celda_seguro(round(v0["pct_24h"] / 100.0, 4))
             ws8.cell(5, 8).value = int(round(v0["score_comb"]))
             ws8.cell(5, 9).value = v0.get("motivo_15m") or f"Score {v0['score_comb']:.1f}"
 
@@ -1998,9 +2034,9 @@ def _sincronizar_top_operativo_y_paneles(
             a0 = amas_validas[0]
             ws8.cell(6, 3).value = a0["base"]
             ws8.cell(6, 4).value = "🟢->🟡"
-            ws8.cell(6, 5).value = a0["precio"]
-            ws8.cell(6, 6).value = round(a0.get("ret_ref_pct", 0.0) / 100.0, 4)
-            ws8.cell(6, 7).value = round(a0["pct_24h"] / 100.0, 4)
+            ws8.cell(6, 5).value = _valor_celda_seguro(a0["precio"])
+            ws8.cell(6, 6).value = _valor_celda_seguro(round(a0.get("ret_ref_pct", 0.0) / 100.0, 4))
+            ws8.cell(6, 7).value = _valor_celda_seguro(round(a0["pct_24h"] / 100.0, 4))
             ws8.cell(6, 8).value = int(round(a0["score_comb"]))
             ws8.cell(6, 9).value = a0.get("motivo_amarilla") or a0.get("motivo_15m")
         else:
@@ -2013,8 +2049,8 @@ def _sincronizar_top_operativo_y_paneles(
                 m_b = mapa_mkt[s_best]
                 ws8.cell(6, 3).value = m_b["base"]
                 ws8.cell(6, 4).value = "🟢->🟡"
-                ws8.cell(6, 5).value = m_b["precio_f"]
-                ws8.cell(6, 7).value = round(m_b["pct_24h"] / 100.0, 4)
+                ws8.cell(6, 5).value = _valor_celda_seguro(m_b["precio_f"])
+                ws8.cell(6, 7).value = _valor_celda_seguro(round(m_b["pct_24h"] / 100.0, 4))
                 ws8.cell(6, 9).value = "AMARILLA_VALIDA (Cazador + Pre-Exp VERDE)"
 
         rojas_top = [c for c in (candidatos or []) if c["etapa"] == "ROJO"]
@@ -2023,9 +2059,9 @@ def _sincronizar_top_operativo_y_paneles(
             p_caz = puente.get(r_c["symbol"], {})
             ws8.cell(rr, 3).value = r_c["base"]
             ws8.cell(rr, 4).value = "🟢->🟡->🔴" if p_caz.get("paso_por_verde_cazador") else "🟢->🔴"
-            ws8.cell(rr, 5).value = r_c["precio"]
-            ws8.cell(rr, 6).value = round(r_c.get("ret_ref_pct", 0.0) / 100.0, 4)
-            ws8.cell(rr, 7).value = round(r_c["pct_24h"] / 100.0, 4)
+            ws8.cell(rr, 5).value = _valor_celda_seguro(r_c["precio"])
+            ws8.cell(rr, 6).value = _valor_celda_seguro(round(r_c.get("ret_ref_pct", 0.0) / 100.0, 4))
+            ws8.cell(rr, 7).value = _valor_celda_seguro(round(r_c["pct_24h"] / 100.0, 4))
             ws8.cell(rr, 8).value = r_c["precision_pct"]
             ws8.cell(rr, 9).value = (
                 f"⏳ Pre-Limit ({r_c['checks_ok']}/6) • Falta: {r_c['faltantes_txt']}"
@@ -2072,7 +2108,7 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
     ]
     for idx_r, (m_lbl, m_val, m_det) in enumerate(resumen_rows, start=5):
         ws.cell(row=idx_r, column=1, value=m_lbl)
-        ws.cell(row=idx_r, column=2, value=m_val)
+        ws.cell(row=idx_r, column=2, value=_valor_celda_seguro(m_val))
         ws.cell(row=idx_r, column=3, value=m_det)
 
     headers = [
@@ -2104,7 +2140,7 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
     for r_idx, item in enumerate(filas):
         excel_r = 12 + r_idx
         for c_idx, h in enumerate(headers, start=1):
-            ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
+            ws.cell(row=excel_r, column=c_idx, value=_valor_celda_seguro(item.get(h, "")))
 
 def _actualizar_hoja_historial_rojas(wb: openpyxl.Workbook, aud_roj: dict, ts_now: str) -> None:
     if not aud_roj:
@@ -2159,9 +2195,9 @@ def _actualizar_hoja_historial_rojas(wb: openpyxl.Workbook, aud_roj: dict, ts_no
     ]
     for idx_r, (lbl, cnt, pu, gan, pg, diag) in enumerate(resumen_rojas, start=5):
         ws.cell(row=idx_r, column=1, value=lbl)
-        ws.cell(row=idx_r, column=2, value=cnt)
+        ws.cell(row=idx_r, column=2, value=_valor_celda_seguro(cnt))
         ws.cell(row=idx_r, column=3, value=f"{pu}%")
-        ws.cell(row=idx_r, column=4, value=gan)
+        ws.cell(row=idx_r, column=4, value=_valor_celda_seguro(gan))
         ws.cell(row=idx_r, column=5, value=f"{pg}%")
         ws.cell(row=idx_r, column=6, value=diag)
 
@@ -2189,7 +2225,7 @@ def _actualizar_hoja_historial_rojas(wb: openpyxl.Workbook, aud_roj: dict, ts_no
     for r_idx, item in enumerate(filas):
         excel_r = 14 + r_idx
         for c_idx, h in enumerate(headers, start=1):
-            ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
+            ws.cell(row=excel_r, column=c_idx, value=_valor_celda_seguro(item.get(h, "")))
 
 def _actualizar_hoja_patrones_ganadoras_vs_rojas(
     wb: openpyxl.Workbook,
@@ -2198,10 +2234,6 @@ def _actualizar_hoja_patrones_ganadoras_vs_rojas(
     reg: dict,
     ts_now: str,
 ) -> dict:
-    """
-    Crea/actualiza '16_PATRONES_GANADORAS_VS_ROJAS' cruzando recorrido, recurrencia,
-    snapshots técnicos iniciales en ROJA, ganadoras históricas y autopsia de no conversión.
-    """
     if HOJA_PATRONES_CRUCE in wb.sheetnames:
         del wb[HOJA_PATRONES_CRUCE]
     ws = wb.create_sheet(title=HOJA_PATRONES_CRUCE)
@@ -2210,7 +2242,6 @@ def _actualizar_hoja_patrones_ganadoras_vs_rojas(
     ws["A1"] = f"COMPARATIVA DE PATRONES: GANADORAS VS PRE-EXPLOSIÓN ROJA ({ts_now} ART)"
     ws["A2"] = "Evalúa efectividad (>= +8.0% y >= +15.5%) por recorrido, recurrencia en ROJA y métricas técnicas congeladas al entrar en ROJA."
 
-    # Bloque 1: Efectividad por recurrencia en ROJA
     ws["A4"] = "TRAMO RECURRENCIA EN ROJA"
     ws["B4"] = "MONEDAS"
     ws["C4"] = "GANADORAS >=+8%"
@@ -2239,7 +2270,6 @@ def _actualizar_hoja_patrones_ganadoras_vs_rojas(
         ws.cell(idx_t, 5, w15_t)
         ws.cell(idx_t, 6, nota_m)
 
-    # Bloque 2: Efectividad sobre monedas con snapshot técnico registrado al entrar en ROJA
     con_snap = [x for x in items if x.get("Snap_OB") not in ("", None)]
     n_snap = len(con_snap)
     ws["A11"] = "FILTRO TÉCNICO (SNAPSHOT INICIAL EN ROJA)"
@@ -2269,9 +2299,8 @@ def _actualizar_hoja_patrones_ganadoras_vs_rojas(
     ]
     for idx_f, fvals in enumerate(filtros_snap, start=12):
         for c_i, val_f in enumerate(fvals, start=1):
-            ws.cell(idx_f, c_i, val_f)
+            ws.cell(idx_f, c_i, _valor_celda_seguro(val_f))
 
-    # Bloque 3: Detalle de ganadoras históricas en ROJAS y autopsia de no ganadoras
     headers_det = [
         "Moneda", "Patron_Evolucion", "Veces_Roja", "Retorno_Maximo_Pct",
         "Ganadora_8Pct", "Ganadora_15_5Pct", "Snap_OB", "Snap_RSI1h",
@@ -2316,7 +2345,7 @@ def _actualizar_hoja_patrones_ganadoras_vs_rojas(
             diag_r,
         ]
         for c_i, val_d in enumerate(row_d, start=1):
-            ws.cell(idx_d, c_i, val_d)
+            ws.cell(idx_d, c_i, _valor_celda_seguro(val_d))
 
     return {
         "rojas_auditadas": len(items),
@@ -2367,18 +2396,18 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                     ws2.cell(row=row_excel, column=1, value=c["base"])
                     ws2.cell(row=row_excel, column=2, value=c["etapa"])
                     ws2.cell(row=row_excel, column=3, value=c.get("apta", "INVESTIGACION" if c["etapa"] == "INVESTIGACION_AMARILLA" else ("SÍ" if c["checks_ok"] >= 3 else "PARCIAL")))
-                    ws2.cell(row=row_excel, column=4, value=c["score_comb"])
-                    ws2.cell(row=row_excel, column=5, value=c["precio"])
-                    ws2.cell(row=row_excel, column=6, value=c["pct_24h"])
-                    ws2.cell(row=row_excel, column=7, value=c.get("ret_ref_pct", 0.0))
-                    ws2.cell(row=row_excel, column=8, value=c["vol_24h_m"])
+                    ws2.cell(row=row_excel, column=4, value=_valor_celda_seguro(c["score_comb"]))
+                    ws2.cell(row=row_excel, column=5, value=_valor_celda_seguro(c["precio"]))
+                    ws2.cell(row=row_excel, column=6, value=_valor_celda_seguro(c["pct_24h"]))
+                    ws2.cell(row=row_excel, column=7, value=_valor_celda_seguro(c.get("ret_ref_pct", 0.0)))
+                    ws2.cell(row=row_excel, column=8, value=_valor_celda_seguro(c["vol_24h_m"]))
                     ws2.cell(row=row_excel, column=9, value="SÍ" if c["gatillo_15m"] else "NO")
-                    ws2.cell(row=row_excel, column=10, value=c["rsi_1h"])
-                    ws2.cell(row=row_excel, column=11, value=c["ob_ratio"])
+                    ws2.cell(row=row_excel, column=10, value=_valor_celda_seguro(c["rsi_1h"]))
+                    ws2.cell(row=row_excel, column=11, value=_valor_celda_seguro(c["ob_ratio"]))
                     ws2.cell(row=row_excel, column=12, value=c["estructura_1d"])
-                    ws2.cell(row=row_excel, column=13, value=round(c["sl_prec"], 8))
-                    ws2.cell(row=row_excel, column=14, value=round(c["tp1_prec"], 8))
-                    ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
+                    ws2.cell(row=row_excel, column=13, value=_valor_celda_seguro(round(c["sl_prec"], 8)))
+                    ws2.cell(row=row_excel, column=14, value=_valor_celda_seguro(round(c["tp1_prec"], 8)))
+                    ws2.cell(row=row_excel, column=15, value=_valor_celda_seguro(round(c["tp2_prec"], 8)))
             clean_rows = _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos, aud_ama, reg, puente)
 
         stats_gan = _actualizar_hoja_ganadoras_hoy(wb, ganadoras_hist, candidatos, reg, ts_now, fecha_hoy)
@@ -2427,7 +2456,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
             "aviso_ganadoras_vacio": stats_gan["vacia_en_corte"],
         }
 
-        wb.save(excel_path)
+        _guardar_workbook_atomico(wb, excel_path)
         log.info(
             f"Excel '{excel_path}' sincronizado ({ts_now} ART) | "
             f"Ganadoras: {stats_gan['tot_gan']} | Amarillas: {len(aud_ama)} | Rojas: {len(aud_roj)} | Snapshots ROJA: {stats_pat['rojas_con_snapshot_tecnico']}."
