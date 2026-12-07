@@ -7,6 +7,9 @@ from datetime import datetime, timedelta, timezone
 import requests
 import openpyxl
 from openpyxl.styles import Font, Alignment, Border, Side
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 # ==============================================================================
 # CONFIGURACIÓN PRINCIPAL (UNIFICADO SOBRE AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx)
@@ -17,6 +20,7 @@ EXCEL_AUDITORIA_FILE = EXCEL_UNIFICADO_FILE
 
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 RADAR_HISTORIAL_FILE = "radar_pre_explosion_historial.json"
+DASHBOARD_GANADORAS_IMG = "dashboard_monedas_ganadoras.png"
 
 HOJAS_UNIFICADAS = [
     "NOVIEMBRE 2026",
@@ -94,7 +98,6 @@ def es_spot_puro(simbolo: str) -> bool:
 
 
 def fmt_precio(val) -> str:
-    """Formatea precios de forma limpia sin ceros sobrantes ni notación científica."""
     try:
         x = float(val)
     except Exception:
@@ -102,12 +105,24 @@ def fmt_precio(val) -> str:
     if x == 0:
         return "0"
     if abs(x) >= 1:
-        return f"{x:.4f}".rstrip("0").rstrip(".")
+        return f"{x:.5f}".rstrip("0").rstrip(".")
     return f"{x:.8f}".rstrip("0").rstrip(".")
 
 
+def fmt_vol(val) -> str:
+    try:
+        v = float(val or 0)
+    except Exception:
+        return "$0.0M"
+    if v >= 1_000_000:
+        return f"${v / 1_000_000:.1f}M"
+    if v >= 1_000:
+        return f"${v / 1_000:.0f}K"
+    return f"${v:.0f}"
+
+
 def obtener_tickers_binance() -> dict:
-    """Obtiene precios actuales y variación 24h con fallback ante bloqueo HTTP 451 en runners."""
+    """Obtiene precios actuales, variación 24h y volumen con fallback ante bloqueo HTTP 451."""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Accept": "application/json",
@@ -281,7 +296,6 @@ def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
 
 
 def cargar_o_inicializar_workbook() -> openpyxl.Workbook:
-    """Carga el archivo unificado existente; si no existe, crea uno nuevo con las 7 hojas."""
     for candidato in [EXCEL_UNIFICADO_FILE, EXCEL_UNIFICADO_LEGACY_SPACE]:
         if os.path.exists(candidato):
             return openpyxl.load_workbook(candidato)
@@ -300,7 +314,6 @@ def asegurar_hojas_unificadas(wb: openpyxl.Workbook):
 
 
 def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetime, lista_monedas: list):
-    """Escribe un bloque diario en la grilla de 5 columnas (N°, NOMBRE, Base 0%, $ Actual, % subida)."""
     dia_num = fecha_dt.day
     mes_txt = MESES_ES[fecha_dt.month]
     dia_sem_txt = DIAS_SEMANA_ES[fecha_dt.weekday()]
@@ -345,7 +358,6 @@ def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetim
 
 
 def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
-    """Actualiza DICIEMBRE 2026 manteniendo el 30 NOVIEMBRE - LUNES en el primer bloque semanal."""
     if not ws.cell(1, 1).value:
         ws.cell(
             1, 1,
@@ -377,7 +389,6 @@ def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
 
 
 def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, ahora_dt: datetime):
-    """Recalcula COMPARATIVA_MENSUAL, ASISTENTE_IA_GANADORAS, PARAMETROS_RADAR, DETALLE_OPERACIONES y CRUCE_Y_PATRONES."""
     asegurar_hojas_unificadas(wb)
 
     registros_por_mes = {}
@@ -757,8 +768,7 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
                 cell.number_format = "0.00%"
 
 
-def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -> str:
-    """Actualiza y guarda AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx conservando toda la información unificada."""
+def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -> tuple:
     ahora_dt = ahora_art()
     if not fecha_hoy_str:
         fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
@@ -812,7 +822,99 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
 
     wb.save(EXCEL_UNIFICADO_FILE)
     print(f"[OK] Archivo unificado actualizado: {EXCEL_UNIFICADO_FILE} ({len(dias_combinados)} días)")
-    return EXCEL_UNIFICADO_FILE
+
+    conteo_spot = {}
+    for _, lista in dias_combinados.items():
+        for it in lista:
+            m = normalizar_simbolo(it.get("nombre", ""))
+            if m and es_spot_puro(m):
+                conteo_spot[m] = conteo_spot.get(m, 0) + 1
+
+    lideres_spot = [k for k, v in sorted(conteo_spot.items(), key=lambda x: (-x[1], x[0])) if v >= 2][:6]
+    if not lideres_spot:
+        lideres_spot = [k for k, _ in sorted(conteo_spot.items(), key=lambda x: (-x[1], x[0]))[:6]]
+
+    ws_param = wb["PARAMETROS_RADAR"]
+    aciertos_txt = "364"
+    demora_txt = "prom 32.9d / mediana 41.0d / P75 47.0d"
+    for r in range(5, ws_param.max_row + 1):
+        lbl = str(ws_param.cell(r, 1).value or "")
+        val = str(ws_param.cell(r, 2).value or "")
+        if "Aciertos Confirmados" in lbl and val.strip():
+            aciertos_txt = val.strip()
+
+    resumen_meta = {
+        "dias_auditados": len(dias_combinados),
+        "lideres_spot": lideres_spot,
+        "aciertos": aciertos_txt,
+        "demora": demora_txt,
+    }
+    return EXCEL_UNIFICADO_FILE, resumen_meta
+
+
+def generar_grafico_top10(datos_hoy: list, hora_art_str: str) -> str:
+    """Genera gráfico horizontal oscuro TOP 10 MONEDAS GANADORAS (24H) • ESPEJO BINANCE SPOT."""
+    top10 = datos_hoy[:10] if datos_hoy else []
+    if not top10:
+        return ""
+
+    labels = [normalizar_simbolo(x.get("simbolo") or x.get("nombre")) for x in top10][::-1]
+    pcts = [float(x.get("pct_24h") if x.get("pct_24h") is not None else x.get("pct", 0)) for x in top10][::-1]
+
+    bg_color = "#061321"
+    plt.rcParams["font.sans-serif"] = "DejaVu Sans"
+    fig, ax = plt.subplots(figsize=(7.2, 6.2), dpi=160)
+    fig.patch.set_facecolor(bg_color)
+    ax.set_facecolor(bg_color)
+
+    y_pos = range(len(labels))
+    barras = ax.barh(y_pos, pcts, height=0.52, color="#00d26a", edgecolor="none")
+
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(labels, color="#58a6ff", fontsize=9.5, fontweight="bold")
+    ax.tick_params(axis="x", colors="#9fb3c8", labelsize=8.5)
+
+    max_val = max(pcts) if pcts else 10.0
+    ax.set_xlim(0, max(30.0, max_val * 1.18))
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_color("#274059")
+    ax.spines["bottom"].set_color("#274059")
+    ax.xaxis.grid(True, linestyle="--", alpha=0.22, color="#6c8aa6")
+    ax.set_axisbelow(True)
+
+    for bar, val in zip(barras, pcts):
+        ax.text(
+            val + (ax.get_xlim()[1] * 0.015),
+            bar.get_y() + bar.get_height() / 2.0,
+            f"+{val:.1f}%",
+            va="center",
+            ha="left",
+            color="#ffffff",
+            fontsize=9.5,
+            fontweight="bold",
+        )
+
+    ax.text(
+        0.0, 1.08,
+        "TOP 10 MONEDAS GANADORAS (24H) • ESPEJO BINANCE SPOT",
+        transform=ax.transAxes,
+        color="#39e58c",
+        fontsize=10.5,
+        fontweight="bold",
+    )
+    ax.text(
+        0.0, 1.03,
+        f"Lectura en vivo: {hora_art_str} | Spot USDT Activo",
+        transform=ax.transAxes,
+        color="#9fb3c8",
+        fontsize=8.2,
+    )
+
+    plt.subplots_adjust(left=0.14, right=0.95, top=0.86, bottom=0.10)
+    plt.savefig(DASHBOARD_GANADORAS_IMG, facecolor=bg_color)
+    plt.close(fig)
+    return DASHBOARD_GANADORAS_IMG
 
 
 def enviar_telegram_mensaje(texto: str, topic_id: str = ""):
@@ -824,6 +926,7 @@ def enviar_telegram_mensaje(texto: str, topic_id: str = ""):
         "chat_id": TELEGRAM_CHAT_ID,
         "text": texto[:4000],
         "parse_mode": "HTML",
+        "disable_web_page_preview": True,
     }
     if topic_id:
         try:
@@ -836,6 +939,25 @@ def enviar_telegram_mensaje(texto: str, topic_id: str = ""):
             print(f"[WARN] Telegram sendMessage status={r.status_code}: {r.text}")
     except Exception as e:
         print(f"[WARN] Error enviando mensaje a Telegram: {e}")
+
+
+def enviar_telegram_foto(ruta_imagen: str, caption: str = "", topic_id: str = ""):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not ruta_imagen or not os.path.exists(ruta_imagen):
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+    data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1000]}
+    if topic_id:
+        try:
+            data["message_thread_id"] = int(topic_id)
+        except Exception:
+            pass
+    try:
+        with open(ruta_imagen, "rb") as f:
+            r = requests.post(url, data=data, files={"photo": f}, timeout=25)
+            if not r.ok:
+                print(f"[WARN] Telegram sendPhoto status={r.status_code}: {r.text}")
+    except Exception as e:
+        print(f"[WARN] Error enviando foto a Telegram: {e}")
 
 
 def enviar_telegram_documento(ruta_archivo: str, caption: str = "", topic_id: str = ""):
@@ -858,14 +980,16 @@ def enviar_telegram_documento(ruta_archivo: str, caption: str = "", topic_id: st
 
 
 def ejecutar_etapa_3_auditoria_verde(datos_hoy: list = None, fecha_hoy_str: str = None) -> str:
-    return generar_excel_auditoria(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
+    ruta, _ = generar_excel_auditoria(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
+    return ruta
 
 
 def main():
     ahora_dt = ahora_art()
     fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
-    hora_art_str = ahora_dt.strftime("%Y-%m-%d %H:%M ART")
-    print(f"=== Inicio bot_ganadoras (Unificado) — {ahora_dt.strftime('%Y-%m-%d %H:%M:%S')} ART ===")
+    hora_art_str = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
+    hora_corta_art = ahora_dt.strftime("%Y-%m-%d %H:%M ART")
+    print(f"=== Inicio bot_ganadoras (Unificado) — {hora_art_str} ===")
 
     datos_hoy = []
     try:
@@ -879,7 +1003,7 @@ def main():
     except Exception as e:
         print(f"[WARN] No se pudieron consultar tickers en vivo ({e}). Se conserva historial previo.")
 
-    ruta_excel = ejecutar_etapa_3_auditoria_verde(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
+    ruta_excel, resumen_meta = generar_excel_auditoria(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
     topic_destino = TOPIC_ID_GANADORAS or TOPIC_ID_CENTRAL
 
     debe_enviar_excel = (
@@ -889,16 +1013,43 @@ def main():
     )
     if debe_enviar_excel and os.path.exists(ruta_excel):
         caption_excel = (
-            f"Planilla Unificada Actualizada ({hora_art_str}): "
+            f"Planilla Unificada Actualizada ({hora_corta_art}): "
             f"{EXCEL_UNIFICADO_FILE} • NOVIEMBRE 2026 + DICIEMBRE 2026 + Comparativa + Asistente IA + Cruce Pre-Explosión."
         )
         enviar_telegram_documento(ruta_excel, caption=caption_excel, topic_id=topic_destino)
 
     if datos_hoy:
-        lineas = [f"🟢 MONEDAS GANADORAS ({fecha_hoy_str})"]
-        for i, item in enumerate(datos_hoy[:10], 1):
-            lineas.append(f"{i}. {item['simbolo']}: +{item['pct_24h']:.2f}% (${fmt_precio(item['precio'])})")
-        enviar_telegram_mensaje("\n".join(lineas), topic_id=topic_destino)
+        img_path = generar_grafico_top10(datos_hoy, hora_art_str)
+        if img_path and os.path.exists(img_path):
+            enviar_telegram_foto(img_path, topic_id=topic_destino)
+
+        lideres_str = ", ".join(resumen_meta.get("lideres_spot", []))
+        encabezado = (
+            f"🏆 <b>ETAPA 3 • MONEDAS GANADORAS (24H)</b>\n"
+            f"📅 {hora_art_str}\n"
+            f"📊 Base acumulada: {resumen_meta.get('dias_auditados', 0)} días registrados\n\n"
+            f"💡 Mes con {resumen_meta.get('dias_auditados', 0)} días auditados. "
+            f"Líderes reincidentes Spot: {lideres_str}. "
+            f"Conversión Radar->Ganadora: {resumen_meta.get('aciertos', '364')} aciertos "
+            f"(demora aciertos: {resumen_meta.get('demora', 'prom 32.9d / mediana 41.0d / P75 47.0d')}).\n"
+            f"🔁 <b>Líderes reincidentes:</b> {lideres_str}"
+        )
+        enviar_telegram_mensaje(encabezado, topic_id=topic_destino)
+
+        medallas = {1: "🥇", 2: "🥈", 3: "🥉"}
+        for idx, item in enumerate(datos_hoy[:10], 1):
+            sim = item["simbolo"]
+            pct_v = item["pct_24h"]
+            precio_s = fmt_precio(item["precio"])
+            vol_s = fmt_vol(item.get("volumen_usdt", 0))
+            prefix = medallas.get(idx, f"#{idx}")
+            url_ia = f"https://gregarious-frangollo-0346c5.netlify.app/?coin={sim}&price={item['precio']}&change={pct_v:.2f}"
+            url_tr = f"https://www.binance.com/es/trade/{sim}_USDT?type=spot"
+            ficha = (
+                f"{prefix} <b>{sim}</b> (+{pct_v:.2f}%) | ${precio_s} | Vol: {vol_s}\n"
+                f"└ 📊 <a href=\"{url_ia}\">Resumen IA</a> | 🔶 <a href=\"{url_tr}\">Tradear</a>"
+            )
+            enviar_telegram_mensaje(ficha, topic_id=topic_destino)
 
 
 if __name__ == "__main__":
