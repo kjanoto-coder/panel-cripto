@@ -52,9 +52,9 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
+          git pull --rebase -X theirs origin main || true
           git add -A
           if ! git diff --staged --quiet; then
-            git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y trazabilidad"
+            git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y viñetas"
+            git push origin HEAD:main
           fi
-          git pull --rebase origin main || true
-          git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
