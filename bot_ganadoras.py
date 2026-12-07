@@ -36,6 +36,7 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 TOPIC_ID_GANADORAS = os.getenv("TOPIC_ID_GANADORAS", "").strip()
 TOPIC_ID_CENTRAL = os.getenv("TOPIC_ID_CENTRAL", "").strip()
+ENVIAR_EXCEL_SIEMPRE = os.getenv("ENVIAR_EXCEL_SIEMPRE", "1").strip()
 FORZAR_SEMANAL = os.getenv("FORZAR_SEMANAL", "0").strip()
 
 MESES_ES = {
@@ -92,6 +93,19 @@ def es_spot_puro(simbolo: str) -> bool:
     return True
 
 
+def fmt_precio(val) -> str:
+    """Formatea precios de forma limpia sin ceros sobrantes ni notación científica."""
+    try:
+        x = float(val)
+    except Exception:
+        return str(val)
+    if x == 0:
+        return "0"
+    if abs(x) >= 1:
+        return f"{x:.4f}".rstrip("0").rstrip(".")
+    return f"{x:.8f}".rstrip("0").rstrip(".")
+
+
 def obtener_tickers_binance() -> dict:
     """Obtiene precios actuales y variación 24h con fallback ante bloqueo HTTP 451 en runners."""
     headers = {
@@ -141,7 +155,6 @@ def obtener_tickers_binance() -> dict:
         except Exception as e:
             errores.append(f"{url} -> {e}")
 
-    # Fallback secundario: CoinGecko markets si los nodos Binance devuelven 451 o error
     try:
         cg_url = "https://api.coingecko.com/api/v3/coins/markets"
         params = {
@@ -423,7 +436,6 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
             st["pcts"].append(pct)
             st["fechas_win"].append((f_str, pct, actual))
 
-    # --- COMPARATIVA_MENSUAL ---
     ws_comp = wb["COMPARATIVA_MENSUAL"]
     ws_comp.delete_rows(1, ws_comp.max_row + 5)
     ws_comp.cell(1, 1, "RESUMEN COMPARATIVO POR MES • CIERRES DIARIOS GANADORAS").font = Font(name="Arial", size=11, bold=True)
@@ -486,7 +498,6 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
     ws_comp.cell(row_c, 7, round(statistics.median(todos_pcts), 2) if todos_pcts else 0.0)
     ws_comp.cell(row_c, 8, round(max(todos_pcts), 2) if todos_pcts else 0.0)
 
-    # --- DETALLE_OPERACIONES & PARAMETROS_RADAR ---
     ws_det = wb["DETALLE_OPERACIONES"]
     ws_param = wb["PARAMETROS_RADAR"]
 
@@ -618,7 +629,6 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
             ws_param.cell(idx_p, 2, p_val)
             ws_param.cell(idx_p, 3, p_int)
 
-    # --- CRUCE_Y_PATRONES & ASISTENTE_IA_GANADORAS ---
     ws_cruce = wb["CRUCE_Y_PATRONES"]
     ws_ia = wb["ASISTENTE_IA_GANADORAS"]
 
@@ -854,6 +864,7 @@ def ejecutar_etapa_3_auditoria_verde(datos_hoy: list = None, fecha_hoy_str: str 
 def main():
     ahora_dt = ahora_art()
     fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
+    hora_art_str = ahora_dt.strftime("%Y-%m-%d %H:%M ART")
     print(f"=== Inicio bot_ganadoras (Unificado) — {ahora_dt.strftime('%Y-%m-%d %H:%M:%S')} ART ===")
 
     datos_hoy = []
@@ -871,25 +882,23 @@ def main():
     ruta_excel = ejecutar_etapa_3_auditoria_verde(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
     topic_destino = TOPIC_ID_GANADORAS or TOPIC_ID_CENTRAL
 
-    if datos_hoy:
-        lineas = [f"<b>🟢 MONEDAS GANADORAS ({fecha_hoy_str})</b>"]
-        for i, item in enumerate(datos_hoy[:10], 1):
-            lineas.append(f"{i}. <b>{item['simbolo']}</b>: +{item['pct_24h']:.2f}% (${item['precio']})")
-        enviar_telegram_mensaje("\n".join(lineas), topic_id=topic_destino)
-    else:
-        aviso = (
-            f"<b>ℹ️ MONEDAS GANADORAS ({fecha_hoy_str})</b>\n"
-            f"Sin nuevas ganadoras en vivo por ahora; libro unificado <code>{EXCEL_UNIFICADO_FILE}</code> actualizado."
+    debe_enviar_excel = (
+        ENVIAR_EXCEL_SIEMPRE in ("1", "true", "yes", "si")
+        or (ahora_dt.weekday() == 6)
+        or (FORZAR_SEMANAL in ("1", "true", "yes", "si"))
+    )
+    if debe_enviar_excel and os.path.exists(ruta_excel):
+        caption_excel = (
+            f"Planilla Unificada Actualizada ({hora_art_str}): "
+            f"{EXCEL_UNIFICADO_FILE} • NOVIEMBRE 2026 + DICIEMBRE 2026 + Comparativa + Asistente IA + Cruce Pre-Explosión."
         )
-        enviar_telegram_mensaje(aviso, topic_id=topic_destino)
+        enviar_telegram_documento(ruta_excel, caption=caption_excel, topic_id=topic_destino)
 
-    es_domingo_o_forzado = (ahora_dt.weekday() == 6) or (FORZAR_SEMANAL.strip() in ("1", "true", "yes", "si"))
-    if es_domingo_o_forzado and os.path.exists(ruta_excel):
-        enviar_telegram_documento(
-            ruta_excel,
-            caption=f"📊 Auditoría Unificada Ganadoras — {fecha_hoy_str}",
-            topic_id=topic_destino,
-        )
+    if datos_hoy:
+        lineas = [f"🟢 MONEDAS GANADORAS ({fecha_hoy_str})"]
+        for i, item in enumerate(datos_hoy[:10], 1):
+            lineas.append(f"{i}. {item['simbolo']}: +{item['pct_24h']:.2f}% (${fmt_precio(item['precio'])})")
+        enviar_telegram_mensaje("\n".join(lineas), topic_id=topic_destino)
 
 
 if __name__ == "__main__":
