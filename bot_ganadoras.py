@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MONEDAS GANADORAS V6.9 (TRAZABILIDAD HISTÓRICA REAL + EXCL_BASE UNIFICADO + TRAMOS DEMORA + SPOT PURO)
+BOT MONEDAS GANADORAS V6.9 UNIFICADA (TRAZABILIDAD HISTÓRICA REAL + NOVIEMBRE UNIFICADO + TRAMOS + SPOT PURO)
 - Modo Espejo Real con Binance Spot 24h usando EXCL_BASE ampliado (sin bStocks ni tokens sintéticos)
+- Hidrata automáticamente NOVIEMBRE 2026 desde AUDITORIA_VERDE_GANADORAS_UNIFICADA_NOV_DIC.xlsx (o cortes previos)
 - Pestañas mensuales separadas por mes/año + hoja COMPARATIVA_MENSUAL y columna TIPO (SPOT_PURO / NO_SPOT)
 - Cálculo de demora por tramos (0-10d, 11-25d, 26-45d, >45d), promedio, mediana y P75 sobre ACIERTOS confirmados
 - CRUCE_Y_PATRONES lee historial_ganadoras.json, reporte_ia_pre_explosion.json (incluyendo autopsia_ganadoras),
   6_TRAZABILIDAD_Y_PATRONES / 12_AUTOPSIA_GANADORAS de Pre-Explosión y 4_RANKING_MONEDAS / 7_SEGUIMIENTO_GRADUADAS_30D
   de Cazador para reflejar la fecha histórica real más antigua de 1ª detección y ruta de colores (🟢 -> 🔴)
-- Recalcula automáticamente fecha_verde y dias_demora si detecta una fecha histórica previa más antigua
 - Cierre automático como ACIERTO al superar +15.0% en 24h o entrar al Top Ganadoras
 - Refresco de precios y % en vivo justo antes de enviar el reporte a Telegram y generar/enviar el Excel
 """
@@ -77,6 +77,7 @@ REPORTE_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
 DATOS_PRE_EXPLOSION_FILE = "datos_pre_explosion_ia.json"
 EXCEL_CAZADOR_FILE = "HISTORICO_CAZADOR_TACTICO.xlsx"
 EXCEL_AUDITORIA_FILE = "AUDITORIA_VERDE_GANADORAS.xlsx"
+EXCEL_UNIFICADA_NOV_DIC_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_NOV_DIC.xlsx"
 EXCEL_PRE_EXPLOSION_UNIFICADO_FILE = "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx"
 EXCEL_PRE_EXPLOSION_FILE = "AUDITORIA_PRE_EXPLOSION.xlsx"
 REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
@@ -89,6 +90,7 @@ MESES_ES = {
     5: "MAYO", 6: "JUNIO", 7: "JULIO", 8: "AGOSTO",
     9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
 }
+MES_NUM_POR_NOMBRE = {v: k for k, v in MESES_ES.items()}
 DIAS_SEMANA_ES = {
     0: "LUNES", 1: "MARTES", 2: "MIERCOLES", 3: "JUEVES",
     4: "VIERNES", 5: "SABADO", 6: "DOMINGO"
@@ -257,6 +259,123 @@ def cargar_json_dict(nombre_archivo):
             return data if isinstance(data, dict) else {}
     except Exception:
         return {}
+
+
+def _mapear_columnas_header(ws, max_scan_rows=8):
+    for r in range(1, min(max_scan_rows, ws.max_row) + 1):
+        cols = {}
+        for c in range(1, ws.max_column + 1):
+            val = str(ws.cell(r, c).value or "").strip().upper()
+            if val:
+                cols[val] = c
+        if any(k in cols for k in ("MONEDA", "TICKER", "SYMBOL", "PAR", "ACTIVO")):
+            return r, cols
+    return None, {}
+
+
+def _buscar_col(cols_map, *patrones):
+    for pat in patrones:
+        for k, idx in cols_map.items():
+            if pat == k or pat in k:
+                return idx
+    return None
+
+
+def _extraer_dias_desde_hoja_unificada(ws, anio_def=2026, mes_def=11):
+    """Lee bloques diarios desde hojas tipo NOVIEMBRE_2026 / DICIEMBRE_2026 de la planilla unificada."""
+    hdr_row, cols = _mapear_columnas_header(ws, max_scan_rows=8)
+    if not hdr_row:
+        return {}
+    c_bloque = _buscar_col(cols, "BLOQUE")
+    c_rank = _buscar_col(cols, "RANK")
+    c_mon = _buscar_col(cols, "MONEDA", "TICKER")
+    c_base = _buscar_col(cols, "BASE_0", "BASE")
+    c_act = _buscar_col(cols, "ACTUAL", "PRECIO")
+    c_pct = _buscar_col(cols, "PCT_SUBIDA", "SUBIDA", "CAMBIO")
+    if not (c_bloque and c_mon and c_act and c_pct):
+        return {}
+
+    agrupados = {}
+    for r in range(hdr_row + 1, ws.max_row + 1):
+        bloque = str(ws.cell(r, c_bloque).value or "").strip().upper()
+        if not bloque or bloque.startswith("RESUMEN SEMANAL"):
+            continue
+        m = re.match(r"^(\d{1,2})\s+([A-ZÁÉÍÓÚ]+)\b", bloque)
+        if not m:
+            continue
+        dia_num = int(m.group(1))
+        mes_nom = m.group(2).replace("Í", "I").replace("É", "E").replace("Ó", "O").replace("Á", "A").replace("Ú", "U")
+        mes_num = MES_NUM_POR_NOMBRE.get(mes_nom, mes_def)
+        if not (1 <= dia_num <= 31):
+            continue
+        try:
+            f_dt = datetime(anio_def, mes_num, dia_num).date()
+        except ValueError:
+            continue
+
+        base = limpiar_ticker(ws.cell(r, c_mon).value)
+        if not es_simbolo_valido(base):
+            continue
+
+        f_str = f_dt.strftime("%Y-%m-%d")
+        p_act = float(ws.cell(r, c_act).value or 0.0)
+        p_base_raw = float(ws.cell(r, c_base).value or 0.0) if c_base else 0.0
+        pct_raw = float(ws.cell(r, c_pct).value or 0.0)
+        cambio_pct = round(pct_raw * 100.0 if abs(pct_raw) <= 1.5 else pct_raw, 2)
+        p_base = calcular_precio_base_0(p_act, cambio_pct, p_base_raw)
+        rank_val = int(ws.cell(r, c_rank).value or (len(agrupados.get(f_str, [])) + 1)) if c_rank else (len(agrupados.get(f_str, [])) + 1)
+
+        agrupados.setdefault(f_str, []).append({
+            "symbol": f"{base}USDT",
+            "ticker": base,
+            "es_spot_puro": es_spot_puro_operativo(base),
+            "precio_base": p_base,
+            "precio": p_act,
+            "cambio_24h": cambio_pct,
+            "rank": rank_val
+        })
+
+    out = {}
+    for f_str, items in agrupados.items():
+        items.sort(key=lambda x: x["rank"])
+        out[f_str] = items[:20]
+    return out
+
+
+def hidratar_historial_desde_archivos_previos(historial):
+    """
+    Asegura que los días históricos de NOVIEMBRE 2026 (y cualquier fecha faltante presente
+    en los excels unificados/anteriores del repo) queden cargados en historial['dias'].
+    """
+    dias_dict = historial.setdefault("dias", {})
+    agregados = 0
+
+    candidatos_unif = [
+        buscar_archivo_repo(EXCEL_UNIFICADA_NOV_DIC_FILE),
+    ] + sorted(glob.glob("AUDITORIA_VERDE_GANADORAS*.xlsx"))
+
+    for ruta in candidatos_unif:
+        if not ruta or not os.path.exists(ruta):
+            continue
+        try:
+            wb = openpyxl.load_workbook(ruta, data_only=True)
+            for sname in wb.sheetnames:
+                u = sname.upper()
+                if "NOVIEMBRE" in u:
+                    m_yr = re.search(r"20\d{2}", u)
+                    yr = int(m_yr.group(0)) if m_yr else 2026
+                    extraidos = _extraer_dias_desde_hoja_unificada(wb[sname], anio_def=yr, mes_def=11)
+                    for f_str, lista in extraidos.items():
+                        if lista and len(dias_dict.get(f_str, [])) == 0:
+                            dias_dict[f_str] = lista
+                            agregados += 1
+        except Exception as e:
+            print(f"⚠️ Error leyendo historial previo desde {ruta}: {e}")
+
+    if agregados > 0:
+        guardar_historial_ganadoras(historial)
+        print(f"✅ Historial hidratado con {agregados} días históricos (incluyendo Noviembre 2026).")
+    return agregados > 0
 
 
 def cargar_historial_ganadoras():
@@ -517,26 +636,6 @@ def _registrar_en_ref(
             entry["subida_cierre_pct"] = subida_cierre_pct
 
 
-def _mapear_columnas_header(ws, max_scan_rows=8):
-    for r in range(1, min(max_scan_rows, ws.max_row) + 1):
-        cols = {}
-        for c in range(1, ws.max_column + 1):
-            val = str(ws.cell(r, c).value or "").strip().upper()
-            if val:
-                cols[val] = c
-        if any(k in cols for k in ("MONEDA", "TICKER", "SYMBOL", "PAR", "ACTIVO")):
-            return r, cols
-    return None, {}
-
-
-def _buscar_col(cols_map, *patrones):
-    for pat in patrones:
-        for k, idx in cols_map.items():
-            if pat == k or pat in k:
-                return idx
-    return None
-
-
 def cargar_referencia_pre_explosion(historial_ganadoras=None):
     ref = {}
     hoy_str = ahora_art().strftime("%Y-%m-%d")
@@ -772,6 +871,51 @@ def cargar_referencia_pre_explosion(historial_ganadoras=None):
                     )
         except Exception as e:
             print(f"⚠️ Error leyendo referencia desde {path_pre}: {e}")
+
+    # Unificar también información de radar/detección de la planilla unificada NOV-DIC si está disponible
+    ruta_unif = buscar_archivo_repo(EXCEL_UNIFICADA_NOV_DIC_FILE)
+    if ruta_unif:
+        try:
+            wb_u = openpyxl.load_workbook(ruta_unif, data_only=True)
+            for sname in ("NOVIEMBRE_2026", "DICIEMBRE_2026"):
+                if sname not in wb_u.sheetnames:
+                    continue
+                ws = wb_u[sname]
+                hdr_row, cols = _mapear_columnas_header(ws, max_scan_rows=8)
+                if not hdr_row:
+                    continue
+                c_mon = _buscar_col(cols, "MONEDA", "TICKER")
+                c_en_rad = _buscar_col(cols, "EN_RADAR_PRE_EXP", "EN RADAR")
+                c_f_rad = _buscar_col(cols, "1ª_FECHA_RADAR", "FECHA RADAR", "1ª DETECC")
+                c_cat = _buscar_col(cols, "CATEGORÍA_RADAR", "CATEGORIA_RADAR", "CATEGORIA")
+                c_sec = _buscar_col(cols, "SECUENCIA_COLORES", "SECUENCIA")
+                c_prob = _buscar_col(cols, "PROB_REBOTE", "PROB")
+                if not c_mon:
+                    continue
+                for r in range(hdr_row + 1, ws.max_row + 1):
+                    mon = limpiar_ticker(ws.cell(r, c_mon).value)
+                    if not es_simbolo_valido(mon):
+                        continue
+                    en_rad_txt = str(ws.cell(r, c_en_rad).value or "").strip() if c_en_rad else ""
+                    f_rad_dt = parsear_fecha_segura(ws.cell(r, c_f_rad).value) if c_f_rad else None
+                    if not f_rad_dt and "SÍ" not in en_rad_txt.upper() and "SI" not in en_rad_txt.upper():
+                        continue
+                    f_rad_str = f_rad_dt.strftime("%Y-%m-%d") if f_rad_dt else ""
+                    if not f_rad_str:
+                        continue
+                    cat_txt = str(ws.cell(r, c_cat).value or "🟢 VERDE").strip() if c_cat else "🟢 VERDE"
+                    sec_txt = str(ws.cell(r, c_sec).value or cat_txt).strip() if c_sec else cat_txt
+                    pr_raw = ws.cell(r, c_prob).value if c_prob else None
+                    prob_b = 0.0
+                    if isinstance(pr_raw, (int, float)):
+                        prob_b = float(pr_raw) / 100.0 if float(pr_raw) > 1.0 else float(pr_raw)
+                    _registrar_en_ref(
+                        ref, mon, f_rad_str, 0.0, cat_txt,
+                        secuencia=sec_txt, estructura=f"Unificada ({sname})",
+                        prob_rebote=prob_b, fecha_es_real=True
+                    )
+        except Exception as e:
+            print(f"⚠️ Error leyendo radar desde {ruta_unif}: {e}")
 
     return ref
 
@@ -2388,7 +2532,7 @@ def publicar_reporte_diario(top_10, total_dias_guardados, reporte_ia):
 def publicar_excel_diario(stats, fecha_cierre_str):
     caption = (
         f"📊 <b>Planilla Excel Actualizada ({fecha_cierre_str}):</b> "
-        f"Meses Separados + Comparativa + Asistente IA + Cruce Pre-Explosión ({stats['total_aciertos']} aciertos)."
+        f"Meses Separados (Nov + Dic) + Comparativa + Asistente IA + Cruce Pre-Explosión ({stats['total_aciertos']} aciertos)."
     )
     return enviar_telegram_documento(EXCEL_AUDITORIA_FILE, caption)
 
@@ -2466,7 +2610,7 @@ def publicar_reporte_semanal_y_auditoria(reinas, segunda_ola, dias_count, aciert
 
 
 if __name__ == "__main__":
-    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.9 (TRAZABILIDAD REAL + EXCL_BASE UNIFICADO + TRAMOS) - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🏆 EJECUTANDO BOT MONEDAS GANADORAS V6.9 UNIFICADA - {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART")
     session = crear_sesion_binance()
     simbolos_activos = obtener_simbolos_spot_activos(session)
     orden_binance = obtener_orden_ranking_binance(session)
@@ -2474,6 +2618,7 @@ if __name__ == "__main__":
 
     if datos and simbolos_activos:
         historial = cargar_historial_ganadoras()
+        hidratar_historial_desde_archivos_previos(historial)
         completar_historial_mes_binance(session, simbolos_activos, historial)
         ref_pre_exp = cargar_referencia_pre_explosion(historial)
 
