@@ -4,6 +4,7 @@ import logging
 import time
 import urllib.request
 import urllib.parse
+from urllib.error import HTTPError
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from urllib.parse import quote
@@ -214,27 +215,53 @@ def construir_url_dashboard(symbol: str, price: float, change_24h: float) -> str
 
 
 # ==============================================================================
-# CLIENTE DE MERCADO (BINANCE SPOT REST)
+# CLIENTE DE MERCADO (BINANCE SPOT REST CON RESPALDO MULTI-ENDPOINT)
 # ==============================================================================
 class BinanceSpotClient:
-    def __init__(self, base_url: str = BINANCE_BASE_URL, retries: int = 3, backoff: float = 0.6):
-        self.base_url = base_url.rstrip("/")
+    def __init__(self, base_url: str = BINANCE_BASE_URL, retries: int = 2, backoff: float = 0.8):
+        endpoints = [
+            base_url.strip().rstrip("/"),
+            "https://data-api.binance.vision",
+            "https://api1.binance.com",
+            "https://api2.binance.com",
+            "https://api3.binance.com",
+        ]
+        self.endpoints: List[str] = []
+        for ep in endpoints:
+            if ep and ep not in self.endpoints:
+                self.endpoints.append(ep)
         self.retries = retries
         self.backoff = backoff
 
     def _get_json(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
-        url = f"{self.base_url}{path}{query}"
         last_exc: Optional[Exception] = None
-        for attempt in range(1, self.retries + 1):
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": "BotPreExplosion/3.0"})
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    return json.loads(resp.read().decode("utf-8"))
-            except Exception as exc:
-                last_exc = exc
-                if attempt < self.retries:
-                    time.sleep(self.backoff * attempt)
+
+        for ep in self.endpoints:
+            url = f"{ep}{path}{query}"
+            for attempt in range(1, self.retries + 1):
+                try:
+                    req = urllib.request.Request(
+                        url,
+                        headers={
+                            "User-Agent": "BotPreExplosion/3.0",
+                            "Accept": "application/json",
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        return json.loads(resp.read().decode("utf-8"))
+                except HTTPError as exc:
+                    last_exc = exc
+                    if exc.code in (451, 403):
+                        break
+                    if attempt < self.retries:
+                        sleep_s = self.backoff * attempt * (2.0 if exc.code == 429 else 1.0)
+                        time.sleep(sleep_s)
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt < self.retries:
+                        time.sleep(self.backoff * attempt)
+
         assert last_exc is not None
         raise last_exc
 
@@ -532,6 +559,7 @@ def ejecutar_pipeline(watchlist: Optional[List[str]] = None) -> Dict[str, Any]:
 
             if analisis["tipo_alerta"] != "MONITOREO":
                 enviar_alerta_telegram(analisis, lectura)
+            time.sleep(0.35)
         except Exception as exc:
             logger.error("Fallo analizando %s: %s", sym, exc)
 
