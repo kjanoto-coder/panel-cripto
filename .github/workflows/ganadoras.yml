@@ -7,8 +7,8 @@ on:
       - completed
   schedule:
     # Ejecución cada 15 minutos (UTC)
-    - cron: '*/15 * * * *'
-  workflow_dispatch:            # Ejecución manual bajo demanda
+    - cron: "*/15 * * * *"
+  workflow_dispatch: # Ejecución manual bajo demanda
 
 permissions:
   contents: write
@@ -32,8 +32,8 @@ jobs:
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
+          python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -45,6 +45,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TOPIC_ID_GANADORAS }}
           TOPIC_ID_GANADORAS: ${{ secrets.TOPIC_ID_GANADORAS }}
           TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
