@@ -5,10 +5,10 @@ bot_pre_explosion.py — ETAPA 2 (V8.9.8 UNIFICADO: AUDITORÍA COMPLETA AMARILLA
 - Migra y protege 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx' (clona automáticamente desde -v2.xlsx si falta).
 - Prioriza endpoints de Binance con respaldo ('data-api.binance.vision' + api1/api2/api3) para evitar bloqueos HTTP 451.
 - Regla quirúrgica de color AMARILLO:
-  * Ninguna moneda puede quedar habilitada como AMARILLO si no transitó primero por Cazador Táctico (E1)
+  - Ninguna moneda puede quedar habilitada como AMARILLO si no transitó primero por Cazador Táctico (E1)
     y por Pre-Explosión (E2) en color VERDE; sin ese recorrido pasa a 'INVESTIGACION_AMARILLA' (Apta = 'INVESTIGACION').
 - Pestaña dedicada '14_HISTORIAL_ORDEN_AMARILLAS':
-  * Contiene el historial limpio desde octubre de todas las monedas amarillas con cuadro ejecutivo superior
+  - Contiene el historial limpio desde octubre de todas las monedas amarillas con cuadro ejecutivo superior
     (Total amarillas, con VERDE previo, sin VERDE previo, cuántas pasaron a ROJA, cuántas fueron GANADORAS >=+8%
     y % de efectividad) más el detalle moneda por moneda con retorno máximo y secuencia completa.
 - Sincroniza en vivo todas las pestañas ejecutivas y de auditoría ('0_TOP_OPERATIVO_MATRIZ', '1_RESUMEN_EJECUTIVO',
@@ -46,7 +46,7 @@ TELEGRAM_TOPIC_ID = (
     or os.getenv("TOPIC_ID_PRE_EXPLOSION")
     or os.getenv("TELEGRAM_MESSAGE_THREAD_ID")
     or os.getenv("TOPIC_ID_CENTRAL")
-    or "1"
+    or ""
 ).strip()
 
 MAX_WORKERS_BINANCE = max(2, min(12, int(os.getenv("MAX_WORKERS_BINANCE", "8"))))
@@ -705,10 +705,6 @@ def _enriquecer_auditorias_con_resultados(
     mapa_mkt: dict,
     excel_path: str,
 ) -> None:
-    """
-    Cruza el estado real (GANADORA / PENDIENTE), Retorno Actual (%) y Retorno Máximo (%)
-    desde '7_AUDITORIA_ESTADOS_Y_ROTACION', 'registro_verdes' y precios Spot en vivo.
-    """
     estados_map = {}
 
     if os.path.exists(excel_path):
@@ -1783,10 +1779,6 @@ def _sincronizar_top_operativo_y_paneles(
                 ws8.cell(18 + off, 3).value = ws7.cell(5 + off, 3).value
 
 def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, ts_now: str) -> None:
-    """
-    Pestaña dedicada '14_HISTORIAL_ORDEN_AMARILLAS' con cuadro ejecutivo desde octubre
-    y registro limpio completo de todas las monedas amarillas.
-    """
     if HOJA_ORDEN_AMARILLAS in wb.sheetnames:
         del wb[HOJA_ORDEN_AMARILLAS]
     ws = wb.create_sheet(title=HOJA_ORDEN_AMARILLAS)
@@ -1806,7 +1798,6 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
     ws["A1"] = f"REGISTRO HISTÓRICO DE MONEDAS AMARILLAS DESDE OCTUBRE — PROCEDENCIA Y RESULTADOS ({ts_now} ART)"
     ws["A2"] = "Regla vigente: ninguna moneda pasa a AMARILLA si no transitó primero por Cazador Táctico y Pre-Explosión en VERDE. Las sin VERDE previo quedan en INVESTIGACIÓN."
 
-    # Cuadro ejecutivo superior (filas 4 a 9)
     ws["A4"] = "MÉTRICA AUDITORÍA AMARILLAS (DESDE OCTUBRE)"
     ws["B4"] = "CANTIDAD"
     ws["C4"] = "DETALLE / PORCENTAJE"
@@ -1823,7 +1814,6 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
         ws.cell(row=idx_r, column=2, value=m_val)
         ws.cell(row=idx_r, column=3, value=m_det)
 
-    # Tabla detallada completa desde fila 11
     headers = [
         "Moneda", "Clasificacion_Historial", "Procedencia",
         "Paso_Por_Verde_En_Cazador", "Verde_Antes_1ra_Ama",
@@ -2082,6 +2072,32 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> ({html.escape(HOJA_ORDEN_AMARILLAS)} + {html.escape(HOJA_ORDEN_ROJAS)})")
     return "\n".join(lineas)
 
+def _resolver_thread_id() -> int | None:
+    raw = str(TELEGRAM_TOPIC_ID or "").strip()
+    if not raw or raw.lower() in ("none", "null", "0", "general"):
+        return None
+    if raw.lstrip("-").isdigit():
+        val = int(raw)
+        return val if val > 0 else None
+    return None
+
+def _enviar_post_telegram(url: str, data: dict, files: dict | None = None, timeout: int = 15):
+    r = requests.post(url, data=data, files=files, timeout=timeout)
+    if r.status_code == 400 and "message thread not found" in r.text.lower() and "message_thread_id" in data:
+        log.warning(
+            f"Thread ID '{data.get('message_thread_id')}' no encontrado en chat '{data.get('chat_id')}'. "
+            "Reintentando envío sin message_thread_id como respaldo..."
+        )
+        data_fallback = {k: v for k, v in data.items() if k != "message_thread_id"}
+        if files:
+            for f_tuple in files.values():
+                f_obj = f_tuple[1] if isinstance(f_tuple, (list, tuple)) and len(f_tuple) > 1 else None
+                if f_obj is not None and hasattr(f_obj, "seek"):
+                    f_obj.seek(0)
+        r_fb = requests.post(url, data=data_fallback, files=files, timeout=timeout)
+        return r_fb, True
+    return r, False
+
 def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         log.warning("Telegram no configurado (falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID). Se omite envío.")
@@ -2089,23 +2105,28 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
 
     texto = _limpiar_html_seguro(_construir_mensaje_telegram(ctx, candidatos))
     base_api = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
+    thread_id = _resolver_thread_id()
+    destino_txt = f"chat={TELEGRAM_CHAT_ID} | thread_id={thread_id if thread_id is not None else 'SIN_HILO'}"
+    log.info(f"Enviando reporte Telegram ({destino_txt})...")
+
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
         "text": texto,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
-    if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
-        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    if thread_id is not None:
+        payload["message_thread_id"] = thread_id
 
     try:
-        r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
+        r, used_fb = _enviar_post_telegram(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info(f"Mensaje sincronizado de Pre-Explosión {VERSION_TAG} enviado a Telegram.")
+            suf = " [respaldo sin thread_id]" if used_fb else ""
+            log.info(f"Mensaje sincronizado de Pre-Explosión {VERSION_TAG} enviado a Telegram{suf}.")
         else:
-            log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
+            log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}) [{destino_txt}]: {r.text[:250]}")
     except Exception as e:
-        log.error(f"Error de red enviando mensaje a Telegram: {e}")
+        log.error(f"Error de red enviando mensaje a Telegram [{destino_txt}]: {e}")
 
     if os.path.exists(EXCEL_PRE_FILE):
         try:
@@ -2113,21 +2134,22 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
                 "chat_id": TELEGRAM_CHAT_ID,
                 "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART ({VERSION_TAG})",
             }
-            if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
-                doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+            if thread_id is not None:
+                doc_payload["message_thread_id"] = thread_id
             with open(EXCEL_PRE_FILE, "rb") as f_doc:
-                rd = requests.post(
+                rd, used_fb_doc = _enviar_post_telegram(
                     f"{base_api}/sendDocument",
                     data=doc_payload,
                     files={"document": (EXCEL_PRE_FILE, f_doc, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
                     timeout=25,
                 )
             if rd.status_code == 200:
-                log.info("Archivo Excel sincronizado enviado a Telegram.")
+                suf_d = " [respaldo sin thread_id]" if used_fb_doc else ""
+                log.info(f"Archivo Excel sincronizado enviado a Telegram{suf_d}.")
             else:
-                log.warning(f"Fallo al enviar Excel a Telegram ({rd.status_code}): {rd.text[:250]}")
+                log.warning(f"Fallo al enviar Excel a Telegram ({rd.status_code}) [{destino_txt}]: {rd.text[:250]}")
         except Exception as e:
-            log.error(f"Error de red enviando Excel a Telegram: {e}")
+            log.error(f"Error de red enviando Excel a Telegram [{destino_txt}]: {e}")
 
 def main() -> dict:
     ctx = {"dt_art": ahora_art()}
