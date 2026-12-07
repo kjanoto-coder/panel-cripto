@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9.7 UNIFICADO: ESPEJO E1<->E2 + SINCRONIZACIÓN TOTAL DE PESTAÑAS V3)
+bot_pre_explosion.py — ETAPA 2 (V8.9.9 UNIFICADO: AUDITORÍA COMPLETA AMARILLAS Y ROJAS + CRUCE GANADORAS V3)
 - Migra y protege 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx' (clona automáticamente desde -v2.xlsx si falta).
 - Prioriza endpoints de Binance con respaldo ('data-api.binance.vision' + api1/api2/api3) para evitar bloqueos HTTP 451.
-- Mantiene la sincronización espejo E1 <-> E2 y la exclusión de filas DESCARTADA en 3_REGISTRO_MAESTRO.
 - Regla quirúrgica de color AMARILLO:
   * Ninguna moneda puede quedar habilitada como AMARILLO si no transitó primero por Cazador Táctico (E1)
     y por Pre-Explosión (E2) en color VERDE; sin ese recorrido pasa a 'INVESTIGACION_AMARILLA' (Apta = 'INVESTIGACION').
-- Deduplica '2_CANDIDATAS_PRE_EXPLOSION' por moneda y actualiza dinámicamente '1_RESUMEN_EJECUTIVO'
-  (incluyendo Total Evaluadas, Aptas Entrada, Gatillos 15m, Ganadoras Hoy y el texto de Dictamen IA).
-- Sincroniza en vivo todas las pestañas ejecutivas y de auditoría:
-  * '0_TOP_OPERATIVO_MATRIZ'
-  * '1_RESUMEN_EJECUTIVO'
-  * '2_CANDIDATAS_PRE_EXPLOSION'
-  * '7_AUDITORIA_ESTADOS_Y_ROTACION'
-  * '8_RESUMEN_VER_AMA_ROJ'
-  * '13_PRECISION_TRADER_ROJAS'
-  * '14_HISTORIAL_ORDEN_AMARILLAS'
-  * '15_HISTORIAL_ORDEN_ROJAS' + 'historial_patrones_rojas_completo.json'
+- Pestaña dedicada '14_HISTORIAL_ORDEN_AMARILLAS':
+  * Cuadro ejecutivo superior + registro limpio desde octubre de todas las monedas amarillas con cruce de ganadoras (>=+8%).
+- Pestaña dedicada '15_HISTORIAL_ORDEN_ROJAS':
+  * Cuadro ejecutivo superior separando:
+    1. Total monedas rojas únicas
+    2. Proceso completo 3_PROCESOS (V -> A -> R)
+    3. Escalada parcial desde VERDE (V -> R) y desde AMARILLA (A -> R)
+    4. Rojas directas con rotación (>=2 registros)
+    5. Rojas directas aisladas (1 solo registro - investigación)
+    + cruce directo con Retorno Actual (%), Retorno Máximo (%) y Ganadora (>=+8%) para comparar efectividad.
 """
 
 import json
@@ -42,7 +40,7 @@ log = logging.getLogger("bot_pre_explosion")
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-VERSION_TAG = "V8.9.7-SYNC-COMPLETO-V3"
+VERSION_TAG = "V8.9.9-AUDITORIA-ROJAS-AMARILLAS-V3"
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -84,6 +82,7 @@ UMBRAL_GRADUACION_E1 = 90.0
 MAX_VAR_24H_ANTES_EXPLOSION = 12.0
 MIN_VAR_24H_OPERABLE = -6.0
 MAX_PRECIO_SPOT_USD = 100.0
+UMBRAL_GANADORA_PCT = 8.0
 
 # Regla quirúrgica de color AMARILLO: exige paso previo por Cazador Táctico y Pre-Explosión en VERDE
 EXIGIR_VERDE_PREVIO_AMARILLA = True
@@ -582,6 +581,7 @@ def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -
         idx_prim_ama = cats.index("AMARILLA")
         tuvo_verde_antes_caz = any(c == "VERDE" for c in cats[:idx_prim_ama])
         tuvo_verde_en_caz = any(c == "VERDE" for c in cats)
+        paso_a_roja = "ROJA" in cats
 
         r_prev = reg_prev.get(sym, {}) if isinstance(reg_prev, dict) else {}
         tuvo_verde_pre_exp = bool(
@@ -619,6 +619,11 @@ def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -
             "Paso_Por_Verde_En_Cazador": "SI" if tuvo_verde_en_caz else "NO",
             "Verde_Antes_1ra_Ama": "SI" if tuvo_verde_antes_caz else "NO",
             "Paso_Por_Verde_Pre_Explosion": "SI" if tuvo_verde_pre_exp else "NO",
+            "Paso_A_Roja": "SI" if paso_a_roja else "NO",
+            "Estado_Resultado": "PENDIENTE",
+            "Retorno_Actual_Pct": 0.0,
+            "Retorno_Maximo_Pct": 0.0,
+            "Ganadora_8Pct": "NO",
             "Cumple_Regla_Nueva": cumple_regla_nueva,
             "Regla_Nueva_Amarilla": regla_nueva_txt,
             "Total_Regs": int(len(sub)),
@@ -680,6 +685,10 @@ def _construir_historial_orden_rojas(df_reg: pd.DataFrame) -> dict:
             "Completo_3_Procesos": "SI" if completo_var else "NO",
             "Paso_Por_Verde": "SI" if tiene_verde else "NO",
             "Paso_Por_Amarilla": "SI" if tiene_ama else "NO",
+            "Estado_Resultado": "PENDIENTE",
+            "Retorno_Actual_Pct": 0.0,
+            "Retorno_Maximo_Pct": 0.0,
+            "Ganadora_8Pct": "NO",
             "Total_Regs": int(len(sub)),
             "Veces_Roja": int(cats.count("ROJA")),
             "1ra_Fecha": fechas[0] if fechas else "",
@@ -692,6 +701,79 @@ def _construir_historial_orden_rojas(df_reg: pd.DataFrame) -> dict:
         }
 
     return auditoria_rojas
+
+def _enriquecer_auditorias_con_resultados(
+    aud_ama: dict,
+    aud_roj: dict,
+    reg: dict,
+    mapa_mkt: dict,
+    excel_path: str,
+) -> None:
+    """
+    Cruza el estado real (GANADORA / PENDIENTE), Retorno Actual (%) y Retorno Máximo (%)
+    desde '7_AUDITORIA_ESTADOS_Y_ROTACION', 'registro_verdes' y precios Spot en vivo.
+    """
+    estados_map = {}
+
+    if os.path.exists(excel_path):
+        try:
+            wb_r = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
+            if "7_AUDITORIA_ESTADOS_Y_ROTACION" in wb_r.sheetnames:
+                ws7 = wb_r["7_AUDITORIA_ESTADOS_Y_ROTACION"]
+                for row in ws7.iter_rows(min_row=11, values_only=True):
+                    if not row or not row[1]:
+                        continue
+                    sym, _ = _normalizar_sym_base(row[1])
+                    if not sym:
+                        continue
+                    est_txt = str(row[3] or "PENDIENTE").strip().upper()
+                    ret_act = _a_float_seguro(row[5], 0.0)
+                    ret_max = _a_float_seguro(row[6], 0.0)
+                    if -1.5 < ret_act < 5.0 and abs(ret_act) <= 2.5:
+                        ret_act_pct = round(ret_act * 100.0, 2)
+                    else:
+                        ret_act_pct = round(ret_act, 2)
+                    if -1.5 < ret_max < 10.0 and abs(ret_max) <= 5.0:
+                        ret_max_pct = round(ret_max * 100.0, 2)
+                    else:
+                        ret_max_pct = round(ret_max, 2)
+                    estados_map[sym] = {
+                        "estado": est_txt,
+                        "ret_act_pct": ret_act_pct,
+                        "ret_max_pct": max(ret_max_pct, ret_act_pct),
+                    }
+            wb_r.close()
+        except Exception as e:
+            log.debug(f"No se pudo leer estados históricos desde {excel_path}: {e}")
+
+    for sym, r_reg in (reg or {}).items():
+        if not isinstance(r_reg, dict):
+            continue
+        est_r = str(r_reg.get("estado") or "").strip().upper()
+        p_ini = _a_float_seguro(r_reg.get("precio_verde"), 0.0)
+        p_live = float((mapa_mkt or {}).get(sym, {}).get("precio_f", 0.0))
+        ret_live = round(((p_live - p_ini) / p_ini) * 100.0, 2) if (p_ini > 0 and p_live > 0) else 0.0
+        ret_m_reg = _a_float_seguro(r_reg.get("max_ganancia_pct") or r_reg.get("retorno_max_pct"), 0.0)
+        prev = estados_map.get(sym, {"estado": "PENDIENTE", "ret_act_pct": 0.0, "ret_max_pct": 0.0})
+        best_max = max(prev["ret_max_pct"], ret_m_reg, ret_live)
+        best_act = ret_live if ret_live != 0.0 else prev["ret_act_pct"]
+        es_gan = ("GANADOR" in prev["estado"]) or ("GANADOR" in est_r) or (best_max >= UMBRAL_GANADORA_PCT)
+        estados_map[sym] = {
+            "estado": "GANADORA" if es_gan else (prev["estado"] or est_r or "PENDIENTE"),
+            "ret_act_pct": round(best_act, 2),
+            "ret_max_pct": round(best_max, 2),
+        }
+
+    for dic_aud in (aud_ama, aud_roj):
+        for sym, item in (dic_aud or {}).items():
+            st = estados_map.get(sym)
+            if st:
+                es_gan = ("GANADOR" in st["estado"]) or (st["ret_max_pct"] >= UMBRAL_GANADORA_PCT)
+                item["Estado_Resultado"] = "GANADORA" if es_gan else st["estado"]
+                if "Retorno_Actual_Pct" in item:
+                    item["Retorno_Actual_Pct"] = st["ret_act_pct"]
+                item["Retorno_Maximo_Pct"] = st["ret_max_pct"]
+                item["Ganadora_8Pct"] = "SI" if es_gan else "NO"
 
 def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
     prob_v = _normalizar_pct_100(kwargs.get("prob_ia_e1"), 65.0)
@@ -1495,18 +1577,9 @@ def _sincronizar_top_operativo_y_paneles(
     puente: dict,
     reg: dict,
     aud_ama: dict,
-    aud_roj: dict,
 ) -> None:
-    """
-    Mantiene sincronizados los paneles ejecutivos y de estado con el corte vivo:
-    - '0_TOP_OPERATIVO_MATRIZ': Top 5 Rojas de Precisión + Top 10 Potencial sin monedas en investigación ni extendidas >=+12%.
-    - '7_AUDITORIA_ESTADOS_Y_ROTACION': actualiza precios/retornos/semáforos y conteos activos reales.
-    - '8_RESUMEN_VER_AMA_ROJ': actualiza los bloques VERDE / AMARILLO (solo válidas) / ROJO Top 5 y su cuadro de efectividad.
-    """
     n_spot = len(mapa_mkt or {})
-    cand_map = {c["base"].upper(): c for c in (candidatos or [])}
 
-    # --- A. 0_TOP_OPERATIVO_MATRIZ ---
     if "0_TOP_OPERATIVO_MATRIZ" in wb.sheetnames:
         ws0 = wb["0_TOP_OPERATIVO_MATRIZ"]
         ws0["A2"].value = f"Universo auditado: {n_spot} monedas Spot en vivo | Solo monedas antes de explosión (Var 24h < +12%)."
@@ -1607,7 +1680,6 @@ def _sincronizar_top_operativo_y_paneles(
             for c_i, v_i in enumerate(vals_0, start=1):
                 ws0.cell(row_i, c_i).value = v_i
 
-    # --- B. 7_AUDITORIA_ESTADOS_Y_ROTACION ---
     total_auditadas_7 = 345
     if "7_AUDITORIA_ESTADOS_Y_ROTACION" in wb.sheetnames:
         ws7 = wb["7_AUDITORIA_ESTADOS_Y_ROTACION"]
@@ -1653,7 +1725,6 @@ def _sincronizar_top_operativo_y_paneles(
         total_auditadas_7 = sum(_a_int_seguro(ws7.cell(rr, 2).value, 0) for rr in (5, 6, 7))
         ws7["A2"].value = f"Base única consolidada: {total_auditadas_7} monedas Spot auditadas en vivo (alimenta el cuadro resumen de 8_RESUMEN_VER_AMA_ROJ)."
 
-    # --- C. 8_RESUMEN_VER_AMA_ROJ ---
     if "8_RESUMEN_VER_AMA_ROJ" in wb.sheetnames:
         ws8 = wb["8_RESUMEN_VER_AMA_ROJ"]
         ws8["A2"].value = f"Universo completo de {total_auditadas_7} monedas auditadas sin duplicados ni invalidadas."
@@ -1719,18 +1790,48 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
     if HOJA_ORDEN_AMARILLAS in wb.sheetnames:
         del wb[HOJA_ORDEN_AMARILLAS]
     ws = wb.create_sheet(title=HOJA_ORDEN_AMARILLAS)
-    ws["A1"] = f"HISTORIAL DE ORDEN Y PROCEDENCIA — MONEDAS AMARILLAS ({ts_now} ART)"
+
+    items = list((aud_ama or {}).values())
+    total_ama = len(items)
+    con_verde_prev = sum(1 for x in items if x.get("Verde_Antes_1ra_Ama") == "SI")
+    sin_verde_prev = total_ama - con_verde_prev
+    directas_ama = sum(1 for x in items if x.get("Clasificacion_Historial") == "INVESTIGACION_DIRECTA_AMARILLA")
+    desde_roja = sum(1 for x in items if x.get("Clasificacion_Historial") == "INVESTIGACION_DESDE_ROJA")
+    pasaron_roja = sum(1 for x in items if x.get("Paso_A_Roja") == "SI")
+    ganadoras_ama = sum(1 for x in items if x.get("Ganadora_8Pct") == "SI")
+    ganadoras_en_roja = sum(1 for x in items if x.get("Paso_A_Roja") == "SI" and x.get("Ganadora_8Pct") == "SI")
+    efect_total = round((ganadoras_ama / total_ama) * 100.0, 1) if total_ama > 0 else 0.0
+    efect_roja = round((ganadoras_en_roja / pasaron_roja) * 100.0, 1) if pasaron_roja > 0 else 0.0
+
+    ws["A1"] = f"REGISTRO HISTÓRICO DE MONEDAS AMARILLAS DESDE OCTUBRE — PROCEDENCIA Y RESULTADOS ({ts_now} ART)"
     ws["A2"] = "Regla vigente: ninguna moneda pasa a AMARILLA si no transitó primero por Cazador Táctico y Pre-Explosión en VERDE. Las sin VERDE previo quedan en INVESTIGACIÓN."
+
+    ws["A4"] = "MÉTRICA AUDITORÍA AMARILLAS (DESDE OCTUBRE)"
+    ws["B4"] = "CANTIDAD"
+    ws["C4"] = "DETALLE / PORCENTAJE"
+
+    resumen_rows = [
+        ("1. Total monedas amarillas registradas desde octubre", total_ama, "100.0% del universo amarillo auditado"),
+        ("2. Proceso VERDE -> AMARILLO (con VERDE previo válido)", con_verde_prev, f"{round((con_verde_prev / total_ama) * 100.0, 1) if total_ama else 0.0}% del total amarillo"),
+        ("3. Aparecieron sin VERDE previo (en INVESTIGACIÓN)", sin_verde_prev, f"{directas_ama} directas en AMARILLA + {desde_roja} invertidas desde ROJA"),
+        ("4. Amarillas que escalaron a ROJA (A -> R / V -> A -> R)", pasaron_roja, f"{round((pasaron_roja / total_ama) * 100.0, 1) if total_ama else 0.0}% llegaron a etapa ROJA"),
+        ("5. Amarillas GANADORAS (>= +8.0% retorno máximo)", ganadoras_ama, f"Efectividad total: {efect_total}% | En las que pasaron a ROJA: {ganadoras_en_roja}/{pasaron_roja} ({efect_roja}%)"),
+    ]
+    for idx_r, (m_lbl, m_val, m_det) in enumerate(resumen_rows, start=5):
+        ws.cell(row=idx_r, column=1, value=m_lbl)
+        ws.cell(row=idx_r, column=2, value=m_val)
+        ws.cell(row=idx_r, column=3, value=m_det)
 
     headers = [
         "Moneda", "Clasificacion_Historial", "Procedencia",
         "Paso_Por_Verde_En_Cazador", "Verde_Antes_1ra_Ama",
-        "Paso_Por_Verde_Pre_Explosion", "Regla_Nueva_Amarilla",
-        "Total_Regs", "1ra_Fecha", "1ra_Cat", "1ra_Ama_Fecha",
-        "Ult_Fecha", "Ult_Hora", "Ult_Cat", "Secuencia_Etapas"
+        "Paso_Por_Verde_Pre_Explosion", "Paso_A_Roja",
+        "Estado_Resultado", "Retorno_Actual_Pct", "Retorno_Maximo_Pct", "Ganadora_8Pct",
+        "Regla_Nueva_Amarilla", "Total_Regs", "1ra_Fecha", "1ra_Cat",
+        "1ra_Ama_Fecha", "Ult_Fecha", "Ult_Hora", "Ult_Cat", "Secuencia_Etapas"
     ]
     for col_idx, h in enumerate(headers, start=1):
-        ws.cell(row=4, column=col_idx, value=h)
+        ws.cell(row=11, column=col_idx, value=h)
 
     orden_prio = {
         "VALIDA_VERDE_PREVIO": 0,
@@ -1738,37 +1839,103 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
         "INVESTIGACION_DESDE_ROJA": 2,
     }
     filas = sorted(
-        aud_ama.values(),
-        key=lambda d: (orden_prio.get(d.get("Clasificacion_Historial", ""), 9), str(d.get("Moneda", ""))),
+        items,
+        key=lambda d: (
+            orden_prio.get(d.get("Clasificacion_Historial", ""), 9),
+            d.get("Ganadora_8Pct", "NO") != "SI",
+            d.get("Paso_A_Roja", "NO") != "SI",
+            str(d.get("Moneda", "")),
+        ),
     )
     for r_idx, item in enumerate(filas):
-        excel_r = 5 + r_idx
+        excel_r = 12 + r_idx
         for c_idx, h in enumerate(headers, start=1):
             ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
 
 def _actualizar_hoja_historial_rojas(wb: openpyxl.Workbook, aud_roj: dict, ts_now: str) -> None:
+    """
+    Pestaña dedicada '15_HISTORIAL_ORDEN_ROJAS' con cuadro ejecutivo superior separando
+    procedencia, proceso completo desde Cazador Táctico, directas con/sin rotación y cruce con ganadoras.
+    """
     if not aud_roj:
         return
     if HOJA_ORDEN_ROJAS in wb.sheetnames:
         del wb[HOJA_ORDEN_ROJAS]
     ws = wb.create_sheet(title=HOJA_ORDEN_ROJAS)
-    ws["A1"] = f"HISTORIAL DE ORDEN Y PROCEDENCIA — MONEDAS ROJAS ({ts_now} ART)"
-    ws["A2"] = f"Trazabilidad completa de {len(aud_roj)} monedas únicas con etapa ROJA (identifica secuencia 3_PROCESOS V->A->R)."
+
+    items = list(aud_roj.values())
+    total_roj = len(items)
+
+    def _stats_grupo(sub_items: list) -> tuple:
+        cnt = len(sub_items)
+        gan = sum(1 for x in sub_items if x.get("Ganadora_8Pct") == "SI")
+        pct_u = round((cnt / total_roj) * 100.0, 1) if total_roj > 0 else 0.0
+        pct_g = round((gan / cnt) * 100.0, 1) if cnt > 0 else 0.0
+        return cnt, pct_u, gan, pct_g
+
+    g_3proc = [x for x in items if x.get("Patron_Evolucion") == "3_PROCESOS (V->A->R)"]
+    g_a_r = [x for x in items if x.get("Patron_Evolucion") == "ROJA_DESDE_AMARILLA (A->R)"]
+    g_v_r = [x for x in items if x.get("Patron_Evolucion") == "ROJA_DESDE_VERDE (V->R)"]
+    g_dir_rot = [x for x in items if x.get("Patron_Evolucion") == "ROJA_DIRECTA_CON_ROTACION"]
+    g_dir_1 = [x for x in items if x.get("Patron_Evolucion") == "INVESTIGACION_ROJA_DIRECTA"]
+    g_dir_tot = g_dir_rot + g_dir_1
+
+    ws["A1"] = f"REGISTRO HISTÓRICO DE MONEDAS ROJAS DESDE OCTUBRE — PROCEDENCIA, PROCESO Y GANADORAS ({ts_now} ART)"
+    ws["A2"] = f"Trazabilidad limpia de {total_roj} monedas únicas catalogadas en ROJA, separadas por recorrido desde Cazador Táctico para comparar efectividad contra ganadoras (>=+8%)."
+
+    ws["A4"] = "CATEGORÍA / RECORRIDO DE MONEDAS ROJAS"
+    ws["B4"] = "CANTIDAD"
+    ws["C4"] = "% DEL TOTAL ROJAS"
+    ws["D4"] = "GANADORAS (>=+8%)"
+    ws["E4"] = "% EFECTIVIDAD GANADORA"
+    ws["F4"] = "DIAGNÓSTICO DE PROCEDENCIA"
+
+    c_tot, pu_tot, g_tot, pg_tot = _stats_grupo(items)
+    c_3p, pu_3p, g_3p, pg_3p = _stats_grupo(g_3proc)
+    c_vr, pu_vr, g_vr, pg_vr = _stats_grupo(g_v_r)
+    c_ar, pu_ar, g_ar, pg_ar = _stats_grupo(g_a_r)
+    c_dt, pu_dt, g_dt, pg_dt = _stats_grupo(g_dir_tot)
+    c_dr, pu_dr, g_dr, pg_dr = _stats_grupo(g_dir_rot)
+    c_d1, pu_d1, g_d1, pg_d1 = _stats_grupo(g_dir_1)
+
+    resumen_rojas = [
+        ("TOTAL MONEDAS ROJAS ÚNICAS AUDITADAS", c_tot, pu_tot, g_tot, pg_tot, "Universo completo con al menos 1 registro ROJO desde octubre"),
+        ("1. Proceso completo 3_PROCESOS (V -> A -> R)", c_3p, pu_3p, g_3p, pg_3p, "Cumplieron los 3 escalones en orden estricto desde VERDE (HOLO)"),
+        ("2. Escalada directa desde VERDE (V -> R)", c_vr, pu_vr, g_vr, pg_vr, "Nacieron en VERDE en Cazador Táctico y saltaron a ROJA sin pausa en AMARILLA"),
+        ("3. Escalada desde AMARILLA sin VERDE previo (A -> R)", c_ar, pu_ar, g_ar, pg_ar, "Nacieron en AMARILLA (>=60%) y luego subieron a ROJA"),
+        ("4. Directas en ROJA (Total sin VERDE ni AMARILLA previo)", c_dt, pu_dt, g_dt, pg_dt, "Entraron directo en ROJA (>=90%) en su primer registro en Cazador Táctico"),
+        ("   4a. ROJA_DIRECTA_CON_ROTACION (>=2 registros)", c_dr, pu_dr, g_dr, pg_dr, "Nacieron en ROJA y sostuvieron recurrencia en 2 o más cortes"),
+        ("   4b. INVESTIGACION_ROJA_DIRECTA (1 solo registro)", c_d1, pu_d1, g_d1, pg_d1, "Pico aislado de un único corte sin revalidación posterior"),
+    ]
+    for idx_r, (lbl, cnt, pu, gan, pg, diag) in enumerate(resumen_rojas, start=5):
+        ws.cell(row=idx_r, column=1, value=lbl)
+        ws.cell(row=idx_r, column=2, value=cnt)
+        ws.cell(row=idx_r, column=3, value=f"{pu}%")
+        ws.cell(row=idx_r, column=4, value=gan)
+        ws.cell(row=idx_r, column=5, value=f"{pg}%")
+        ws.cell(row=idx_r, column=6, value=diag)
 
     headers = [
         "Moneda", "Patron_Evolucion", "Accion_Operativa", "Completo_3_Procesos",
-        "Paso_Por_Verde", "Paso_Por_Amarilla", "Total_Regs", "Veces_Roja",
-        "1ra_Fecha", "1ra_Cat", "1ra_Roja_Fecha", "Ult_Fecha", "Ult_Hora", "Ult_Cat", "Secuencia_Etapas"
+        "Paso_Por_Verde", "Paso_Por_Amarilla",
+        "Estado_Resultado", "Retorno_Actual_Pct", "Retorno_Maximo_Pct", "Ganadora_8Pct",
+        "Total_Regs", "Veces_Roja", "1ra_Fecha", "1ra_Cat", "1ra_Roja_Fecha",
+        "Ult_Fecha", "Ult_Hora", "Ult_Cat", "Secuencia_Etapas"
     ]
     for col_idx, h in enumerate(headers, start=1):
-        ws.cell(row=4, column=col_idx, value=h)
+        ws.cell(row=13, column=col_idx, value=h)
 
     filas = sorted(
-        aud_roj.values(),
-        key=lambda d: (d.get("prio_ord", 9), -int(d.get("Total_Regs", 0)), str(d.get("Moneda", ""))),
+        items,
+        key=lambda d: (
+            d.get("prio_ord", 9),
+            d.get("Ganadora_8Pct", "NO") != "SI",
+            -int(d.get("Total_Regs", 0)),
+            str(d.get("Moneda", "")),
+        ),
     )
     for r_idx, item in enumerate(filas):
-        excel_r = 5 + r_idx
+        excel_r = 14 + r_idx
         for c_idx, h in enumerate(headers, start=1):
             ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
 
@@ -1785,6 +1952,8 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
     aud_roj = ctx.get("auditoria_rojas") or {}
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     puente = ctx.get("puente_cazador") or {}
+
+    _enriquecer_auditorias_con_resultados(aud_ama, aud_roj, reg, mapa_mkt, excel_path)
 
     try:
         wb = openpyxl.load_workbook(excel_path)
@@ -1845,12 +2014,12 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                 f"Mayor confluencia técnica y liquidez en: {top_txt}."
             )
 
-        _sincronizar_top_operativo_y_paneles(wb, candidatos, clean_rows, mapa_mkt, puente, reg, aud_ama, aud_roj)
+        _sincronizar_top_operativo_y_paneles(wb, candidatos, clean_rows, mapa_mkt, puente, reg, aud_ama)
         _sincronizar_hoja_precision_rojas(wb, candidatos, puente)
         _actualizar_hoja_historial_amarillas(wb, aud_ama, ts_now)
         _actualizar_hoja_historial_rojas(wb, aud_roj, ts_now)
         wb.save(excel_path)
-        log.info(f"Excel '{excel_path}' limpio y sincronizado con corte {ts_now} ART (Aptas únicas: {aptas_dedup}).")
+        log.info(f"Excel '{excel_path}' limpio y sincronizado con corte {ts_now} ART (Amarillas: {len(aud_ama)} | Rojas: {len(aud_roj)}).")
     except Exception as e:
         log.warning(f"No se pudo actualizar '{excel_path}': {e}")
 
