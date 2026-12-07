@@ -31,7 +31,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install requests matplotlib openpyxl google-genai
+          pip install requests matplotlib openpyxl
 
       - name: Ejecutar bot monedas ganadoras
         env:
@@ -39,7 +39,6 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TOPIC_ID_GANADORAS: ${{ secrets.TOPIC_ID_GANADORAS }}
           TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FORZAR_SEMANAL: ${{ github.event.inputs.forzar_semanal }}
         run: |
           python bot_ganadoras.py
@@ -48,11 +47,9 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git pull --rebase origin main || true
           git add -A
           if ! git diff --staged --quiet; then
             git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y trazabilidad"
-            git push
-          else
-            echo "Sin cambios en archivos rastreados."
           fi
+          git pull --rebase origin main || true
+          git push
