@@ -1,5 +1,5 @@
 {
-  "ultima_actualizacion": "2026-12-06 22:51:30 ART",
+  "ultima_actualizacion": "2026-12-06 22:54",
   "dias": {
     "2026-12-06": [
       {
@@ -1343,7 +1343,6 @@
     ]
   },
   "ultimo_reporte_semanal": "2026-12-06",
-  "ultimo_envio_excel": "2026-12-06 22:51:33 ART",
   "registro_verdes": {
     "ALGOUSDT": {
       "symbol": "ALGOUSDT",
@@ -1931,16 +1930,16 @@
       "precio_verde": 0.001494,
       "es_oro": true,
       "graduada_90": true,
-      "prioridad_etapa2_hoy": false,
-      "en_cazador": false,
-      "origen": "PRE_EXPLOSION",
+      "prioridad_etapa2_hoy": true,
+      "en_cazador": true,
+      "origen": "CAZADOR_TACTICO",
       "estado": "ACIERTO",
       "cumple_ley1": true,
       "recurrencia_cazador": 5,
       "apariciones_total": 5,
       "ganadoras_hist": 2,
       "wins_mes_actual": 2,
-      "color_actual": "ROJO",
+      "color_actual": "AMARILLO",
       "historial_colores": [
         {
           "color": "VERDE",
@@ -1952,7 +1951,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 92.0,
+      "prob_ia_e1": 52.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "2-4 días",
@@ -2001,7 +2000,8 @@
       "procesos_previos_txt": "✅ Radar Pre-Exp • 🌊 Ola #3 (5x | 2 Win)",
       "prioridad_verde_pct": 80,
       "evolucion_resorte_pct": 42,
-      "prob_rojo_pct": 49
+      "prob_rojo_pct": 49,
+      "en_radar_activo_e1": true
     },
     "MUBARAKUSDT": {
       "symbol": "MUBARAKUSDT",
@@ -2100,7 +2100,7 @@
       "apariciones_total": 4,
       "ganadoras_hist": 2,
       "wins_mes_actual": 2,
-      "color_actual": "AMARILLO",
+      "color_actual": "ROJO",
       "historial_colores": [
         {
           "color": "VERDE",
@@ -2112,7 +2112,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 68.0,
+      "prob_ia_e1": 87.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "2-4 días",
@@ -20229,7 +20229,7 @@
       "precio_verde": 0.0363,
       "es_oro": false,
       "graduada_90": false,
-      "prioridad_etapa2_hoy": false,
+      "prioridad_etapa2_hoy": true,
       "en_cazador": true,
       "origen": "CAZADOR_TACTICO",
       "estado": "ACIERTO",
@@ -20238,7 +20238,7 @@
       "apariciones_total": 3,
       "ganadoras_hist": 1,
       "wins_mes_actual": 1,
-      "color_actual": "AMARILLO",
+      "color_actual": "VERDE",
       "historial_colores": [
         {
           "color": "VERDE",
@@ -20282,7 +20282,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🟡->🔴->🟡->🔴->🟡->🔴->🟡->🔴->🟡",
-      "prob_ia_e1": 65.0,
+      "prob_ia_e1": 55.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.05,
       "ventana_tiempo_est": "6-8 días",
@@ -20333,7 +20333,9 @@
       "evolucion_resorte_pct": 28,
       "prob_rojo_pct": 55,
       "dias_esperando": 50,
-      "en_radar_activo_e1": true
+      "en_radar_activo_e1": true,
+      "paso_por_verde_pre_explosion": true,
+      "color_verde_previo": "VERDE"
     },
     "AUDIOUSDT": {
       "symbol": "AUDIOUSDT",
@@ -28692,7 +28694,7 @@
       "precio_verde": 0.0336,
       "es_oro": true,
       "graduada_90": true,
-      "prioridad_etapa2_hoy": false,
+      "prioridad_etapa2_hoy": true,
       "en_cazador": true,
       "origen": "CAZADOR_TACTICO",
       "estado": "ACIERTO",
@@ -28701,7 +28703,7 @@
       "apariciones_total": 4,
       "ganadoras_hist": 0,
       "wins_mes_actual": 0,
-      "color_actual": "VERDE",
+      "color_actual": "AMARILLO",
       "historial_colores": [
         {
           "color": "VERDE",
@@ -32688,7 +32690,14 @@
       "subida_24h_dia_pct": 4.71,
       "dias_demora": 0,
       "cumple_ley1": true,
-      "recurrencia_cazador": 1
+      "recurrencia_cazador": 1,
+      "en_radar_activo_e1": true,
+      "prioridad_etapa2_hoy": true,
+      "en_cazador": true,
+      "origen": "CAZADOR_TACTICO",
+      "color_actual": "ROJO",
+      "prob_ia_e1": 50.0
     }
-  }
+  },
+  "ultimo_envio_excel": "2026-12-06 22:51:33 ART"
 }
