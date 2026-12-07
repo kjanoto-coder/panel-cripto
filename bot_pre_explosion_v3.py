@@ -4,7 +4,6 @@ import logging
 import time
 import urllib.request
 import urllib.parse
-from urllib.error import HTTPError
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from urllib.parse import quote
@@ -215,7 +214,7 @@ def construir_url_dashboard(symbol: str, price: float, change_24h: float) -> str
 
 
 # ==============================================================================
-# CLIENTE DE MERCADO (BINANCE SPOT REST CON RESPALDO MULTI-ENDPOINT)
+# CLIENTE DE MERCADO (BINANCE SPOT REST)
 # ==============================================================================
 class BinanceSpotClient:
     def __init__(self, base_url: str = BINANCE_BASE_URL, retries: int = 2, backoff: float = 0.8):
@@ -226,6 +225,7 @@ class BinanceSpotClient:
             "https://api2.binance.com",
             "https://api3.binance.com",
         ]
+        # Deduplicar preservando orden
         self.endpoints: List[str] = []
         for ep in endpoints:
             if ep and ep not in self.endpoints:
@@ -234,6 +234,7 @@ class BinanceSpotClient:
         self.backoff = backoff
 
     def _get_json(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        from urllib.error import HTTPError
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
         last_exc: Optional[Exception] = None
 
@@ -252,6 +253,7 @@ class BinanceSpotClient:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
                     last_exc = exc
+                    # 451 = bloqueo geográfico/legal en esa IP/endpoint; 429 = rate limit
                     if exc.code in (451, 403):
                         break
                     if attempt < self.retries:
@@ -351,11 +353,12 @@ def analizar_simbolo(client: BinanceSpotClient, symbol: str, timeframes: List[st
 # RESUMEN CON GEMINI API (OPCIONAL SI HAY API KEY CONFIGURADA)
 # ==============================================================================
 def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
+    local_fallback = (
+        f"Lectura técnica local para {analisis['coin']}: "
+        f"alerta {analisis['tipo_alerta']} con variación 24h de {analisis['cambio_24h_pct']:.2f}%."
+    )
     if not GEMINI_API_KEY:
-        return (
-            f"Lectura técnica local para {analisis['coin']}: "
-            f"alerta {analisis['tipo_alerta']} con variación 24h de {analisis['cambio_24h_pct']:.2f}%."
-        )
+        return local_fallback
 
     prompt = (
         "Actúa como analista cuantitativo spot (sin apalancamiento). "
@@ -363,32 +366,53 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
         "y qué precaución tomar frente a entradas impulsivas:\n"
         f"{json.dumps(analisis, ensure_ascii=False)}"
     )
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
-    )
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            candidates = data.get("candidates", [])
-            if candidates:
-                parts = candidates[0].get("content", {}).get("parts", [])
-                if parts and "text" in parts[0]:
-                    return parts[0]["text"].strip()
-    except Exception as exc:
-        logger.warning("Gemini no disponible (%s); se usa lectura local.", exc)
+    modelos_candidatos: List[str] = []
+    for m in (
+        GEMINI_MODEL.strip(),
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+    ):
+        clean_m = m.replace("models/", "").strip()
+        if clean_m and clean_m not in modelos_candidatos:
+            modelos_candidatos.append(clean_m)
 
-    return (
-        f"Lectura técnica local para {analisis['coin']}: "
-        f"alerta {analisis['tipo_alerta']} con variación 24h de {analisis['cambio_24h_pct']:.2f}%."
-    )
+    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    last_exc: Optional[Exception] = None
+
+    for model_name in modelos_candidatos:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model_name}:generateContent?key={GEMINI_API_KEY}"
+        )
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                candidates = data.get("candidates", [])
+                if candidates:
+                    parts = candidates[0].get("content", {}).get("parts", [])
+                    if parts and "text" in parts[0]:
+                        return parts[0]["text"].strip()
+        except HTTPError as exc:
+            last_exc = exc
+            if exc.code == 404:
+                continue
+            logger.warning("Gemini (%s) respondió %s; se usa lectura local.", model_name, exc)
+            return local_fallback
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("Gemini (%s) no disponible (%s); se usa lectura local.", model_name, exc)
+            return local_fallback
+
+    if last_exc is not None:
+        logger.warning("Gemini no disponible en modelos candidatos (%s); se usa lectura local.", last_exc)
+    return local_fallback
 
 
 # ==============================================================================
