@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9.3 CONTROL AMARILLAS: VERDE PREVIO + HISTORIAL EN EXCEL)
+bot_pre_explosion.py — ETAPA 2 (V8.9.4 LIMPIEZA QUIRÚRGICA AMARILLAS: SOLO VERDE PREVIO EN E1+E2)
 - Mantiene la sincronización espejo E1 <-> E2 y la exclusión de filas DESCARTADA en 3_REGISTRO_MAESTRO.
-- Ordena y clasifica monedas AMARILLAS según su procedencia y paso previo por VERDE:
-    * VALIDA_VERDE_PREVIO: registró VERDE antes de su primera AMARILLA en Cazador Táctico.
-    * INVESTIGACION_DIRECTA_AMARILLA: apareció directo en AMARILLA sin registro previo.
-    * INVESTIGACION_DESDE_ROJA: pasó de ROJA a AMARILLA sin VERDE previo.
-- Regla vigente desde ahora: ninguna moneda puede aparecer/habilitarse como AMARILLA si no
-  pasó primero por Cazador Táctico y por Pre-Explosión en color VERDE; de lo contrario queda
-  marcada en INVESTIGACION_AMARILLA y no pasa como AMARILLA válida.
-- Registra y actualiza el historial en la pestaña '14_HISTORIAL_ORDEN_AMARILLAS' del Excel.
+- Regla quirúrgica de color AMARILLO:
+    * Desde ahora NINGUNA moneda puede aparecer o quedar habilitada como AMARILLO si no transitó
+      primero por Cazador Táctico (E1) y por Pre-Explosión (E2) en color VERDE.
+    * Toda moneda sin ese paso previo en VERDE queda clasificada en 'INVESTIGACION_AMARILLA',
+      con Apta = 'INVESTIGACION' (nunca 'SÍ' ni 'PARCIAL'), excluida de las entradas aptas.
+- Actualiza y limpia:
+    * '2_CANDIDATAS_PRE_EXPLOSION' (bloque/estado/apta/score quirúrgico)
+    * '8_RESUMEN_VER_AMA_ROJ' y '7_AUDITORIA_ESTADOS_Y_ROTACION'
+    * '14_HISTORIAL_ORDEN_AMARILLAS' (trazabilidad completa de orden y procedencia)
 """
 
 import json
@@ -60,7 +61,7 @@ MAX_VAR_24H_ANTES_EXPLOSION = 12.0
 MIN_VAR_24H_OPERABLE = -6.0
 MAX_PRECIO_SPOT_USD = 100.0
 
-# Regla estricta de color AMARILLO (debe haber pasado por Cazador Táctico y Pre-Explosión en VERDE)
+# Regla quirúrgica de color AMARILLO: exige paso previo por Cazador Táctico y Pre-Explosión en VERDE
 EXIGIR_VERDE_PREVIO_AMARILLA = True
 
 # Objetivos calibrados
@@ -462,7 +463,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     }
 
 # ==============================================================================
-# 4. PUENTE UNIFICADO ESPEJO Y CONTROL DE PROCEDENCIA DE COLOR AMARILLO
+# 4. PUENTE UNIFICADO ESPEJO Y LIMPIEZA QUIRÚRGICA DE COLOR AMARILLO
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -484,6 +485,8 @@ def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
 
 def _normalizar_etapa_e1(raw_etapa: str, prob_ia: float) -> str:
     s = str(raw_etapa or "").strip().upper()
+    if "INVESTIG" in s:
+        return "INVESTIGACION_AMARILLA"
     if "ROJ" in s:
         return "ROJO"
     if "AMARILL" in s:
@@ -541,7 +544,6 @@ def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -
         tuvo_verde_antes_caz = any(c == "VERDE" for c in cats[:idx_prim_ama])
         tuvo_verde_en_caz = any(c == "VERDE" for c in cats)
 
-        # Verificar también si tuvo paso previo por VERDE en Pre-Explosión / registro consolidado
         r_prev = reg_prev.get(sym, {}) if isinstance(reg_prev, dict) else {}
         tuvo_verde_pre_exp = bool(
             r_prev.get("paso_por_verde_pre_explosion")
@@ -873,7 +875,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    log.info(f"Puente Espejo V8.9.3 cargado: {len(puente)} monedas | Activas hoy E1: {len(radar_live_syms)} | Aud Amarillas: {len(auditoria_amarillas)}.")
+    log.info(f"Puente Espejo V8.9.4 cargado: {len(puente)} monedas | Activas hoy E1: {len(radar_live_syms)} | Aud Amarillas: {len(auditoria_amarillas)}.")
     return puente, cazador_unificado_rows, auditoria_amarillas
 
 def _evaluar_estado_amarillo_valido(sym: str, etapa_raw: str, p_caz: dict, r_reg: dict, aud_ama: dict) -> tuple:
@@ -884,7 +886,7 @@ def _evaluar_estado_amarillo_valido(sym: str, etapa_raw: str, p_caz: dict, r_reg
     INVESTIGACION_AMARILLA y no se habilita como AMARILLA válida.
     """
     et = _normalizar_etapa_e1(etapa_raw, _normalizar_pct_100(p_caz.get("prob_ia_e1"), 65.0))
-    if et != "AMARILLO":
+    if et not in ("AMARILLO", "INVESTIGACION_AMARILLA"):
         return et, ""
 
     paso_caz = bool(p_caz.get("paso_por_verde_cazador") or r_reg.get("paso_por_verde_cazador"))
@@ -1078,7 +1080,7 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     return ctx
 
 # ==============================================================================
-# 6. EVALUACIÓN TÉCNICA, REPORTE TELEGRAM Y ACTUALIZACIÓN DEL EXCEL (V8.9.3)
+# 6. EVALUACIÓN TÉCNICA, LIMPIEZA QUIRÚRGICA EN EXCEL Y REPORTE TELEGRAM
 # ==============================================================================
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
@@ -1168,7 +1170,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         if sobrecomprada:
             penalizacion += 10.0
         if etapa_ef == "INVESTIGACION_AMARILLA":
-            penalizacion += 15.0
+            penalizacion += 25.0
 
         score_comb = round(
             max(
@@ -1192,6 +1194,8 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         tp1_prec = precio * (1.0 + TP1_MEDIANA_ROJAS_PCT)
         tp2_prec = precio * (1.0 + TP2_MEDIA_ROJAS_PCT)
 
+        apta_val = "INVESTIGACION" if etapa_ef == "INVESTIGACION_AMARILLA" else ("SÍ" if checks_ok >= 3 else "PARCIAL")
+
         return {
             "symbol": sym,
             "base": mkt["base"],
@@ -1200,6 +1204,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             "ret_ref_pct": ret_ref_pct,
             "vol_24h_m": round(mkt.get("vol_spot", 0.0) / 1_000_000.0, 2),
             "etapa": etapa_ef,
+            "apta": apta_val,
             "motivo_amarilla": motivo_ama,
             "prob_e1": prob_e1,
             "rep_e1": rep_e1,
@@ -1246,6 +1251,35 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     )
     return resultados
 
+def _limpiar_hoja_candidatas_amarillas(ws2, aud_ama: dict, reg: dict, puente: dict) -> None:
+    """
+    Revisa todas las filas existentes en '2_CANDIDATAS_PRE_EXPLOSION'.
+    Si una fila figura como AMARILLO y no cumple paso previo por VERDE en Cazador Táctico + Pre-Explosión,
+    la corrige a 'INVESTIGACION_AMARILLA' y pone Apta = 'INVESTIGACION'.
+    """
+    if ws2 is None or ws2.max_row < 2:
+        return
+    for r in range(2, ws2.max_row + 1):
+        mon_val = str(ws2.cell(r, 1).value or "").strip().upper()
+        bloque_val = str(ws2.cell(r, 2).value or "").strip().upper()
+        if not mon_val:
+            continue
+        sym, _ = _normalizar_sym_base(mon_val)
+        if "AMARILL" in bloque_val:
+            info_aud = aud_ama.get(sym, {})
+            r_reg = reg.get(sym, {})
+            p_caz = puente.get(sym, {})
+            cumple = bool(
+                info_aud.get("Cumple_Regla_Nueva")
+                or (
+                    (p_caz.get("paso_por_verde_cazador") or r_reg.get("paso_por_verde_cazador"))
+                    and (r_reg.get("paso_por_verde_pre_explosion") or r_reg.get("fecha_verde"))
+                )
+            )
+            if not cumple:
+                ws2.cell(r, 2, value="INVESTIGACION_AMARILLA")
+                ws2.cell(r, 3, value="INVESTIGACION")
+
 def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, ts_now: str) -> None:
     if HOJA_ORDEN_AMARILLAS in wb.sheetnames:
         del wb[HOJA_ORDEN_AMARILLAS]
@@ -1285,6 +1319,8 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
     ts_now = str(ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M"))
     n_spot = len(ctx.get("mapa_mkt") or {})
     aud_ama = ctx.get("auditoria_amarillas") or {}
+    reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
+    puente = ctx.get("puente_cazador") or {}
 
     try:
         wb = openpyxl.load_workbook(EXCEL_PRE_FILE)
@@ -1298,33 +1334,35 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
 
         if "1_RESUMEN_EJECUTIVO" in wb.sheetnames:
             ws1 = wb["1_RESUMEN_EJECUTIVO"]
-            ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO V8.9.3"
+            ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO V8.9.4 (LIMPIEZA AMARILLAS)"
 
-        if "2_CANDIDATAS_PRE_EXPLOSION" in wb.sheetnames and candidatos:
+        if "2_CANDIDATAS_PRE_EXPLOSION" in wb.sheetnames:
             ws2 = wb["2_CANDIDATAS_PRE_EXPLOSION"]
-            max_fill = min(len(candidatos), max(0, ws2.max_row - 1))
-            for idx in range(max_fill):
-                row_excel = idx + 2
-                c = candidatos[idx]
-                ws2.cell(row=row_excel, column=1, value=c["base"])
-                ws2.cell(row=row_excel, column=2, value=c["etapa"])
-                ws2.cell(row=row_excel, column=3, value="SÍ" if c["checks_ok"] >= 3 else "PARCIAL")
-                ws2.cell(row=row_excel, column=4, value=c["score_comb"])
-                ws2.cell(row=row_excel, column=5, value=c["precio"])
-                ws2.cell(row=row_excel, column=6, value=c["pct_24h"])
-                ws2.cell(row=row_excel, column=7, value=c.get("ret_ref_pct", 0.0))
-                ws2.cell(row=row_excel, column=8, value=c["vol_24h_m"])
-                ws2.cell(row=row_excel, column=9, value="SÍ" if c["gatillo_15m"] else "NO")
-                ws2.cell(row=row_excel, column=10, value=c["rsi_1h"])
-                ws2.cell(row=row_excel, column=11, value=c["ob_ratio"])
-                ws2.cell(row=row_excel, column=12, value=c["estructura_1d"])
-                ws2.cell(row=row_excel, column=13, value=round(c["sl_prec"], 8))
-                ws2.cell(row=row_excel, column=14, value=round(c["tp1_prec"], 8))
-                ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
+            if candidatos:
+                max_fill = min(len(candidatos), max(0, ws2.max_row - 1))
+                for idx in range(max_fill):
+                    row_excel = idx + 2
+                    c = candidatos[idx]
+                    ws2.cell(row=row_excel, column=1, value=c["base"])
+                    ws2.cell(row=row_excel, column=2, value=c["etapa"])
+                    ws2.cell(row=row_excel, column=3, value=c.get("apta", "INVESTIGACION" if c["etapa"] == "INVESTIGACION_AMARILLA" else ("SÍ" if c["checks_ok"] >= 3 else "PARCIAL")))
+                    ws2.cell(row=row_excel, column=4, value=c["score_comb"])
+                    ws2.cell(row=row_excel, column=5, value=c["precio"])
+                    ws2.cell(row=row_excel, column=6, value=c["pct_24h"])
+                    ws2.cell(row=row_excel, column=7, value=c.get("ret_ref_pct", 0.0))
+                    ws2.cell(row=row_excel, column=8, value=c["vol_24h_m"])
+                    ws2.cell(row=row_excel, column=9, value="SÍ" if c["gatillo_15m"] else "NO")
+                    ws2.cell(row=row_excel, column=10, value=c["rsi_1h"])
+                    ws2.cell(row=row_excel, column=11, value=c["ob_ratio"])
+                    ws2.cell(row=row_excel, column=12, value=c["estructura_1d"])
+                    ws2.cell(row=row_excel, column=13, value=round(c["sl_prec"], 8))
+                    ws2.cell(row=row_excel, column=14, value=round(c["tp1_prec"], 8))
+                    ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
+            _limpiar_hoja_candidatas_amarillas(ws2, aud_ama, reg, puente)
 
         _actualizar_hoja_historial_amarillas(wb, aud_ama, ts_now)
         wb.save(EXCEL_PRE_FILE)
-        log.info(f"Excel '{EXCEL_PRE_FILE}' sincronizado con corte {ts_now} ART y {HOJA_ORDEN_AMARILLAS}.")
+        log.info(f"Excel '{EXCEL_PRE_FILE}' limpio y sincronizado con corte {ts_now} ART.")
     except Exception as e:
         log.warning(f"No se pudo actualizar '{EXCEL_PRE_FILE}': {e}")
 
@@ -1337,7 +1375,7 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.9.3-AMARILLAS-VERDE-PREVIO",
+        "version": "V8.9.4-LIMPIEZA-AMARILLAS",
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
@@ -1378,7 +1416,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     inv_txt = ", ".join(sorted({x.get("ticker", "") for x in inv_ama if x.get("ticker")}))
 
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.9.3 — ESPEJO CAZADOR TÁCTICO</b>",
+        "<b>⚡ PRE-EXPLOSIÓN V8.9.4 — LIMPIEZA QUIRÚRGICA AMARILLAS</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
     ]
@@ -1437,7 +1475,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.9.3 enviado a Telegram.")
+            log.info("Mensaje sincronizado de Pre-Explosión V8.9.4 enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1447,7 +1485,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.3-AMARILLAS)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.4-LIMPIEZA-AMARILLAS)",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1474,7 +1512,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.9.3-AMARILLAS] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN V8.9.4-LIMPIEZA-AMARILLAS] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
