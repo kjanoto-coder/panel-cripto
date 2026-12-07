@@ -53,11 +53,14 @@ jobs:
           rm -f ganadoras_24h.png ganadoras_semanal.png
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git pull --rebase --autostash origin HEAD || true
           git add historial_ganadoras.json historial_perlas.json reporte_ia_ganadoras.json AUDITORIA_VERDE_GANADORAS.xlsx || true
           if ! git diff --staged --quiet; then
             git commit -m "chore(ganadoras): actualizar historial, métricas por tramos y excel [skip ci]"
-            git push
+            for i in 1 2 3; do
+              git pull --rebase --autostash origin HEAD && git push && break
+              echo "Reintentando push ($i/3)..."
+              sleep 3
+            done
           else
             echo "Sin cambios para commitear."
           fi
