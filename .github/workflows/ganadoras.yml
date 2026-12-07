@@ -1,35 +1,33 @@
-name: Bot Monedas Ganadoras
+name: Bot Monedas Ganadoras V6.9
 
 on:
-  workflow_run:
-    workflows: ["Bot Pre-Explosión (Etapa 2 - V8.1)"]
-    types:
-      - completed
   schedule:
-    # Ejecución cada 15 minutos (UTC)
-    - cron: "*/15 * * * *"
-  workflow_dispatch: # Ejecución manual bajo demanda
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      forzar_semanal:
+        description: "Forzar envío de consolidado semanal y auditoría (1 o 0)"
+        required: false
+        default: "0"
+
+concurrency:
+  group: bot-monedas-ganadoras
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
-concurrency:
-  group: escritura-ganadoras
-  cancel-in-progress: false
-
 jobs:
-  run-bot:
+  run-ganadoras:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
-
+    timeout-minutes: 15
     steps:
-      - name: Checkout del repositorio
+      - name: Checkout repo
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
-      - name: Configurar Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -38,53 +36,28 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install requests matplotlib openpyxl google-genai
+          pip install -q requests matplotlib openpyxl google-genai
 
-      - name: Ejecutar Bot Ganadoras V6.8
+      - name: Ejecutar Bot Monedas Ganadoras
         env:
-          PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TOPIC_ID: ${{ secrets.TOPIC_ID_GANADORAS }}
           TOPIC_ID_GANADORAS: ${{ secrets.TOPIC_ID_GANADORAS }}
-          TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python bot_ganadoras.py
-
-      - name: Guardar historial, reporte IA y Excel sin conflictos
+          FORZAR_SEMANAL: ${{ inputs.forzar_semanal || '0' }}
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
+          python bot_monedas_ganadoras.py
 
-          ARCHIVOS="historial_ganadoras.json historial_perlas.json AUDITORIA_VERDE_GANADORAS.xlsx reporte_ia_ganadoras.json"
-
-          for f in $ARCHIVOS; do
-            if [ -e "$f" ]; then
-              git add -f "$f"
-            fi
-          done
-
+      - name: Limpiar gráficos temporales y guardar cambios
+        run: |
+          rm -f ganadoras_24h.png ganadoras_semanal.png
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash origin HEAD || true
+          git add historial_ganadoras.json historial_perlas.json reporte_ia_ganadoras.json AUDITORIA_VERDE_GANADORAS.xlsx || true
           if ! git diff --staged --quiet; then
-            git commit -m "chore: actualizar ganadoras V6.8 (historial, reporte IA y excel) [skip ci]"
-
-            for i in 1 2 3; do
-              if git pull --rebase -X ours origin main; then
-                if git push origin main; then
-                  echo "Cambios publicados correctamente en main."
-                  break
-                fi
-              else
-                echo "Conflicto detectado en intento $i, resolviendo priorizando cambios locales..."
-                git checkout --ours -- $ARCHIVOS || true
-                for f in $ARCHIVOS; do
-                  if [ -e "$f" ]; then
-                    git add -f "$f"
-                  fi
-                done
-                git rebase --continue || git rebase --abort || true
-              fi
-              sleep 3
-            done
+            git commit -m "chore(ganadoras): actualizar historial, métricas por tramos y excel [skip ci]"
+            git push
           else
-            echo "Sin cambios en los archivos de salida."
+            echo "Sin cambios para commitear."
           fi
