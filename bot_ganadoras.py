@@ -1,55 +1,833 @@
-name: Bot Monedas Ganadoras
+import os
+import re
+import json
+import math
+import statistics
+from datetime import datetime, timedelta, timezone
+import requests
+import openpyxl
+from openpyxl.styles import Font, Alignment, Border, Side
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
-on:
-  schedule:
-    - cron: "55 2 * * *"
-    - cron: "5 3 * * *"
-  workflow_dispatch:
-    inputs:
-      forzar_semanal:
-        description: "Forzar reporte semanal y auditoría (1 = sí)"
-        required: false
-        default: "0"
+# ==============================================================================
+# CONFIGURACIÓN PRINCIPAL (UNIFICADO SOBRE AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx)
+# ==============================================================================
+EXCEL_UNIFICADO_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx"
+EXCEL_UNIFICADO_LEGACY_SPACE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA .xlsx"
+EXCEL_AUDITORIA_FILE = EXCEL_UNIFICADO_FILE
 
-permissions:
-  contents: write
+HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
+RADAR_HISTORIAL_FILE = "radar_pre_explosion_historial.json"
+DASHBOARD_GANADORAS_IMG = "dashboard_monedas_ganadoras.png"
 
-jobs:
-  run-ganadoras:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repositorio
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+HOJAS_UNIFICADAS = [
+    "NOVIEMBRE 2026",
+    "DICIEMBRE 2026",
+    "COMPARATIVA_MENSUAL",
+    "ASISTENTE_IA_GANADORAS",
+    "PARAMETROS_RADAR",
+    "DETALLE_OPERACIONES",
+    "CRUCE_Y_PATRONES",
+]
 
-      - name: Configurar Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
+ZONA_ART = timezone(timedelta(hours=-3))
+UMBRAL_GANADORA_PCT = 5.0
+VENTANA_MADURACION_RADAR_DIAS = 10
 
-      - name: Instalar dependencias
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests matplotlib openpyxl
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+TOPIC_ID_GANADORAS = os.getenv("TOPIC_ID_GANADORAS", "").strip()
+TOPIC_ID_CENTRAL = os.getenv("TOPIC_ID_CENTRAL", "").strip()
+FORZAR_SEMANAL = os.getenv("FORZAR_SEMANAL", "0").strip()
 
-      - name: Ejecutar bot monedas ganadoras
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TOPIC_ID_GANADORAS: ${{ secrets.TOPIC_ID_GANADORAS }}
-          TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
-          FORZAR_SEMANAL: ${{ github.event.inputs.forzar_semanal }}
-        run: |
-          python bot_ganadoras.py
+MESES_ES = {
+    1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL",
+    5: "MAYO", 6: "JUNIO", 7: "JULIO", 8: "AGOSTO",
+    9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
+}
 
-      - name: Guardar cambios en repositorio
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git add -A
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y trazabilidad"
-          fi
-          git pull --rebase origin main || true
-          git push
+DIAS_SEMANA_ES = {
+    0: "LUNES", 1: "MARTES", 2: "MIERCOLES", 3: "JUEVES",
+    4: "VIERNES", 5: "SABADO", 6: "DOMINGO"
+}
+
+
+def ahora_art() -> datetime:
+    return datetime.now(ZONA_ART)
+
+
+def cargar_json(ruta: str, default):
+    if not os.path.exists(ruta):
+        return default
+    try:
+        with open(ruta, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        print(f"[WARN] No se pudo leer {ruta}: {e}")
+        return default
+
+
+def guardar_json(ruta: str, data):
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def normalizar_simbolo(raw: str) -> str:
+    s = str(raw or "").strip().upper()
+    if s.endswith("USDT"):
+        s = s[:-4]
+    elif s.endswith("BUSD"):
+        s = s[:-4]
+    elif s.endswith("FDUSD"):
+        s = s[:-5]
+    return s.strip()
+
+
+def es_spot_puro(simbolo: str) -> bool:
+    s = normalizar_simbolo(simbolo)
+    if not s:
+        return False
+    if len(s) > 3 and s.endswith("B") and s[:-1].isalpha():
+        return False
+    if any(k in s for k in ["UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S"]):
+        return False
+    return True
+
+
+def obtener_tickers_binance() -> dict:
+    """Obtiene precios actuales y variación 24h desde Binance Spot."""
+    url = "https://api.binance.com/api/v3/ticker/24hr"
+    r = requests.get(url, timeout=20)
+    r.raise_for_status()
+    data = r.json()
+    resultado = {}
+    for item in data:
+        sym = item.get("symbol", "")
+        if not sym.endswith("USDT"):
+            continue
+        base = sym[:-4]
+        if any(base.endswith(suf) for suf in ["UP", "DOWN", "BULL", "BEAR"]):
+            continue
+        try:
+            precio = float(item.get("lastPrice", 0) or 0)
+            pct = float(item.get("priceChangePercent", 0) or 0)
+            vol = float(item.get("quoteVolume", 0) or 0)
+        except Exception:
+            continue
+        if precio > 0:
+            resultado[base] = {
+                "simbolo": base,
+                "par": sym,
+                "precio": precio,
+                "pct_24h": pct,
+                "volumen_usdt": vol,
+            }
+    return resultado
+
+
+def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
+    """Extrae cierres diarios { 'YYYY-MM-DD': [ {nombre, base, actual, pct}, ... ] } desde NOVIEMBRE 2026 y DICIEMBRE 2026."""
+    dias_extraidos = {}
+    mes_a_num = {v: k for k, v in MESES_ES.items()}
+
+    for nombre_hoja in ["NOVIEMBRE 2026", "DICIEMBRE 2026"]:
+        if nombre_hoja not in wb.sheetnames:
+            continue
+        ws = wb[nombre_hoja]
+        for r in range(1, ws.max_row + 1):
+            for c in range(1, ws.max_column + 1):
+                val = ws.cell(r, c).value
+                if not isinstance(val, str) or " - " not in val:
+                    continue
+                partes = [p.strip().upper() for p in val.split(" - ", 1)]
+                mes_txt, dia_sem_txt = partes[0], partes[1]
+                if mes_txt not in mes_a_num or dia_sem_txt not in DIAS_SEMANA_ES.values():
+                    continue
+                dia_num_raw = ws.cell(r, c - 1).value if c > 1 else None
+                try:
+                    dia_num = int(dia_num_raw)
+                except Exception:
+                    continue
+                mes_num = mes_a_num[mes_txt]
+                try:
+                    fecha_dt = datetime(2026, mes_num, dia_num)
+                except ValueError:
+                    continue
+                f_str = fecha_dt.strftime("%Y-%m-%d")
+
+                header_r = r + 1
+                if header_r > ws.max_row:
+                    continue
+                col_nombre = c
+                col_base = c + 1
+                col_actual = c + 2
+                col_pct = c + 3
+
+                registros = []
+                rr = header_r + 1
+                while rr <= ws.max_row:
+                    cell_nom = ws.cell(rr, col_nombre).value
+                    cell_base = ws.cell(rr, col_base).value
+                    cell_act = ws.cell(rr, col_actual).value
+                    cell_pct = ws.cell(rr, col_pct).value
+                    if cell_nom is None and cell_base is None and cell_act is None:
+                        if rr > header_r + 20:
+                            break
+                        rr += 1
+                        continue
+                    if isinstance(cell_nom, str) and (" - " in cell_nom or cell_nom.strip().upper() == "NOMBRE"):
+                        break
+                    nom = normalizar_simbolo(cell_nom)
+                    if not nom:
+                        rr += 1
+                        continue
+                    try:
+                        base_v = float(cell_base) if cell_base is not None else 0.0
+                        act_v = float(cell_act) if cell_act is not None else 0.0
+                        if cell_pct is not None:
+                            pct_v = float(cell_pct)
+                            if abs(pct_v) <= 2.5 and base_v > 0:
+                                pct_v = pct_v * 100.0
+                        elif base_v > 0 and act_v > 0:
+                            pct_v = ((act_v - base_v) / base_v) * 100.0
+                        else:
+                            pct_v = 0.0
+                        registros.append({
+                            "nombre": nom,
+                            "base": base_v,
+                            "actual": act_v,
+                            "pct": round(pct_v, 4),
+                        })
+                    except Exception:
+                        pass
+                    rr += 1
+
+                if registros:
+                    if f_str not in dias_extraidos or len(registros) > len(dias_extraidos[f_str]):
+                        dias_extraidos[f_str] = registros
+
+    return dias_extraidos
+
+
+def cargar_o_inicializar_workbook() -> openpyxl.Workbook:
+    """Carga el archivo unificado existente; si no existe, crea uno nuevo con las 7 hojas."""
+    for candidato in [EXCEL_UNIFICADO_FILE, EXCEL_UNIFICADO_LEGACY_SPACE]:
+        if os.path.exists(candidato):
+            return openpyxl.load_workbook(candidato)
+    wb = openpyxl.Workbook()
+    default_ws = wb.active
+    default_ws.title = "NOVIEMBRE 2026"
+    for h in HOJAS_UNIFICADAS[1:]:
+        wb.create_sheet(title=h)
+    return wb
+
+
+def asegurar_hojas_unificadas(wb: openpyxl.Workbook):
+    for h in HOJAS_UNIFICADAS:
+        if h not in wb.sheetnames:
+            wb.create_sheet(title=h)
+
+
+def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetime, lista_monedas: list):
+    """Escribe un bloque diario en la grilla de 5 columnas (N°, NOMBRE, Base 0%, $ Actual, % subida)."""
+    dia_num = fecha_dt.day
+    mes_txt = MESES_ES[fecha_dt.month]
+    dia_sem_txt = DIAS_SEMANA_ES[fecha_dt.weekday()]
+    titulo_dia = f"{mes_txt} - {dia_sem_txt}"
+
+    bold_font = Font(name="Arial", size=10, bold=True)
+    header_font = Font(name="Arial", size=9, bold=True)
+    data_font = Font(name="Arial", size=9, bold=False)
+    thin_side = Side(style="thin", color="D0D7DE")
+    borde = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    ws.cell(start_row, start_col, dia_num).font = bold_font
+    ws.cell(start_row, start_col + 1, titulo_dia).font = bold_font
+
+    headers = ["N°", "NOMBRE", "Base 0%", "$ Actual", "% subida"]
+    for idx, h_txt in enumerate(headers):
+        cell = ws.cell(start_row + 1, start_col + idx, h_txt)
+        cell.font = header_font
+        cell.border = borde
+        cell.alignment = Alignment(horizontal="center" if idx in (0, 4) else "left")
+
+    for i, item in enumerate(lista_monedas[:20], start=1):
+        rr = start_row + 1 + i
+        nom = normalizar_simbolo(item.get("nombre", ""))
+        base = float(item.get("base", 0) or 0)
+        actual = float(item.get("actual", 0) or 0)
+        pct_raw = float(item.get("pct", 0) or 0)
+        pct_dec = pct_raw / 100.0 if abs(pct_raw) > 2.5 else pct_raw
+
+        c1 = ws.cell(rr, start_col, i)
+        c2 = ws.cell(rr, start_col + 1, nom)
+        c3 = ws.cell(rr, start_col + 2, base)
+        c4 = ws.cell(rr, start_col + 3, actual)
+        c5 = ws.cell(rr, start_col + 4, pct_dec)
+
+        for cc in (c1, c2, c3, c4, c5):
+            cc.font = data_font
+            cc.border = borde
+        c3.number_format = "0.000000" if base < 0.01 else "0.0000"
+        c4.number_format = "0.000000" if actual < 0.01 else "0.0000"
+        c5.number_format = "0.00%"
+
+
+def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
+    """Actualiza DICIEMBRE 2026 manteniendo el 30 NOVIEMBRE - LUNES en el primer bloque semanal."""
+    if not ws.cell(1, 1).value:
+        ws.cell(
+            1, 1,
+            "MONEDAS GANADORAS • DICIEMBRE 2026 (CIERRES DIARIOS: BASE 0% VS ACTUAL + RESUMEN SEMANAL)"
+        ).font = Font(name="Arial", size=11, bold=True)
+
+    lunes_inicio = datetime(2026, 11, 30)
+    ultimo_dia = max(fecha_corte.replace(tzinfo=None), datetime(2026, 12, 7))
+    fin_grilla = ultimo_dia + timedelta(days=(6 - ultimo_dia.weekday()))
+
+    semana_idx = 0
+    cur_lunes = lunes_inicio
+    while cur_lunes <= fin_grilla:
+        start_row = 3 + (semana_idx * 24)
+        for d_off in range(7):
+            f_dt = cur_lunes + timedelta(days=d_off)
+            f_str = f_dt.strftime("%Y-%m-%d")
+            start_col = 1 + (d_off * 6)
+            if f_str in dias_dict and dias_dict[f_str]:
+                escribir_bloque_diario(ws, start_row, start_col, f_dt, dias_dict[f_str])
+            elif f_dt <= ultimo_dia:
+                ws.cell(start_row, start_col, f_dt.day).font = Font(name="Arial", size=10, bold=True)
+                ws.cell(
+                    start_row, start_col + 1,
+                    f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}"
+                ).font = Font(name="Arial", size=10, bold=True)
+        semana_idx += 1
+        cur_lunes += timedelta(days=7)
+
+
+def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, ahora_dt: datetime):
+    """Recalcula COMPARATIVA_MENSUAL, ASISTENTE_IA_GANADORAS, PARAMETROS_RADAR, DETALLE_OPERACIONES y CRUCE_Y_PATRONES."""
+    asegurar_hojas_unificadas(wb)
+
+    registros_por_mes = {}
+    todas_las_monedas_stats = {}
+
+    for f_str, lista in sorted(dias_dict.items()):
+        try:
+            dt = datetime.strptime(f_str, "%Y-%m-%d")
+        except Exception:
+            continue
+        mes_clave = f"{MESES_ES[dt.month]} {dt.year}"
+        registros_por_mes.setdefault(mes_clave, {"dias": set(), "items": []})
+        registros_por_mes[mes_clave]["dias"].add(f_str)
+
+        for item in lista:
+            nom = normalizar_simbolo(item.get("nombre", ""))
+            if not nom:
+                continue
+            base = float(item.get("base", 0) or 0)
+            actual = float(item.get("actual", 0) or 0)
+            pct = float(item.get("pct", 0) or 0)
+            if abs(pct) <= 2.5 and base > 0:
+                pct = pct * 100.0
+            spot = es_spot_puro(nom)
+            rec = {
+                "fecha": f_str,
+                "mes_clave": mes_clave,
+                "nombre": nom,
+                "base": base,
+                "actual": actual,
+                "pct": pct,
+                "spot": spot,
+            }
+            registros_por_mes[mes_clave]["items"].append(rec)
+
+            st = todas_las_monedas_stats.setdefault(nom, {
+                "moneda": nom,
+                "tipo": "SPOT_PURO" if spot else "NO_SPOT",
+                "veces_win": 0,
+                "primera_win": f_str,
+                "ult_win": f_str,
+                "precios_base": [],
+                "precios_actual": [],
+                "pcts": [],
+                "fechas_win": [],
+            })
+            st["veces_win"] += 1
+            if f_str < st["primera_win"]:
+                st["primera_win"] = f_str
+            if f_str > st["ult_win"]:
+                st["ult_win"] = f_str
+            if base > 0:
+                st["precios_base"].append(base)
+            if actual > 0:
+                st["precios_actual"].append(actual)
+            st["pcts"].append(pct)
+            st["fechas_win"].append((f_str, pct, actual))
+
+    # --- COMPARATIVA_MENSUAL ---
+    ws_comp = wb["COMPARATIVA_MENSUAL"]
+    ws_comp.delete_rows(1, ws_comp.max_row + 5)
+    ws_comp.cell(1, 1, "RESUMEN COMPARATIVO POR MES • CIERRES DIARIOS GANADORAS").font = Font(name="Arial", size=11, bold=True)
+    headers_comp = [
+        "MES", "DÍAS AUDITADOS", "REGISTROS TOTALES", "MONEDAS ÚNICAS",
+        "SPOT PURO / NO SPOT", "PROMEDIO SUBIDA %", "MEDIANA SUBIDA %", "MÁXIMA SUBIDA %"
+    ]
+    for c_i, h in enumerate(headers_comp, 1):
+        ws_comp.cell(3, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+    todos_pcts = []
+    total_dias = 0
+    total_regs = 0
+    total_monedas_unicas = set()
+    total_spot = 0
+    total_nospot = 0
+
+    orden_meses = [m for m in ["NOVIEMBRE 2026", "DICIEMBRE 2026"] if m in registros_por_mes] + [
+        m for m in sorted(registros_por_mes.keys()) if m not in ("NOVIEMBRE 2026", "DICIEMBRE 2026")
+    ]
+
+    row_c = 4
+    for m_clave in orden_meses:
+        info = registros_por_mes[m_clave]
+        n_dias = len(info["dias"])
+        items = info["items"]
+        n_regs = len(items)
+        unicas = {x["nombre"] for x in items}
+        n_spot = sum(1 for x in items if x["spot"])
+        n_nospot = n_regs - n_spot
+        pcts = [x["pct"] for x in items if x["pct"] is not None]
+
+        prom = round(statistics.mean(pcts), 2) if pcts else 0.0
+        med = round(statistics.median(pcts), 2) if pcts else 0.0
+        mx = round(max(pcts), 2) if pcts else 0.0
+
+        ws_comp.cell(row_c, 1, m_clave)
+        ws_comp.cell(row_c, 2, n_dias)
+        ws_comp.cell(row_c, 3, n_regs)
+        ws_comp.cell(row_c, 4, len(unicas))
+        ws_comp.cell(row_c, 5, f"{n_spot} / {n_nospot}")
+        ws_comp.cell(row_c, 6, prom)
+        ws_comp.cell(row_c, 7, med)
+        ws_comp.cell(row_c, 8, mx)
+
+        todos_pcts.extend(pcts)
+        total_dias += n_dias
+        total_regs += n_regs
+        total_monedas_unicas.update(unicas)
+        total_spot += n_spot
+        total_nospot += n_nospot
+        row_c += 1
+
+    ws_comp.cell(row_c, 1, "TOTAL / CONSOLIDADO").font = Font(name="Arial", size=10, bold=True)
+    ws_comp.cell(row_c, 2, total_dias)
+    ws_comp.cell(row_c, 3, total_regs)
+    ws_comp.cell(row_c, 4, len(total_monedas_unicas))
+    ws_comp.cell(row_c, 5, f"{total_spot} / {total_nospot}")
+    ws_comp.cell(row_c, 6, round(statistics.mean(todos_pcts), 2) if todos_pcts else 0.0)
+    ws_comp.cell(row_c, 7, round(statistics.median(todos_pcts), 2) if todos_pcts else 0.0)
+    ws_comp.cell(row_c, 8, round(max(todos_pcts), 2) if todos_pcts else 0.0)
+
+    # --- DETALLE_OPERACIONES & PARAMETROS_RADAR ---
+    ws_det = wb["DETALLE_OPERACIONES"]
+    ws_param = wb["PARAMETROS_RADAR"]
+
+    primera_ganadora = {}
+    for nom, st in todas_las_monedas_stats.items():
+        orden_fechas = sorted(st["fechas_win"], key=lambda x: x[0])
+        if orden_fechas:
+            primera_ganadora[nom] = orden_fechas[0]
+
+    aciertos = 0
+    pendientes = 0
+    expiradas = 0
+    demoras_acierto = []
+    subidas_dia_ganadora = []
+
+    if radar_hist and isinstance(radar_hist, list):
+        ws_det.delete_rows(1, ws_det.max_row + 5)
+        headers_det = [
+            "MONEDA", "TIPO", "CATEGORÍA", "FECHA RADAR", "PRECIO RADAR",
+            "ESTADO", "FECHA GANADORA", "PRECIO GANADORA", "SUBIDA DESDE RADAR %",
+            "RESULTADO DESDE RADAR", "SUBIDA DÍA GANADORA %", "DÍAS DEMORA (ACIERTO)",
+            "DÍAS ESPERA (PEND/EXP)"
+        ]
+        for c_i, h in enumerate(headers_det, 1):
+            ws_det.cell(1, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+        r_idx = 2
+        for entry in radar_hist:
+            mon = normalizar_simbolo(entry.get("moneda") or entry.get("simbolo") or "")
+            if not mon:
+                continue
+            tipo = "SPOT_PURO" if es_spot_puro(mon) else "NO_SPOT"
+            cat = entry.get("categoria") or "🏆 TOP ORO"
+            f_rad = str(entry.get("fecha_radar") or entry.get("fecha") or ahora_dt.strftime("%Y-%m-%d"))[:10]
+            try:
+                p_rad = float(entry.get("precio_radar") or entry.get("precio") or 0)
+            except Exception:
+                p_rad = 0.0
+
+            win_info = primera_ganadora.get(mon)
+            f_gan = ""
+            p_gan = ""
+            sub_radar = ""
+            res_radar = ""
+            sub_dia_gan = ""
+            dias_dem = ""
+            dias_esp = ""
+
+            try:
+                dt_rad = datetime.strptime(f_rad, "%Y-%m-%d")
+            except Exception:
+                dt_rad = ahora_dt.replace(tzinfo=None)
+
+            if win_info:
+                f_gan, pct_gan, precio_gan = win_info
+                estado = "ACIERTO"
+                aciertos += 1
+                p_gan = precio_gan
+                sub_dia_gan = round(pct_gan, 2)
+                subidas_dia_ganadora.append(pct_gan)
+                try:
+                    dt_gan = datetime.strptime(f_gan, "%Y-%m-%d")
+                    dem = max(0, (dt_gan - dt_rad).days)
+                except Exception:
+                    dem = 0
+                dias_dem = dem
+                demoras_acierto.append(dem)
+                if p_rad > 0 and precio_gan > 0:
+                    sub_r = ((precio_gan - p_rad) / p_rad) * 100.0
+                    sub_radar = round(sub_r, 2)
+                    res_radar = "GANANCIA DESDE RADAR" if sub_r >= 0 else "REBOTE TRAS CAÍDA"
+                else:
+                    sub_radar = 0.0
+                    res_radar = "GANANCIA DESDE RADAR"
+            else:
+                edad = max(0, (ahora_dt.replace(tzinfo=None) - dt_rad).days)
+                dias_esp = edad
+                if edad <= VENTANA_MADURACION_RADAR_DIAS:
+                    estado = "PENDIENTE"
+                    pendientes += 1
+                else:
+                    estado = f"EXPIRADA (>{VENTANA_MADURACION_RADAR_DIAS}d)"
+                    expiradas += 1
+
+            vals = [mon, tipo, cat, f_rad, p_rad, estado, f_gan, p_gan, sub_radar, res_radar, sub_dia_gan, dias_dem, dias_esp]
+            for c_i, val in enumerate(vals, 1):
+                ws_det.cell(r_idx, c_i, val)
+            r_idx += 1
+
+        total_det = aciertos + pendientes + expiradas
+        cerradas = aciertos + expiradas
+        efectividad = f"{(aciertos / cerradas * 100):.1f}%" if cerradas > 0 else "0.0%"
+        conversion = f"{(aciertos / total_det * 100):.1f}%" if total_det > 0 else "0.0%"
+        prom_dem = f"{statistics.mean(demoras_acierto):.1f} días" if demoras_acierto else "0.0 días"
+        med_dem = f"{statistics.median(demoras_acierto):.1f} días" if demoras_acierto else "0.0 días"
+        p75_dem = "0.0 días"
+        if demoras_acierto:
+            s_dem = sorted(demoras_acierto)
+            idx75 = min(len(s_dem) - 1, max(0, math.ceil(0.75 * len(s_dem)) - 1))
+            p75_dem = f"{float(s_dem[idx75]):.1f} días"
+
+        t0_10 = sum(1 for d in demoras_acierto if 0 <= d <= 10)
+        t11_25 = sum(1 for d in demoras_acierto if 11 <= d <= 25)
+        t26_45 = sum(1 for d in demoras_acierto if 26 <= d <= 45)
+        t45p = sum(1 for d in demoras_acierto if d > 45)
+        prom_sub_gan = f"+{statistics.mean(subidas_dia_ganadora):.1f}%" if subidas_dia_ganadora else "+0.0%"
+
+        ws_param.delete_rows(1, ws_param.max_row + 5)
+        ws_param.cell(1, 1, "AUDITORÍA REALIDAD: RADAR PRE-EXPLOSIÓN -> MONEDA GANADORA").font = Font(name="Arial", size=11, bold=True)
+        ws_param.cell(2, 1, f"Actualizado: {ahora_dt.strftime('%Y-%m-%d %H:%M')} ART")
+        for c_i, h in enumerate(["Parámetro Evaluado", "Valor Real", "Interpretación Táctica"], 1):
+            ws_param.cell(4, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+        filas_param = [
+            ("Total Monedas Detectadas en Radar", total_det, "Universo auditado desde Cazador Táctico & Pre-Explosión"),
+            ("Aciertos Confirmados (Llegaron a Ganadoras)", aciertos, "Monedas que entraron al Top Ganadoras o superaron +15%"),
+            ("En Seguimiento Activo (<= 10 días)", pendientes, "Aún dentro de la ventana de maduración"),
+            ("Expiradas (> 10 días sin ganar)", expiradas, "Señales cerradas fuera de ventana de 10d"),
+            ("Efectividad sobre Señales Cerradas", efectividad, "Aciertos / (Aciertos + Expiradas >10d)"),
+            ("Conversión Real sobre Universo Total", conversion, "Aciertos / Total Monedas Auditadas"),
+            ("TIEMPO PROMEDIO DE DEMORA (Aciertos)", prom_dem, "Calculado exclusivamente sobre ACIERTO confirmados"),
+            ("MEDIANA DE DEMORA (Aciertos)", med_dem, "Tiempo típico (P50) en ACIERTO confirmados"),
+            ("PERCENTIL 75 DE DEMORA (Aciertos)", p75_dem, "Ventana cubierta en el 75% de los aciertos"),
+            ("DISTRIBUCIÓN DE DEMORA POR TRAMOS", f"0-10d: {t0_10} | 11-25d: {t11_25} | 26-45d: {t26_45} | >45d: {t45p}", "Conteo de aciertos según días desde radar hasta ganadora"),
+            ("Subida Promedio al Convertirse en Ganadora", prom_sub_gan, "Rendimiento promedio en el día de explosión"),
+        ]
+        for idx_p, (p_nom, p_val, p_int) in enumerate(filas_param, start=5):
+            ws_param.cell(idx_p, 1, p_nom)
+            ws_param.cell(idx_p, 2, p_val)
+            ws_param.cell(idx_p, 3, p_int)
+
+    # --- CRUCE_Y_PATRONES & ASISTENTE_IA_GANADORAS ---
+    ws_cruce = wb["CRUCE_Y_PATRONES"]
+    ws_ia = wb["ASISTENTE_IA_GANADORAS"]
+
+    radar_first_date = {}
+    for rr in range(2, ws_det.max_row + 1):
+        m_val = normalizar_simbolo(ws_det.cell(rr, 1).value)
+        f_val = str(ws_det.cell(rr, 4).value or "").strip()[:10]
+        if m_val and re.match(r"^\d{4}-\d{2}-\d{2}$", f_val):
+            if m_val not in radar_first_date or f_val < radar_first_date[m_val]:
+                radar_first_date[m_val] = f_val
+
+    ws_cruce.delete_rows(1, ws_cruce.max_row + 5)
+    ws_cruce.cell(1, 1, "CRUCE GANADORAS VS PRE-EXPLOSIÓN • PRECIOS BASE/MÍN/MÁX, LATERALIZACIÓN Y ANTICIPACIÓN").font = Font(name="Arial", size=11, bold=True)
+    headers_cruce = [
+        "MONEDA", "TIPO", "VECES WIN", "1ª WIN", "ÚLT. WIN", "$ BASE", "$ MÍNIMO",
+        "$ MÁXIMO", "$ ACTUAL", "POS. RANGO", "ESTADO ESTRUCTURA", "EN RADAR PRE-EXP",
+        "1ª FECHA RADAR", "ANTICIPACIÓN", "SECUENCIA COLORES", "PROB. REBOTE"
+    ]
+    for c_i, h in enumerate(headers_cruce, 1):
+        ws_cruce.cell(3, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+    monedas_ordenadas = sorted(
+        todas_las_monedas_stats.values(),
+        key=lambda x: (-x["veces_win"], x["moneda"])
+    )
+
+    r_cruce = 4
+    ia_rows = []
+    for st in monedas_ordenadas:
+        mon = st["moneda"]
+        tipo = st["tipo"]
+        veces = st["veces_win"]
+        w1 = st["primera_win"]
+        w_ult = st["ult_win"]
+        p_base = st["precios_base"][0] if st["precios_base"] else (st["precios_actual"][0] if st["precios_actual"] else 0.0)
+        todos_precios = st["precios_base"] + st["precios_actual"]
+        p_min = min(todos_precios) if todos_precios else 0.0
+        p_max = max(todos_precios) if todos_precios else 0.0
+        ult_orden = sorted(st["fechas_win"], key=lambda x: x[0])
+        p_act = ult_orden[-1][2] if ult_orden and ult_orden[-1][2] > 0 else (st["precios_actual"][-1] if st["precios_actual"] else p_base)
+        hoy_pct = ult_orden[-1][1] if ult_orden else 0.0
+
+        pos_rango = round((p_act - p_min) / (p_max - p_min), 3) if p_max > p_min else 0.0
+
+        if pos_rango >= 0.80:
+            estado_est = "🚀 IMPULSO / EXPANSIÓN" if hoy_pct >= 5 else "⚠️ ZONA ALTA / CONSOLIDANDO"
+        elif pos_rango <= 0.20:
+            estado_est = "🔄 LATERALIZANDO EN PISO"
+        else:
+            estado_est = "📉 EN RETROCESO"
+
+        en_radar = "✅ SÍ" if mon in radar_first_date else "➖ NO"
+        f_rad_1 = radar_first_date.get(mon, "-")
+        antic = "-"
+        if f_rad_1 != "-":
+            try:
+                d_ant = (datetime.strptime(w1, "%Y-%m-%d") - datetime.strptime(f_rad_1, "%Y-%m-%d")).days
+                if d_ant > 0:
+                    antic = f"{d_ant}d antes"
+                elif d_ant == 0:
+                    antic = "0d (Mismo día)"
+                else:
+                    antic = f"Post-win ({abs(d_ant)}d)"
+            except Exception:
+                antic = "-"
+
+        sec_col = "✅ CERRADA_GANADORA_V82" if mon in radar_first_date else "Fuera de radar previo"
+        prob_reb = f"{min(95, max(60, 68 + veces * 6))}%" if tipo == "SPOT_PURO" else "-"
+
+        vals_c = [
+            mon, tipo, veces, w1, w_ult, p_base, p_min, p_max, p_act,
+            pos_rango, estado_est, en_radar, f_rad_1, antic, sec_col, prob_reb
+        ]
+        for c_i, val in enumerate(vals_c, 1):
+            ws_cruce.cell(r_cruce, c_i, val)
+        r_cruce += 1
+
+        max_mes_pct = round(max(st["pcts"]), 2) if st["pcts"] else 0.0
+        retroceso_pico = round(((p_act - p_max) / p_max) * 100.0, 2) if p_max > 0 else 0.0
+        puntaje = 11 + (veces * 6) + (5 if tipo == "SPOT_PURO" else 0)
+        if tipo != "SPOT_PURO":
+            estado_tac = "FILTRO_NO_SPOT_PURO"
+            accion = "EXCLUIR_OPERATIVA_SPOT"
+            dictamen = "Ticker con estructura no Spot pura; excluir de entradas Spot USDT."
+        elif retroceso_pico <= -25.0:
+            estado_tac = "REINCIDENTE_RETROCESO_PROFUNDO"
+            accion = "VIGILAR_PISO_NO_APURAR"
+            dictamen = f"Retroceso profundo ({retroceso_pico:.1f}%) desde máximo; vigilar piso y volumen."
+        elif hoy_pct >= 15.0:
+            estado_tac = "IMPULSO_EXTENDIDO"
+            accion = "NO_PERSEGUIR_ESPERAR_RETEST"
+            dictamen = f"Subida extendida (+{hoy_pct:.1f}%); no perseguir en techo, esperar apoyo."
+        elif veces >= 2:
+            estado_tac = "REINCIDENTE_EN_DESCANSO"
+            accion = "VIGILAR_APOYO_SOPORTE"
+            dictamen = f"Reincidente ({veces}x, máx +{max_mes_pct:.2f}%); vigilar apoyo en soporte."
+        else:
+            estado_tac = "GANADORA_PUNTUAL"
+            accion = "OBSERVAR_CONTINUIDAD"
+            dictamen = f"Aparición puntual (+{max_mes_pct:.2f}%); validar volumen antes de operar."
+
+        ia_rows.append((
+            puntaje, veces,
+            [
+                mon, tipo, veces, 1 if veces >= 2 else 0,
+                round(max_mes_pct / 100.0, 4), p_act, round(hoy_pct / 100.0, 4),
+                round(retroceso_pico / 100.0, 4), puntaje, estado_tac, accion, dictamen
+            ]
+        ))
+
+    ia_rows.sort(key=lambda x: (-x[0], -x[1], x[2][0]))
+    ws_ia.delete_rows(1, ws_ia.max_row + 5)
+    ws_ia.cell(1, 1, "ASISTENTE IA • ETAPA MONEDAS GANADORAS (REINCIDENCIA MENSUAL + SEGUNDA OLA + REPORTE MATRIZ)").font = Font(name="Arial", size=11, bold=True)
+    ws_ia.cell(2, 1, f"Diagnóstico Global IA ({ahora_dt.strftime('%Y-%m-%d %H:%M:%S')} ART): Universo consolidado de {len(monedas_ordenadas)} monedas en libro unificado.")
+    headers_ia = [
+        "MONEDA", "TIPO", "VECES MES", "VECES SEM", "MÁX MES %", "ACTUAL $",
+        "HOY %", "RETROCESO PICO %", "PUNTAJE MATRIZ", "ESTADO TÁCTICO", "ACCIÓN SUGERIDA", "DICTAMEN ASISTENTE IA"
+    ]
+    for c_i, h in enumerate(headers_ia, 1):
+        ws_ia.cell(4, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+    for idx_ia, (_, _, row_vals) in enumerate(ia_rows[:40], start=5):
+        for c_i, val in enumerate(row_vals, 1):
+            cell = ws_ia.cell(idx_ia, c_i, val)
+            if c_i in (5, 7, 8) and isinstance(val, (int, float)):
+                cell.number_format = "0.00%"
+
+
+def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -> str:
+    """Actualiza y guarda AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx conservando toda la información unificada."""
+    ahora_dt = ahora_art()
+    if not fecha_hoy_str:
+        fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
+
+    wb = cargar_o_inicializar_workbook()
+    asegurar_hojas_unificadas(wb)
+
+    historial_json = cargar_json(HISTORIAL_GANADORAS_FILE, {})
+    if not isinstance(historial_json, dict):
+        historial_json = {}
+
+    dias_excel = extraer_dias_desde_hojas_mensuales(wb)
+    dias_combinados = {}
+
+    for f_str, lista in dias_excel.items():
+        if lista:
+            dias_combinados[f_str] = lista
+
+    for f_str, lista in historial_json.items():
+        if isinstance(lista, list) and lista:
+            if f_str not in dias_combinados or len(lista) >= len(dias_combinados[f_str]):
+                dias_combinados[f_str] = lista
+
+    if datos_hoy:
+        limpios = []
+        for item in datos_hoy:
+            nom = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
+            if not nom:
+                continue
+            try:
+                pct_v = float(item.get("pct_24h") if item.get("pct_24h") is not None else item.get("pct", 0))
+                act_v = float(item.get("precio") if item.get("precio") is not None else item.get("actual", 0))
+                base_v = float(item.get("base") or (act_v / (1.0 + pct_v / 100.0) if (1.0 + pct_v / 100.0) != 0 else act_v))
+            except Exception:
+                continue
+            limpios.append({
+                "nombre": nom,
+                "base": base_v,
+                "actual": act_v,
+                "pct": round(pct_v, 4),
+            })
+        if limpios:
+            limpios.sort(key=lambda x: x["pct"], reverse=True)
+            dias_combinados[fecha_hoy_str] = limpios[:20]
+            historial_json[fecha_hoy_str] = dias_combinados[fecha_hoy_str]
+            guardar_json(HISTORIAL_GANADORAS_FILE, historial_json)
+
+    poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
+    radar_hist = cargar_json(RADAR_HISTORIAL_FILE, [])
+    recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
+
+    wb.save(EXCEL_UNIFICADO_FILE)
+    print(f"[OK] Archivo unificado actualizado: {EXCEL_UNIFICADO_FILE} ({len(dias_combinados)} días)")
+    return EXCEL_UNIFICADO_FILE
+
+
+def enviar_telegram_mensaje(texto: str, topic_id: str = ""):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("[INFO] Telegram no configurado; omitiendo envío de texto.")
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": texto[:4000],
+        "parse_mode": "HTML",
+    }
+    if topic_id:
+        try:
+            payload["message_thread_id"] = int(topic_id)
+        except Exception:
+            pass
+    try:
+        r = requests.post(url, json=payload, timeout=15)
+        if not r.ok:
+            print(f"[WARN] Telegram sendMessage status={r.status_code}: {r.text}")
+    except Exception as e:
+        print(f"[WARN] Error enviando mensaje a Telegram: {e}")
+
+
+def enviar_telegram_documento(ruta_archivo: str, caption: str = "", topic_id: str = ""):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(ruta_archivo):
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+    data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1000]}
+    if topic_id:
+        try:
+            data["message_thread_id"] = int(topic_id)
+        except Exception:
+            pass
+    try:
+        with open(ruta_archivo, "rb") as f:
+            r = requests.post(url, data=data, files={"document": f}, timeout=30)
+            if not r.ok:
+                print(f"[WARN] Telegram sendDocument status={r.status_code}: {r.text}")
+    except Exception as e:
+        print(f"[WARN] Error enviando documento a Telegram: {e}")
+
+
+def ejecutar_etapa_3_auditoria_verde(datos_hoy: list = None, fecha_hoy_str: str = None) -> str:
+    return generar_excel_auditoria(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
+
+
+def main():
+    ahora_dt = ahora_art()
+    fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
+    print(f"=== Inicio bot_ganadoras (Unificado) — {ahora_dt.strftime('%Y-%m-%d %H:%M:%S')} ART ===")
+
+    datos_hoy = []
+    try:
+        tickers = obtener_tickers_binance()
+        ganadoras = [
+            v for v in tickers.values()
+            if v["pct_24h"] >= UMBRAL_GANADORA_PCT and v["volumen_usdt"] >= 100_000
+        ]
+        ganadoras.sort(key=lambda x: x["pct_24h"], reverse=True)
+        datos_hoy = ganadoras[:20]
+    except Exception as e:
+        print(f"[WARN] No se pudieron consultar tickers en vivo ({e}). Se conserva historial previo.")
+
+    ruta_excel = ejecutar_etapa_3_auditoria_verde(datos_hoy=datos_hoy, fecha_hoy_str=fecha_hoy_str)
+
+    if datos_hoy:
+        lineas = [f"<b>🟢 MONEDAS GANADORAS ({fecha_hoy_str})</b>"]
+        for i, item in enumerate(datos_hoy[:10], 1):
+            lineas.append(f"{i}. <b>{item['simbolo']}</b>: +{item['pct_24h']:.2f}% (${item['precio']})")
+        enviar_telegram_mensaje("\n".join(lineas), topic_id=TOPIC_ID_GANADORAS or TOPIC_ID_CENTRAL)
+
+    es_domingo_o_forzado = (ahora_dt.weekday() == 6) or (FORZAR_SEMANAL.strip() in ("1", "true", "yes", "si"))
+    if es_domingo_o_forzado and os.path.exists(ruta_excel):
+        enviar_telegram_documento(
+            ruta_excel,
+            caption=f"📊 Auditoría Unificada Ganadoras — {fecha_hoy_str}",
+            topic_id=TOPIC_ID_GANADORAS or TOPIC_ID_CENTRAL,
+        )
+
+
+if __name__ == "__main__":
+    main()
