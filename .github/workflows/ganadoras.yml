@@ -46,27 +46,14 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FORZAR_SEMANAL: ${{ inputs.forzar_semanal || '0' }}
         run: |
-          cd "$GITHUB_WORKSPACE"
-          pwd
-          ls -la
-          if [ -f "bot_monedas_ganadoras.py" ]; then
-            python bot_monedas_ganadoras.py
-          elif [ -f "panel-cripto/bot_monedas_ganadoras.py" ]; then
-            cd panel-cripto
-            python bot_monedas_ganadoras.py
-          else
-            echo "No se encontró bot_monedas_ganadoras.py"
-            find . -maxdepth 3 -name "bot_monedas_ganadoras.py"
-            exit 1
-          fi
+          python bot_ganadoras.py
 
       - name: Limpiar gráficos temporales y guardar cambios
         run: |
-          cd "$GITHUB_WORKSPACE"
-          rm -f ganadoras_24h.png ganadoras_semanal.png panel-cripto/ganadoras_24h.png panel-cripto/ganadoras_semanal.png
+          rm -f ganadoras_24h.png ganadoras_semanal.png
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A || true
+          git add historial_ganadoras.json historial_perlas.json reporte_ia_ganadoras.json AUDITORIA_VERDE_GANADORAS.xlsx || true
           if ! git diff --staged --quiet; then
             git commit -m "chore(ganadoras): actualizar historial, métricas por tramos y excel [skip ci]"
             for i in 1 2 3; do
