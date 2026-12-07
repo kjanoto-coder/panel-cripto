@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V8.9.4 LIMPIEZA QUIRÚRGICA AMARILLAS: SOLO VERDE PREVIO EN E1+E2)
+bot_pre_explosion.py — ETAPA 2 (V8.9.6 UNIFICADO: ESPEJO E1<->E2 + LIMPIEZA AMARILLAS + AUDITORÍA ROJAS V3)
+- Migra y protege 'AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx' (clona automáticamente desde -v2.xlsx si falta).
+- Prioriza endpoints de Binance con respaldo ('data-api.binance.vision' + api1/api2/api3) para evitar bloqueos HTTP 451.
 - Mantiene la sincronización espejo E1 <-> E2 y la exclusión de filas DESCARTADA en 3_REGISTRO_MAESTRO.
 - Regla quirúrgica de color AMARILLO:
-    * Desde ahora NINGUNA moneda puede aparecer o quedar habilitada como AMARILLO si no transitó
-      primero por Cazador Táctico (E1) y por Pre-Explosión (E2) en color VERDE.
-    * Toda moneda sin ese paso previo en VERDE queda clasificada en 'INVESTIGACION_AMARILLA',
-      con Apta = 'INVESTIGACION' (nunca 'SÍ' ni 'PARCIAL'), excluida de las entradas aptas.
+  * Ninguna moneda puede quedar habilitada como AMARILLO si no transitó primero por Cazador Táctico (E1)
+    y por Pre-Explosión (E2) en color VERDE; sin ese recorrido pasa a 'INVESTIGACION_AMARILLA' (Apta = 'INVESTIGACION').
+- Deduplica '2_CANDIDATAS_PRE_EXPLOSION' por moneda (evita duplicados históricos como MEME, 1000SATS, XLM, MON)
+  y recalcula '1_RESUMEN_EJECUTIVO'.
+- Sincroniza '13_PRECISION_TRADER_ROJAS' colocando arriba las monedas ROJAS activas del Espejo E1 con sus fórmulas.
 - Actualiza y limpia:
-    * '2_CANDIDATAS_PRE_EXPLOSION' (bloque/estado/apta/score quirúrgico)
-    * '8_RESUMEN_VER_AMA_ROJ' y '7_AUDITORIA_ESTADOS_Y_ROTACION'
-    * '14_HISTORIAL_ORDEN_AMARILLAS' (trazabilidad completa de orden y procedencia)
+  * '2_CANDIDATAS_PRE_EXPLOSION'
+  * '13_PRECISION_TRADER_ROJAS'
+  * '14_HISTORIAL_ORDEN_AMARILLAS'
+  * '15_HISTORIAL_ORDEN_ROJAS' + 'historial_patrones_rojas_completo.json'
 """
 
 import json
@@ -20,6 +24,7 @@ import re
 import html
 import glob
 import time
+import shutil
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
@@ -34,6 +39,7 @@ log = logging.getLogger("bot_pre_explosion")
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
+VERSION_TAG = "V8.9.6-ESPEJO-AMARILLAS-ROJAS-V3"
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -47,13 +53,28 @@ TELEGRAM_TOPIC_ID = (
 
 MAX_WORKERS_BINANCE = max(2, min(12, int(os.getenv("MAX_WORKERS_BINANCE", "8"))))
 
+BINANCE_SPOT_ENDPOINTS = [
+    "https://data-api.binance.vision",
+    "https://api1.binance.com",
+    "https://api2.binance.com",
+    "https://api3.binance.com",
+    "https://api.binance.com",
+]
+
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 EXCEL_CAZADOR_FILE = "HISTORICO_CAZADOR_TACTICO.xlsx"
 
 REPORTE_IA_PRE_FILE = "reporte_ia_pre_explosion.json"
-EXCEL_PRE_FILE = "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx"
+HISTORIAL_PATRONES_ROJAS_FILE = "historial_patrones_rojas_completo.json"
+EXCEL_PRE_V2_FALLBACK = "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx"
+EXCEL_PRE_FILE = (
+    os.getenv("AUDIT_EXCEL_PATH")
+    or "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx"
+).strip()
+
 HOJA_ORDEN_AMARILLAS = "14_HISTORIAL_ORDEN_AMARILLAS"
+HOJA_ORDEN_ROJAS = "15_HISTORIAL_ORDEN_ROJAS"
 
 # Reglas operativas, rotación y ciclo de vida
 UMBRAL_GRADUACION_E1 = 90.0
@@ -205,6 +226,34 @@ def _etiqueta_color_simple(raw_val: str) -> str:
         return "VERDE"
     return s
 
+def _tiene_subsecuencia(seq_list: list, target: list) -> bool:
+    it = iter(seq_list)
+    return all(item in it for item in target)
+
+def _asegurar_excel_pre_file() -> str:
+    """
+    Garantiza que EXCEL_PRE_FILE (-v3.xlsx) exista con la estructura completa de pestañas.
+    Si no existe o fue sobrescrito con un libro vacío sin '2_CANDIDATAS_PRE_EXPLOSION',
+    lo clona automáticamente desde EXCEL_PRE_V2_FALLBACK (-v2.xlsx).
+    """
+    necesita_clon = False
+    if not os.path.exists(EXCEL_PRE_FILE):
+        necesita_clon = True
+    else:
+        try:
+            wb_chk = openpyxl.load_workbook(EXCEL_PRE_FILE, read_only=True)
+            hojas = set(wb_chk.sheetnames)
+            wb_chk.close()
+            if "2_CANDIDATAS_PRE_EXPLOSION" not in hojas:
+                necesita_clon = True
+        except Exception:
+            necesita_clon = True
+
+    if necesita_clon and os.path.exists(EXCEL_PRE_V2_FALLBACK):
+        shutil.copy2(EXCEL_PRE_V2_FALLBACK, EXCEL_PRE_FILE)
+        log.info(f"Base '{EXCEL_PRE_FILE}' restaurada/clonada desde '{EXCEL_PRE_V2_FALLBACK}'.")
+    return EXCEL_PRE_FILE
+
 # ==============================================================================
 # 3. CONEXIÓN A BINANCE, GATILLO 15M (MA7/25/99 + MACD) Y ORDER BOOK EN VIVO
 # ==============================================================================
@@ -223,12 +272,9 @@ def crear_sesion_binance() -> requests.Session:
 def obtener_datos_binance(session: requests.Session):
     _CACHE_TECNICO.clear()
     spot_activos, tickers_spot, vol_futuros = set(), [], {}
-    for url in [
-        "https://api.binance.com/api/v3/exchangeInfo",
-        "https://data-api.binance.vision/api/v3/exchangeInfo",
-    ]:
+    for base_url in BINANCE_SPOT_ENDPOINTS:
         try:
-            res = session.get(url, timeout=12)
+            res = session.get(f"{base_url}/api/v3/exchangeInfo", timeout=12)
             if res.status_code == 200:
                 spot_activos = {
                     s["symbol"]
@@ -239,12 +285,9 @@ def obtener_datos_binance(session: requests.Session):
                     break
         except Exception:
             continue
-    for url in [
-        "https://api.binance.com/api/v3/ticker/24hr",
-        "https://data-api.binance.vision/api/v3/ticker/24hr",
-    ]:
+    for base_url in BINANCE_SPOT_ENDPOINTS:
         try:
-            r = session.get(url, timeout=15)
+            r = session.get(f"{base_url}/api/v3/ticker/24hr", timeout=15)
             if r.status_code == 200 and isinstance(r.json(), list) and r.json():
                 tickers_spot = r.json()
                 break
@@ -358,7 +401,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     if symbol in _CACHE_TECNICO:
         return dict(_CACHE_TECNICO[symbol])
 
-    for base_url in ["https://api.binance.com", "https://data-api.binance.vision"]:
+    for base_url in BINANCE_SPOT_ENDPOINTS:
         try:
             r1d = session.get(f"{base_url}/api/v3/klines", params={"symbol": symbol, "interval": "1d", "limit": 90}, timeout=8)
             if r1d.status_code == 429:
@@ -463,7 +506,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
     }
 
 # ==============================================================================
-# 4. PUENTE UNIFICADO ESPEJO Y LIMPIEZA QUIRÚRGICA DE COLOR AMARILLO
+# 4. PUENTE UNIFICADO ESPEJO, AUDITORÍA DE AMARILLAS Y AUDITORÍA DE ROJAS
 # ==============================================================================
 def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=sheet, header=None)
@@ -499,27 +542,19 @@ def _normalizar_etapa_e1(raw_etapa: str, prob_ia: float) -> str:
         return "AMARILLO"
     return "VERDE"
 
-def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -> dict:
-    """
-    Construye el registro de orden y procedencia para monedas con AMARILLA:
-    - VALIDA_VERDE_PREVIO: registró VERDE antes de su primera AMARILLA en Cazador Táctico.
-    - INVESTIGACION_DIRECTA_AMARILLA: apareció directo en AMARILLA sin registro previo.
-    - INVESTIGACION_DESDE_ROJA: pasó de ROJA a AMARILLA sin VERDE previo.
-    """
-    auditoria = {}
+def _preparar_registro_maestro(df_reg: pd.DataFrame) -> pd.DataFrame:
     if df_reg is None or df_reg.empty:
-        return auditoria
-
+        return pd.DataFrame()
     col_mon_r = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
     col_fec_r = _buscar_columna(df_reg, ("Fecha",))
     col_hor_r = _buscar_columna(df_reg, ("Hora",))
     col_cat_r = _buscar_columna(df_reg, ("Catalogación", "Etapa"))
     if not col_mon_r or not col_cat_r:
-        return auditoria
+        return pd.DataFrame()
 
     work = df_reg.copy()
     work["Moneda_clean"] = work[col_mon_r].astype(str).str.strip().str.upper()
-    work["hora_clean"] = work[col_hor_r].astype(str).str.strip() if col_hor_r else ""
+    work["hora_clean"] = work[col_hor_r].astype(str).str.strip().str[:5] if col_hor_r else ""
     fec_str = work[col_fec_r].astype(str).str[:10] if col_fec_r else ""
     work["fecha_clean"] = fec_str
     work["ts_orden"] = pd.to_datetime(
@@ -528,7 +563,13 @@ def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -
     )
     work["cat_s"] = work[col_cat_r].apply(_etiqueta_color_simple)
     sort_cols = ["Moneda_clean", "ts_orden"] + (["ID"] if "ID" in work.columns else [])
-    work = work.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
+    return work.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
+
+def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -> dict:
+    auditoria = {}
+    work = _preparar_registro_maestro(df_reg)
+    if work.empty:
+        return auditoria
 
     monedas_ama = sorted(work[work["cat_s"] == "AMARILLA"]["Moneda_clean"].unique())
     for m in monedas_ama:
@@ -593,6 +634,70 @@ def _construir_historial_orden_amarillas(df_reg: pd.DataFrame, reg_prev: dict) -
         }
 
     return auditoria
+
+def _construir_historial_orden_rojas(df_reg: pd.DataFrame) -> dict:
+    """
+    Construye la trazabilidad completa de todas las monedas con etapa ROJA,
+    detectando la secuencia exacta V -> A -> R (3 procesos), A -> R, V -> R o directa.
+    """
+    auditoria_rojas = {}
+    work = _preparar_registro_maestro(df_reg)
+    if work.empty:
+        return auditoria_rojas
+
+    monedas_rojas = sorted(work[work["cat_s"] == "ROJA"]["Moneda_clean"].unique())
+    for m in monedas_rojas:
+        sym, base = _normalizar_sym_base(m)
+        if not sym:
+            continue
+        sub = work[work["Moneda_clean"] == m]
+        cats = sub["cat_s"].tolist()
+        fechas = sub["fecha_clean"].tolist()
+        horas = sub["hora_clean"].tolist()
+
+        comp = []
+        for c in cats:
+            if not comp or comp[-1] != c:
+                comp.append(c)
+
+        idx_1ra_roja = cats.index("ROJA")
+        tiene_verde = "VERDE" in cats
+        tiene_ama = "AMARILLA" in cats
+        completo_var = _tiene_subsecuencia(cats, ["VERDE", "AMARILLA", "ROJA"])
+        paso_ama_roja = _tiene_subsecuencia(cats, ["AMARILLA", "ROJA"])
+        paso_verde_roja = _tiene_subsecuencia(cats, ["VERDE", "ROJA"])
+
+        if completo_var:
+            patron, accion, prio_ord = "3_PROCESOS (V->A->R)", "PRIORIDAD_ROJA_VALIDA", 0
+        elif paso_ama_roja:
+            patron, accion, prio_ord = "ROJA_DESDE_AMARILLA (A->R)", "SEGUIMIENTO_ROJA_CON_RESORTE", 1
+        elif paso_verde_roja:
+            patron, accion, prio_ord = "ROJA_DESDE_VERDE (V->R)", "ROJA_ESCALADA_2_PASOS", 2
+        elif len(cats) >= 2:
+            patron, accion, prio_ord = "ROJA_DIRECTA_CON_ROTACION", "VALIDAR_GATILLO_15M", 3
+        else:
+            patron, accion, prio_ord = "INVESTIGACION_ROJA_DIRECTA", "OBSERVACION_1_REGISTRO", 4
+
+        auditoria_rojas[sym] = {
+            "prio_ord": prio_ord,
+            "Moneda": base,
+            "Patron_Evolucion": patron,
+            "Accion_Operativa": accion,
+            "Completo_3_Procesos": "SI" if completo_var else "NO",
+            "Paso_Por_Verde": "SI" if tiene_verde else "NO",
+            "Paso_Por_Amarilla": "SI" if tiene_ama else "NO",
+            "Total_Regs": int(len(sub)),
+            "Veces_Roja": int(cats.count("ROJA")),
+            "1ra_Fecha": fechas[0] if fechas else "",
+            "1ra_Cat": cats[0] if cats else "",
+            "1ra_Roja_Fecha": fechas[idx_1ra_roja] if idx_1ra_roja < len(fechas) else "",
+            "Ult_Fecha": fechas[-1] if fechas else "",
+            "Ult_Hora": horas[-1] if horas else "",
+            "Ult_Cat": cats[-1] if cats else "",
+            "Secuencia_Etapas": " -> ".join(comp),
+        }
+
+    return auditoria_rojas
 
 def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
     prob_v = _normalizar_pct_100(kwargs.get("prob_ia_e1"), 65.0)
@@ -681,6 +786,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
     cazador_unificado_rows = []
     radar_live_syms = set()
     auditoria_amarillas = {}
+    auditoria_rojas = {}
 
     if os.path.exists(REPORTE_IA_TACTICO_FILE):
         try:
@@ -734,6 +840,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
             if "3_REGISTRO_MAESTRO" in hojas:
                 df_reg = _leer_hoja_limpia(ruta_caz, "3_REGISTRO_MAESTRO")
                 auditoria_amarillas = _construir_historial_orden_amarillas(df_reg, reg_prev or {})
+                auditoria_rojas = _construir_historial_orden_rojas(df_reg)
                 col_mon_r = _buscar_columna(df_reg, ("Moneda", "Ticker", "Symbol"))
                 col_cat_r = _buscar_columna(df_reg, ("Catalogación", "Etapa"))
                 if col_mon_r and col_cat_r:
@@ -875,16 +982,13 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
         except Exception as e:
             log.warning(f"No se pudo leer puente externo desde {ruta_caz}: {e}")
 
-    log.info(f"Puente Espejo V8.9.4 cargado: {len(puente)} monedas | Activas hoy E1: {len(radar_live_syms)} | Aud Amarillas: {len(auditoria_amarillas)}.")
-    return puente, cazador_unificado_rows, auditoria_amarillas
+    log.info(
+        f"Puente Espejo {VERSION_TAG} cargado: {len(puente)} monedas | "
+        f"Activas hoy E1: {len(radar_live_syms)} | Aud Amarillas: {len(auditoria_amarillas)} | Aud Rojas: {len(auditoria_rojas)}."
+    )
+    return puente, cazador_unificado_rows, auditoria_amarillas, auditoria_rojas
 
 def _evaluar_estado_amarillo_valido(sym: str, etapa_raw: str, p_caz: dict, r_reg: dict, aud_ama: dict) -> tuple:
-    """
-    Devuelve (etapa_efectiva, motivo_amarilla).
-    Si la moneda queda en AMARILLO y EXIGIR_VERDE_PREVIO_AMARILLA es True, exige que haya
-    pasado por Cazador Táctico y por Pre-Explosión en color VERDE; si no, pasa a
-    INVESTIGACION_AMARILLA y no se habilita como AMARILLA válida.
-    """
     et = _normalizar_etapa_e1(etapa_raw, _normalizar_pct_100(p_caz.get("prob_ia_e1"), 65.0))
     if et not in ("AMARILLO", "INVESTIGACION_AMARILLA"):
         return et, ""
@@ -941,7 +1045,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
             log.warning(f"Error leyendo {HISTORIAL_GANADORAS_FILE}: {e}")
 
     reg_prev = data["registro_verdes"]
-    puente_caz, cazador_unificado_rows, auditoria_amarillas = cargar_puente_cazador_tactico(fecha_hoy, reg_prev)
+    puente_caz, cazador_unificado_rows, auditoria_amarillas, auditoria_rojas = cargar_puente_cazador_tactico(fecha_hoy, reg_prev)
     reg = data["registro_verdes"]
     ultimas_cazador_syms = set()
     amarillas_investigacion = []
@@ -1024,6 +1128,7 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
     ctx["puente_cazador"] = puente_caz
     ctx["cazador_unificado_rows"] = cazador_unificado_rows
     ctx["auditoria_amarillas"] = auditoria_amarillas
+    ctx["auditoria_rojas"] = auditoria_rojas
     ctx["amarillas_investigacion"] = amarillas_investigacion
     ctx["ultimas_cazador_syms"] = ultimas_cazador_syms
     data["ultima_actualizacion"] = ts_now
@@ -1251,20 +1356,33 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     )
     return resultados
 
-def _limpiar_hoja_candidatas_amarillas(ws2, aud_ama: dict, reg: dict, puente: dict) -> None:
+def _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos: list, aud_ama: dict, reg: dict, puente: dict) -> int:
     """
-    Revisa todas las filas existentes en '2_CANDIDATAS_PRE_EXPLOSION'.
-    Si una fila figura como AMARILLO y no cumple paso previo por VERDE en Cazador Táctico + Pre-Explosión,
-    la corrige a 'INVESTIGACION_AMARILLA' y pone Apta = 'INVESTIGACION'.
+    1. Aplica regla quirúrgica amarilla en todas las filas de '2_CANDIDATAS_PRE_EXPLOSION'.
+    2. Deduplica por Moneda (una sola fila por activo, priorizando el estado vigente de la corrida
+       y evitando duplicados históricos como MEME, 1000SATS, XLM o MON).
+    Devuelve la cantidad de filas aptas ('SÍ' o 'PARCIAL').
     """
     if ws2 is None or ws2.max_row < 2:
-        return
+        return 0
+
+    cand_live = {c["base"].upper(): c for c in (candidatos or [])}
+    rows_raw = []
     for r in range(2, ws2.max_row + 1):
-        mon_val = str(ws2.cell(r, 1).value or "").strip().upper()
-        bloque_val = str(ws2.cell(r, 2).value or "").strip().upper()
+        vals = [ws2.cell(r, c).value for c in range(1, 16)]
+        if vals[0]:
+            rows_raw.append(vals)
+
+    prio_bloque = {"ROJO": 3, "AMARILLO": 2, "VERDE": 1, "INVESTIGACION_AMARILLA": 0}
+    dedup = {}
+    for row in rows_raw:
+        mon_val = str(row[0] or "").strip().upper()
         if not mon_val:
             continue
         sym, _ = _normalizar_sym_base(mon_val)
+        bloque_val = str(row[1] or "").strip().upper()
+
+        # Corregir amarillas sin verde previo
         if "AMARILL" in bloque_val:
             info_aud = aud_ama.get(sym, {})
             r_reg = reg.get(sym, {})
@@ -1277,8 +1395,113 @@ def _limpiar_hoja_candidatas_amarillas(ws2, aud_ama: dict, reg: dict, puente: di
                 )
             )
             if not cumple:
-                ws2.cell(r, 2, value="INVESTIGACION_AMARILLA")
-                ws2.cell(r, 3, value="INVESTIGACION")
+                row[1] = "INVESTIGACION_AMARILLA"
+                row[2] = "INVESTIGACION"
+
+        bloque_norm = str(row[1] or "").strip().upper()
+        score_val = _a_float_seguro(row[3], 0.0)
+
+        if mon_val in cand_live:
+            c = cand_live[mon_val]
+            row = [
+                c["base"],
+                c["etapa"],
+                c.get("apta", "INVESTIGACION" if c["etapa"] == "INVESTIGACION_AMARILLA" else ("SÍ" if c["checks_ok"] >= 3 else "PARCIAL")),
+                c["score_comb"],
+                c["precio"],
+                c["pct_24h"],
+                c.get("ret_ref_pct", 0.0),
+                c["vol_24h_m"],
+                "SÍ" if c["gatillo_15m"] else "NO",
+                c["rsi_1h"],
+                c["ob_ratio"],
+                c["estructura_1d"],
+                round(c["sl_prec"], 8),
+                round(c["tp1_prec"], 8),
+                round(c["tp2_prec"], 8),
+            ]
+            dedup[mon_val] = row
+            continue
+
+        if mon_val not in dedup:
+            dedup[mon_val] = row
+        else:
+            prev_bloque = str(dedup[mon_val][1] or "").strip().upper()
+            prev_score = _a_float_seguro(dedup[mon_val][3], 0.0)
+            if bloque_norm == "INVESTIGACION_AMARILLA" and prev_bloque == "ROJO" and score_val < 50.0:
+                dedup[mon_val] = row
+            elif (prio_bloque.get(bloque_norm, 0), score_val) > (prio_bloque.get(prev_bloque, 0), prev_score):
+                dedup[mon_val] = row
+
+    clean_rows = list(dedup.values())
+    for r in range(2, ws2.max_row + 1):
+        for c in range(1, 16):
+            ws2.cell(r, c).value = None
+
+    for idx, rvals in enumerate(clean_rows, start=2):
+        for c, val in enumerate(rvals, start=1):
+            ws2.cell(idx, c).value = val
+
+    return sum(1 for r in clean_rows if str(r[2] or "").strip().upper() in ("SÍ", "SI", "PARCIAL"))
+
+def _sincronizar_hoja_precision_rojas(wb: openpyxl.Workbook, candidatos: list, puente: dict) -> None:
+    """
+    Sube al inicio de '13_PRECISION_TRADER_ROJAS' las monedas ROJAS activas del Espejo E1
+    con sus métricas en vivo y conserva las fórmulas de Precisión, Decisión, SL, TP1 y TP2.
+    """
+    if "13_PRECISION_TRADER_ROJAS" not in wb.sheetnames:
+        return
+    ws13 = wb["13_PRECISION_TRADER_ROJAS"]
+    rojas_live = [c for c in (candidatos or []) if c.get("etapa") == "ROJO" and (c.get("es_live_radar") or c.get("es_radar_e1"))]
+    if not rojas_live:
+        return
+
+    bases_live = {c["base"].upper() for c in rojas_live}
+    existing = []
+    for r in range(7, ws13.max_row + 1):
+        m = str(ws13.cell(r, 2).value or "").strip().upper()
+        if not m or m in bases_live:
+            continue
+        existing.append([ws13.cell(r, c).value for c in range(1, 19)])
+
+    prioritarias = []
+    for c in rojas_live:
+        p_caz = puente.get(c["symbol"], {})
+        wins_h = _a_int_seguro(p_caz.get("wins_hist_e1"), 0)
+        ruta = "🟢->🟡->🔴" if p_caz.get("paso_por_verde_cazador") else "🟢->🔴"
+        proc = f"🔥 ESPEJO E1 ({c['prob_e1']:.0f}%) • Cazador + Escalada ({c['rep_e1']}x | {wins_h} Win)"
+        falta = f"⏳ Pre-Limit ({c['checks_ok']}/6) • Falta: {c['faltantes_txt']}" if c["checks_ok"] < 6 else "🟢 6/6 DISPARO LISTO"
+        prioritarias.append([
+            0,
+            c["base"],
+            ruta,
+            proc,
+            c["ob_ratio"],
+            c["vol_surge"],
+            c["rsi_1h"],
+            c["spread_ma_pct"],
+            c["rep_e1"],
+            c["vol_ratio_15m"],
+            None,
+            None,
+            falta,
+            c["precio"],
+            None,
+            None,
+            None,
+            c.get("motivo_15m") or "Sincronizada Espejo E1",
+        ])
+
+    all_rows = prioritarias + existing
+    for idx, rvals in enumerate(all_rows, start=7):
+        ws13.cell(idx, 1).value = idx - 6
+        for col_i in (2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 18):
+            ws13.cell(idx, col_i).value = rvals[col_i - 1]
+        ws13.cell(idx, 11).value = f"=ROUND(((IF(E{idx}>=$E$4,1,0)+IF(F{idx}>=$F$4,1,0)+IF(AND(G{idx}>=$G$4,G{idx}<=68),1,0)+IF(H{idx}<=$H$4,1,0)+IF(I{idx}>=$I$4,1,0)+IF(J{idx}>=$J$4,1,0))/6),2)"
+        ws13.cell(idx, 12).value = f'=IF(K{idx}>=1,"🟢 DISPARO DE PRECISIÓN (COMPRAR MERCADO AHORA)",IF(K{idx}>=0.66,"🟡 PRE-GATILLO LIMIT (50% SPOT + 50% -1.8%)","🔴 EN COMPRESIÓN (ESPERAR CIERRE 15M)"))'
+        ws13.cell(idx, 15).value = f"=N{idx}*(1+$O$4)"
+        ws13.cell(idx, 16).value = f"=N{idx}*(1+$P$4)"
+        ws13.cell(idx, 17).value = f"=N{idx}*(1+$Q$4)"
 
 def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, ts_now: str) -> None:
     if HOJA_ORDEN_AMARILLAS in wb.sheetnames:
@@ -1311,19 +1534,47 @@ def _actualizar_hoja_historial_amarillas(wb: openpyxl.Workbook, aud_ama: dict, t
         for c_idx, h in enumerate(headers, start=1):
             ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
 
+def _actualizar_hoja_historial_rojas(wb: openpyxl.Workbook, aud_roj: dict, ts_now: str) -> None:
+    if not aud_roj:
+        return
+    if HOJA_ORDEN_ROJAS in wb.sheetnames:
+        del wb[HOJA_ORDEN_ROJAS]
+    ws = wb.create_sheet(title=HOJA_ORDEN_ROJAS)
+    ws["A1"] = f"HISTORIAL DE ORDEN Y PROCEDENCIA — MONEDAS ROJAS ({ts_now} ART)"
+    ws["A2"] = f"Trazabilidad completa de {len(aud_roj)} monedas únicas con etapa ROJA (identifica secuencia 3_PROCESOS V->A->R)."
+
+    headers = [
+        "Moneda", "Patron_Evolucion", "Accion_Operativa", "Completo_3_Procesos",
+        "Paso_Por_Verde", "Paso_Por_Amarilla", "Total_Regs", "Veces_Roja",
+        "1ra_Fecha", "1ra_Cat", "1ra_Roja_Fecha", "Ult_Fecha", "Ult_Hora", "Ult_Cat", "Secuencia_Etapas"
+    ]
+    for col_idx, h in enumerate(headers, start=1):
+        ws.cell(row=4, column=col_idx, value=h)
+
+    filas = sorted(
+        aud_roj.values(),
+        key=lambda d: (d.get("prio_ord", 9), -int(d.get("Total_Regs", 0)), str(d.get("Moneda", ""))),
+    )
+    for r_idx, item in enumerate(filas):
+        excel_r = 5 + r_idx
+        for c_idx, h in enumerate(headers, start=1):
+            ws.cell(row=excel_r, column=c_idx, value=item.get(h, ""))
+
 def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
-    if not os.path.exists(EXCEL_PRE_FILE):
-        log.warning(f"No existe {EXCEL_PRE_FILE} para actualizar.")
+    excel_path = _asegurar_excel_pre_file()
+    if not os.path.exists(excel_path):
+        log.warning(f"No existe {excel_path} para actualizar.")
         return
 
     ts_now = str(ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M"))
     n_spot = len(ctx.get("mapa_mkt") or {})
     aud_ama = ctx.get("auditoria_amarillas") or {}
+    aud_roj = ctx.get("auditoria_rojas") or {}
     reg = (ctx.get("data_ganadoras") or {}).get("registro_verdes") or {}
     puente = ctx.get("puente_cazador") or {}
 
     try:
-        wb = openpyxl.load_workbook(EXCEL_PRE_FILE)
+        wb = openpyxl.load_workbook(excel_path)
         for sh_name in wb.sheetnames:
             ws = wb[sh_name]
             val_a1 = ws["A1"].value
@@ -1332,10 +1583,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                 nuevo_a1 = re.sub(r"\d+\s+MONEDAS", f"{n_spot} MONEDAS", nuevo_a1)
                 ws["A1"].value = nuevo_a1
 
-        if "1_RESUMEN_EJECUTIVO" in wb.sheetnames:
-            ws1 = wb["1_RESUMEN_EJECUTIVO"]
-            ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO V8.9.4 (LIMPIEZA AMARILLAS)"
-
+        aptas_dedup = 0
         if "2_CANDIDATAS_PRE_EXPLOSION" in wb.sheetnames:
             ws2 = wb["2_CANDIDATAS_PRE_EXPLOSION"]
             if candidatos:
@@ -1358,13 +1606,21 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
                     ws2.cell(row=row_excel, column=13, value=round(c["sl_prec"], 8))
                     ws2.cell(row=row_excel, column=14, value=round(c["tp1_prec"], 8))
                     ws2.cell(row=row_excel, column=15, value=round(c["tp2_prec"], 8))
-            _limpiar_hoja_candidatas_amarillas(ws2, aud_ama, reg, puente)
+            aptas_dedup = _limpiar_y_deduplicar_hoja_candidatas(ws2, candidatos, aud_ama, reg, puente)
 
+        if "1_RESUMEN_EJECUTIVO" in wb.sheetnames:
+            ws1 = wb["1_RESUMEN_EJECUTIVO"]
+            ws1["A2"].value = f"Actualizado: {ts_now} ART | Modo: ESPEJO {VERSION_TAG}"
+            if aptas_dedup > 0:
+                ws1["B6"].value = aptas_dedup
+
+        _sincronizar_hoja_precision_rojas(wb, candidatos, puente)
         _actualizar_hoja_historial_amarillas(wb, aud_ama, ts_now)
-        wb.save(EXCEL_PRE_FILE)
-        log.info(f"Excel '{EXCEL_PRE_FILE}' limpio y sincronizado con corte {ts_now} ART.")
+        _actualizar_hoja_historial_rojas(wb, aud_roj, ts_now)
+        wb.save(excel_path)
+        log.info(f"Excel '{excel_path}' limpio y sincronizado con corte {ts_now} ART (Aptas únicas: {aptas_dedup}).")
     except Exception as e:
-        log.warning(f"No se pudo actualizar '{EXCEL_PRE_FILE}': {e}")
+        log.warning(f"No se pudo actualizar '{excel_path}': {e}")
 
 def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
     radar_activos_bases = []
@@ -1375,9 +1631,10 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             radar_activos_bases.append(base)
 
     payload = {
-        "version": "V8.9.4-LIMPIEZA-AMARILLAS",
+        "version": VERSION_TAG,
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
+        "excel_sync": EXCEL_PRE_FILE,
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
         "puente_consolidado": len(puente),
         "radar_activo_e1": radar_activos_bases,
@@ -1389,6 +1646,31 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
             json.dump(payload, f, ensure_ascii=False, indent=2)
     except Exception as e:
         log.warning(f"No se pudo guardar {REPORTE_IA_PRE_FILE}: {e}")
+
+    aud_roj = ctx.get("auditoria_rojas") or {}
+    if aud_roj:
+        try:
+            filas_roj = sorted(
+                aud_roj.values(),
+                key=lambda d: (d.get("prio_ord", 9), -int(d.get("Total_Regs", 0)), str(d.get("Moneda", ""))),
+            )
+            resumen_pat = {}
+            for it in filas_roj:
+                p = it["Patron_Evolucion"]
+                resumen_pat[p] = resumen_pat.get(p, 0) + 1
+            payload_rojas = {
+                "version": f"{VERSION_TAG}-HISTORIAL-ROJAS",
+                "generado_art": ctx.get("ts_now"),
+                "monedas_rojas_unicas": len(filas_roj),
+                "conteo_patrones": resumen_pat,
+                "historial_monedas_rojas": [
+                    {k: v for k, v in it.items() if k != "prio_ord"} for it in filas_roj
+                ],
+            }
+            with open(HISTORIAL_PATRONES_ROJAS_FILE, "w", encoding="utf-8") as f:
+                json.dump(payload_rojas, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            log.warning(f"No se pudo guardar {HISTORIAL_PATRONES_ROJAS_FILE}: {e}")
 
     try:
         data_g = ctx.get("data_ganadoras") or {}
@@ -1416,7 +1698,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     inv_txt = ", ".join(sorted({x.get("ticker", "") for x in inv_ama if x.get("ticker")}))
 
     lineas = [
-        "<b>⚡ PRE-EXPLOSIÓN V8.9.4 — LIMPIEZA QUIRÚRGICA AMARILLAS</b>",
+        f"<b>⚡ PRE-EXPLOSIÓN {html.escape(VERSION_TAG)}</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
     ]
@@ -1453,7 +1735,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
             )
 
     lineas.append("")
-    lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> ({html.escape(HOJA_ORDEN_AMARILLAS)})")
+    lineas.append(f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> ({html.escape(HOJA_ORDEN_AMARILLAS)} + {html.escape(HOJA_ORDEN_ROJAS)})")
     return "\n".join(lineas)
 
 def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
@@ -1475,7 +1757,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info("Mensaje sincronizado de Pre-Explosión V8.9.4 enviado a Telegram.")
+            log.info(f"Mensaje sincronizado de Pre-Explosión {VERSION_TAG} enviado a Telegram.")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1485,7 +1767,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         try:
             doc_payload = {
                 "chat_id": TELEGRAM_CHAT_ID,
-                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART (V8.9.4-LIMPIEZA-AMARILLAS)",
+                "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART ({VERSION_TAG})",
             }
             if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit():
                 doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
@@ -1512,7 +1794,7 @@ def main() -> dict:
     _actualizar_excel_sincronizado(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
-    log.info(f"[FIN V8.9.4-LIMPIEZA-AMARILLAS] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
+    log.info(f"[FIN {VERSION_TAG}] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
     return ctx
 
 if __name__ == "__main__":
