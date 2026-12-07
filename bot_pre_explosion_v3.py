@@ -12,18 +12,18 @@ from urllib.parse import quote
 # ==============================================================================
 # CONFIGURACIÓN CENTRALIZADA (Variables de entorno / Valores por defecto)
 # ==============================================================================
-BINANCE_BASE_URL = os.getenv("BINANCE_BASE_URL", "https://api.binance.com")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+BINANCE_BASE_URL = os.getenv("BINANCE_BASE_URL", "https://api.binance.com").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
-TELEGRAM_TOPIC_ALERTAS_CRIPTO = os.getenv("TELEGRAM_TOPIC_ALERTAS_CRIPTO", "")
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+TELEGRAM_TOPIC_ALERTAS_CRIPTO = os.getenv("TELEGRAM_TOPIC_ALERTAS_CRIPTO", "").strip()
 
 DASHBOARD_BASE_URL = os.getenv(
     "DASHBOARD_BASE_URL",
     "https://gregarious-frangollo-0346c5.netlify.app/"
-)
+).strip()
 
 WATCHLIST_DEFAULT = [
     "LUNCUSDT", "HMSTRUSDT", "ONDOUSDT", "STOUSDT", "TOWNSUSDT",
@@ -348,14 +348,94 @@ def analizar_simbolo(client: BinanceSpotClient, symbol: str, timeframes: List[st
 
 
 # ==============================================================================
-# RESUMEN CON GEMINI API (OPCIONAL SI HAY API KEY CONFIGURADA)
+# RESUMEN CON GEMINI API (AUTODETECCIÓN DE MODELO DISPONIBLE + CACHÉ)
 # ==============================================================================
+_GEMINI_RESOLVED_ENDPOINT: Optional[str] = None
+_GEMINI_DISABLED_FOR_RUN: bool = False
+
+
+def _descubrir_endpoint_gemini() -> Optional[str]:
+    global _GEMINI_RESOLVED_ENDPOINT, _GEMINI_DISABLED_FOR_RUN
+    if _GEMINI_DISABLED_FOR_RUN:
+        return None
+    if _GEMINI_RESOLVED_ENDPOINT:
+        return _GEMINI_RESOLVED_ENDPOINT
+    if not GEMINI_API_KEY:
+        _GEMINI_DISABLED_FOR_RUN = True
+        return None
+
+    modelos_disponibles: List[str] = []
+    for api_ver in ("v1beta", "v1"):
+        list_url = f"https://generativelanguage.googleapis.com/{api_ver}/models?key={quote(GEMINI_API_KEY)}"
+        try:
+            req = urllib.request.Request(list_url, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                for m in data.get("models", []):
+                    methods = m.get("supportedGenerationMethods", [])
+                    name = m.get("name", "")
+                    if "generateContent" in methods and name.startswith("models/"):
+                        modelos_disponibles.append(f"{api_ver}/{name}")
+            if modelos_disponibles:
+                break
+        except Exception:
+            continue
+
+    preferidos = [
+        GEMINI_MODEL.replace("models/", "").strip(),
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-2.0-flash",
+    ]
+
+    if modelos_disponibles:
+        for pref in preferidos:
+            if not pref:
+                continue
+            for full_ep in modelos_disponibles:
+                if full_ep.endswith(f"/{pref}"):
+                    _GEMINI_RESOLVED_ENDPOINT = f"https://generativelanguage.googleapis.com/{full_ep}:generateContent"
+                    logger.info("Modelo Gemini activo: %s", full_ep)
+                    return _GEMINI_RESOLVED_ENDPOINT
+        for full_ep in modelos_disponibles:
+            if "flash" in full_ep.lower():
+                _GEMINI_RESOLVED_ENDPOINT = f"https://generativelanguage.googleapis.com/{full_ep}:generateContent"
+                logger.info("Modelo Gemini activo (fallback): %s", full_ep)
+                return _GEMINI_RESOLVED_ENDPOINT
+
+    for api_ver in ("v1", "v1beta"):
+        for pref in preferidos:
+            if pref:
+                cand = f"https://generativelanguage.googleapis.com/{api_ver}/models/{pref}:generateContent"
+                try:
+                    test_payload = {"contents": [{"parts": [{"text": "OK"}]}]}
+                    req = urllib.request.Request(
+                        f"{cand}?key={quote(GEMINI_API_KEY)}",
+                        data=json.dumps(test_payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        resp.read()
+                        _GEMINI_RESOLVED_ENDPOINT = cand
+                        logger.info("Modelo Gemini verificado: %s/models/%s", api_ver, pref)
+                        return _GEMINI_RESOLVED_ENDPOINT
+                except Exception:
+                    continue
+
+    _GEMINI_DISABLED_FOR_RUN = True
+    logger.info("Gemini sin modelos disponibles para esta clave; se usará lectura técnica local.")
+    return None
+
+
 def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
     local_fallback = (
         f"Lectura técnica local para {analisis['coin']}: "
         f"alerta {analisis['tipo_alerta']} con variación 24h de {analisis['cambio_24h_pct']:.2f}%."
     )
-    if not GEMINI_API_KEY:
+    endpoint = _descubrir_endpoint_gemini()
+    if not endpoint:
         return local_fallback
 
     prompt = (
@@ -364,52 +444,24 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
         "y qué precaución tomar frente a entradas impulsivas:\n"
         f"{json.dumps(analisis, ensure_ascii=False)}"
     )
-    modelos_candidatos: List[str] = []
-    for m in (
-        GEMINI_MODEL.strip(),
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-1.5-flash",
-    ):
-        clean_m = m.replace("models/", "").strip()
-        if clean_m and clean_m not in modelos_candidatos:
-            modelos_candidatos.append(clean_m)
-
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    last_exc: Optional[Exception] = None
+    req = urllib.request.Request(
+        f"{endpoint}?key={quote(GEMINI_API_KEY)}",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            candidates = data.get("candidates", [])
+            if candidates:
+                parts = candidates[0].get("content", {}).get("parts", [])
+                if parts and "text" in parts[0]:
+                    return parts[0]["text"].strip()
+    except Exception as exc:
+        logger.warning("Fallo puntual en Gemini (%s); se usa lectura local.", exc)
 
-    for model_name in modelos_candidatos:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model_name}:generateContent?key={GEMINI_API_KEY}"
-        )
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST"
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                candidates = data.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts and "text" in parts[0]:
-                        return parts[0]["text"].strip()
-        except HTTPError as exc:
-            last_exc = exc
-            if exc.code == 404:
-                continue
-            logger.warning("Gemini (%s) respondió %s; se usa lectura local.", model_name, exc)
-            return local_fallback
-        except Exception as exc:
-            last_exc = exc
-            logger.warning("Gemini (%s) no disponible (%s); se usa lectura local.", model_name, exc)
-            return local_fallback
-
-    if last_exc is not None:
-        logger.warning("Gemini no disponible en modelos candidatos (%s); se usa lectura local.", last_exc)
     return local_fallback
 
 
