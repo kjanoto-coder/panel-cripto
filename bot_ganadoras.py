@@ -768,6 +768,186 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
                 cell.number_format = "0.00%"
 
 
+# ==============================================================================
+# NUEVO: VIÑETAS CONTINUAS (HISTORIAL + CRUCE PRE-EXPLOSIÓN + ZONAS DE REBOTE)
+# ==============================================================================
+def _vinetas_aparicion(fecha_str: str, item: dict, win_n: int, win_tot: int, prev_info: tuple | None, radar_info: dict | None):
+    base = float(item.get("base", 0) or 0)
+    actual = float(item.get("actual", 0) or 0)
+    pct = float(item.get("pct", 0) or 0)
+    if abs(pct) <= 2.5 and base > 0:
+        pct = pct * 100.0
+
+    if prev_info:
+        d_prev, v_prev = prev_info
+        prev_txt = f"{d_prev}d (var {v_prev}%)"
+    else:
+        prev_txt = "Sin win previo"
+
+    v_hist = (
+        f"• Win {win_n}/{win_tot} ({fecha_str}) | Base {fmt_precio(base)} -> Cierre {fmt_precio(actual)} (+{pct:.2f}%)\n"
+        f"• Ritmo vs win previo: {prev_txt}"
+    )
+
+    if radar_info:
+        f_rad = str(radar_info.get("fecha_radar") or radar_info.get("fecha") or "-")[:10]
+        p_rad = radar_info.get("precio_radar") or radar_info.get("precio") or "-"
+        est_rad = radar_info.get("estado") or "EN RADAR"
+        v_rad = (
+            f"• En Radar Pre-Explosión: ✅ SÍ ({f_rad} @ {fmt_precio(p_rad)})\n"
+            f"• Estado radar: {est_rad}"
+        )
+        v_buy = (
+            f"• Cuándo comprar: Rebote / retesteo tras retroceso o compresión en zona de radar\n"
+            f"• Dónde comprar: Entre base/soporte {fmt_precio(base)} y referencia radar {fmt_precio(p_rad)}\n"
+            f"• Regla: Esperar piso y volumen en 5m/15m; escalonar cebos sin perseguir vela verde"
+        )
+    else:
+        v_rad = "• En Radar Pre-Explosión: ➖ NO\n• Sin detección previa en radar"
+        v_buy = (
+            f"• Cuándo comprar: Tras retroceso y confirmación de piso/retesteo\n"
+            f"• Dónde comprar: Por debajo de base {fmt_precio(base)} en apoyo validado\n"
+            f"• Regla: Validar estructura en 1H/4H y volumen en 5m/15m antes de entrar"
+        )
+
+    v_graf = (
+        "• Gráficos 5m–1D: Registrar estructura previa, volumen y soportes para futuros rebotes\n"
+        "• Estado continuo: Activo — se actualiza en cada corrida diaria"
+    )
+    return v_hist, v_rad, v_buy, v_graf
+
+
+def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list):
+    """Agrega y actualiza de forma continua VINETAS_HISTORIAL_GANADORAS y VINETAS_PERFIL_MONEDA."""
+    for h_name in ["VINETAS_HISTORIAL_GANADORAS", "VINETAS_PERFIL_MONEDA"]:
+        if h_name not in wb.sheetnames:
+            wb.create_sheet(title=h_name)
+
+    radar_map = {}
+    if isinstance(radar_hist, list):
+        for r in radar_hist:
+            m = normalizar_simbolo(r.get("moneda") or r.get("simbolo") or "")
+            if m and m not in radar_map:
+                radar_map[m] = r
+
+    # 1. Historial completo en viñetas (de hoy hacia atrás + días futuros que se vayan agregando)
+    ws_vh = wb["VINETAS_HISTORIAL_GANADORAS"]
+    ws_vh.delete_rows(1, ws_vh.max_row + 5)
+    ws_vh.cell(1, 1, "HISTORIAL CONTINUO DE MONEDAS GANADORAS EN VIÑETAS").font = Font(name="Arial", size=11, bold=True)
+    headers_vh = [
+        "DÍA ATRÁS", "FECHA", "MONEDA", "TIPO", "SUBIDA %",
+        "HISTORIAL Y CICLO (VIÑETAS)",
+        "CRUCE PRE-EXPLOSIÓN (VIÑETAS)",
+        "CUÁNDO Y DÓNDE COMPRAR EN REBOTE (VIÑETAS)",
+        "GRÁFICOS 5m–1D Y SEGUIMIENTO (VIÑETAS)"
+    ]
+    for c_i, h in enumerate(headers_vh, 1):
+        ws_vh.cell(3, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+    apariciones_mon = {}
+    for f_str in sorted(dias_dict.keys()):
+        for it in dias_dict[f_str]:
+            m = normalizar_simbolo(it.get("nombre", ""))
+            if m:
+                apariciones_mon.setdefault(m, []).append((f_str, it))
+
+    fila_h = 4
+    fechas_desc = sorted(dias_dict.keys(), reverse=True)
+    for idx_dia, f_str in enumerate(fechas_desc, start=1):
+        items_ord = sorted(dias_dict[f_str], key=lambda x: float(x.get("pct", 0) or 0))
+        for it in items_ord:
+            m = normalizar_simbolo(it.get("nombre", ""))
+            if not m:
+                continue
+            hist_m = apariciones_mon.get(m, [])
+            win_tot = len(hist_m)
+            win_n = next((i + 1 for i, (fd, _) in enumerate(hist_m) if fd == f_str), 1)
+            prev_info = None
+            if win_n > 1:
+                f_prev, it_prev = hist_m[win_n - 2]
+                try:
+                    d_p = (datetime.strptime(f_str, "%Y-%m-%d") - datetime.strptime(f_prev, "%Y-%m-%d")).days
+                except Exception:
+                    d_p = "-"
+                p_prev = float(it_prev.get("actual", 0) or 0)
+                p_act = float(it.get("actual", 0) or 0)
+                v_p = round(((p_act - p_prev) / p_prev) * 100.0, 2) if p_prev > 0 else "-"
+                prev_info = (d_p, v_p)
+
+            vh, vr, vb, vg = _vinetas_aparicion(f_str, it, win_n, win_tot, prev_info, radar_map.get(m))
+            tipo = "SPOT_PURO" if es_spot_puro(m) else "NO_SPOT"
+            pct_v = float(it.get("pct", 0) or 0)
+            pct_dec = pct_v / 100.0 if abs(pct_v) > 2.5 else pct_v
+
+            vals = [idx_dia, f_str, m, tipo, pct_dec, vh, vr, vb, vg]
+            for c_i, val in enumerate(vals, 1):
+                cell = ws_vh.cell(fila_h, c_i, val)
+                if c_i in (6, 7, 8, 9):
+                    cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                if c_i == 5 and isinstance(val, (int, float)):
+                    cell.number_format = "+0.00%;-0.00%;0.00%"
+            ws_vh.row_dimensions[fila_h].height = 46
+            fila_h += 1
+
+    # 2. Resumen por moneda en viñetas
+    ws_vp = wb["VINETAS_PERFIL_MONEDA"]
+    ws_vp.delete_rows(1, ws_vp.max_row + 5)
+    ws_vp.cell(1, 1, "PERFIL POR MONEDA EN VIÑETAS (HISTORIAL + PRE-EXPLOSIÓN + REBOTE)").font = Font(name="Arial", size=11, bold=True)
+    headers_vp = [
+        "N°", "MONEDA", "TIPO", "TOTAL WINS", "ÚLT. WIN",
+        "RESUMEN HISTORIAL (VIÑETAS)",
+        "CRUCE PRE-EXPLOSIÓN Y ZONA DE COMPRA (VIÑETAS)"
+    ]
+    for c_i, h in enumerate(headers_vp, 1):
+        ws_vp.cell(3, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+    monedas_ord = sorted(apariciones_mon.keys(), key=lambda x: (-len(apariciones_mon[x]), x))
+    fila_p = 4
+    for idx_m, m in enumerate(monedas_ord, start=1):
+        hist_m = apariciones_mon[m]
+        tw = len(hist_m)
+        primera_f, _ = hist_m[0]
+        ult_f, ult_it = hist_m[-1]
+        pcts_m = []
+        precios_m = []
+        for _, it_m in hist_m:
+            b_m = float(it_m.get("base", 0) or 0)
+            a_m = float(it_m.get("actual", 0) or 0)
+            p_m = float(it_m.get("pct", 0) or 0)
+            if abs(p_m) <= 2.5 and b_m > 0:
+                p_m = p_m * 100.0
+            pcts_m.append(p_m)
+            if b_m > 0:
+                precios_m.append(b_m)
+            if a_m > 0:
+                precios_m.append(a_m)
+
+        prom_s = statistics.mean(pcts_m) if pcts_m else 0.0
+        min_ref = min(precios_m) if precios_m else float(ult_it.get("base", 0) or 0)
+        r_inf = radar_map.get(m)
+        rad_txt = (
+            f"✅ SÍ ({str(r_inf.get('fecha_radar') or r_inf.get('fecha') or '-')[:10]} @ {fmt_precio(r_inf.get('precio_radar') or r_inf.get('precio') or '-')})"
+            if r_inf else "➖ NO"
+        )
+
+        vh_m = (
+            f"• Wins: {tw} | Rango: {primera_f} -> {ult_f}\n"
+            f"• Suba promedio: +{prom_s:.2f}% | Mínimo ref.: {fmt_precio(min_ref)}"
+        )
+        vc_m = (
+            f"• Radar Pre-Explosión: {rad_txt}\n"
+            f"• Rebote / Compra: Vigilar apoyo cerca de {fmt_precio(min_ref)} tras retroceso y confirmar volumen en 5m/15m"
+        )
+
+        vals_p = [idx_m, m, "SPOT_PURO" if es_spot_puro(m) else "NO_SPOT", tw, ult_f, vh_m, vc_m]
+        for c_i, val in enumerate(vals_p, 1):
+            cell = ws_vp.cell(fila_p, c_i, val)
+            if c_i in (6, 7):
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        ws_vp.row_dimensions[fila_p].height = 42
+        fila_p += 1
+
+
 def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -> tuple:
     ahora_dt = ahora_art()
     if not fecha_hoy_str:
@@ -819,6 +999,9 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
     radar_hist = cargar_json(RADAR_HISTORIAL_FILE, [])
     recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
+
+    # Solo se agrega la actualización continua en viñetas sin tocar el resto
+    actualizar_vinetas_continuas(wb, dias_combinados, radar_hist)
 
     wb.save(EXCEL_UNIFICADO_FILE)
     print(f"[OK] Archivo unificado actualizado: {EXCEL_UNIFICADO_FILE} ({len(dias_combinados)} días)")
