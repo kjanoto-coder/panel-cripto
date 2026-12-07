@@ -1,8 +1,19 @@
 {
-  "version": "V9.0.0-ENLACE-GANADORAS-V3",
+  "version": "V9.1.0-PRECISION-TOTAL-PATRONES",
   "fecha_art": "2026-12-07",
-  "timestamp_art": "2026-12-07 11:06",
+  "timestamp_art": "2026-12-07 11:07",
   "excel_sync": "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx",
+  "integridad": {
+    "timestamp_art": "2026-12-07 11:07",
+    "spot_cargadas": 400,
+    "puente_e1": 4,
+    "candidatas_2": 61,
+    "ganadoras_3_hoy": 472,
+    "amarillas_14": 74,
+    "rojas_15": 249,
+    "rojas_con_snapshot_16": 0,
+    "aviso_ganadoras_vacio": false
+  },
   "universo_spot": 400,
   "puente_consolidado": 4,
   "stats_ganadoras": {
@@ -11,7 +22,8 @@
     "gan_hoy": 1,
     "rojas_compresion": 3,
     "cobertura_pre_pct": 99.4,
-    "efectividad_pre_pct": 95.8
+    "efectividad_pre_pct": 95.8,
+    "vacia_en_corte": false
   },
   "radar_activo_e1": [
     "APE",
@@ -32,9 +44,9 @@
     {
       "symbol": "APEUSDT",
       "base": "APE",
-      "precio": 0.036,
-      "pct_24h": -2.174,
-      "ret_ref_pct": -0.83,
+      "precio": 0.0359,
+      "pct_24h": -2.71,
+      "ret_ref_pct": -1.1,
       "vol_24h_m": 1.95,
       "etapa": "ROJO",
       "apta": "SÍ",
@@ -49,19 +61,19 @@
       "score_comb": 88.1,
       "precision_pct": 80,
       "checks_ok": 4,
-      "faltantes_txt": "Vol 1h (1.10x -> >=1.25x) + Vol 15m (0.18x -> >=1.35x)",
+      "faltantes_txt": "Vol 1h (1.11x -> >=1.25x) + Vol 15m (0.23x -> >=1.35x)",
       "gatillo_15m": false,
-      "rsi_1h": 41.8,
-      "vol_surge": 1.1,
-      "vol_ratio_15m": 0.178,
-      "ob_ratio": 1.96,
+      "rsi_1h": 40.2,
+      "vol_surge": 1.11,
+      "vol_ratio_15m": 0.235,
+      "ob_ratio": 1.83,
       "spread_ma_pct": 1.66,
       "estructura_1d": "Suelo / Base 1d",
       "ventana_e1": "Fib (0.91)",
-      "motivo_15m": "En espera 15m (Spread 1.66% | Vol 0.18x)",
-      "sl_prec": 0.03473999999999999,
-      "tp1_prec": 0.04158,
-      "tp2_prec": 0.04445999999999999
+      "motivo_15m": "En espera 15m (Spread 1.66% | Vol 0.23x)",
+      "sl_prec": 0.0346435,
+      "tp1_prec": 0.0414645,
+      "tp2_prec": 0.044336499999999994
     },
     {
       "symbol": "VTHOUSDT",
@@ -88,7 +100,7 @@
       "rsi_1h": 42.2,
       "vol_surge": 0.15,
       "vol_ratio_15m": 0.133,
-      "ob_ratio": 0.35,
+      "ob_ratio": 0.36,
       "spread_ma_pct": 1.71,
       "estructura_1d": "Suelo / Base 1d",
       "ventana_e1": "Fib (0.76)",
@@ -134,9 +146,9 @@
     {
       "symbol": "MEMEUSDT",
       "base": "MEME",
-      "precio": 0.000387,
-      "pct_24h": -7.416,
-      "ret_ref_pct": -1.78,
+      "precio": 0.000386,
+      "pct_24h": -7.656,
+      "ret_ref_pct": -2.03,
       "vol_24h_m": 3.16,
       "etapa": "INVESTIGACION_AMARILLA",
       "apta": "INVESTIGACION",
@@ -151,19 +163,19 @@
       "score_comb": 26.5,
       "precision_pct": 45,
       "checks_ok": 1,
-      "faltantes_txt": "Vol 1h (0.44x -> >=1.25x) + Vol 15m (0.36x -> >=1.35x)",
+      "faltantes_txt": "Vol 1h (0.44x -> >=1.25x) + Vol 15m (0.37x -> >=1.35x)",
       "gatillo_15m": false,
       "rsi_1h": 37.1,
       "vol_surge": 0.44,
-      "vol_ratio_15m": 0.361,
-      "ob_ratio": 1.24,
+      "vol_ratio_15m": 0.373,
+      "ob_ratio": 1.27,
       "spread_ma_pct": 5.54,
       "estructura_1d": "Suelo / Base 1d",
       "ventana_e1": "Fib (0.88)",
-      "motivo_15m": "En espera 15m (Spread 5.54% | Vol 0.36x)",
-      "sl_prec": 0.00037345499999999997,
-      "tp1_prec": 0.000446985,
-      "tp2_prec": 0.0004779449999999999
+      "motivo_15m": "En espera 15m (Spread 5.54% | Vol 0.37x)",
+      "sl_prec": 0.00037249,
+      "tp1_prec": 0.00044583000000000003,
+      "tp2_prec": 0.00047671
     }
   ]
 }

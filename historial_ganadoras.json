@@ -1,5 +1,5 @@
 {
-  "ultima_actualizacion": "2026-12-07 11:06",
+  "ultima_actualizacion": "2026-12-07 11:07",
   "dias": {
     "2026-12-06": [
       {
@@ -2428,7 +2428,8 @@
       "en_radar_activo_e1": true,
       "paso_por_verde_pre_explosion": true,
       "color_verde_previo": "VERDE",
-      "motivo_amarilla": "INVESTIGACION_AMARILLA (sin VERDE previo en Cazador Táctico)"
+      "motivo_amarilla": "INVESTIGACION_AMARILLA (sin VERDE previo en Cazador Táctico)",
+      "snapshots_entrada_roja": []
     },
     "MARSCOINUSDT": {
       "symbol": "MARSCOINUSDT",
@@ -21019,7 +21020,24 @@
       "en_radar_activo_e1": true,
       "paso_por_verde_pre_explosion": true,
       "color_verde_previo": "VERDE",
-      "motivo_amarilla": "INVESTIGACION_AMARILLA (sin VERDE previo en Cazador Táctico)"
+      "motivo_amarilla": "INVESTIGACION_AMARILLA (sin VERDE previo en Cazador Táctico)",
+      "snapshots_entrada_roja": [
+        {
+          "ts_entrada_roja": "2026-12-07 11:07",
+          "precio_entrada_roja": 0.0359,
+          "patron_evolucion": "ROJA_DESDE_AMARILLA (A->R)",
+          "checks_ok": 4,
+          "ob_ratio": 1.83,
+          "vol_1h": 1.11,
+          "vol_15m": 0.235,
+          "rsi_1h": 40.2,
+          "spread_15m": 1.66,
+          "estructura_1d": "Suelo / Base 1d",
+          "max_retorno_post_roja_pct": 0.0,
+          "llego_8pct": false,
+          "llego_15_5pct": false
+        }
+      ]
     },
     "AUDIOUSDT": {
       "symbol": "AUDIOUSDT",
@@ -29634,7 +29652,24 @@
       "dias_esperando": 44,
       "en_radar_activo_e1": true,
       "paso_por_verde_pre_explosion": true,
-      "color_verde_previo": "VERDE"
+      "color_verde_previo": "VERDE",
+      "snapshots_entrada_roja": [
+        {
+          "ts_entrada_roja": "2026-12-07 11:07",
+          "precio_entrada_roja": 0.01867,
+          "patron_evolucion": "ROJA_DIRECTA_CON_ROTACION",
+          "checks_ok": 2,
+          "ob_ratio": 1.05,
+          "vol_1h": 0.42,
+          "vol_15m": 0.003,
+          "rsi_1h": 37.0,
+          "spread_15m": 2.17,
+          "estructura_1d": "Suelo / Base 1d",
+          "max_retorno_post_roja_pct": 0.0,
+          "llego_8pct": false,
+          "llego_15_5pct": false
+        }
+      ]
     },
     "KNCUSDT": {
       "symbol": "KNCUSDT",
@@ -33341,7 +33376,24 @@
       "dias_esperando": 0,
       "en_radar_activo_e1": true,
       "paso_por_verde_pre_explosion": true,
-      "color_verde_previo": "VERDE"
+      "color_verde_previo": "VERDE",
+      "snapshots_entrada_roja": [
+        {
+          "ts_entrada_roja": "2026-12-07 11:07",
+          "precio_entrada_roja": 0.000333,
+          "patron_evolucion": "ROJA_DESDE_VERDE (V->R)",
+          "checks_ok": 2,
+          "ob_ratio": 0.36,
+          "vol_1h": 0.15,
+          "vol_15m": 0.133,
+          "rsi_1h": 42.2,
+          "spread_15m": 1.71,
+          "estructura_1d": "Suelo / Base 1d",
+          "max_retorno_post_roja_pct": 0.0,
+          "llego_8pct": false,
+          "llego_15_5pct": false
+        }
+      ]
     },
     "BLZUSDT": {
       "symbol": "BLZUSDT",
