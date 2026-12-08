@@ -61,9 +61,6 @@ jobs:
           TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AUDIT_EXCEL_PATH: "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx"
-          STATE_JSON_PATH: "estado_alertas_cripto.json"
-          WIN_THRESHOLD_PCT: "8.0"
-          INCLUDE_EXCEL_CANDIDATES: "1"
           MAX_WORKERS_BINANCE: "8"
           EXIGIR_VERDE_PREVIO_AMARILLA: "1"
         run: |
@@ -74,7 +71,7 @@ jobs:
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
 
-          TARGETS="historial_ganadoras.json reporte_ia_pre_explosion.json historial_patrones_rojas_completo.json estado_alertas_cripto.json AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx"
+          TARGETS="historial_ganadoras.json reporte_ia_pre_explosion.json historial_patrones_rojas_completo.json AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx"
 
           mkdir -p /tmp/pre_exp_out
           for f in $TARGETS; do
