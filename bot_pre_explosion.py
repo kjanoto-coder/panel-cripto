@@ -43,7 +43,7 @@ SURGE_24H_THRESHOLD = float(os.getenv("SURGE_24H_THRESHOLD", "20.0"))
 VOLUME_SPIKE_RATIO = float(os.getenv("VOLUME_SPIKE_RATIO", "2.2"))
 ORDERBOOK_WALL_MULTIPLIER = float(os.getenv("ORDERBOOK_WALL_MULTIPLIER", "4.0"))
 WIN_THRESHOLD_PCT = float(os.getenv("WIN_THRESHOLD_PCT", "8.0"))
-INCLUDE_EXCEL_CANDIDATES = os.getenv("INCLUDE_EXCEL_CANDIDATES", "1").strip() in ("1", "true", "TRUE", "si", "SÍ")
+INCLUDE_EXCEL_CANDIDATES = os.getenv("INCLUDE_EXCEL_CANDIDATES", "0").strip() in ("1", "true", "TRUE", "si", "SÍ")
 
 AUDIT_EXCEL_PATH = os.getenv(
     "AUDIT_EXCEL_PATH",
@@ -324,14 +324,13 @@ class BinanceSpotClient:
 
 
 # ==============================================================================
-# LECTURA DE CANDIDATAS ROJAS DESDE EL EXCEL V3
+# CARGA OPCIONAL DE CANDIDATAS DESDE EL EXCEL V3
 # ==============================================================================
-def cargar_candidatas_rojas_excel(filepath: str = AUDIT_EXCEL_PATH) -> Dict[str, str]:
-    """Devuelve {SYMBOLUSDT: 'ROJO'} para monedas catalogadas en ROJO en el Excel v3."""
+def cargar_candidatas_desde_excel(filepath: str = AUDIT_EXCEL_PATH) -> List[str]:
     if not os.path.exists(filepath):
-        return {}
+        return []
     wb = load_workbook(filepath, data_only=True)
-    rojas_map: Dict[str, str] = {}
+    encontradas: List[str] = []
 
     for sheet_name in (SHEET_CANDIDATAS, SHEET_PRECISION_ROJAS):
         if sheet_name not in wb.sheetnames:
@@ -359,24 +358,21 @@ def cargar_candidatas_rojas_excel(filepath: str = AUDIT_EXCEL_PATH) -> Dict[str,
             raw_coin = str(ws.cell(r, moneda_col).value or "").strip().upper()
             if not raw_coin or raw_coin in ("MONEDA", "RANK", "PATRÓN"):
                 continue
-            bloque_val = str(ws.cell(r, bloque_col).value or "").strip().upper() if bloque_col else "ROJO"
-            if bloque_col and "ROJO" not in bloque_val:
-                continue
+            if bloque_col:
+                bloque_val = str(ws.cell(r, bloque_col).value or "").strip().upper()
+                if "ROJO" not in bloque_val:
+                    continue
             sym = raw_coin if raw_coin.endswith("USDT") else f"{raw_coin}USDT"
-            rojas_map[sym] = "ROJO"
+            if sym not in encontradas:
+                encontradas.append(sym)
 
-    return rojas_map
+    return encontradas
 
 
 # ==============================================================================
 # ANÁLISIS MULTI-TIMEFRAME, BOLLINGER Y EVALUACIÓN INDIVIDUAL IA
 # ==============================================================================
-def analizar_simbolo(
-    client: BinanceSpotClient,
-    symbol: str,
-    semaforo_origen: str = "ROJO",
-    timeframes: List[str] = TIMEFRAMES
-) -> Dict[str, Any]:
+def analizar_simbolo(client: BinanceSpotClient, symbol: str, timeframes: List[str] = TIMEFRAMES) -> Dict[str, Any]:
     ticker = client.get_ticker_24h(symbol)
     precio_actual = float(ticker["lastPrice"])
     cambio_24h = float(ticker["priceChangePercent"])
@@ -435,7 +431,6 @@ def analizar_simbolo(
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "symbol": symbol,
         "coin": symbol.replace("USDT", ""),
-        "semaforo": semaforo_origen,
         "precio": precio_actual,
         "cambio_24h_pct": cambio_24h,
         "volumen_24h_usdt": volumen_24h,
@@ -476,7 +471,6 @@ def validar_datos_completos(analisis: Dict[str, Any]) -> Dict[str, Any]:
 
 def evaluar_candidata_ia_spot(analisis: Dict[str, Any]) -> Dict[str, Any]:
     check = validar_datos_completos(analisis)
-    semaforo = str(analisis.get("semaforo", "ROJO")).strip().upper()
     tf1h = analisis.get("timeframes", {}).get("1h", {})
     tf15m = analisis.get("timeframes", {}).get("15m", {})
     bb1h = tf1h.get("bollinger", {})
@@ -492,16 +486,6 @@ def evaluar_candidata_ia_spot(analisis: Dict[str, Any]) -> Dict[str, Any]:
             "que_falta_gatillo": f"Completar datos: {', '.join(check['faltantes'])}"
         }
 
-    # Evita mezclar monedas AMARILLAS dentro de la selección ROJA de pre-explosión
-    if semaforo != "ROJO":
-        return {
-            "datos_completos": "SÍ",
-            "faltantes": "-",
-            "estado_candidata": f"SEPARADA_{semaforo}",
-            "score_seleccion": 20.0,
-            "que_falta_gatillo": f"Estado {semaforo}; fuera del carril ROJO de pre-explosión"
-        }
-
     chg24 = float(analisis.get("cambio_24h_pct", 0.0))
     rsi1h = float(tf1h.get("rsi14", 50.0))
     vol1h = float(tf1h.get("vol_ratio", 0.0))
@@ -511,7 +495,7 @@ def evaluar_candidata_ia_spot(analisis: Dict[str, Any]) -> Dict[str, Any]:
     pct_b1h = float(bb1h.get("percent_b", 0.5))
     pct_b15m = float(bb15m.get("percent_b", 0.5))
 
-    # Evita perseguir velas verdes ya disparadas o fuera de banda superior
+    # Evita comprar velas verdes ya disparadas o fuera de banda superior
     if chg24 >= SURGE_24H_THRESHOLD or pct_b1h > 1.05:
         return {
             "datos_completos": "SÍ",
@@ -722,13 +706,12 @@ def enviar_alerta_telegram(analisis: Dict[str, Any], lectura_ia: str) -> None:
         for c in analisis["cebos_limit"]
     )
     mensaje = (
-        f"🚨 *BOT PRE-EXPLOSIÓN — {analisis['coin']}/USDT [{analisis.get('semaforo', 'ROJO')}]*\n"
+        f"🚨 *BOT PRE-EXPLOSIÓN — {analisis['coin']}/USDT*\n"
         f"• Tipo: `{analisis['tipo_alerta']}` | Estado IA: `{ev.get('estado_candidata', 'N/A')}`\n"
         f"• Precio: `{analisis['precio']:.8f}` ({analisis['cambio_24h_pct']:+.2f}% 24h)\n"
         f"• RSI 1H: `{rsi_str}` | Vol 1H: `{tf_1h.get('vol_ratio', 'N/A')}x` | BB Width 1H: `{bb_w_str}` (`%B: {bb_b_str}`)\n"
         f"• *Cebos limitados (spot sin apalancamiento):*\n{cebos_txt}\n"
         f"• *Lectura:* {lectura_ia}\n"
-        f"• *Excel:* `{os.path.basename(AUDIT_EXCEL_PATH)}` (`{SHEET_RESUMEN_IA}` + `{SHEET_GANADORAS}` + `{SHEET_AUTOPSIA_GAN}`)\n"
         f"• [Abrir Dashboard Bot Pre-Explosión]({analisis['dashboard_url']})"
     )
 
@@ -798,7 +781,7 @@ def guardar_auditoria_excel(resultados: List[Dict[str, Any]], filepath: str = AU
         ws_ia = wb.create_sheet(title=SHEET_RESUMEN_IA, index=0)
 
     ia_headers = [
-        "Rank", "Moneda", "Par", "Semáforo", "Datos Completos", "Faltantes",
+        "Rank", "Moneda", "Par", "Datos Completos", "Faltantes",
         "Estado Candidata", "Score Selección", "Precio Actual", "Cambio 24h (%)",
         "RSI 1H", "Vol Ratio 1H", "Vol Ratio 15m", "BB Width 1H (%)",
         "%B 1H", "%B 15m", "OB Imbalance", "Qué Falta Para Gatillo",
@@ -824,10 +807,9 @@ def guardar_auditoria_excel(resultados: List[Dict[str, Any]], filepath: str = AU
         r["evaluacion_ia"] = ev
         evaluadas.append((r, ev))
 
-    # Prioriza ROJAS con datos completos y mayor score; deja separadas las AMARILLAS o incompletas
     evaluadas.sort(
         key=lambda pair: (
-            1 if (pair[1]["datos_completos"] == "SÍ" and str(pair[0].get("semaforo", "ROJO")).upper() == "ROJO") else 0,
+            1 if pair[1]["datos_completos"] == "SÍ" else 0,
             float(pair[1]["score_seleccion"]),
         ),
         reverse=True,
@@ -844,7 +826,6 @@ def guardar_auditoria_excel(resultados: List[Dict[str, Any]], filepath: str = AU
             rank_idx,
             r.get("coin"),
             r.get("symbol"),
-            r.get("semaforo", "ROJO"),
             ev.get("datos_completos"),
             ev.get("faltantes"),
             ev.get("estado_candidata"),
@@ -868,9 +849,9 @@ def guardar_auditoria_excel(resultados: List[Dict[str, Any]], filepath: str = AU
         for col_idx in range(1, len(ia_headers) + 1):
             c = ws_ia.cell(row=row_idx, column=col_idx)
             c.border = cell_border
-            if col_idx == 9 and isinstance(c.value, (int, float)):
+            if col_idx == 8 and isinstance(c.value, (int, float)):
                 c.number_format = "0.00000000"
-            elif col_idx in (8, 10, 11, 12, 13, 14, 15, 16, 17) and isinstance(c.value, (int, float)):
+            elif col_idx in (7, 9, 10, 11, 12, 13, 14, 15, 16) and isinstance(c.value, (int, float)):
                 c.number_format = "0.00"
 
     for col in ws_ia.columns:
@@ -896,7 +877,7 @@ def guardar_auditoria_excel(resultados: List[Dict[str, Any]], filepath: str = AU
                 "Fecha Verde": str(r.get("timestamp_utc", ""))[:10],
                 "Fecha Ganadora": str(r.get("timestamp_utc", ""))[:10],
                 "En_Pre_Explosion": "SÍ",
-                "Color_Pre_Explosion": r.get("semaforo", "ROJO"),
+                "Color_Pre_Explosion": "ROJO",
                 "Fuente": "PIPELINE_V3_IA",
             })
             autopsia_rows.append({
@@ -960,12 +941,11 @@ def guardar_estado_json(resultados: List[Dict[str, Any]], filepath: str = STATE_
 # EJECUCIÓN PRINCIPAL
 # ==============================================================================
 def ejecutar_pipeline(watchlist: Optional[List[str]] = None) -> Dict[str, Any]:
-    rojas_excel = cargar_candidatas_rojas_excel(AUDIT_EXCEL_PATH) if INCLUDE_EXCEL_CANDIDATES else {}
-
     if watchlist:
-        symbols = list(dict.fromkeys(watchlist))
-    elif INCLUDE_EXCEL_CANDIDATES and rojas_excel:
-        symbols = list(dict.fromkeys(WATCHLIST_DEFAULT + list(rojas_excel.keys())))
+        symbols = watchlist
+    elif INCLUDE_EXCEL_CANDIDATES:
+        excel_syms = cargar_candidatas_desde_excel(AUDIT_EXCEL_PATH)
+        symbols = list(dict.fromkeys(WATCHLIST_DEFAULT + excel_syms))
     else:
         symbols = list(WATCHLIST_DEFAULT)
 
@@ -974,21 +954,13 @@ def ejecutar_pipeline(watchlist: Optional[List[str]] = None) -> Dict[str, Any]:
 
     for sym in symbols:
         try:
-            semaforo_sym = rojas_excel.get(sym.upper(), "ROJO")
-            analisis = analizar_simbolo(client, sym, semaforo_origen=semaforo_sym, timeframes=TIMEFRAMES)
+            analisis = analizar_simbolo(client, sym, TIMEFRAMES)
             analisis["evaluacion_ia"] = evaluar_candidata_ia_spot(analisis)
             lectura = generar_lectura_gemini(analisis)
             analisis["lectura_ia"] = lectura
             resultados.append(analisis)
 
-            # Solo dispara alerta en vivo para monedas ROJAS con datos completos y no extendidas
-            ev = analisis["evaluacion_ia"]
-            if (
-                analisis["tipo_alerta"] != "MONITOREO"
-                and analisis.get("semaforo") == "ROJO"
-                and ev.get("datos_completos") == "SÍ"
-                and ev.get("estado_candidata") != "DESCARTADA_EXTENDIDA"
-            ):
+            if analisis["tipo_alerta"] != "MONITOREO":
                 enviar_alerta_telegram(analisis, lectura)
             time.sleep(0.35)
         except Exception as exc:
