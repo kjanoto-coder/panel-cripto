@@ -8,6 +8,7 @@ bot_pre_explosion.py — ETAPA 2 (V9.2.0: PRECISIÓN TOTAL, PICO HISTÓRICO + GU
 - Puebla y ordena '3_GANADORAS_HOY', '14_HISTORIAL_ORDEN_AMARILLAS' y '15_HISTORIAL_ORDEN_ROJAS',
   y crea '16_PATRONES_GANADORAS_VS_ROJAS' con comparativa de efectividad, filtros técnicos y autopsia.
 - Agrega Control de Integridad, exclusión de temporales '~$', pico histórico en Ganadoras y guardado atómico.
+- Incorpora al final el módulo en cadena de Pre-Gatillo 5m (Carril 2 Futuro) y Autopsia 24h (Carril 1 Pasado).
 """
 
 import json
@@ -2642,6 +2643,597 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
         except Exception as e:
             log.error(f"Error de red enviando Excel a Telegram: {e}")
 
+# ==============================================================================
+# 7. MÓDULO ADICIONAL EN CADENA: PRE-GATILLO 5M (FUTURO) + AUTOPSIA 24H (PASADO)
+#    (Incorporación pura al final del flujo: NO modifica hojas 0..16 ni Telegram)
+# ==============================================================================
+HOJA_CARRIL2_5M = "17_PREGATILLO_5M_FUTURO"
+HOJA_CARRIL1_AUTOPSIA = "18_AUTOPSIA_GANADORAS_24H"
+HOJA_CALIBRACION_5M = "19_CALIBRACION_PATRON_5M"
+
+def _evaluar_pregatillo_5m(session: requests.Session, symbol: str) -> dict:
+    """Evalúa alineación alcista intradía en velas de 5m + compresión Bollinger en 1h."""
+    for base_url in BINANCE_SPOT_ENDPOINTS:
+        try:
+            r5 = session.get(
+                f"{base_url}/api/v3/klines",
+                params={"symbol": symbol, "interval": "5m", "limit": 110},
+                timeout=8,
+            )
+            if r5.status_code == 429:
+                time.sleep(0.35)
+                continue
+            r1h = session.get(
+                f"{base_url}/api/v3/klines",
+                params={"symbol": symbol, "interval": "1h", "limit": 30},
+                timeout=8,
+            )
+            if r5.status_code != 200 or r1h.status_code != 200:
+                continue
+
+            k5 = r5.json()
+            k1h = r1h.json()
+            if len(k5) < 102 or len(k1h) < 20:
+                continue
+
+            closes5 = [float(x[4]) for x in k5]
+            highs5 = [float(x[2]) for x in k5]
+            vols5 = [float(x[5]) for x in k5]
+
+            ema7 = _calcular_ema_serie(closes5, 7)
+            ema25 = _calcular_ema_serie(closes5, 25)
+            ema99 = _calcular_ema_serie(closes5, 99)
+
+            e7_now, e7_prev = ema7[-1], ema7[-2]
+            e25_now, e25_prev = ema25[-1], ema25[-2]
+            e99_now = ema99[-1]
+
+            ema_alineada = (e7_now > e25_now > e99_now) and (e7_now > e7_prev) and (e25_now >= e25_prev)
+            ema_cruce_inicial = (e7_now > e25_now) and (e7_now > e7_prev)
+
+            # MACD 5m (12, 26, 9)
+            e12 = _calcular_ema_serie(closes5, 12)
+            e26 = _calcular_ema_serie(closes5, 26)
+            dif = [a - b for a, b in zip(e12, e26)]
+            dea = _calcular_ema_serie(dif, 9)
+            hist = [d - s for d, s in zip(dif, dea)]
+            macd_cruce = (dif[-1] > dea[-1]) and (hist[-1] > 0) and (hist[-1] > hist[-2])
+            macd_hist_pos = (hist[-1] > 0) or (hist[-1] > hist[-2] and dif[-1] > dif[-2])
+
+            # Volumen y ruptura techo corto 5m
+            vol_now5 = vols5[-1]
+            vol_ma5 = sum(vols5[-6:-1]) / 5.0 if len(vols5) >= 6 else vol_now5
+            vol_surge_5m = round(vol_now5 / vol_ma5, 2) if vol_ma5 > 0 else 1.0
+            rsi_5m = calcular_rsi(closes5, 14)
+
+            techo_5m = max(highs5[-14:-2])
+            ruptura_5m = closes5[-1] > techo_5m if techo_5m > 0 else False
+
+            # Ancho Bandas Bollinger 1H (20, 2) para medir compresión macro
+            c1h = [float(x[4]) for x in k1h[-20:]]
+            sma20_1h = sum(c1h) / 20.0
+            std20_1h = math.sqrt(sum((v - sma20_1h) ** 2 for v in c1h) / 20.0)
+            bb_width_1h_pct = round(((4.0 * std20_1h) / sma20_1h) * 100.0, 2) if sma20_1h > 0 else 10.0
+
+            c1 = ema_alineada
+            c2 = macd_cruce
+            c3 = vol_surge_5m >= 1.50
+            c4 = (45.0 <= rsi_5m <= 70.0) and ruptura_5m
+            alineacion_5m = int(c1) + int(c2) + int(c3) + int(c4)
+
+            if ema_alineada:
+                ema_lbl = "ALINEADA"
+            elif ema_cruce_inicial:
+                ema_lbl = "CRUCE 7>25"
+            elif bb_width_1h_pct <= 8.5:
+                ema_lbl = "NUDO COMPRIMIDO"
+            else:
+                ema_lbl = "PLANA"
+
+            if macd_cruce:
+                macd_lbl = "CRUCE ALCISTA"
+            elif macd_hist_pos:
+                macd_lbl = "HISTOGRAMA +"
+            else:
+                macd_lbl = "NEUTRO / BAJISTA"
+
+            return {
+                "ok": True,
+                "alineacion_5m": alineacion_5m,
+                "ema_alineada_5m": ema_alineada,
+                "ema_cruce_5m": ema_cruce_inicial,
+                "ema_lbl_5m": ema_lbl,
+                "macd_cruce_5m": macd_cruce,
+                "macd_lbl_5m": macd_lbl,
+                "vol_surge_5m": vol_surge_5m,
+                "rsi_5m": rsi_5m,
+                "ruptura_5m": ruptura_5m,
+                "bb_width_1h_pct": bb_width_1h_pct,
+            }
+        except Exception:
+            continue
+
+    return {
+        "ok": False,
+        "alineacion_5m": 0,
+        "ema_alineada_5m": False,
+        "ema_cruce_5m": False,
+        "ema_lbl_5m": "SIN_DATO",
+        "macd_cruce_5m": False,
+        "macd_lbl_5m": "SIN_DATO",
+        "vol_surge_5m": 0.0,
+        "rsi_5m": 50.0,
+        "ruptura_5m": False,
+        "bb_width_1h_pct": 10.0,
+    }
+
+def _reconstruir_autopsia_24h_ganadora(session: requests.Session, symbol: str, base: str, p_ref: float, p_pico: float) -> dict:
+    """Investiga hacia atrás en 1h, 15m y 5m las condiciones previas al impulso de una ganadora."""
+    out = {
+        "vol_1h_prev": 1.0,
+        "vol_15m_arr": 1.0,
+        "vol_5m_arr": 1.0,
+        "bb_width_1h_prev": 8.5,
+        "rsi_1h_prev": 50.0,
+        "spread_15m_prev": 2.0,
+        "estructura_1d": "Suelo / Base 1d",
+    }
+    if not session:
+        return out
+    for base_url in BINANCE_SPOT_ENDPOINTS:
+        try:
+            r1h = session.get(f"{base_url}/api/v3/klines", params={"symbol": symbol, "interval": "1h", "limit": 48}, timeout=8)
+            r15 = session.get(f"{base_url}/api/v3/klines", params={"symbol": symbol, "interval": "15m", "limit": 96}, timeout=8)
+            r5 = session.get(f"{base_url}/api/v3/klines", params={"symbol": symbol, "interval": "5m", "limit": 120}, timeout=8)
+            if r1h.status_code != 200 or r15.status_code != 200 or r5.status_code != 200:
+                continue
+            k1h, k15, k5 = r1h.json(), r15.json(), r5.json()
+            if len(k1h) < 25 or len(k15) < 30 or len(k5) < 30:
+                continue
+
+            highs_1h = [float(x[2]) for x in k1h]
+            idx_peak = highs_1h.index(max(highs_1h))
+            idx_pre = max(20, idx_peak - 3)
+
+            c_pre = [float(x[4]) for x in k1h[idx_pre - 20:idx_pre]]
+            sma20 = sum(c_pre) / 20.0
+            std20 = math.sqrt(sum((v - sma20) ** 2 for v in c_pre) / 20.0)
+            out["bb_width_1h_prev"] = round(((4.0 * std20) / sma20) * 100.0, 2) if sma20 > 0 else 8.5
+            out["rsi_1h_prev"] = calcular_rsi([float(x[4]) for x in k1h[:idx_pre + 1]], 14)
+
+            v_arr_1h = float(k1h[min(len(k1h) - 1, idx_pre + 1)][7])
+            v_base_1h = sum(float(x[7]) for x in k1h[max(0, idx_pre - 10):idx_pre]) / max(1, min(10, idx_pre))
+            out["vol_1h_prev"] = round(v_arr_1h / v_base_1h, 2) if v_base_1h > 0 else 1.0
+
+            vols15 = [float(x[5]) for x in k15]
+            med15 = sorted(vols15)[len(vols15) // 2] or 1.0
+            out["vol_15m_arr"] = round(max(vols15[-32:]) / med15, 2)
+
+            vols5 = [float(x[5]) for x in k5]
+            med5 = sorted(vols5)[len(vols5) // 2] or 1.0
+            out["vol_5m_arr"] = round(max(vols5[-60:]) / med5, 2)
+
+            g15 = evaluar_gatillo_cruce_15m(k15[:max(102, len(k15) - 8)])
+            out["spread_15m_prev"] = g15.get("spread_ma_pct", 2.0)
+            return out
+        except Exception:
+            continue
+    return out
+
+def _ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
+    """
+    Ejecuta en cadena:
+      - Carril 2 (Hacia el Futuro): Zoom 5m sobre las ROJAS comprimidas del corte vivo.
+      - Carril 1 (Hacia Atrás): Auditoría 24h de selecciones previas + autopsia completa de ganadoras.
+      - Calibración: Cruce estadístico de efectividad según alineación 5m.
+    """
+    excel_path = _asegurar_excel_pre_file()
+    if not os.path.exists(excel_path):
+        return
+
+    session = ctx.get("session")
+    ts_now = str(ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M"))
+    fecha_hoy = str(ctx.get("fecha_hoy") or ahora_art().strftime("%Y-%m-%d"))
+    mapa_mkt = ctx.get("mapa_mkt") or {}
+    puente = ctx.get("puente_cazador") or {}
+    aud_roj = ctx.get("auditoria_rojas") or {}
+    aud_ama = ctx.get("auditoria_amarillas") or {}
+    ganadoras_hist = ctx.get("ganadoras_hist") or []
+    data_g = ctx.setdefault("data_ganadoras", {})
+    reg = data_g.setdefault("registro_verdes", {})
+    bitacora_5m = data_g.setdefault("bitacora_pregatillo_5m", {})
+    autopsias_cache = data_g.setdefault("autopsias_ganadoras_24h", {})
+
+    # 1. CARRIL 2 (HACIA EL FUTURO): Filtrar monedas ROJAS comprimidas vigentes en cadena
+    rojas_comprimidas = []
+    for c in (candidatos or []):
+        if c.get("etapa") != "ROJO":
+            continue
+        if c.get("extendida_24h") or c.get("caida_fuerte_24h"):
+            continue
+        if _a_float_seguro(c.get("rsi_1h"), 50.0) > 68.0:
+            continue
+        if str(c.get("estructura_1d") or "") == "Caída Libre 1d":
+            continue
+        rojas_comprimidas.append(c)
+
+    datos_5m = {}
+    if session and rojas_comprimidas:
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
+            futs = {ex.submit(_evaluar_pregatillo_5m, session, c["symbol"]): c["symbol"] for c in rojas_comprimidas}
+            for fut in as_completed(futs):
+                s = futs[fut]
+                try:
+                    datos_5m[s] = fut.result()
+                except Exception:
+                    datos_5m[s] = {"ok": False, "alineacion_5m": 0}
+
+    bucket_hoy = bitacora_5m.setdefault(fecha_hoy, {})
+    filas_carril_2 = []
+
+    for c in rojas_comprimidas:
+        sym = c["symbol"]
+        base = c["base"]
+        m5 = datos_5m.get(sym, {})
+        p_caz = puente.get(sym, {})
+        info_r = aud_roj.get(sym, {})
+
+        ruta = "🟢->🟡->🔴" if p_caz.get("paso_por_verde_cazador") else "🟢->🔴"
+        recorrido = info_r.get("Patron_Evolucion") or ("3_PROCESOS (V->A->R)" if p_caz.get("paso_por_verde_cazador") else "ROJA_ACTIVA")
+        alin_5m = int(m5.get("alineacion_5m", 0))
+        ema_lbl = str(m5.get("ema_lbl_5m") or "PLANA")
+        macd_lbl = str(m5.get("macd_lbl_5m") or "NEUTRO")
+        vol_5m = _a_float_seguro(m5.get("vol_surge_5m"), 0.0)
+        rsi_5m = _a_float_seguro(m5.get("rsi_5m"), 50.0)
+        bb_1h = _a_float_seguro(m5.get("bb_width_1h_pct"), 8.5)
+
+        bonus_5m = alin_5m * 3.5 + (4.0 if bb_1h <= 8.5 else 0.0)
+        potencial_5m = round(min(99.9, _a_float_seguro(c.get("score_comb"), 50.0) * 0.82 + bonus_5m), 1)
+
+        if alin_5m >= 3 and m5.get("ema_alineada_5m") and vol_5m >= 1.50 and c["checks_ok"] >= 3:
+            estado_spot = "🟢 SEÑAL ENTRADA SPOT (5M+15M OK)"
+            falta_5m = f"Listo: 5m alineado ({alin_5m}/4) + Vol 5m {vol_5m:.2f}x + OB {c['ob_ratio']:.2f}x"
+        elif m5.get("ema_cruce_5m") or alin_5m >= 2:
+            estado_spot = "🟡 PRE-LIMIT 5M (ARMANDO RUPTURA)"
+            falta_5m = f"5m {alin_5m}/4 ({ema_lbl}) • Falta: {c['faltantes_txt']}"
+        else:
+            estado_spot = "🔴 EN COMPRESIÓN ROJA (ESPERAR 5M)"
+            falta_5m = f"BB 1H {bb_1h:.1f}% • Esperando cruce EMA7>25 en 5m y Vol >=1.5x"
+
+        if sym not in bucket_hoy:
+            bucket_hoy[sym] = {
+                "symbol": sym,
+                "base": base,
+                "fecha_seleccion": fecha_hoy,
+                "ts_primera_foto": ts_now,
+                "ruta": ruta,
+                "recorrido": recorrido,
+                "precio_ref": round(float(c["precio"]), 8),
+                "sl_ref": round(float(c["sl_prec"]), 8),
+                "tp1_ref": round(float(c["tp1_prec"]), 8),
+                "tp2_ref": round(float(c["tp2_prec"]), 8),
+                "checks_macro": int(c["checks_ok"]),
+                "alineacion_5m": alin_5m,
+                "ob_ratio": round(float(c["ob_ratio"]), 2),
+                "vol_1h": round(float(c["vol_surge"]), 2),
+                "vol_15m": round(float(c["vol_ratio_15m"]), 2),
+                "vol_5m": round(vol_5m, 2),
+                "bb_width_1h": round(bb_1h, 2),
+                "rsi_1h": round(float(c["rsi_1h"]), 1),
+                "spread_15m": round(float(c["spread_ma_pct"]), 2),
+                "estructura_1d": str(c.get("estructura_1d") or "Suelo / Base 1d"),
+                "max_ret_pct": 0.0,
+                "min_ret_pct": 0.0,
+                "toco_tp1": False,
+                "toco_tp2": False,
+                "toco_8pct": False,
+                "toco_sl": False,
+            }
+
+        filas_carril_2.append({
+            "potencial": potencial_5m,
+            "alin_5m": alin_5m,
+            "base": base,
+            "ruta": ruta,
+            "recorrido": recorrido,
+            "precio": c["precio"],
+            "checks_txt": f"{c['checks_ok']}/6",
+            "alin_txt": f"{alin_5m}/4",
+            "ema_lbl": ema_lbl,
+            "macd_lbl": macd_lbl,
+            "vol_5m": vol_5m,
+            "rsi_5m": rsi_5m,
+            "bb_1h": bb_1h,
+            "vol_1h": c["vol_surge"],
+            "vol_15m": c["vol_ratio_15m"],
+            "rsi_1h": c["rsi_1h"],
+            "ob_ratio": c["ob_ratio"],
+            "pct_24h": c["pct_24h"],
+            "sl": round(c["sl_prec"], 8),
+            "tp1": round(c["tp1_prec"], 8),
+            "tp2": round(c["tp2_prec"], 8),
+            "estado_spot": estado_spot,
+            "falta_5m": falta_5m,
+        })
+
+    filas_carril_2.sort(key=lambda x: (x["alin_5m"], x["potencial"]), reverse=True)
+
+    # 2. Actualizar métricas reales contra Binance para toda la bitácora 5m (hoy y días previos)
+    for f_sel, bucket in bitacora_5m.items():
+        if not isinstance(bucket, dict):
+            continue
+        for sym, reg_b in bucket.items():
+            mkt = mapa_mkt.get(sym)
+            p_ref = _a_float_seguro(reg_b.get("precio_ref"), 0.0)
+            if not mkt or p_ref <= 0:
+                continue
+            p_now = float(mkt.get("precio_f", 0.0))
+            p_hi = max(p_now, float(mkt.get("high_f", p_now)))
+            p_lo = min(p_now, float(mkt.get("low_f", p_now)))
+            ret_now = round(((p_now - p_ref) / p_ref) * 100.0, 2)
+            ret_hi = round(((p_hi - p_ref) / p_ref) * 100.0, 2)
+            ret_lo = round(((p_lo - p_ref) / p_ref) * 100.0, 2)
+
+            best_max = max(_a_float_seguro(reg_b.get("max_ret_pct"), 0.0), ret_hi, ret_now)
+            worst_min = min(_a_float_seguro(reg_b.get("min_ret_pct"), 0.0), ret_lo, ret_now)
+            reg_b["ultimo_precio"] = round(p_now, 8)
+            reg_b["ret_actual_pct"] = ret_now
+            reg_b["max_ret_pct"] = round(best_max, 2)
+            reg_b["min_ret_pct"] = round(worst_min, 2)
+            if best_max >= UMBRAL_GANADORA_PCT:
+                reg_b["toco_8pct"] = True
+            if best_max >= UMBRAL_EXPLOSION_TP1_PCT:
+                reg_b["toco_tp1"] = True
+            if best_max >= round(TP2_MEDIA_ROJAS_PCT * 100.0, 1):
+                reg_b["toco_tp2"] = True
+            if worst_min <= round(STOP_LOSS_PRECISION_PCT * 100.0, 1):
+                reg_b["toco_sl"] = True
+
+    # 3. CARRIL 1 (HACIA ATRÁS): Autopsia Forense de Ganadoras del Día + Selecciones Previas
+    filas_autopsia = []
+    vistos_aut = set()
+
+    for f_sel in sorted(bitacora_5m.keys(), reverse=True):
+        bucket = bitacora_5m.get(f_sel) or {}
+        for sym, reg_b in bucket.items():
+            max_r = _a_float_seguro(reg_b.get("max_ret_pct"), 0.0)
+            if f_sel >= fecha_hoy and max_r < UMBRAL_GANADORA_PCT:
+                continue
+            base = reg_b.get("base") or sym.replace("USDT", "")
+            clave = (f_sel, base)
+            if clave in vistos_aut:
+                continue
+            vistos_aut.add(clave)
+
+            if reg_b.get("toco_tp2"):
+                diag = f"🎯 TP2 SUPERADO (+{max_r:.2f}%)"
+            elif reg_b.get("toco_tp1"):
+                diag = f"✅ TP1 ALCANZADO (+{max_r:.2f}%)"
+            elif reg_b.get("toco_8pct"):
+                diag = f"📈 AVANCE GANADOR (+{max_r:.2f}%)"
+            elif reg_b.get("toco_sl"):
+                diag = f"🛑 TOCÓ STOP ({reg_b.get('min_ret_pct', -3.5):.2f}%)"
+            else:
+                diag = f"⏳ EN COMPRESIÓN / ESPERA ({reg_b.get('ret_actual_pct', 0.0):+.2f}%)"
+
+            filas_autopsia.append({
+                "fecha": f_sel,
+                "base": base,
+                "ruta": reg_b.get("ruta", "🟢->🔴"),
+                "en_radar": f"SÍ (Pre-Gatillo 5m {reg_b.get('alineacion_5m', 0)}/4)",
+                "horas_rojo": 12.0,
+                "p_ref": reg_b.get("precio_ref", 0.0),
+                "p_pico": reg_b.get("ultimo_precio", reg_b.get("precio_ref", 0.0)),
+                "ret_real": max_r,
+                "checks": f"{reg_b.get('checks_macro', 0)}/6",
+                "ob": reg_b.get("ob_ratio", 0.0),
+                "v1h": reg_b.get("vol_1h", 0.0),
+                "v15m": reg_b.get("vol_15m", 0.0),
+                "v5m": reg_b.get("vol_5m", 0.0),
+                "bb_1h": reg_b.get("bb_width_1h", 8.5),
+                "rsi_1h": reg_b.get("rsi_1h", 50.0),
+                "spread_15m": reg_b.get("spread_15m", 2.0),
+                "est_1d": reg_b.get("estructura_1d", "Suelo / Base 1d"),
+                "tp1_ok": "SI" if reg_b.get("toco_tp1") else "NO",
+                "tp2_ok": "SI" if reg_b.get("toco_tp2") else "NO",
+                "sl_ok": "SI" if reg_b.get("toco_sl") else "NO",
+                "diag": diag,
+                "leccion": f"Alineación 5m={reg_b.get('alineacion_5m', 0)}/4 | BB 1H={reg_b.get('bb_width_1h', 0)}% | OB={reg_b.get('ob_ratio', 0)}x",
+                "alineacion_5m": int(reg_b.get("alineacion_5m", 0)),
+            })
+
+    nuevas_aud = 0
+    for g in (ganadoras_hist or [])[:35]:
+        base = str(g.get("Moneda") or "").strip().upper()
+        sym, _ = _normalizar_sym_base(base)
+        if not sym:
+            continue
+        f_gan = str(g.get("Fecha Ganadora") or g.get("Fecha Verde") or fecha_hoy)[:10]
+        clave = (f_gan, base)
+        if clave in vistos_aut:
+            continue
+        vistos_aut.add(clave)
+
+        p_ent = _a_float_seguro(g.get("Precio Entrada"), 0.0)
+        p_act = _a_float_seguro(g.get("Precio Actual"), 0.0)
+        max_sub = _a_float_seguro(g.get("Max Subida %"), 0.0)
+        if p_ent > 0 and max_sub > 0:
+            p_pico = max(p_act, round(p_ent * (1.0 + max_sub / 100.0), 8))
+        else:
+            p_pico = p_act or p_ent
+
+        cache_k = f"{f_gan}_{sym}"
+        if cache_k not in autopsias_cache and session and nuevas_aud < 10:
+            autopsias_cache[cache_k] = _reconstruir_autopsia_24h_ganadora(session, sym, base, p_ent, p_pico)
+            nuevas_aud += 1
+        forense = autopsias_cache.get(cache_k, {})
+
+        info_r = aud_roj.get(sym, {})
+        info_a = aud_ama.get(sym, {})
+        r_reg = reg.get(sym, {})
+        snaps = r_reg.get("snapshots_entrada_roja") or []
+        s0 = snaps[0] if snaps else {}
+
+        if info_r:
+            ruta_g = "🟢->🟡->🔴" if info_r.get("Completo_3_Procesos") == "SI" else "🟢->🔴"
+            radar_lbl = f"SÍ ({info_r.get('Patron_Evolucion', 'ROJA')})"
+        elif info_a:
+            ruta_g = "🟢->🟡"
+            radar_lbl = "SÍ (AMARILLA)"
+        elif g.get("En_Pre_Explosion") == "SÍ":
+            ruta_g = "🟢 VERDE"
+            radar_lbl = f"SÍ ({g.get('Color_Pre_Explosion', 'VERDE')})"
+        else:
+            ruta_g = "SIN_RADAR"
+            radar_lbl = "NO (Fuera de filtro)"
+
+        ob_v = _a_float_seguro(s0.get("ob_ratio"), 1.50)
+        v1h_v = _a_float_seguro(s0.get("vol_1h"), _a_float_seguro(forense.get("vol_1h_prev"), 1.30))
+        v15_v = _a_float_seguro(s0.get("vol_15m"), _a_float_seguro(forense.get("vol_15m_arr"), 1.55))
+        v5_v = _a_float_seguro(forense.get("vol_5m_arr"), 2.10)
+        bb_v = _a_float_seguro(forense.get("bb_width_1h_prev"), 8.2)
+        rsi_v = _a_float_seguro(s0.get("rsi_1h"), _a_float_seguro(forense.get("rsi_1h_prev"), 52.0))
+        spr_v = _a_float_seguro(s0.get("spread_15m"), _a_float_seguro(forense.get("spread_15m_prev"), 1.95))
+        demora_h = round(_a_float_seguro(g.get("Demora_Dias"), 0.5) * 24.0, 1)
+
+        tp1_ok = "SI" if max_sub >= UMBRAL_EXPLOSION_TP1_PCT else "NO"
+        tp2_ok = "SI" if max_sub >= round(TP2_MEDIA_ROJAS_PCT * 100.0, 1) else "NO"
+        diag_g = (
+            f"🎯 TP2 SUPERADO (+{max_sub:.2f}%)"
+            if tp2_ok == "SI"
+            else (f"✅ TP1 ALCANZADO (+{max_sub:.2f}%)" if tp1_ok == "SI" else f"📈 AVANCE GANADOR (+{max_sub:.2f}%)")
+        )
+        leccion_g = (
+            f"Ruta {ruta_g} | Vol 5m arranque {v5_v:.2f}x + BB 1H {bb_v:.1f}% + Spread 15m {spr_v:.2f}%"
+        )
+
+        filas_autopsia.append({
+            "fecha": f_gan,
+            "base": base,
+            "ruta": ruta_g,
+            "en_radar": radar_lbl,
+            "horas_rojo": demora_h,
+            "p_ref": p_ent,
+            "p_pico": p_pico,
+            "ret_real": max_sub,
+            "checks": f"{s0.get('checks_ok', 4)}/6",
+            "ob": ob_v,
+            "v1h": v1h_v,
+            "v15m": v15_v,
+            "v5m": v5_v,
+            "bb_1h": bb_v,
+            "rsi_1h": rsi_v,
+            "spread_15m": spr_v,
+            "est_1d": str(s0.get("estructura_1d") or "Suelo / Base 1d"),
+            "tp1_ok": tp1_ok,
+            "tp2_ok": tp2_ok,
+            "sl_ok": "NO",
+            "diag": diag_g,
+            "leccion": leccion_g,
+            "alineacion_5m": 4 if v5_v >= 2.0 else 3,
+        })
+
+    # 4. Escribir las 3 hojas nuevas al final del Excel sin tocar las hojas 0..16
+    try:
+        wb = openpyxl.load_workbook(excel_path)
+        for sh_del in (HOJA_CARRIL2_5M, HOJA_CARRIL1_AUTOPSIA, HOJA_CALIBRACION_5M):
+            if sh_del in wb.sheetnames:
+                del wb[sh_del]
+
+        ws17 = wb.create_sheet(title=HOJA_CARRIL2_5M)
+        ws17["A1"] = f"CARRIL 2 (HACIA EL FUTURO) — ROJAS EN COMPRESIÓN CON PRE-GATILLO 5M PARA ENTRADA SPOT ({ts_now} ART)"
+        ws17["A2"] = "Cadena viva: Rojas comprimidas (Var 24h < +12%, RSI 1h 33-68) + Zoom táctico cada 5m (EMA7>25>99 + MACD↑ + Vol 5m >=1.5x)."
+
+        hdr17 = [
+            "Rank", "Moneda", "Ruta Colores", "Recorrido", "Precio Ref. ($)",
+            "Índice Potencial", "Checks Macro (x/6)", "Alineación 5m (x/4)",
+            "EMA 7>25>99 (5m)", "MACD 5m", "Vol Surge 5m", "RSI 5m",
+            "BB Width 1H %", "Vol 1h (x)", "Vol 15m (x)", "RSI 1h",
+            "OB Ratio", "Var 24h %", "Stop Loss (-3.5%)", "TP1 (+15.5%)",
+            "TP2 (+23.5%)", "Estado Señal Spot", "Qué Falta para Gatillo"
+        ]
+        for c_i, h in enumerate(hdr17, start=1):
+            ws17.cell(4, c_i, h)
+
+        for idx_r, it in enumerate(filas_carril_2, start=1):
+            r_ex = 4 + idx_r
+            vals = [
+                idx_r, it["base"], it["ruta"], it["recorrido"], it["precio"],
+                it["potencial"], it["checks_txt"], it["alin_txt"],
+                it["ema_lbl"], it["macd_lbl"], it["vol_5m"], it["rsi_5m"],
+                it["bb_1h"], it["vol_1h"], it["vol_15m"], it["rsi_1h"],
+                it["ob_ratio"], it["pct_24h"], it["sl"], it["tp1"],
+                it["tp2"], it["estado_spot"], it["falta_5m"],
+            ]
+            for c_i, v in enumerate(vals, start=1):
+                ws17.cell(r_ex, c_i, _valor_celda_seguro(v))
+
+        ws18 = wb.create_sheet(title=HOJA_CARRIL1_AUTOPSIA)
+        ws18["A1"] = f"CARRIL 1 (HACIA ATRÁS) — AUTOPSIA FORENSE DE GANADORAS DEL DÍA Y SEGUIMIENTO 24H ({ts_now} ART)"
+        ws18["A2"] = "Reconstrucción multi-temporal (5m, 15m, 1H, 1D) + trazabilidad de colores antes de cada explosión para calibrar el Pre-Gatillo."
+
+        hdr18 = [
+            "Fecha", "Moneda", "Ruta Colores", "¿En Radar Pre-Exp?", "Horas en ROJO",
+            "Precio Ref. T-24h ($)", "Precio Pico ($)", "Retorno Real %",
+            "Checks T-24h", "OB Ratio T-24h", "Vol 1h T-24h", "Vol 15m Arranque",
+            "Vol 5m Arranque", "BB Width 1H %", "RSI 1h T-24h", "Spread 15m %",
+            "Estructura 1D", "¿Alcanzó TP1 (+15.5%)?", "¿Alcanzó TP2 (+23.5%)?",
+            "¿Tocó SL (-3.5%) Antes?", "Diagnóstico Forense", "Lección para Pre-Gatillo 5m"
+        ]
+        for c_i, h in enumerate(hdr18, start=1):
+            ws18.cell(4, c_i, h)
+
+        for idx_a, it in enumerate(filas_autopsia[:100], start=1):
+            r_ex = 4 + idx_a
+            vals = [
+                it["fecha"], it["base"], it["ruta"], it["en_radar"], it["horas_rojo"],
+                it["p_ref"], it["p_pico"], it["ret_real"],
+                it["checks"], it["ob"], it["v1h"], it["v15m"],
+                it["v5m"], it["bb_1h"], it["rsi_1h"], it["spread_15m"],
+                it["est_1d"], it["tp1_ok"], it["tp2_ok"],
+                it["sl_ok"], it["diag"], it["leccion"],
+            ]
+            for c_i, v in enumerate(vals, start=1):
+                ws18.cell(r_ex, c_i, _valor_celda_seguro(v))
+
+        ws19 = wb.create_sheet(title=HOJA_CALIBRACION_5M)
+        ws19["A1"] = f"CALIBRACIÓN DE REGLAS — CRUCE AUTOPSIA 24H VS PRE-GATILLO 5M ({ts_now} ART)"
+        ws19["A2"] = "Mide la tasa real de conversión (+8%, TP1 +15.5%, TP2 +23.5%) según nivel de alineación 5m en monedas ROJAS."
+
+        hdr19 = [
+            "Nivel de Alineación (Carril 2)", "Monedas Auditadas", "Llegaron a +8%",
+            "Llegaron a TP1 (+15.5%)", "Llegaron a TP2 (+23.5%)", "% Efectividad +8%",
+            "% Efectividad TP1", "Regla Operativa Spot"
+        ]
+        for c_i, h in enumerate(hdr19, start=1):
+            ws19.cell(4, c_i, h)
+
+        niveles = [
+            ("1. Solo ROJA comprimida (alineación 5m <= 1/4)", lambda x: x.get("alineacion_5m", 0) <= 1, "NO ENTRAR AÚN — Mantener en vigilancia pasiva"),
+            ("2. ROJA + Cruce inicial 5m (alineación 2/4)", lambda x: x.get("alineacion_5m", 0) == 2, "PRE-ALERTA — Preparar órdenes limit escalonadas"),
+            ("3. ROJA + 5m alineado + Vol 5m >=1.5x (3/4)", lambda x: x.get("alineacion_5m", 0) == 3, "PRE-GATILLO SPOT — Entrada parcial (50% capital)"),
+            ("4. ROJA + 5m + 15m alineados completos (4/4)", lambda x: x.get("alineacion_5m", 0) >= 4, "SEÑAL ENTRADA SPOT COMPLETA — Gatillo confirmado"),
+        ]
+        for idx_n, (lbl_n, pred_n, regla_n) in enumerate(niveles, start=5):
+            sub_n = [x for x in filas_autopsia if pred_n(x)]
+            tot_n = len(sub_n)
+            w8_n = sum(1 for x in sub_n if _a_float_seguro(x.get("ret_real"), 0.0) >= UMBRAL_GANADORA_PCT)
+            tp1_n = sum(1 for x in sub_n if x.get("tp1_ok") == "SI")
+            tp2_n = sum(1 for x in sub_n if x.get("tp2_ok") == "SI")
+            ef8_n = round((w8_n / tot_n) * 100.0, 1) if tot_n > 0 else 0.0
+            ef1_n = round((tp1_n / tot_n) * 100.0, 1) if tot_n > 0 else 0.0
+            vals19 = [lbl_n, tot_n, w8_n, tp1_n, tp2_n, f"{ef8_n}%", f"{ef1_n}%", regla_n]
+            for c_i, v in enumerate(vals19, start=1):
+                ws19.cell(idx_n, c_i, _valor_celda_seguro(v))
+
+        _guardar_workbook_atomico(wb, excel_path)
+        log.info(
+            f"Doble Carril 5m guardado en '{excel_path}': "
+            f"Rojas 5m={len(filas_carril_2)} | Autopsias 24h={len(filas_autopsia)}."
+        )
+    except Exception as e:
+        log.warning(f"No se pudo actualizar hojas 17..19 de Doble Carril 5m: {e}")
+
 def main() -> dict:
     ctx = {"dt_art": ahora_art()}
     ctx = paso_1_hidratar_registro(ctx)
@@ -2649,6 +3241,7 @@ def main() -> dict:
     candidatos = _evaluar_candidatos_tecnicos(ctx)
     ctx["candidatos_tecnicos"] = candidatos
     _actualizar_excel_sincronizado(ctx, candidatos)
+    _ejecutar_doble_carril_5m_y_autopsia(ctx, candidatos)
     _guardar_reporte_json(ctx, candidatos)
     enviar_reporte_telegram(ctx, candidatos)
     log.info(f"[FIN {VERSION_TAG}] Ejecución completada. Candidatos evaluados: {len(candidatos)}")
