@@ -1,7 +1,7 @@
 {
   "etapa": "CAZADOR_TACTICO",
-  "actualizado_art": "2026-12-08 09:41:37 ART",
-  "total_senales_historicas": 2945,
+  "actualizado_art": "2026-12-08 09:51:40 ART",
+  "total_senales_historicas": 2946,
   "tasa_exito_6pct": 29.7,
   "prom_max_gain_pct": 7.58,
   "dd_tipico_previo_rebote_pct": -18.39,
@@ -15,7 +15,7 @@
     "SIN_ESCALADA_NO": 20.6,
     "APARICION_SOLA_1": 6.5
   },
-  "diagnostico_global": "Base histórica de 2945 señales tácticas auditadas con filtro de conversión (Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia Pre-Exp = 65.5%). Stop óptimo calibrado en -7.5%.",
+  "diagnostico_global": "Base histórica de 2946 señales tácticas auditadas con filtro de conversión (Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia Pre-Exp = 65.5%). Stop óptimo calibrado en -7.5%.",
   "auditoria_por_etapa": [
     {
       "categoria": "3⭐⭐⭐ ROJO CERTIFICADO",
@@ -37,7 +37,7 @@
     },
     {
       "categoria": "1⭐ VERDE",
-      "cantidad": 1541,
+      "cantidad": 1542,
       "aciertos_6pct": 31,
       "efectividad_pct": 2.0,
       "max_gain_prom_pct": 0.43,
@@ -48,10 +48,10 @@
   "auditoria_por_estructura": [
     {
       "categoria": "Suelo / Base 1d",
-      "cantidad": 140,
+      "cantidad": 141,
       "aciertos_6pct": 60,
-      "efectividad_pct": 42.9,
-      "max_gain_prom_pct": 7.66,
+      "efectividad_pct": 42.6,
+      "max_gain_prom_pct": 7.6,
       "dd_previo_mediano_pct": -24.95,
       "stop_optimo_pct": -7.5
     },
@@ -92,7 +92,7 @@
       "estructura_1d": "Suelo / Base 1d",
       "fib_tag": "Zona Dorada Fib (0.62)",
       "rsi_1h": 73.5,
-      "vol_surge": 2.79,
+      "vol_surge": 2.85,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 48,
       "accion_matriz": "PRIORIDAD_MAXIMA | MODO_2_ROJO_CONFLUENCIA",
@@ -115,7 +115,7 @@
       "estructura_1d": "Suelo / Base 1d",
       "fib_tag": "Zona Dorada Fib (0.59)",
       "rsi_1h": 37.8,
-      "vol_surge": 0.66,
+      "vol_surge": 0.68,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 48,
       "accion_matriz": "PRIORIDAD_MAXIMA | MODO_2_ROJO_CONFLUENCIA",
@@ -133,12 +133,12 @@
       "recurrencia": 3,
       "en_confluencia": true,
       "precio_inicio": 0.01917,
-      "precio_actual": 0.01942,
-      "var_seq_pct": 1.3,
+      "precio_actual": 0.01938,
+      "var_seq_pct": 1.1,
       "estructura_1d": "Suelo / Base 1d",
       "fib_tag": "Fib (0.76)",
-      "rsi_1h": 74.8,
-      "vol_surge": 5.02,
+      "rsi_1h": 73.8,
+      "vol_surge": 5.28,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 48,
       "accion_matriz": "PRIORIDAD_MAXIMA | MODO_2_ROJO_CONFLUENCIA",
@@ -161,11 +161,34 @@
       "estructura_1d": "Suelo / Base 1d",
       "fib_tag": "Fib (0.83)",
       "rsi_1h": 42.3,
-      "vol_surge": 0.68,
+      "vol_surge": 0.71,
       "stop_sugerido_pct": -7.5,
       "horizonte_horas": 72,
       "accion_matriz": "PRIORIDAD_MAXIMA | PRIORIDAD_A_SEMANAL_LEY4",
       "dictamen_ia": "⏳ Retenida en Amarillo por Certificador IA: Bloqueada por blindaje (OB ratio 1.19x, Fib (0.86))"
+    },
+    {
+      "symbol": "AUSDT",
+      "ticker": "A",
+      "etapa_actual": "VERDE",
+      "estrellas": 1,
+      "blindaje_pct": 52,
+      "conv_historica_segmento_pct": 65.5,
+      "accion_prioridad": "OPERAR_CONFLUENCIA",
+      "score_ley6": 30.0,
+      "recurrencia": 1,
+      "en_confluencia": true,
+      "precio_inicio": 0.056,
+      "precio_actual": 0.056,
+      "var_seq_pct": 0.0,
+      "estructura_1d": "Suelo / Base 1d",
+      "fib_tag": "Zona Dorada Fib (0.61)",
+      "rsi_1h": 55.2,
+      "vol_surge": 0.62,
+      "stop_sugerido_pct": -8.3,
+      "horizonte_horas": 72,
+      "accion_matriz": "OPERAR_CONFLUENCIA | MODO_1_VERDE_TOP",
+      "dictamen_ia": "Destacada 1⭐ [OPERAR_CONFLUENCIA 65.5%] (Suelo / Base 1d, Rep 1, RSI 55.2)."
     }
   ]
 }
