@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MATRIZ CENTRAL V5.2 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
+BOT MATRIZ CENTRAL V5.3 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
 Arquitectura de 5 Etapas Limpias para Ejecución Directa del Bot Trader / Gestor:
   1. ETAPA 1 • CAZADOR TÁCTICO: Top 10 filtradas y limpias, marcando las 5 mejores que pasan a E2.
   2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde (nunca se dejan de seguir) + Amarillas + Rojas.
@@ -44,12 +44,8 @@ from google import genai
 TZ_ART = timezone(timedelta(hours=-3))
 
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "-1003937091631").strip()
-TELEGRAM_TOPIC_ID = (
-    os.getenv("TOPIC_ID_MATRIZ_CENTRAL")
-    or os.getenv("TOPIC_ID_CENTRAL")
-    or "33812"
-).strip()
+TELEGRAM_CHAT_ID = "-1003937091631"
+TELEGRAM_TOPIC_ID = "33812"
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
 # Fuentes de entrada de los bots especialistas (E1, E2, E3 y Custodia Gestor)
@@ -545,7 +541,6 @@ def actualizar_pool_verde_persistente(
     pool_data = cargar_json(JSON_POOL_VERDE)
     items = pool_data.get("monedas") if isinstance(pool_data.get("monedas"), dict) else {}
 
-    # 1. Incorporar o actualizar las 10 filtradas de Etapa 1
     for m in etapa1_top10:
         tk = m.get("ticker", "")
         if not tk or not es_ticker_valido(tk):
@@ -575,7 +570,6 @@ def actualizar_pool_verde_persistente(
                 items[tk]["elegida_top5_e1"] = True
             items[tk]["blindaje_e1"] = max(float(items[tk].get("blindaje_e1", 0)), blind_val)
 
-    # 2. Actualizar estado vivo y fase de TODO el historial acumulado
     activas_pool = []
     for tk, info in list(items.items()):
         if not es_ticker_valido(tk):
@@ -890,7 +884,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
     ordenes_ejecutables_gestor = ordenes_trader_rojas + ordenes_trader_verdes
 
     return {
-        "version": "V5.2-SINGLE-SOURCE-OF-TRUTH",
+        "version": "V5.3-SINGLE-SOURCE-OF-TRUTH",
         "actualizado_art": ts_art,
         "fecha": fecha_hoy,
         "resumen_jefe": resumen_jefe,
@@ -1066,12 +1060,12 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
 
 
 # ==============================================================================
-# 6. TELEGRAM: REPORTE EJECUTIVO DE 5 VIÑETAS LIMPIAS (BLINDADO A TÓPICO 33812)
+# 6. TELEGRAM: REPORTE EJECUTIVO DE 5 VIÑETAS LIMPIAS (DIRECTO A TÓPICO 33812)
 # ==============================================================================
 def enviar_telegram_texto(texto: str) -> None:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not texto:
+    if not TELEGRAM_BOT_TOKEN or not texto:
         return
-    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else 33812
+    tid = int(TELEGRAM_TOPIC_ID)
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -1089,9 +1083,9 @@ def enviar_telegram_texto(texto: str) -> None:
 
 
 def enviar_telegram_documento(ruta: str, caption: str) -> None:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(ruta):
+    if not TELEGRAM_BOT_TOKEN or not os.path.exists(ruta):
         return
-    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else 33812
+    tid = int(TELEGRAM_TOPIC_ID)
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
     data = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -1188,7 +1182,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
 # ==============================================================================
 def main():
     inicio = ahora_art()
-    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.2 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.3 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     estado_previo = cargar_json(JSON_ESTADO_CENTRAL)
     ordenes_previas = [
@@ -1238,7 +1232,7 @@ def main():
     else:
         print("🔕 Sin cambios nuevos en órdenes y corte intermedio: JSONs y Excel actualizados silenciosamente.")
 
-    print("🏁 Matriz Central V5.2 finalizada con éxito.")
+    print("🏁 Matriz Central V5.3 finalizada con éxito.")
 
 
 if __name__ == "__main__":
