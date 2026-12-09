@@ -1,4 +1,4 @@
-name: Bot Pre-Explosión (Etapa 2 - V9.2.0)
+name: Bot Pre-Explosión (Etapa 2 - V9.5.0)
 
 on:
   push:
@@ -52,7 +52,7 @@ jobs:
           ls -la AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v2.xlsx 2>/dev/null || echo "Aviso: No se encontró Excel V3/V2; se usará fallback si existe."
           ls -la HISTORICO_CAZADOR_TACTICO*.xlsx AUDITORIA_VERDE_GANADORAS*.xlsx historial_ganadoras.json reporte_ia_tactico.json 2>/dev/null || echo "Aviso: Faltan algunos archivos puente externos; el script continuará con los disponibles."
 
-      - name: 5. Ejecutar bot_pre_explosion.py (V9.2.0-PRECISION-TOTAL-PICO-HIST)
+      - name: 5. Ejecutar bot_pre_explosion.py (V9.5.0-BLINDAJE-TOTAL)
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -70,10 +70,8 @@ jobs:
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
 
-          TARGETS="AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx historial_ganadoras.json reporte_ia_pre_explosion.json historial_patrones_rojas_completo.json"
-
           mkdir -p /tmp/pre_exp_out
-          for f in $TARGETS; do
+          for f in AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx AUDITORIA_VERDE_GANADORAS*.xlsx historial_ganadoras.json reporte_ia_pre_explosion.json historial_patrones_rojas_completo.json; do
             [ -f "$f" ] && cp -f "$f" /tmp/pre_exp_out/
           done
 
@@ -89,10 +87,11 @@ jobs:
           git fetch origin "$BRANCH"
 
           for i in 1 2 3; do
-            git checkout -B "$BRANCH" "origin/$BRANCH"
+            git reset --hard HEAD
+            git checkout -f -B "$BRANCH" "origin/$BRANCH"
             cp -f /tmp/pre_exp_out/* . 2>/dev/null || true
 
-            for f in $TARGETS; do
+            for f in AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx AUDITORIA_VERDE_GANADORAS*.xlsx historial_ganadoras.json reporte_ia_pre_explosion.json historial_patrones_rojas_completo.json; do
               [ -f "$f" ] && git add "$f"
             done
 
@@ -101,7 +100,7 @@ jobs:
               break
             fi
 
-            git commit -m "Corte Pre-Explosión V9.2.0-PRECISION-TOTAL-PICO-HIST [skip ci]"
+            git commit -m "Corte Pre-Explosión V9.5.0-BLINDAJE-TOTAL [skip ci]"
             if git push origin "HEAD:$BRANCH"; then
               echo "Push exitoso en intento $i."
               break
