@@ -1,14 +1,26 @@
-name: Trader IA Autonomo Beta
+name: Trader IA Autonomo Beta (Cada 10 Min)
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
-      incluir_arrastre_perdidas:
-        description: "Incluir arrastre de pérdidas cerradas en la meta semanal (true/false)"
+      enviar_excel_ahora:
+        description: "Adjuntar Excel TRADER_IA_AUTONOMO_BETA.xlsx en esta ejecucion"
         required: false
-        default: "false"
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+      arrancar_desde_cero:
+        description: "Iniciar sprint desde 0 en 600 USDT"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
 
 permissions:
   contents: write
@@ -33,31 +45,29 @@ jobs:
       - name: Ejecutar Trader IA Autonomo Beta
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
-          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || '18574' }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: "18574"
+          INTERVALO_REPORTE_MIN: "10"
+          ARRANCAR_DESDE_CERO: ${{ github.event.inputs.arrancar_desde_cero || 'true' }}
+          ENVIAR_EXCEL_AHORA: ${{ github.event.inputs.enviar_excel_ahora || 'false' }}
+          ENVIAR_EXCEL_CADA_CORRIDA: "false"
           CAPITAL_BASE_USD: "3500.0"
           META_SEMANAL_USD: "600.0"
           OPERACIONES_SEMANALES_META: "5"
-          INCLUIR_ARRASTRE_PERDIDAS: ${{ inputs.incluir_arrastre_perdidas || 'false' }}
+          DIAS_SPRINT_META: "5"
+          MAX_DIST_PRE_GATILLO_PCT: "0.8"
+          SL_ROJAS_PCT: "3.5"
+          TP1_ROJAS_PCT: "8.0"
+          TP2_ROJAS_PCT: "15.0"
         run: |
           python trader_ia_autonomo_beta.py
 
-      - name: Guardar salidas en el repositorio
+      - name: Guardar estado y Excel actualizados
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add estado_trader_ia_autonomo_beta.json aprendizaje_trader_ia_beta.json TRADER_IA_AUTONOMO_BETA.xlsx || true
           if ! git diff --staged --quiet; then
-            git commit -m "Update Trader IA Autonomo Beta ($(date -u +'%Y-%m-%d %H:%M UTC'))"
-            for intento in 1 2 3; do
-              git pull --rebase origin main || git pull --rebase
-              if git push; then
-                echo "Push realizado con exito en el intento $intento."
-                break
-              fi
-              echo "Reintentando push ($intento/3)..."
-              sleep 3
-            done
-          else
-            echo "Sin cambios en archivos para commitear."
+            git commit -m "chore: reporte trader ia autonomo beta cada 10 min"
+            git push
           fi
