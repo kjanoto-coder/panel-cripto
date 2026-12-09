@@ -69,5 +69,11 @@ jobs:
           git add estado_trader_ia_autonomo_beta.json aprendizaje_trader_ia_beta.json TRADER_IA_AUTONOMO_BETA.xlsx || true
           if ! git diff --staged --quiet; then
             git commit -m "chore: reporte trader ia autonomo beta cada 10 min"
-            git push
           fi
+          for intento in 1 2 3; do
+            git pull --rebase --autostash origin main
+            if git push origin HEAD:main; then
+              break
+            fi
+            sleep 3
+          done
