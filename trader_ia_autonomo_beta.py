@@ -4,7 +4,7 @@
 TRADER IA AUTÓNOMO BETA (SPOT)
 - Flujo de mando: Matriz Central -> Asistentes + Jefe -> Trader (ejecución en entrada pre-gatillo).
 - El trader NO investiga: ejecuta lo aprobado por Asistentes + Jefe y mantiene rotación continua con relevo listo.
-- Salidas claras (TP1, TP2, salida de protección/ganancia) y registro estricto de pérdidas bajo regla de 0 pérdidas.
+- Reportes cada 10 minutos al tópico de Telegram (resumen ejecutivo en cada corrida + Excel cada 1h o cuando se fuerce).
 """
 
 import os
@@ -35,6 +35,9 @@ TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "-1003937091631").strip()
 TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "18574").strip()
+INTERVALO_REPORTE_MIN = int(os.getenv("INTERVALO_REPORTE_MIN", "10"))
+ENVIAR_EXCEL_CADA_CORRIDA = os.getenv("ENVIAR_EXCEL_CADA_CORRIDA", "false").strip().lower() in ("1", "true", "si", "yes")
+ENVIAR_EXCEL_AHORA = os.getenv("ENVIAR_EXCEL_AHORA", "false").strip().lower() in ("1", "true", "si", "yes")
 
 JSON_CEREBRO_CENTRAL = "cerebro_matriz_central.json"
 JSON_ESTADO_CENTRAL = "estado_matriz_central.json"
@@ -402,7 +405,6 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     e4_bloque = cerebro.get("etapa_4_mesa_trader_rojas") or {}
     e4_top10_mc = e4_bloque.get("top_10_priorizadas") or []
 
-    # VIÑETA 1: 10 MONEDAS DE CAZADOR TÁCTICO + 3 TRADERS VERDES SIN DUPLICAR
     meta_por_tk = {}
     for p in pool_verde_mc:
         tk = normalizar_ticker(p.get("ticker"))
@@ -539,7 +541,6 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 "flujo_compra": "Esperando pase de Asistentes + Jefe",
             })
 
-    # VIÑETA 2: GRUPO TRADER ROJO CON RELEVO LISTO Y PLAN DE SALIDA PROFESIONAL
     candidatas_rojas = []
     vistos_r = set()
     excluidos_rojas = tickers_en_custodia | tickers_asignados_verdes
@@ -823,9 +824,10 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     return {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-1.5",
+        "version": "BETA-1.6",
         "actualizado_art": ts_art,
         "semana": semana_iso,
+        "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
         "arrancar_desde_cero": ARRANCAR_DESDE_CERO,
         "regla_cero_perdidas": CERO_PERDIDAS_ESTRICTO,
         "mando": "Matriz Central -> Asistentes + Jefe -> Trader (Rotación continua + Pre-Gatillo + Salida definida)",
@@ -1072,71 +1074,57 @@ def enviar_telegram_documento(ruta: str, caption: str) -> None:
         print(f"⚠️ Error adjuntando Excel a Telegram: {e}")
 
 
+def construir_resumen_10m(data: dict) -> str:
+    ts = data.get("actualizado_art", "")
+    calc = data.get("vineta_4_aprendizaje_y_calculadora", {}).get("calculadora_meta", {})
+    v1 = data.get("vineta_1_grupo_trader_verde", {}).get("traders", [])
+    v2 = data.get("vineta_2_grupo_trader_rojo", {}).get("traders", [])
+    v5 = data.get("vineta_5_ejecucion_pre_gatillo_y_ganancias", {})
+    perdidas = v5.get("registro_perdidas", [])
+
+    verdes_txt = ", ".join(
+        f"{t['ticker']}({formatear_precio(t['precio_entrada'])})"
+        for t in v1 if t.get("ticker") and t.get("ticker") != "—"
+    ) or "Sin pase"
+
+    rojas_lineas = []
+    for t in v2:
+        if t.get("ticker") and t.get("ticker") != "—":
+            rojas_lineas.append(
+                f"• <b>{html.escape(t['ticker'])}</b> ({t['trader']}): "
+                f"<code>{formatear_precio(t['precio_entrada'])}</code>→<code>{formatear_precio(t['precio_actual'])}</code> | "
+                f"PnL <b>{t['pnl_op_actual_usd']:+.2f}</b> | TP1 <b>+{t['ganancia_op_tp1_usd']:.2f} USDT</b>\n"
+                f"  <i>Salida:</i> <code>{html.escape(t['plan_salida'])}</code> | <i>Relevo:</i> <code>{html.escape(t['siguiente_relevo'])}</code>"
+            )
+    rojas_txt = "\n".join(rojas_lineas) if rojas_lineas else "• Esperando pase de Asistentes + Jefe"
+
+    estado_perdidas = (
+        f"⚠️ <b>{len(perdidas)}</b> reg. ({', '.join(f\"{p['ticker']}:{p['perdida_usd']:+.2f}\" for p in perdidas[-3:])})"
+        if perdidas else "✅ <b>0 pérdidas</b> en ciclo"
+    )
+
+    return (
+        f"⏱️ <b>RESUMEN CADA {INTERVALO_REPORTE_MIN} MIN</b> • <code>{html.escape(ts)}</code>\n"
+        f"🎯 Sprint: <b>{calc.get('faltante_para_meta_usd', 600.0):.2f} USDT</b> faltantes de "
+        f"<b>{calc.get('meta_semanal_usd', 600.0):.0f}</b> ({calc.get('ritmo_diario_usd', 120.0):.2f}/día) | "
+        f"<b>{calc.get('usd_por_op_restante', 120.0):.2f} USDT/op</b> ({calc.get('operaciones_restantes', 5)} ops)\n"
+        f"🟢 Verdes (sin repetir): <b>{html.escape(verdes_txt)}</b>\n"
+        f"🔴 Rojas (pre-gatillo, salida y relevo):\n{rojas_txt}\n"
+        f"🚫 Regla 0 pérdidas: {estado_perdidas}"
+    )
+
+
 def publicar_reporte_beta(data: dict, ruta_excel: str = EXCEL_SALIDA_BETA) -> None:
     ts = data["actualizado_art"]
-    radar_10 = data["vineta_1_grupo_trader_verde"]["radar_10_cazador_tactico"]
-    v1_traders = data["vineta_1_grupo_trader_verde"]["traders"]
-    v2_traders = data["vineta_2_grupo_trader_rojo"]["traders"]
-    v5 = data["vineta_5_ejecucion_pre_gatillo_y_ganancias"]
-    perdidas_r = v5["registro_perdidas"]
-    apr = data["vineta_4_aprendizaje_y_calculadora"]["aprendizaje"]
-    calc = data["vineta_4_aprendizaje_y_calculadora"]["calculadora_meta"]
+    resumen_10m = construir_resumen_10m(data)
+    enviar_telegram(resumen_10m)
 
-    lineas_v1_asig = "\n".join(
-        f"   • <b>{t['trader']}</b>: <b>{html.escape(t['ticker'])}</b> | "
-        f"Ent: <code>{formatear_precio(t['precio_entrada'])}</code> | "
-        f"SL: <code>{formatear_precio(t['stop_loss'])}</code> | TP1: <code>{formatear_precio(t['tp1'])}</code>"
-        for t in v1_traders
-    )
-
-    lineas_radar_10 = "\n".join(
-        f"   {m['rank_cazador']}. <b>{html.escape(m['ticker'])}</b> <code>{formatear_precio(m['precio_actual'])}</code> "
-        f"(<code>{m['var_24h']:+.2f}%</code>) • SL <code>{formatear_precio(m['stop_loss'])}</code> / TP1 <code>{formatear_precio(m['tp1'])}</code>"
-        for m in radar_10[:10]
-    )
-
-    lineas_v2 = "\n".join(
-        f"   • <b>{t['trader']}</b>: <b>{html.escape(t['ticker'])}</b> | "
-        f"Pre-Gatillo: <code>{formatear_precio(t['precio_entrada'])}</code> → Act: <code>{formatear_precio(t['precio_actual'])}</code> | "
-        f"Gan TP1: <b>+{t['ganancia_op_tp1_usd']:.2f}</b> | Relevo: <code>{html.escape(t['siguiente_relevo'])}</code>"
-        for t in v2_traders
-    )
-
-    lineas_v5 = "\n".join(
-        f"   • <b>{op['moneda']}</b> ({op['trader']}): Pre-Gatillo <code>{formatear_precio(op['entrada_pre_gatillo'])}</code> "
-        f"→ Act <code>{formatear_precio(op['precio_actual'])}</code> | {html.escape(op['alcance_ganadora'])}\n"
-        f"     Salida: <code>{html.escape(op['plan_salida'])}</code> | Gan TP1: <b>+{op['ganancia_trader_tp1_usd']:.2f}</b> / TP2: <b>+{op['ganancia_trader_tp2_usd']:.2f} USDT</b>"
-        for op in v5["operaciones_rojas"]
-    )
-
-    ult_perdidas = ", ".join(
-        f"{p['ticker']}({p['perdida_usd']:+.2f})" for p in perdidas_r[-4:]
-    ) or "Ninguna"
-
-    msg = (
-        f"🤖 <b>TRADER IA AUTÓNOMO BETA (SPOT)</b>\n"
-        f"📅 <code>{ts}</code> | 🗓️ <code>{data['semana']}</code> | 🚫 <b>0 PÉRDIDAS ESTRICTO</b>\n\n"
-        f"1️⃣ <b>GRUPO TRADER VERDE (3 sin repetir + 10 Cazador Táctico):</b>\n"
-        f"{lineas_v1_asig}\n"
-        f"   📡 <i>Seguimiento 10 Verdes:</i>\n"
-        f"{lineas_radar_10}\n\n"
-        f"2️⃣ <b>GRUPO TRADER ROJO (Rotación continua + Relevo listo):</b>\n"
-        f"{lineas_v2}\n\n"
-        f"3️⃣ <b>MESA LIMPIA VERDES (10) Y ROJAS (Jefe + Asistentes):</b>\n"
-        f"   🟢 Verdes radar: <b>{len(radar_10)}/10</b> | 🔴 Rojas activas: <b>{sum(1 for x in v2_traders if x['ticker'] != '—')}/3</b>\n\n"
-        f"4️⃣ <b>ANÁLISIS / APRENDIZAJE + CALCULADORA ({calc['meta_semanal_usd']:.0f} USDT / {calc['dias_sprint']}d / {calc['operaciones_meta_semana']} ops):</b>\n"
-        f"   🧮 Faltante: <b>{calc['faltante_para_meta_usd']:.2f} USDT</b> (<b>{calc['ritmo_diario_usd']:.2f} USDT/día</b>) | "
-        f"<b>{calc['operaciones_restantes']}</b> ops → <b>{calc['usd_por_op_restante']:.2f} USDT/op</b> (<b>+{calc['pct_necesario_por_op_restante']:.2f}%</b>/slot)\n"
-        f"   🧠 Historial: WR {apr['win_rate_pct']}% | Cerrado {apr['pnl_cerrado_hist_usd']:+.2f} USDT\n\n"
-        f"5️⃣ <b>EJECUCIÓN PRE-GATILLO, SALIDA, GANADORA Y PÉRDIDAS:</b>\n"
-        f"{lineas_v5}\n"
-        f"   📝 <i>Bitácora Pérdidas ({len(perdidas_r)} reg.):</i> <code>{html.escape(ult_perdidas)}</code>"
-    )
-    enviar_telegram(msg)
-    enviar_telegram_documento(
-        ruta_excel,
-        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Rotación continua + Salidas + Pre-Gatillo ({ts})."
-    )
+    es_hora_en_punto = ahora_art().minute == 0
+    if ENVIAR_EXCEL_CADA_CORRIDA or ENVIAR_EXCEL_AHORA or es_hora_en_punto:
+        enviar_telegram_documento(
+            ruta_excel,
+            f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Rotación continua + Salidas + Pre-Gatillo ({ts})."
+        )
 
 
 def main():
