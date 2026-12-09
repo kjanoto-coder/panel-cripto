@@ -1,5 +1,5 @@
 {
-  "ultima_actualizacion": "2026-12-09 00:02",
+  "ultima_actualizacion": "2026-12-09 00:03",
   "dias": {
     "2026-12-06": [
       {
@@ -2413,7 +2413,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 32.0,
+      "prob_ia_e1": 36.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "2-4 días",
@@ -7195,7 +7195,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 84.0,
+      "prob_ia_e1": 50.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "2-4 días",
@@ -21230,7 +21230,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🟡->🔴->🟡->🔴->🟡->🔴->🟡->🔴->🟡",
-      "prob_ia_e1": 85.0,
+      "prob_ia_e1": 50.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.05,
       "ventana_tiempo_est": "6-8 días",
@@ -29432,7 +29432,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🟡",
-      "prob_ia_e1": 85.0,
+      "prob_ia_e1": 50.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "nan",
@@ -29970,7 +29970,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 80.0,
+      "prob_ia_e1": 50.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.84,
       "ventana_tiempo_est": "nan",
@@ -33731,7 +33731,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 98.0,
+      "prob_ia_e1": 50.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.72,
       "ventana_tiempo_est": "nan",
@@ -34071,7 +34071,7 @@
       "recurrencia_cazador": 1,
       "ganadoras_hist": 0,
       "color_actual": "AMARILLO",
-      "prob_ia_e1": 47.0,
+      "prob_ia_e1": 44.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 6.5,
       "ventana_tiempo_est": "Fib (0.70)",
@@ -34131,21 +34131,37 @@
       "paso_por_verde_pre_explosion": true,
       "color_verde_previo": "VERDE",
       "en_radar_activo_e1": true,
-      "prioridad_etapa2_hoy": true,
+      "prioridad_etapa2_hoy": false,
       "en_cazador": true,
       "origen": "CAZADOR_TACTICO",
       "estado": "PENDIENTE",
       "motivo_amarilla": "",
       "recurrencia_cazador": 2,
       "ganadoras_hist": 0,
-      "color_actual": "AMARILLO",
-      "prob_ia_e1": 50.0,
+      "color_actual": "ROJO",
+      "prob_ia_e1": 90.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 65.5,
       "ventana_tiempo_est": "Zona Dorada Fib (0.61)",
       "estructura_actual": "Suelo / Base 1d",
       "dictamen_e1": "Destacada 1⭐ [OPERAR_CONFLUENCIA 65.5%] (Suelo / Base 1d, Rep 1, RSI 55.2).",
-      "snapshots_entrada_roja": [],
+      "snapshots_entrada_roja": [
+        {
+          "ts_entrada_roja": "2026-12-09 00:03",
+          "precio_entrada_roja": 0.0541,
+          "patron_evolucion": "ROJA_DIRECTA_CON_ROTACION",
+          "checks_ok": 3,
+          "ob_ratio": 1.64,
+          "vol_1h": 0.63,
+          "vol_15m": 0.95,
+          "rsi_1h": 37.1,
+          "spread_15m": 2.09,
+          "estructura_1d": "Suelo / Base 1d",
+          "max_retorno_post_roja_pct": 0.0,
+          "llego_8pct": false,
+          "llego_15_5pct": false
+        }
+      ],
       "cumple_ley1": true
     }
   },
@@ -34454,8 +34470,8 @@
         "toco_tp2": true,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.0422,
-        "ret_actual_pct": 5.24,
+        "ultimo_precio": 0.0421,
+        "ret_actual_pct": 4.99,
         "max_precio": 0.0497
       },
       "VTHOUSDT": {
@@ -34519,8 +34535,8 @@
         "toco_tp2": false,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.0422,
-        "ret_actual_pct": 0.0
+        "ultimo_precio": 0.0421,
+        "ret_actual_pct": -0.24
       },
       "GUSDT": {
         "symbol": "GUSDT",
@@ -34582,6 +34598,37 @@
         "toco_8pct": false,
         "toco_sl": false,
         "ultimo_precio": 0.00034,
+        "ret_actual_pct": 0.0
+      },
+      "AUSDT": {
+        "symbol": "AUSDT",
+        "base": "A",
+        "fecha_seleccion": "2026-12-09",
+        "ts_primera_foto": "2026-12-09 00:03",
+        "ruta": "🟢->🔴",
+        "recorrido": "ROJA_DIRECTA_CON_ROTACION",
+        "precio_ref": 0.0541,
+        "max_precio": 0.05710255,
+        "sl_ref": 0.0522065,
+        "tp1_ref": 0.0624855,
+        "tp2_ref": 0.0668135,
+        "checks_macro": 3,
+        "alineacion_5m": 1,
+        "ob_ratio": 1.64,
+        "vol_1h": 0.63,
+        "vol_15m": 0.95,
+        "vol_5m": 5.74,
+        "bb_width_1h": 5.52,
+        "rsi_1h": 37.1,
+        "spread_15m": 2.09,
+        "estructura_1d": "Suelo / Base 1d",
+        "max_ret_pct": 5.55,
+        "min_ret_pct": -0.74,
+        "toco_tp1": false,
+        "toco_tp2": false,
+        "toco_8pct": false,
+        "toco_sl": false,
+        "ultimo_precio": 0.0541,
         "ret_actual_pct": 0.0
       }
     }
