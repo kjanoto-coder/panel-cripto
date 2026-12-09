@@ -1,0 +1,377 @@
+{
+  "bot": "TRADER IA AUTÓNOMO BETA",
+  "mercado": "BINANCE_SPOT",
+  "version": "BETA-1.0",
+  "actualizado_art": "2026-12-09 13:19:53 ART",
+  "semana": "2026-W50",
+  "mando": "Matriz Central -> Asistentes + Jefe -> Traders Spot (Verdes <=7d / Rojas Top 3)",
+  "vineta_1_grupo_trader_verde": {
+    "traders_count": 3,
+    "regla_tiempo": "Maduración estimada <= 7 días (1 a 2 monedas/semana)",
+    "monedas_seleccionadas_semana": [
+      {
+        "ticker": "VTHO",
+        "symbol": "VTHOUSDT",
+        "fase": "VERDE",
+        "dias_maduracion_est": 0.53,
+        "horizonte": "Zona Dorada Fib (0.53)",
+        "dentro_7_dias": true,
+        "precio_entrada": 0.000357,
+        "var_24h": 5.0,
+        "vol_usdt": 224191.17,
+        "blindaje": 98.0,
+        "estructura": "Suelo / Base 1d"
+      },
+      {
+        "ticker": "ESP",
+        "symbol": "ESPUSDT",
+        "fase": "ROJO",
+        "dias_maduracion_est": 0.64,
+        "horizonte": "Zona Dorada Fib (0.64)",
+        "dentro_7_dias": true,
+        "precio_entrada": 0.09338,
+        "var_24h": 5.23,
+        "vol_usdt": 4134287.92,
+        "blindaje": 92.0,
+        "estructura": "Recuperación 1d"
+      }
+    ],
+    "traders": [
+      {
+        "trader": "TRADER_VERDE_1",
+        "estado": "APROBADA_ASISTENTES_JEFE",
+        "ticker": "VTHO",
+        "symbol": "VTHOUSDT",
+        "horizonte": "Zona Dorada Fib (0.53)",
+        "dias_maduracion_est": 0.53,
+        "precio_entrada": 0.000357,
+        "stop_loss": 0.00034094,
+        "tp1": 0.00039627,
+        "tp2": 0.00042126,
+        "asignacion_usd": 583.34,
+        "flujo_compra": "Compra escalonada en soporte / base 1D validada por Asistentes + Jefe"
+      },
+      {
+        "trader": "TRADER_VERDE_2",
+        "estado": "APROBADA_ASISTENTES_JEFE",
+        "ticker": "ESP",
+        "symbol": "ESPUSDT",
+        "horizonte": "Zona Dorada Fib (0.64)",
+        "dias_maduracion_est": 0.64,
+        "precio_entrada": 0.09338,
+        "stop_loss": 0.0891779,
+        "tp1": 0.1036518,
+        "tp2": 0.1101884,
+        "asignacion_usd": 583.34,
+        "flujo_compra": "Compra escalonada en soporte / base 1D validada por Asistentes + Jefe"
+      },
+      {
+        "trader": "TRADER_VERDE_3",
+        "estado": "APROBADA_ASISTENTES_JEFE",
+        "ticker": "VTHO",
+        "symbol": "VTHOUSDT",
+        "horizonte": "Zona Dorada Fib (0.53)",
+        "dias_maduracion_est": 0.53,
+        "precio_entrada": 0.000357,
+        "stop_loss": 0.00034094,
+        "tp1": 0.00039627,
+        "tp2": 0.00042126,
+        "asignacion_usd": 583.34,
+        "flujo_compra": "Compra escalonada en soporte / base 1D validada por Asistentes + Jefe"
+      }
+    ]
+  },
+  "vineta_2_grupo_trader_rojo": {
+    "traders_count": 3,
+    "regla_operativa": "Monitoreo continuo de gráficos y flujo • Top 3 opciones más rentables",
+    "top_3_rojas": [
+      {
+        "ticker": "G",
+        "symbol": "GUSDT",
+        "fase": "ROJO",
+        "score_base": 86.2,
+        "rank_score": 89.2,
+        "alineacion_5m": "0/4",
+        "bb_1h": "-",
+        "prioridad_mc": "P1 • GATILLO INMEDIATO",
+        "precio_entrada": 0.00239,
+        "var_24h": 4.37,
+        "vol_usdt": 552712.67
+      },
+      {
+        "ticker": "A",
+        "symbol": "AUSDT",
+        "fase": "ROJO",
+        "score_base": 83.2,
+        "rank_score": 86.2,
+        "alineacion_5m": "0/4",
+        "bb_1h": "-",
+        "prioridad_mc": "P1 • GATILLO INMEDIATO",
+        "precio_entrada": 0.0549,
+        "var_24h": 0.0,
+        "vol_usdt": 234434.95
+      },
+      {
+        "ticker": "ACT",
+        "symbol": "ACTUSDT",
+        "fase": "ROJO",
+        "score_base": 82.5,
+        "rank_score": 85.5,
+        "alineacion_5m": "0/4",
+        "bb_1h": "-",
+        "prioridad_mc": "P1 • GATILLO INMEDIATO",
+        "precio_entrada": 0.01162,
+        "var_24h": -0.51,
+        "vol_usdt": 1197651.06
+      }
+    ],
+    "traders": [
+      {
+        "trader": "TRADER_ROJO_1",
+        "ranking_opcion": 1,
+        "estado": "LISTA_EJECUCION_SPOT",
+        "ticker": "G",
+        "symbol": "GUSDT",
+        "fase": "ROJO",
+        "score": 86.2,
+        "alineacion_5m": "0/4",
+        "bb_1h": "-",
+        "precio_entrada": 0.00239,
+        "stop_loss": 0.00230635,
+        "tp1": 0.0026768,
+        "tp2": 0.002868,
+        "asignacion_usd": 1166.67,
+        "flujo_compra": "Flujo 5m 0/4 • BB1H - • Aprobada Asistentes + Jefe"
+      },
+      {
+        "trader": "TRADER_ROJO_2",
+        "ranking_opcion": 2,
+        "estado": "LISTA_EJECUCION_SPOT",
+        "ticker": "A",
+        "symbol": "AUSDT",
+        "fase": "ROJO",
+        "score": 83.2,
+        "alineacion_5m": "0/4",
+        "bb_1h": "-",
+        "precio_entrada": 0.0549,
+        "stop_loss": 0.0529785,
+        "tp1": 0.061488,
+        "tp2": 0.06588,
+        "asignacion_usd": 1166.67,
+        "flujo_compra": "Flujo 5m 0/4 • BB1H - • Aprobada Asistentes + Jefe"
+      },
+      {
+        "trader": "TRADER_ROJO_3",
+        "ranking_opcion": 3,
+        "estado": "LISTA_EJECUCION_SPOT",
+        "ticker": "ACT",
+        "symbol": "ACTUSDT",
+        "fase": "ROJO",
+        "score": 82.5,
+        "alineacion_5m": "0/4",
+        "bb_1h": "-",
+        "precio_entrada": 0.01162,
+        "stop_loss": 0.0112133,
+        "tp1": 0.0130144,
+        "tp2": 0.013944,
+        "asignacion_usd": 1166.67,
+        "flujo_compra": "Flujo 5m 0/4 • BB1H - • Aprobada Asistentes + Jefe"
+      }
+    ]
+  },
+  "vineta_3_mesa_limpia_jefe": {
+    "verdes": [
+      {
+        "ticker": "VTHO",
+        "horizonte": "Zona Dorada Fib (0.53)",
+        "dias_est": 0.53,
+        "aprobada_jefe": true,
+        "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
+        "precio_ref": 0.000357,
+        "var_24h": 5.0,
+        "blindaje": 98.0
+      },
+      {
+        "ticker": "TNSR",
+        "horizonte": "Fib (0.66)",
+        "dias_est": 0.66,
+        "aprobada_jefe": true,
+        "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
+        "precio_ref": 0.0148,
+        "var_24h": 1.37,
+        "blindaje": 89.0
+      },
+      {
+        "ticker": "ALGO",
+        "horizonte": "2-4 días",
+        "dias_est": 4.0,
+        "aprobada_jefe": true,
+        "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
+        "precio_ref": 0.0983,
+        "var_24h": -3.34,
+        "blindaje": 85.0
+      },
+      {
+        "ticker": "ESP",
+        "horizonte": "Zona Dorada Fib (0.64)",
+        "dias_est": 0.64,
+        "aprobada_jefe": true,
+        "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
+        "precio_ref": 0.09338,
+        "var_24h": 5.23,
+        "blindaje": 92.0
+      },
+      {
+        "ticker": "ACT",
+        "horizonte": "2-4 días",
+        "dias_est": 4.0,
+        "aprobada_jefe": true,
+        "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
+        "precio_ref": 0.01162,
+        "var_24h": -0.51,
+        "blindaje": 85.0
+      },
+      {
+        "ticker": "G",
+        "horizonte": "Zona Dorada Fib (0.61)",
+        "dias_est": 0.61,
+        "aprobada_jefe": true,
+        "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
+        "precio_ref": 0.00239,
+        "var_24h": 4.37,
+        "blindaje": 85.0
+      }
+    ],
+    "rojas": [
+      {
+        "rank": 1,
+        "ticker": "G",
+        "fase": "ROJO",
+        "score": 86.2,
+        "alineacion_5m": "0/4",
+        "aprobada_jefe": true,
+        "motivo_jefe": "Top 3 pre-gatillo aprobada para ejecución",
+        "precio_ref": 0.00239,
+        "var_24h": 4.37
+      },
+      {
+        "rank": 2,
+        "ticker": "A",
+        "fase": "ROJO",
+        "score": 83.2,
+        "alineacion_5m": "0/4",
+        "aprobada_jefe": true,
+        "motivo_jefe": "Top 3 pre-gatillo aprobada para ejecución",
+        "precio_ref": 0.0549,
+        "var_24h": 0.0
+      },
+      {
+        "rank": 3,
+        "ticker": "ACT",
+        "fase": "ROJO",
+        "score": 82.5,
+        "alineacion_5m": "0/4",
+        "aprobada_jefe": true,
+        "motivo_jefe": "Top 3 pre-gatillo aprobada para ejecución",
+        "precio_ref": 0.01162,
+        "var_24h": -0.51
+      },
+      {
+        "rank": 4,
+        "ticker": "BMT",
+        "fase": "AMARILLO",
+        "score": 79.0,
+        "alineacion_5m": "2/4",
+        "aprobada_jefe": false,
+        "motivo_jefe": "Reserva / seguimiento de flujo",
+        "precio_ref": 0.01345,
+        "var_24h": 6.75
+      },
+      {
+        "rank": 5,
+        "ticker": "ESP",
+        "fase": "ROJO",
+        "score": 77.6,
+        "alineacion_5m": "0/4",
+        "aprobada_jefe": false,
+        "motivo_jefe": "Reserva / seguimiento de flujo",
+        "precio_ref": 0.09338,
+        "var_24h": 5.23
+      },
+      {
+        "rank": 6,
+        "ticker": "SAGA",
+        "fase": "AMARILLO",
+        "score": 74.8,
+        "alineacion_5m": "2/4",
+        "aprobada_jefe": false,
+        "motivo_jefe": "Reserva / seguimiento de flujo",
+        "precio_ref": 0.01263,
+        "var_24h": 3.61
+      }
+    ],
+    "en_custodia_previa": [
+      "JST"
+    ]
+  },
+  "vineta_4_aprendizaje_y_calculadora": {
+    "aprendizaje": {
+      "trades_cerrados": 6,
+      "ganadoras": 1,
+      "perdedoras": 5,
+      "win_rate_pct": 16.7,
+      "prom_ganancia_usd": 2.45,
+      "prom_perdida_usd": -104.02,
+      "pnl_cerrado_hist_usd": -517.64,
+      "pnl_abierto_hist_usd": 71.4,
+      "pnl_total_hist_usd": -446.24,
+      "pnl_verdes_hist_usd": 2.45,
+      "pnl_rojas_hist_usd": -520.09,
+      "posiciones_abiertas_previas": [
+        {
+          "semana": "2026-W50",
+          "trader": "TRADER_3",
+          "ticker": "JST",
+          "rama": "ROJO",
+          "estado": "ABIERTA",
+          "capital": 1166.67,
+          "precio_entrada": 0.13632,
+          "precio_actual": 0.14493,
+          "pnl_usd": 71.4,
+          "rend_pct": 6.12,
+          "drawdown_pct": -0.81
+        }
+      ],
+      "parametros_calibrados": {
+        "filtro_sobreextension_24h_pct": 6.0,
+        "sl_rojas_pct": 3.5,
+        "sl_verdes_pct": 4.5,
+        "max_dias_maduracion_verde": 7
+      },
+      "lecciones_activas": [
+        "Historial previo con 5/6 cierres negativos (-517.64 USDT): exigir confirmación previa de Asistentes + Jefe y evitar entradas tras velas extendidas.",
+        "Drawdown medio histórico 7.4%: reforzar disciplina de stop y tamaño por slot para proteger capital.",
+        "Rama Roja histórica en -520.09 USDT: filtrar falsos gatillos y priorizar compresión real + flujo."
+      ]
+    },
+    "calculadora_meta": {
+      "capital_base_usd": 3500.0,
+      "capital_por_trader_usd": 1166.67,
+      "meta_semanal_usd": 600.0,
+      "arrastre_perdidas_incluido_usd": 0.0,
+      "objetivo_bruto_usd": 600.0,
+      "pnl_actual_ciclo_usd": 71.4,
+      "faltante_para_meta_usd": 528.6,
+      "operaciones_meta_semana": 5,
+      "operaciones_restantes": 1,
+      "meta_rama_roja_usd": 360.0,
+      "meta_rama_verde_usd": 240.0,
+      "usd_por_op_plan": 120.0,
+      "usd_por_op_restante": 528.6,
+      "pct_necesario_por_op_plan": 10.29,
+      "pct_necesario_por_op_restante": 45.31,
+      "pct_total_sobre_capital_base": 17.14,
+      "trades_estimados_ritmo_hist": 216
+    }
+  }
+}

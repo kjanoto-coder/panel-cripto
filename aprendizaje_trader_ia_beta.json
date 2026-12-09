@@ -1,0 +1,39 @@
+{
+  "trades_cerrados": 6,
+  "ganadoras": 1,
+  "perdedoras": 5,
+  "win_rate_pct": 16.7,
+  "prom_ganancia_usd": 2.45,
+  "prom_perdida_usd": -104.02,
+  "pnl_cerrado_hist_usd": -517.64,
+  "pnl_abierto_hist_usd": 71.4,
+  "pnl_total_hist_usd": -446.24,
+  "pnl_verdes_hist_usd": 2.45,
+  "pnl_rojas_hist_usd": -520.09,
+  "posiciones_abiertas_previas": [
+    {
+      "semana": "2026-W50",
+      "trader": "TRADER_3",
+      "ticker": "JST",
+      "rama": "ROJO",
+      "estado": "ABIERTA",
+      "capital": 1166.67,
+      "precio_entrada": 0.13632,
+      "precio_actual": 0.14493,
+      "pnl_usd": 71.4,
+      "rend_pct": 6.12,
+      "drawdown_pct": -0.81
+    }
+  ],
+  "parametros_calibrados": {
+    "filtro_sobreextension_24h_pct": 6.0,
+    "sl_rojas_pct": 3.5,
+    "sl_verdes_pct": 4.5,
+    "max_dias_maduracion_verde": 7
+  },
+  "lecciones_activas": [
+    "Historial previo con 5/6 cierres negativos (-517.64 USDT): exigir confirmación previa de Asistentes + Jefe y evitar entradas tras velas extendidas.",
+    "Drawdown medio histórico 7.4%: reforzar disciplina de stop y tamaño por slot para proteger capital.",
+    "Rama Roja histórica en -520.09 USDT: filtrar falsos gatillos y priorizar compresión real + flujo."
+  ]
+}
