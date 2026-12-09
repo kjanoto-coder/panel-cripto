@@ -33,8 +33,8 @@ jobs:
       - name: Ejecutar Trader IA Autonomo Beta
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || '18574' }}
           CAPITAL_BASE_USD: "3500.0"
           META_SEMANAL_USD: "600.0"
           OPERACIONES_SEMANALES_META: "5"
