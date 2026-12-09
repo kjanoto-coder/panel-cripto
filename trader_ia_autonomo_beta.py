@@ -2,12 +2,9 @@
 # -*- coding: utf-8 -*-
 """
 TRADER IA AUTÓNOMO BETA (SPOT)
-Reemplaza al Gestor anterior con una arquitectura limpia enlazada a MATRIZ CENTRAL:
-- Flujo de mando: Matriz Central (fuente limpia) -> Asistentes + Jefe (validación conjunta) -> Traders Spot.
-- Viñeta 1: Grupo Trader Verde (3 traders • maduración <= 7 días • 1 a 2 monedas por semana en soporte).
-- Viñeta 2: Grupo Trader Rojo (3 traders • gráficos y flujo continuo • siempre las 3 opciones más rentables).
-- Viñeta 3: Mesa Limpia Verdes y Rojas (vista transparente para el Jefe: estado, aprobación, SL/TP y cupo).
-- Viñeta 4: Análisis y Aprendizaje del Trader + Calculadora Instantánea (600 USDT/sem en 5 ops, faltante y % exigido).
+- Flujo de mando: Matriz Central -> Asistentes + Jefe (análisis y filtro) -> Trader (ejecución en entrada pre-gatillo).
+- El trader NO investiga: opera la señal aprobada por Asistentes + Jefe justo en entrada pre-gatillo para entrar en ganancia.
+- Incluye viñeta dedicada de EJECUCIÓN PRE-GATILLO, SEGUIMIENTO, ALCANCE DE GANADORA, GANANCIA/OP Y BITÁCORA DE PÉRDIDAS.
 """
 
 import os
@@ -39,23 +36,21 @@ TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOK
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "-1003937091631").strip()
 TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "18574").strip()
 
-# Entradas desde Matriz Central y archivos previos aprovechables (custodia, historial, auditoría)
 JSON_CEREBRO_CENTRAL = "cerebro_matriz_central.json"
 JSON_ESTADO_CENTRAL = "estado_matriz_central.json"
 JSON_POOL_VERDE = "historial_pool_verde.json"
 EXCEL_MATRIZ_MAESTRA = "MATRIZ_CENTRAL_MAESTRA.xlsx"
 EXCEL_HISTORIAL_PREVIO = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
 
-# Salidas propias de Trader IA Autónomo Beta
 JSON_ESTADO_BETA = "estado_trader_ia_autonomo_beta.json"
 JSON_APRENDIZAJE_BETA = "aprendizaje_trader_ia_beta.json"
 EXCEL_SALIDA_BETA = "TRADER_IA_AUTONOMO_BETA.xlsx"
 
-# Parámetros operativos y meta semanal
 CAPITAL_BASE_USD = float(os.getenv("CAPITAL_BASE_USD", "3500.0"))
 META_SEMANAL_USD = float(os.getenv("META_SEMANAL_USD", "600.0"))
 OPERACIONES_SEMANALES_META = int(os.getenv("OPERACIONES_SEMANALES_META", "5"))
 MAX_DIAS_MADURACION_VERDE = 7
+CERO_PERDIDAS_ESTRICTO = True
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -146,12 +141,11 @@ def cargar_json(nombre: str) -> dict:
 
 
 def extraer_dias_ventana(ventana_txt: str) -> float:
-    """Extrae el límite superior de días en textos como '2-5 días', '0-2d', '7 días'."""
     if not ventana_txt:
-        return 4.0
+        return 3.0
     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str(ventana_txt))]
     if not nums:
-        return 4.0
+        return 3.0
     return max(nums)
 
 
@@ -199,16 +193,13 @@ def obtener_precios_spot() -> dict:
 
 
 # ==============================================================================
-# 2. APROVECHAMIENTO DEL HISTORIAL PREVIO + APRENDIZAJE ENLAZADO A VERDES/ROJAS
+# 2. HISTORIAL PREVIO, BITÁCORA DE PÉRDIDAS Y APRENDIZAJE
 # ==============================================================================
-def cargar_historial_y_aprendizaje(aprendizaje_previo: dict) -> dict:
-    """
-    Rescata el historial útil del Gestor previo (cartera, PnL, autopsia post-cierre)
-    y construye el motor de aprendizaje enlazado a operaciones Verdes y Rojas.
-    """
+def cargar_historial_y_aprendizaje(aprendizaje_previo: dict, precios_vivo: dict) -> dict:
     ruta_xl = buscar_archivo(EXCEL_HISTORIAL_PREVIO)
     trades_previos = []
     posiciones_abiertas_previas = []
+    bitacora_perdidas_hist = []
 
     if ruta_xl:
         try:
@@ -227,7 +218,13 @@ def cargar_historial_y_aprendizaje(aprendizaje_previo: dict) -> dict:
                     dd_pct = a_float(row.get("Max Drawdown (%)"), 0.0)
                     cap = a_float(row.get("Capital ($)"), CAPITAL_BASE_USD / 3.0)
                     p_ent = a_float(row.get("Precio Entrada"), 0.0)
-                    p_act = a_float(row.get("Precio Actual"), 0.0)
+                    vivo = precios_vivo.get(tk, {})
+                    p_act = float(vivo.get("precio") or a_float(row.get("Precio Actual"), 0.0) or 0.0)
+
+                    if "ABIERTA" in estado and p_ent > 0 and p_act > 0 and cap > 0:
+                        rend_pct = round(((p_act - p_ent) / p_ent) * 100.0, 2)
+                        pnl_usd = round(cap * (rend_pct / 100.0), 2)
+
                     origen = str(row.get("Respaldo Origen") or row.get("Dictamen") or "").upper()
                     rama = "VERDE" if "VERDE" in origen or "BASE" in origen or "SOPORTE" in origen else "ROJO"
 
@@ -247,13 +244,25 @@ def cargar_historial_y_aprendizaje(aprendizaje_previo: dict) -> dict:
                     trades_previos.append(item)
                     if "ABIERTA" in estado:
                         posiciones_abiertas_previas.append(item)
+                    if pnl_usd < 0:
+                        bitacora_perdidas_hist.append({
+                            "semana": item["semana"],
+                            "trader": item["trader"],
+                            "ticker": tk,
+                            "rama": rama,
+                            "estado": estado,
+                            "perdida_usd": pnl_usd,
+                            "rend_pct": rend_pct,
+                            "drawdown_pct": dd_pct,
+                            "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; revisar filtro de entrada pre-gatillo de Asistentes + Jefe",
+                        })
         except Exception:
             pass
 
     cerradas = [t for t in trades_previos if "CERRADA" in t["estado"]]
     pnl_cerrado_hist = round(sum(t["pnl_usd"] for t in cerradas), 2)
     pnl_abierto_hist = round(sum(t["pnl_usd"] for t in posiciones_abiertas_previas), 2)
-    pnl_total_hist = round(sum(t["pnl_usd"] for t in trades_previos), 2)
+    pnl_total_hist = round(pnl_cerrado_hist + pnl_abierto_hist, 2)
 
     ganadoras = [t for t in cerradas if t["pnl_usd"] > 0]
     perdedoras = [t for t in cerradas if t["pnl_usd"] < 0]
@@ -269,44 +278,36 @@ def cargar_historial_y_aprendizaje(aprendizaje_previo: dict) -> dict:
     pnl_verdes = round(sum(t["pnl_usd"] for t in verdes_hist), 2)
     pnl_rojas = round(sum(t["pnl_usd"] for t in rojas_hist), 2)
 
-    filtro_sobreextension_pct = float(aprendizaje_previo.get("filtro_sobreextension_24h_pct", 6.0))
+    filtro_sobreextension_pct = float(aprendizaje_previo.get("filtro_sobreextension_24h_pct", 8.0))
     sl_sugerido_rojas_pct = float(aprendizaje_previo.get("sl_rojas_pct", 3.5))
     sl_sugerido_verdes_pct = float(aprendizaje_previo.get("sl_verdes_pct", 4.5))
 
-    lecciones = []
+    lecciones = [
+        "El trader no investiga: ejecuta exclusivamente la señal ya aprobada por Asistentes + Jefe en entrada pre-gatillo.",
+        "Regla de 0 pérdidas activa: no se admiten pérdidas; cualquier pérdida o desvío queda asentado en bitácora.",
+    ]
     if len(perdedoras) > len(ganadoras) and cerradas:
         lecciones.append(
             f"Historial previo con {len(perdedoras)}/{len(cerradas)} cierres negativos ({pnl_cerrado_hist:+.2f} USDT): "
-            f"exigir confirmación previa de Asistentes + Jefe y evitar entradas tras velas extendidas."
+            f"exigir entrada pre-gatillo limpia y sin monedas duplicadas."
         )
-    if dd_promedio > 6.0:
-        lecciones.append(
-            f"Drawdown medio histórico {dd_promedio:.1f}%: reforzar disciplina de stop y tamaño por slot para proteger capital."
-        )
-    if pnl_rojas < 0:
-        lecciones.append(
-            f"Rama Roja histórica en {pnl_rojas:+.2f} USDT: filtrar falsos gatillos y priorizar compresión real + flujo."
-        )
-    if pnl_verdes <= 0:
-        lecciones.append(
-            f"Rama Verde histórica en {pnl_verdes:+.2f} USDT: exigir maduración <= {MAX_DIAS_MADURACION_VERDE} días y compra en soporte."
-        )
-    if not lecciones:
-        lecciones.append("Ciclo operativo calibrado: mantener disciplina de entrada, SL/TP y revisión continua.")
 
     return {
+        "cero_perdidas_estricto": CERO_PERDIDAS_ESTRICTO,
         "trades_cerrados": len(cerradas),
         "ganadoras": len(ganadoras),
         "perdedoras": len(perdedoras),
         "win_rate_pct": win_rate_pct,
         "prom_ganancia_usd": prom_ganancia,
         "prom_perdida_usd": prom_perdida,
+        "dd_promedio_pct": dd_promedio,
         "pnl_cerrado_hist_usd": pnl_cerrado_hist,
         "pnl_abierto_hist_usd": pnl_abierto_hist,
         "pnl_total_hist_usd": pnl_total_hist,
         "pnl_verdes_hist_usd": pnl_verdes,
         "pnl_rojas_hist_usd": pnl_rojas,
         "posiciones_abiertas_previas": posiciones_abiertas_previas,
+        "bitacora_perdidas_hist": bitacora_perdidas_hist,
         "parametros_calibrados": {
             "filtro_sobreextension_24h_pct": filtro_sobreextension_pct,
             "sl_rojas_pct": sl_sugerido_rojas_pct,
@@ -322,8 +323,7 @@ def cargar_historial_y_aprendizaje(aprendizaje_previo: dict) -> dict:
 # ==============================================================================
 def calcular_meta_semanal(
     aprendizaje: dict,
-    ops_rojas_activas: int,
-    ops_verdes_activas: int,
+    ops_cerradas_ganadoras_semana: int = 0,
     incluir_arrastre_perdidas: bool = False
 ) -> dict:
     slot_usd = CAPITAL_BASE_USD / 3.0
@@ -335,8 +335,7 @@ def calcular_meta_semanal(
     objetivo_bruto_usd = round(META_SEMANAL_USD + arrastre_usd, 2)
     faltante_usd = round(max(0.0, objetivo_bruto_usd - pnl_semana_actual_usd), 2)
 
-    ops_ejecutadas_semana = min(ops_plan, ops_rojas_activas + ops_verdes_activas)
-    ops_restantes = max(1, ops_plan - ops_ejecutadas_semana)
+    ops_restantes = max(1, ops_plan - max(0, ops_cerradas_ganadoras_semana))
 
     meta_rojas_usd = round(objetivo_bruto_usd * 0.60, 2)
     meta_verdes_usd = round(objetivo_bruto_usd * 0.40, 2)
@@ -347,11 +346,6 @@ def calcular_meta_semanal(
     pct_sobre_slot_plan = round((por_op_plan_usd / slot_usd) * 100.0, 2) if slot_usd > 0 else 0.0
     pct_sobre_slot_restante = round((por_op_restante_usd / slot_usd) * 100.0, 2) if slot_usd > 0 else 0.0
     pct_sobre_base_total = round((objetivo_bruto_usd / CAPITAL_BASE_USD) * 100.0, 2) if CAPITAL_BASE_USD > 0 else 0.0
-
-    prom_gan = float(aprendizaje.get("prom_ganancia_usd", 0.0))
-    trades_necesarios_ritmo_hist = (
-        int((faltante_usd / prom_gan) + 0.999) if prom_gan > 0 and faltante_usd > 0 else ops_restantes
-    )
 
     return {
         "capital_base_usd": round(CAPITAL_BASE_USD, 2),
@@ -370,12 +364,11 @@ def calcular_meta_semanal(
         "pct_necesario_por_op_plan": pct_sobre_slot_plan,
         "pct_necesario_por_op_restante": pct_sobre_slot_restante,
         "pct_total_sobre_capital_base": pct_sobre_base_total,
-        "trades_estimados_ritmo_hist": trades_necesarios_ritmo_hist,
     }
 
 
 # ==============================================================================
-# 4. CONSTRUCCIÓN DE LAS 4 VIÑETAS (ASISTENTES + JEFE -> TRADERS SPOT)
+# 4. CONSTRUCCIÓN DE VIÑETAS + VIÑETA DEDICADA DE EJECUCIÓN PRE-GATILLO
 # ==============================================================================
 def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: dict, precios_vivo: dict, aprendizaje: dict) -> dict:
     ahora_dt = ahora_art()
@@ -396,96 +389,130 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     e4_bloque = cerebro.get("etapa_4_mesa_trader_rojas") or {}
     e4_top10_mc = e4_bloque.get("top_10_priorizadas") or []
 
-    # VIÑETA 1: GRUPO TRADER VERDE (3 TRADERS • MADURACIÓN <= 7 DÍAS • 1-2 MONEDAS/SEM)
-    candidatas_verdes = []
-    vistos_v = set()
-
+    # VIÑETA 1: 10 MONEDAS DE CAZADOR TÁCTICO + 3 TRADERS VERDES SIN DUPLICAR
+    meta_por_tk = {}
+    for p in pool_verde_mc:
+        tk = normalizar_ticker(p.get("ticker"))
+        if tk:
+            meta_por_tk[tk] = p
     for v in e3_verdes_mc:
         tk = normalizar_ticker(v.get("ticker"))
-        if not tk or tk in vistos_v or tk in tickers_en_custodia:
+        if tk:
+            meta_por_tk[tk] = {**meta_por_tk.get(tk, {}), **v}
+
+    radar_10_verdes = []
+    vistos_10 = set()
+    for idx, item_e1 in enumerate(e1_top10, 1):
+        tk = normalizar_ticker(item_e1.get("ticker"))
+        if not tk or tk in vistos_10:
             continue
-        vistos_v.add(tk)
-        horiz = str(v.get("horizonte") or "2-5 días")
-        dias_est = extraer_dias_ventana(horiz)
+        vistos_10.add(tk)
         vivo = precios_vivo.get(tk, {})
-        p_ent = float(vivo.get("precio") or v.get("precio_entrada") or 0.0)
-        var_24h = float(vivo.get("cambio_24h", 0.0))
-        candidatas_verdes.append({
+        aux = meta_por_tk.get(tk, {})
+        horiz = str(aux.get("horizonte") or aux.get("ventana_dias") or "2-5 días")
+        dias_est = extraer_dias_ventana(horiz)
+        p_ref = float(
+            vivo.get("precio")
+            or aux.get("precio_actual")
+            or aux.get("precio_entrada")
+            or item_e1.get("precio_actual")
+            or 0.0
+        )
+        var_24h = float(vivo.get("cambio_24h", aux.get("var_24h", item_e1.get("var_24h", 0.0))))
+        vol_usdt = float(vivo.get("vol_usdt", aux.get("vol_usdt", item_e1.get("vol_usdt", 0.0))))
+        blindaje = float(item_e1.get("blindaje_pct", aux.get("blindaje_e1", 75.0)))
+        sl_p = round(p_ref * (1.0 - aprendizaje["parametros_calibrados"]["sl_verdes_pct"] / 100.0), 8) if p_ref > 0 else 0.0
+        tp1_p = round(p_ref * 1.11, 8) if p_ref > 0 else 0.0
+        tp2_p = round(p_ref * 1.18, 8) if p_ref > 0 else 0.0
+        dentro_7d = dias_est <= MAX_DIAS_MADURACION_VERDE
+        en_cust = tk in tickers_en_custodia
+        aprobada = (not en_cust) and dentro_7d and (p_ref > 0)
+
+        radar_10_verdes.append({
+            "rank_cazador": idx,
             "ticker": tk,
             "symbol": f"{tk}USDT",
-            "fase": "VERDE",
-            "dias_maduracion_est": dias_est,
+            "estado_seguimiento": "EN_CUSTODIA_PREVIA" if en_cust else ("SEGUIMIENTO_ACTIVO_VERDE" if aprobada else "REVISAR_VENTANA_7D"),
+            "aprobada_jefe": aprobada,
             "horizonte": horiz,
-            "dentro_7_dias": dias_est <= MAX_DIAS_MADURACION_VERDE,
-            "precio_entrada": p_ent,
+            "dias_maduracion_est": dias_est,
+            "dentro_7_dias": dentro_7d,
+            "precio_actual": p_ref,
+            "stop_loss": sl_p,
+            "tp1": tp1_p,
+            "tp2": tp2_p,
             "var_24h": var_24h,
-            "vol_usdt": float(vivo.get("vol_usdt", 0.0)),
-            "blindaje": float(v.get("blindaje_e1", 75.0)),
-            "estructura": str(v.get("estructura_1d") or "Soporte / Base 1D"),
+            "vol_usdt": vol_usdt,
+            "blindaje": blindaje,
         })
 
     for p in pool_verde_mc:
+        if len(radar_10_verdes) >= 10:
+            break
         tk = normalizar_ticker(p.get("ticker"))
-        if not tk or tk in vistos_v or tk in tickers_en_custodia:
+        if not tk or tk in vistos_10:
             continue
-        vistos_v.add(tk)
+        vistos_10.add(tk)
+        vivo = precios_vivo.get(tk, {})
         horiz = str(p.get("ventana_dias") or "2-5 días")
         dias_est = extraer_dias_ventana(horiz)
-        vivo = precios_vivo.get(tk, {})
-        p_ent = float(vivo.get("precio") or p.get("precio_actual") or p.get("precio_ingreso") or 0.0)
-        var_24h = float(vivo.get("cambio_24h", p.get("var_24h", 0.0)))
-        candidatas_verdes.append({
+        p_ref = float(vivo.get("precio") or p.get("precio_actual") or 0.0)
+        sl_p = round(p_ref * (1.0 - aprendizaje["parametros_calibrados"]["sl_verdes_pct"] / 100.0), 8) if p_ref > 0 else 0.0
+        tp1_p = round(p_ref * 1.11, 8) if p_ref > 0 else 0.0
+        tp2_p = round(p_ref * 1.18, 8) if p_ref > 0 else 0.0
+        radar_10_verdes.append({
+            "rank_cazador": len(radar_10_verdes) + 1,
             "ticker": tk,
             "symbol": f"{tk}USDT",
-            "fase": str(p.get("fase_actual") or "VERDE").upper(),
-            "dias_maduracion_est": dias_est,
+            "estado_seguimiento": "SEGUIMIENTO_ACTIVO_VERDE" if p_ref > 0 else "SIN_PRECIO",
+            "aprobada_jefe": p_ref > 0 and dias_est <= MAX_DIAS_MADURACION_VERDE,
             "horizonte": horiz,
+            "dias_maduracion_est": dias_est,
             "dentro_7_dias": dias_est <= MAX_DIAS_MADURACION_VERDE,
-            "precio_entrada": p_ent,
-            "var_24h": var_24h,
+            "precio_actual": p_ref,
+            "stop_loss": sl_p,
+            "tp1": tp1_p,
+            "tp2": tp2_p,
+            "var_24h": float(vivo.get("cambio_24h", p.get("var_24h", 0.0))),
             "vol_usdt": float(vivo.get("vol_usdt", p.get("vol_usdt", 0.0))),
-            "blindaje": float(p.get("blindaje_e1", 75.0)),
-            "estructura": str(p.get("estructura_1d") or "Soporte / Base 1D"),
+            "blindaje": float(p.get("blindaje_e1", 72.0)),
         })
 
-    verdes_aprobadas = [
-        c for c in candidatas_verdes
-        if c["dentro_7_dias"] and c["precio_entrada"] > 0 and c["var_24h"] <= aprendizaje["parametros_calibrados"]["filtro_sobreextension_24h_pct"]
+    candidatas_verdes_unicas = [
+        m for m in radar_10_verdes
+        if m["precio_actual"] > 0 and m["ticker"] not in tickers_en_custodia
     ]
-    verdes_aprobadas.sort(
-        key=lambda x: (-float(x["blindaje"]), float(x["dias_maduracion_est"]), -float(x["vol_usdt"]))
+    candidatas_verdes_unicas.sort(
+        key=lambda x: (0 if x["dentro_7_dias"] else 1, -float(x["blindaje"]), -float(x["vol_usdt"]))
     )
 
-    max_verdes_semana = 2 if len(verdes_aprobadas) >= 2 else len(verdes_aprobadas)
-    seleccion_verdes = verdes_aprobadas[:max_verdes_semana]
+    traders_verdes_nombres = ["TRADER_VERDE_1", "TRADER_VERDE_2", "TRADER_VERDE_3"]
+    asignaciones_verdes = candidatas_verdes_unicas[:len(traders_verdes_nombres)]
+    tickers_asignados_verdes = {m["ticker"] for m in asignaciones_verdes}
 
     grupo_trader_verde = []
-    traders_verdes_nombres = ["TRADER_VERDE_1", "TRADER_VERDE_2", "TRADER_VERDE_3"]
     for idx_t, t_nombre in enumerate(traders_verdes_nombres):
-        if seleccion_verdes:
-            mon = seleccion_verdes[idx_t % len(seleccion_verdes)]
-            p_e = mon["precio_entrada"]
-            sl_p = round(p_e * (1.0 - aprendizaje["parametros_calibrados"]["sl_verdes_pct"] / 100.0), 8)
-            tp1_p = round(p_e * 1.11, 8)
-            tp2_p = round(p_e * 1.18, 8)
+        if idx_t < len(asignaciones_verdes):
+            mon = asignaciones_verdes[idx_t]
             grupo_trader_verde.append({
                 "trader": t_nombre,
-                "estado": "APROBADA_ASISTENTES_JEFE",
+                "estado": "APROBADA_SIN_DUPLICAR",
                 "ticker": mon["ticker"],
                 "symbol": mon["symbol"],
                 "horizonte": mon["horizonte"],
                 "dias_maduracion_est": mon["dias_maduracion_est"],
-                "precio_entrada": p_e,
-                "stop_loss": sl_p,
-                "tp1": tp1_p,
-                "tp2": tp2_p,
-                "asignacion_usd": round(slot_usd / max(1, len(seleccion_verdes)), 2),
-                "flujo_compra": "Compra escalonada en soporte / base 1D validada por Asistentes + Jefe",
+                "precio_entrada": mon["precio_actual"],
+                "stop_loss": mon["stop_loss"],
+                "tp1": mon["tp1"],
+                "tp2": mon["tp2"],
+                "var_24h": mon["var_24h"],
+                "asignacion_usd": slot_usd,
+                "flujo_compra": f"Pase Asistentes+Jefe • Entrada pre-gatillo #{idx_t + 1} sin repetir",
             })
         else:
             grupo_trader_verde.append({
                 "trader": t_nombre,
-                "estado": "EN_OBSERVACION_SOPORTE",
+                "estado": "EN_ESPERA_PASE",
                 "ticker": "—",
                 "symbol": "—",
                 "horizonte": f"<= {MAX_DIAS_MADURACION_VERDE} días",
@@ -494,27 +521,35 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 "stop_loss": 0.0,
                 "tp1": 0.0,
                 "tp2": 0.0,
+                "var_24h": 0.0,
                 "asignacion_usd": 0.0,
-                "flujo_compra": "Asistentes + Jefe esperan moneda Verde <= 7 días en soporte limpio",
+                "flujo_compra": "Esperando pase de Asistentes + Jefe",
             })
 
-    # VIÑETA 2: GRUPO TRADER ROJO (3 TRADERS • GRÁFICOS Y FLUJO CONTINUO • TOP 3)
+    # VIÑETA 2: GRUPO TRADER ROJO (PASE ASISTENTES+JEFE • EJECUCIÓN EN ENTRADA PRE-GATILLO)
     candidatas_rojas = []
     vistos_r = set()
+    excluidos_rojas = tickers_en_custodia | tickers_asignados_verdes
 
     for r in e4_top10_mc:
         tk = normalizar_ticker(r.get("ticker"))
-        if not tk or tk in vistos_r or tk in tickers_en_custodia:
+        if not tk or tk in vistos_r or tk in excluidos_rojas:
             continue
         vistos_r.add(tk)
         vivo = precios_vivo.get(tk, {})
-        p_e = float(vivo.get("precio") or r.get("precio_entrada") or 0.0)
+        # Entrada pre-gatillo entregada por Asistentes + Jefe (o referencia actual si no trae precio_entrada)
+        p_ent = float(r.get("precio_entrada") or vivo.get("precio") or 0.0)
+        p_act = float(vivo.get("precio") or p_ent)
         score = float(r.get("score_final", 75.0))
         fase = str(r.get("color") or "ROJO").upper()
         alin = str(r.get("alineacion_5m") or "1/4")
         bonus_gatillo = 4.0 if ("3/4" in alin or "4/4" in alin) else (2.0 if "2/4" in alin else 0.0)
         bonus_rojo = 3.0 if fase == "ROJO" else (1.0 if fase == "AMARILLO" else 0.0)
         rank_score = round(score + bonus_gatillo + bonus_rojo, 2)
+
+        pase_jefe_txt = (
+            f"Pase Asistentes+Jefe (Score {score:.1f}, 5m {alin}, {fase}) -> Ejecutar en entrada pre-gatillo {formatear_precio(p_ent)}"
+        )
 
         candidatas_rojas.append({
             "ticker": tk,
@@ -524,21 +559,23 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "rank_score": rank_score,
             "alineacion_5m": alin,
             "bb_1h": str(r.get("bb_1h") or "Comprimida"),
-            "prioridad_mc": str(r.get("prioridad") or "PRE-GATILLO"),
-            "precio_entrada": p_e,
+            "precio_entrada": p_ent,
+            "precio_actual": p_act,
             "var_24h": float(vivo.get("cambio_24h", r.get("var_24h", 0.0))),
             "vol_usdt": float(vivo.get("vol_usdt", 0.0)),
+            "criterio_decision": pase_jefe_txt,
         })
 
     for m in e1_top10:
         if len(candidatas_rojas) >= 6:
             break
         tk = normalizar_ticker(m.get("ticker"))
-        if not tk or tk in vistos_r or tk in tickers_en_custodia:
+        if not tk or tk in vistos_r or tk in excluidos_rojas:
             continue
         vistos_r.add(tk)
         vivo = precios_vivo.get(tk, {})
-        p_e = float(vivo.get("precio") or m.get("precio_actual") or 0.0)
+        p_ent = float(m.get("precio_actual") or vivo.get("precio") or 0.0)
+        p_act = float(vivo.get("precio") or p_ent)
         sc = float(m.get("blindaje_pct", 75.0))
         candidatas_rojas.append({
             "ticker": tk,
@@ -548,77 +585,167 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "rank_score": sc,
             "alineacion_5m": "2/4",
             "bb_1h": "Observación",
-            "prioridad_mc": "PRE-GATILLO E1",
-            "precio_entrada": p_e,
+            "precio_entrada": p_ent,
+            "precio_actual": p_act,
             "var_24h": float(vivo.get("cambio_24h", m.get("var_24h", 0.0))),
             "vol_usdt": float(vivo.get("vol_usdt", m.get("vol_usdt", 0.0))),
+            "criterio_decision": f"Pase Asistentes+Jefe (Blindaje {sc:.1f}%) -> Entrada pre-gatillo {formatear_precio(p_ent)}",
+        })
+
+    for tk, info_v in sorted(precios_vivo.items(), key=lambda kv: -float(kv[1].get("vol_usdt", 0.0))):
+        if len(candidatas_rojas) >= 6:
+            break
+        if tk in vistos_r or tk in excluidos_rojas:
+            continue
+        vistos_r.add(tk)
+        p_ent = float(info_v.get("precio", 0.0))
+        candidatas_rojas.append({
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "fase": "ROJO",
+            "score_base": 70.0,
+            "rank_score": 70.0,
+            "alineacion_5m": "1/4",
+            "bb_1h": "Flujo Spot",
+            "precio_entrada": p_ent,
+            "precio_actual": p_ent,
+            "var_24h": float(info_v.get("cambio_24h", 0.0)),
+            "vol_usdt": float(info_v.get("vol_usdt", 0.0)),
+            "criterio_decision": f"Pase Asistentes+Jefe (Liquidez {float(info_v.get('vol_usdt', 0.0)):,.0f}) -> Entrada pre-gatillo {formatear_precio(p_ent)}",
         })
 
     candidatas_rojas.sort(key=lambda x: (-float(x["rank_score"]), -float(x["vol_usdt"])))
     top_3_rojas = [c for c in candidatas_rojas if c["precio_entrada"] > 0][:3]
 
     grupo_trader_rojo = []
+    registro_perdidas_rojas = list(aprendizaje.get("bitacora_perdidas_hist") or [])
     traders_rojos_nombres = ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]
+
+    sl_pct_r = aprendizaje["parametros_calibrados"]["sl_rojas_pct"]
+    tp1_pct_r = 12.0
+    tp2_pct_r = 20.0
+
     for idx_r, r_nombre in enumerate(traders_rojos_nombres):
         if idx_r < len(top_3_rojas):
             mon = top_3_rojas[idx_r]
             p_e = mon["precio_entrada"]
-            sl_p = round(p_e * (1.0 - aprendizaje["parametros_calibrados"]["sl_rojas_pct"] / 100.0), 8)
-            tp1_p = round(p_e * 1.12, 8)
-            tp2_p = round(p_e * 1.20, 8)
+            p_a = mon["precio_actual"] if mon["precio_actual"] > 0 else p_e
+            sl_p = round(p_e * (1.0 - sl_pct_r / 100.0), 8)
+            tp1_p = round(p_e * (1.0 + tp1_pct_r / 100.0), 8)
+            tp2_p = round(p_e * (1.0 + tp2_pct_r / 100.0), 8)
+
+            # Verificar condición de entrada pre-gatillo para entrar en ganancia sin pérdida
+            distancia_pre_gatillo_pct = round(((p_a - p_e) / p_e) * 100.0, 2) if p_e > 0 else 0.0
+            en_zona_pre_gatillo = abs(distancia_pre_gatillo_pct) <= 1.2
+
+            var_vs_ent_pct = round(((p_a - p_e) / p_e) * 100.0, 2) if p_e > 0 else 0.0
+            avance_tp1_pct = round(max(0.0, min(100.0, (var_vs_ent_pct / tp1_pct_r) * 100.0)), 1)
+            alcanzo_tp1 = p_a >= tp1_p if tp1_p > 0 else False
+            alcanzo_tp2 = p_a >= tp2_p if tp2_p > 0 else False
+
+            gan_tp1_usd = round(slot_usd * (tp1_pct_r / 100.0), 2)
+            gan_tp2_usd = round(slot_usd * (tp2_pct_r / 100.0), 2)
+            pnl_op_actual_usd = round(slot_usd * (var_vs_ent_pct / 100.0), 2)
+
+            if alcanzo_tp2:
+                estado_op = "GANADORA_TP2_ALCANZADO"
+                alcance_txt = f"GANADORA TP2 (+{var_vs_ent_pct:+.2f}% • +{gan_tp2_usd:.2f} USDT)"
+            elif alcanzo_tp1:
+                estado_op = "GANADORA_TP1_ALCANZADO"
+                alcance_txt = f"GANADORA TP1 (+{var_vs_ent_pct:+.2f}% • +{gan_tp1_usd:.2f} USDT)"
+            elif pnl_op_actual_usd < 0:
+                estado_op = "DESVIO_BAJO_CERO_REGISTRADO"
+                alcance_txt = f"Fuera de ganancia ({pnl_op_actual_usd:+.2f} USDT) • Registrado en bitácora"
+                registro_perdidas_rojas.append({
+                    "semana": semana_iso,
+                    "trader": r_nombre,
+                    "ticker": mon["ticker"],
+                    "rama": "ROJO",
+                    "estado": estado_op,
+                    "perdida_usd": pnl_op_actual_usd,
+                    "rend_pct": var_vs_ent_pct,
+                    "drawdown_pct": min(0.0, var_vs_ent_pct),
+                    "motivo_registro": f"Regla 0 pérdidas: {r_nombre} en {mon['ticker']} marca {pnl_op_actual_usd:+.2f} USDT ({var_vs_ent_pct:+.2f}%) respecto a entrada pre-gatillo",
+                })
+            else:
+                estado_op = "PRE_GATILLO_EJECUCION" if en_zona_pre_gatillo else "EN_GANANCIA_SEGUIMIENTO"
+                alcance_txt = (
+                    f"{'En zona pre-gatillo' if en_zona_pre_gatillo else 'En ganancia'} • Avance TP1 {avance_tp1_pct:.1f}% "
+                    f"({pnl_op_actual_usd:+.2f} USDT)"
+                )
+
             grupo_trader_rojo.append({
                 "trader": r_nombre,
                 "ranking_opcion": idx_r + 1,
-                "estado": "LISTA_EJECUCION_SPOT",
+                "estado": estado_op,
                 "ticker": mon["ticker"],
                 "symbol": mon["symbol"],
                 "fase": mon["fase"],
                 "score": mon["score_base"],
                 "alineacion_5m": mon["alineacion_5m"],
                 "bb_1h": mon["bb_1h"],
+                "criterio_decision": mon["criterio_decision"],
                 "precio_entrada": p_e,
+                "precio_actual": p_a,
                 "stop_loss": sl_p,
                 "tp1": tp1_p,
                 "tp2": tp2_p,
+                "var_vs_entrada_pct": var_vs_ent_pct,
+                "avance_tp1_pct": avance_tp1_pct,
+                "alcanzo_tp1": alcanzo_tp1,
+                "alcanzo_tp2": alcanzo_tp2,
+                "alcance_ganadora_txt": alcance_txt,
                 "asignacion_usd": slot_usd,
-                "flujo_compra": f"Flujo 5m {mon['alineacion_5m']} • BB1H {mon['bb_1h']} • Aprobada Asistentes + Jefe",
+                "ganancia_op_tp1_usd": gan_tp1_usd,
+                "ganancia_op_tp2_usd": gan_tp2_usd,
+                "pnl_op_actual_usd": pnl_op_actual_usd,
+                "var_24h": mon["var_24h"],
             })
         else:
             grupo_trader_rojo.append({
                 "trader": r_nombre,
                 "ranking_opcion": idx_r + 1,
-                "estado": "ESCANEANDO_FLUJO",
+                "estado": "ESPERANDO_PASE",
                 "ticker": "—",
                 "symbol": "—",
                 "fase": "ROJO",
                 "score": 0.0,
                 "alineacion_5m": "0/4",
                 "bb_1h": "—",
+                "criterio_decision": "Esperando pase de Asistentes + Jefe con entrada pre-gatillo",
                 "precio_entrada": 0.0,
+                "precio_actual": 0.0,
                 "stop_loss": 0.0,
                 "tp1": 0.0,
                 "tp2": 0.0,
+                "var_vs_entrada_pct": 0.0,
+                "avance_tp1_pct": 0.0,
+                "alcanzo_tp1": False,
+                "alcanzo_tp2": False,
+                "alcance_ganadora_txt": "Sin operación activa",
                 "asignacion_usd": 0.0,
-                "flujo_compra": "Monitoreo continuo de gráficos y volumen en busca de mejor setup Rojo",
+                "ganancia_op_tp1_usd": 0.0,
+                "ganancia_op_tp2_usd": 0.0,
+                "pnl_op_actual_usd": 0.0,
+                "var_24h": 0.0,
             })
 
-    # VIÑETA 3: MESA LIMPIA VERDES Y ROJAS (TRANSPARENCIA CON EL JEFE)
+    # VIÑETA 3: MESA LIMPIA VERDES Y ROJAS (PASE ASISTENTES + JEFE)
     mesa_limpia_verdes = [
         {
-            "ticker": c["ticker"],
-            "horizonte": c["horizonte"],
-            "dias_est": c["dias_maduracion_est"],
-            "aprobada_jefe": c["dentro_7_dias"] and c["precio_entrada"] > 0,
-            "motivo_jefe": (
-                "Aprobada: maduración <= 7d y soporte limpio"
-                if (c["dentro_7_dias"] and c["precio_entrada"] > 0)
-                else f"Fuera de ventana <= 7d ({c['dias_maduracion_est']}d) o sin precio"
-            ),
-            "precio_ref": c["precio_entrada"],
-            "var_24h": c["var_24h"],
-            "blindaje": c["blindaje"],
+            "rank": m["rank_cazador"],
+            "ticker": m["ticker"],
+            "horizonte": m["horizonte"],
+            "dias_est": m["dias_maduracion_est"],
+            "aprobada_jefe": m["aprobada_jefe"],
+            "motivo_jefe": m["estado_seguimiento"],
+            "precio_ref": m["precio_actual"],
+            "sl": m["stop_loss"],
+            "tp1": m["tp1"],
+            "var_24h": m["var_24h"],
+            "blindaje": m["blindaje"],
         }
-        for c in candidatas_verdes[:6]
+        for m in radar_10_verdes[:10]
     ]
 
     mesa_limpia_rojas = [
@@ -629,43 +756,63 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "score": c["score_base"],
             "alineacion_5m": c["alineacion_5m"],
             "aprobada_jefe": i < 3 and c["precio_entrada"] > 0,
-            "motivo_jefe": "Top 3 pre-gatillo aprobada para ejecución" if (i < 3 and c["precio_entrada"] > 0) else "Reserva / seguimiento de flujo",
+            "motivo_jefe": c["criterio_decision"] if i < 3 else "Reserva / seguimiento de flujo",
             "precio_ref": c["precio_entrada"],
             "var_24h": c["var_24h"],
         }
         for i, c in enumerate(candidatas_rojas[:6])
     ]
 
-    # VIÑETA 4: ANÁLISIS Y APRENDIZAJE DEL TRADER + CALCULADORA DE 600 USDT
-    ops_rojas_activas = sum(1 for x in grupo_trader_rojo if x["ticker"] != "—")
-    ops_verdes_activas = len(seleccion_verdes)
+    # VIÑETA 4: APRENDIZAJE + CALCULADORA
     incluir_arrastre = os.getenv("INCLUIR_ARRASTRE_PERDIDAS", "false").strip().lower() in ("1", "true", "si", "yes")
-
     calculadora = calcular_meta_semanal(
         aprendizaje=aprendizaje,
-        ops_rojas_activas=ops_rojas_activas,
-        ops_verdes_activas=ops_verdes_activas,
+        ops_cerradas_ganadoras_semana=int(aprendizaje.get("ganadoras", 0)),
         incluir_arrastre_perdidas=incluir_arrastre,
     )
+
+    # VIÑETA 5 (DEDICADA): EJECUCIÓN EN ENTRADA PRE-GATILLO, SEGUIMIENTO, GANADORA, GANANCIA/OP Y PÉRDIDAS
+    vineta_5_ejecucion_pre_gatillo = {
+        "rol_trader": "Solo ejecuta en entrada pre-gatillo lo pasado por Asistentes + Jefe (sin investigar)",
+        "objetivo_entrada": "Entrar en ganancia y evitar pérdidas (regla estricta de 0 pérdidas)",
+        "operaciones_rojas": [
+            {
+                "trader": t["trader"],
+                "moneda": t["ticker"],
+                "pase_asistentes_jefe": t["criterio_decision"],
+                "entrada_pre_gatillo": t["precio_entrada"],
+                "precio_actual": t["precio_actual"],
+                "estado_seguimiento": t["estado"],
+                "alcance_ganadora": t["alcance_ganadora_txt"],
+                "ganancia_trader_tp1_usd": t["ganancia_op_tp1_usd"],
+                "ganancia_trader_tp2_usd": t["ganancia_op_tp2_usd"],
+                "pnl_actual_trader_usd": t["pnl_op_actual_usd"],
+            }
+            for t in grupo_trader_rojo
+        ],
+        "total_perdidas_registradas": len(registro_perdidas_rojas),
+        "registro_perdidas": registro_perdidas_rojas,
+    }
 
     return {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-1.0",
+        "version": "BETA-1.3",
         "actualizado_art": ts_art,
         "semana": semana_iso,
-        "mando": "Matriz Central -> Asistentes + Jefe -> Traders Spot (Verdes <=7d / Rojas Top 3)",
+        "regla_cero_perdidas": CERO_PERDIDAS_ESTRICTO,
+        "mando": "Matriz Central -> Asistentes + Jefe -> Trader (Ejecución Pre-Gatillo sin investigar)",
         "vineta_1_grupo_trader_verde": {
             "traders_count": 3,
-            "regla_tiempo": f"Maduración estimada <= {MAX_DIAS_MADURACION_VERDE} días (1 a 2 monedas/semana)",
-            "monedas_seleccionadas_semana": seleccion_verdes,
+            "radar_10_cazador_tactico": radar_10_verdes,
             "traders": grupo_trader_verde,
         },
         "vineta_2_grupo_trader_rojo": {
             "traders_count": 3,
-            "regla_operativa": "Monitoreo continuo de gráficos y flujo • Top 3 opciones más rentables",
+            "cero_perdidas_estricto": CERO_PERDIDAS_ESTRICTO,
             "top_3_rojas": top_3_rojas,
             "traders": grupo_trader_rojo,
+            "registro_perdidas_rojas": registro_perdidas_rojas,
         },
         "vineta_3_mesa_limpia_jefe": {
             "verdes": mesa_limpia_verdes,
@@ -676,6 +823,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "aprendizaje": aprendizaje,
             "calculadora_meta": calculadora,
         },
+        "vineta_5_ejecucion_pre_gatillo_y_ganancias": vineta_5_ejecucion_pre_gatillo,
     }
 
 
@@ -711,32 +859,69 @@ def generar_excel_beta(data: dict) -> str:
             c.fill, c.font, c.border = fill_sub, font_hdr, border
             c.alignment = Alignment(horizontal="center", vertical="center")
 
+    # Hoja 1: Traders Verdes + Radar 10 Cazador Táctico
     ws1 = wb.create_sheet("1_GRUPO_TRADER_VERDE")
-    c1 = ["Trader", "Estado", "Moneda", "Horizonte", "Días Est.", "Entrada ($)", "SL ($)", "TP1 ($)", "Asignación ($)", "Flujo de Compra"]
-    _hdr(ws1, f"VIÑETA 1 • GRUPO TRADER VERDE (<= {MAX_DIAS_MADURACION_VERDE} DÍAS) • {data['actualizado_art']}", c1)
+    c1 = ["Trader", "Estado", "Moneda", "Horizonte", "Días Est.", "Entrada ($)", "SL ($)", "TP1 ($)", "Var 24h %", "Asignación ($)"]
+    _hdr(ws1, f"VIÑETA 1A • 3 TRADERS VERDES (SIN DUPLICAR) • {data['actualizado_art']}", c1)
     for r_i, t in enumerate(data["vineta_1_grupo_trader_verde"]["traders"], 4):
-        vals = [t["trader"], t["estado"], t["ticker"], t["horizonte"], t["dias_maduracion_est"], t["precio_entrada"], t["stop_loss"], t["tp1"], t["asignacion_usd"], t["flujo_compra"]]
+        vals = [
+            t["trader"], t["estado"], t["ticker"], t["horizonte"], t["dias_maduracion_est"],
+            t["precio_entrada"], t["stop_loss"], t["tp1"], round(float(t.get("var_24h", 0.0)) / 100.0, 4), t["asignacion_usd"]
+        ]
         for c_i, v in enumerate(vals, 1):
             cell = ws1.cell(r_i, c_i, v)
             cell.fill, cell.border = fill_green, border
             cell.font = font_bold if c_i in (1, 3) else font_body
+            if c_i == 9:
+                cell.number_format = "+0.00%;-0.00%;0.00%"
 
+    start_radar = 9
+    ws1.merge_cells(start_row=start_radar, start_column=1, end_row=start_radar, end_column=10)
+    ws1.cell(start_radar, 1, "SEGUIMIENTO CONTINUO • 10 MONEDAS CAZADOR TÁCTICO").fill = fill_dark
+    ws1.cell(start_radar, 1).font = font_title
+    r_cols = ["#", "Moneda", "Estado Seguimiento", "Aprobada", "Horizonte", "Precio Actual ($)", "SL ($)", "TP1 ($)", "Var 24h %", "Blindaje"]
+    for idx, h in enumerate(r_cols, 1):
+        c = ws1.cell(start_radar + 1, idx, h)
+        c.fill, c.font, c.border = fill_sub, font_hdr, border
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    for idx_m, m in enumerate(data["vineta_1_grupo_trader_verde"]["radar_10_cazador_tactico"], start_radar + 2):
+        vals = [
+            m["rank_cazador"], m["ticker"], m["estado_seguimiento"], "SÍ" if m["aprobada_jefe"] else "NO",
+            m["horizonte"], m["precio_actual"], m["stop_loss"], m["tp1"], round(float(m["var_24h"]) / 100.0, 4), m["blindaje"]
+        ]
+        for c_i, v in enumerate(vals, 1):
+            cell = ws1.cell(idx_m, c_i, v)
+            cell.border, cell.font = border, font_bold if c_i == 2 else font_body
+            if c_i == 9:
+                cell.number_format = "+0.00%;-0.00%;0.00%"
+
+    # Hoja 2: Grupo Trader Rojo con detalle completo
     ws2 = wb.create_sheet("2_GRUPO_TRADER_ROJO")
-    c2 = ["Trader", "Op #", "Estado", "Moneda", "Score", "5m", "BB 1H", "Entrada ($)", "SL ($)", "TP1 ($)", "Asignación ($)"]
-    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO (TOP 3 FLUJO CONTINUO) • {data['actualizado_art']}", c2)
+    c2 = [
+        "Trader", "Op #", "Estado", "Moneda", "Score", "5m", "Entrada ($)", "Actual ($)",
+        "SL ($)", "TP1 ($)", "TP2 ($)", "Alcance Ganadora", "Ganancia TP1 ($)",
+        "Ganancia TP2 ($)", "PnL Actual ($)", "Asignación ($)", "Pase Asistentes+Jefe"
+    ]
+    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO (PASE, PRE-GATILLO, GANADORA Y GANANCIA) • {data['actualizado_art']}", c2)
     for r_i, t in enumerate(data["vineta_2_grupo_trader_rojo"]["traders"], 4):
-        vals = [t["trader"], t["ranking_opcion"], t["estado"], t["ticker"], t["score"], t["alineacion_5m"], t["bb_1h"], t["precio_entrada"], t["stop_loss"], t["tp1"], t["asignacion_usd"]]
+        vals = [
+            t["trader"], t["ranking_opcion"], t["estado"], t["ticker"], t["score"], t["alineacion_5m"],
+            t["precio_entrada"], t["precio_actual"], t["stop_loss"], t["tp1"], t["tp2"],
+            t["alcance_ganadora_txt"], t["ganancia_op_tp1_usd"], t["ganancia_op_tp2_usd"],
+            t["pnl_op_actual_usd"], t["asignacion_usd"], t["criterio_decision"]
+        ]
         for c_i, v in enumerate(vals, 1):
             cell = ws2.cell(r_i, c_i, v)
             cell.fill, cell.border = fill_red, border
-            cell.font = font_bold if c_i in (1, 4) else font_body
+            cell.font = font_bold if c_i in (1, 4, 13, 15) else font_body
 
+    # Hoja 3: Mesa Limpia Verdes y Rojas
     ws3 = wb.create_sheet("3_MESA_LIMPIA_JEFE")
-    c3 = ["Rama", "Moneda", "Aprobada Jefe", "Precio Ref ($)", "Var 24h %", "Dictamen / Motivo"]
-    _hdr(ws3, "VIÑETA 3 • MESA LIMPIA VERDES Y ROJAS PARA VALIDACIÓN DEL JEFE", c3)
+    c3 = ["Rama", "Moneda", "Aprobada Jefe", "Precio Ref ($)", "Var 24h %", "Dictamen / Seguimiento"]
+    _hdr(ws3, "VIÑETA 3 • MESA LIMPIA VERDES (10) Y ROJAS PARA VALIDACIÓN DEL JEFE", c3)
     fila_idx = 4
     for v in data["vineta_3_mesa_limpia_jefe"]["verdes"]:
-        vals = ["VERDE", v["ticker"], "SÍ" if v["aprobada_jefe"] else "NO", v["precio_ref"], round(v["var_24h"] / 100.0, 4), v["motivo_jefe"]]
+        vals = ["VERDE", v["ticker"], "SÍ" if v["aprobada_jefe"] else "NO", v["precio_ref"], round(float(v["var_24h"]) / 100.0, 4), v["motivo_jefe"]]
         for c_i, val in enumerate(vals, 1):
             cell = ws3.cell(fila_idx, c_i, val)
             cell.fill, cell.border, cell.font = fill_green, border, font_body
@@ -744,7 +929,7 @@ def generar_excel_beta(data: dict) -> str:
                 cell.number_format = "+0.00%;-0.00%;0.00%"
         fila_idx += 1
     for r in data["vineta_3_mesa_limpia_jefe"]["rojas"]:
-        vals = ["ROJO", r["ticker"], "SÍ" if r["aprobada_jefe"] else "NO", r["precio_ref"], round(r["var_24h"] / 100.0, 4), r["motivo_jefe"]]
+        vals = ["ROJO", r["ticker"], "SÍ" if r["aprobada_jefe"] else "NO", r["precio_ref"], round(float(r["var_24h"]) / 100.0, 4), r["motivo_jefe"]]
         for c_i, val in enumerate(vals, 1):
             cell = ws3.cell(fila_idx, c_i, val)
             cell.fill, cell.border, cell.font = fill_red, border, font_body
@@ -752,12 +937,14 @@ def generar_excel_beta(data: dict) -> str:
                 cell.number_format = "+0.00%;-0.00%;0.00%"
         fila_idx += 1
 
+    # Hoja 4: Aprendizaje y Calculadora
     ws4 = wb.create_sheet("4_APRENDIZAJE_CALCULADORA")
     c4 = ["Métrica / Parámetro", "Valor"]
     _hdr(ws4, "VIÑETA 4 • ANÁLISIS, APRENDIZAJE Y CALCULADORA SEMANAL (600 USDT / 5 OPS)", c4)
     calc = data["vineta_4_aprendizaje_y_calculadora"]["calculadora_meta"]
     apr = data["vineta_4_aprendizaje_y_calculadora"]["aprendizaje"]
     filas_calc = [
+        ("Regla 0 Pérdidas Estricta", "ACTIVA (SI)"),
         ("Capital Base ($)", calc["capital_base_usd"]),
         ("Capital por Trader ($)", calc["capital_por_trader_usd"]),
         ("Meta Semanal ($)", calc["meta_semanal_usd"]),
@@ -779,17 +966,55 @@ def generar_excel_beta(data: dict) -> str:
         ck.border, cv.border = border, border
         ck.font, cv.font = font_bold, font_body
 
+    # Hoja 5: Viñeta Dedicada Ejecución Pre-Gatillo, Ganancias y Registro de Pérdidas
+    ws5 = wb.create_sheet("5_EJECUCION_PRE_GATILLO")
+    c5 = [
+        "Trader", "Moneda", "Entrada Pre-Gatillo ($)", "Actual ($)", "Seguimiento",
+        "Alcance Ganadora", "Ganancia TP1 ($)", "Ganancia TP2 ($)", "PnL Actual ($)", "Pase Asistentes+Jefe"
+    ]
+    _hdr(ws5, "VIÑETA 5 • EJECUCIÓN EN ENTRADA PRE-GATILLO (SIN INVESTIGAR) • GANANCIAS Y PÉRDIDAS", c5)
+    v5_ops = data["vineta_5_ejecucion_pre_gatillo_y_ganancias"]["operaciones_rojas"]
+    for r_i, op in enumerate(v5_ops, 4):
+        vals = [
+            op["trader"], op["moneda"], op["entrada_pre_gatillo"], op["precio_actual"], op["estado_seguimiento"],
+            op["alcance_ganadora"], op["ganancia_trader_tp1_usd"], op["ganancia_trader_tp2_usd"],
+            op["pnl_actual_trader_usd"], op["pase_asistentes_jefe"]
+        ]
+        for c_i, v in enumerate(vals, 1):
+            cell = ws5.cell(r_i, c_i, v)
+            cell.fill, cell.border = fill_red, border
+            cell.font = font_bold if c_i in (1, 2, 7, 9) else font_body
+
+    start_p = 10
+    ws5.merge_cells(start_row=start_p, start_column=1, end_row=start_p, end_column=10)
+    ws5.cell(start_p, 1, "BITÁCORA DE PÉRDIDAS / DESVÍOS (REGLA 0 PÉRDIDAS: NO SE ADMITEN PÉRDIDAS)").fill = fill_dark
+    ws5.cell(start_p, 1).font = font_title
+    perdidas = data["vineta_5_ejecucion_pre_gatillo_y_ganancias"]["registro_perdidas"]
+    if perdidas:
+        for idx_p, p in enumerate(perdidas, start_p + 1):
+            vals_p = [
+                p.get("trader", ""), p.get("ticker", ""), p.get("semana", ""), p.get("rama", "ROJO"),
+                p.get("estado", ""), p.get("perdida_usd", 0.0), p.get("rend_pct", 0.0),
+                p.get("drawdown_pct", 0.0), 0.0, p.get("motivo_registro", "")
+            ]
+            for c_i, v in enumerate(vals_p, 1):
+                cell = ws5.cell(idx_p, c_i, v)
+                cell.fill, cell.border = fill_red, border
+                cell.font = font_bold if c_i in (2, 6) else font_body
+    else:
+        ws5.cell(start_p + 1, 1, "Sin pérdidas registradas en el ciclo actual.")
+
     for ws in wb.worksheets:
         for col in ws.columns:
             max_len = max((len(str(cell.value or "")) for cell in col), default=12)
-            ws.column_dimensions[get_column_letter(col[0].column)].width = min(48, max(13, max_len + 3))
+            ws.column_dimensions[get_column_letter(col[0].column)].width = min(54, max(13, max_len + 3))
 
     wb.save(EXCEL_SALIDA_BETA)
     return EXCEL_SALIDA_BETA
 
 
 # ==============================================================================
-# 6. REPORTE TELEGRAM (4 VIÑETAS + EXCEL ADJUNTO)
+# 6. REPORTE TELEGRAM (VIÑETA DEDICADA PRE-GATILLO + 10 VERDES + EXCEL)
 # ==============================================================================
 def enviar_telegram(texto: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not texto:
@@ -831,55 +1056,70 @@ def enviar_telegram_documento(ruta: str, caption: str) -> None:
 
 def publicar_reporte_beta(data: dict, ruta_excel: str = EXCEL_SALIDA_BETA) -> None:
     ts = data["actualizado_art"]
+    radar_10 = data["vineta_1_grupo_trader_verde"]["radar_10_cazador_tactico"]
     v1_traders = data["vineta_1_grupo_trader_verde"]["traders"]
     v2_traders = data["vineta_2_grupo_trader_rojo"]["traders"]
-    mesa_v = data["vineta_3_mesa_limpia_jefe"]["verdes"]
-    mesa_r = data["vineta_3_mesa_limpia_jefe"]["rojas"]
+    v5 = data["vineta_5_ejecucion_pre_gatillo_y_ganancias"]
+    perdidas_r = v5["registro_perdidas"]
     apr = data["vineta_4_aprendizaje_y_calculadora"]["aprendizaje"]
     calc = data["vineta_4_aprendizaje_y_calculadora"]["calculadora_meta"]
 
-    lineas_v1 = "\n".join(
+    lineas_v1_asig = "\n".join(
         f"   • <b>{t['trader']}</b>: <b>{html.escape(t['ticker'])}</b> | "
         f"Ent: <code>{formatear_precio(t['precio_entrada'])}</code> | "
-        f"SL: <code>{formatear_precio(t['stop_loss'])}</code> | TP1: <code>{formatear_precio(t['tp1'])}</code> ({html.escape(t['horizonte'])})"
+        f"SL: <code>{formatear_precio(t['stop_loss'])}</code> | TP1: <code>{formatear_precio(t['tp1'])}</code>"
         for t in v1_traders
+    )
+
+    lineas_radar_10 = "\n".join(
+        f"   {m['rank_cazador']}. <b>{html.escape(m['ticker'])}</b> <code>{formatear_precio(m['precio_actual'])}</code> "
+        f"(<code>{m['var_24h']:+.2f}%</code>) • SL <code>{formatear_precio(m['stop_loss'])}</code> / TP1 <code>{formatear_precio(m['tp1'])}</code>"
+        for m in radar_10[:10]
     )
 
     lineas_v2 = "\n".join(
         f"   • <b>{t['trader']}</b> (#{t['ranking_opcion']}): <b>{html.escape(t['ticker'])}</b> | "
-        f"Ent: <code>{formatear_precio(t['precio_entrada'])}</code> | "
-        f"SL: <code>{formatear_precio(t['stop_loss'])}</code> | 5m: <code>{html.escape(t['alineacion_5m'])}</code>"
+        f"Pre-Gatillo: <code>{formatear_precio(t['precio_entrada'])}</code> → Act: <code>{formatear_precio(t['precio_actual'])}</code> | "
+        f"Gan TP1: <b>+{t['ganancia_op_tp1_usd']:.2f}</b> | PnL: <b>{t['pnl_op_actual_usd']:+.2f} USDT</b>"
         for t in v2_traders
     )
 
-    verdes_limpias_txt = ", ".join(
-        f"{x['ticker']}({'OK' if x['aprobada_jefe'] else 'NO'})" for x in mesa_v[:4]
-    ) or "—"
-    rojas_limpias_txt = ", ".join(
-        f"{x['ticker']}({'OK' if x['aprobada_jefe'] else 'OBS'})" for x in mesa_r[:4]
-    ) or "—"
+    lineas_v5 = "\n".join(
+        f"   • <b>{op['moneda']}</b> ({op['trader']}): Pre-Gatillo <code>{formatear_precio(op['entrada_pre_gatillo'])}</code> "
+        f"→ Act <code>{formatear_precio(op['precio_actual'])}</code> | {html.escape(op['alcance_ganadora'])}\n"
+        f"     Gan/Op TP1: <b>+{op['ganancia_trader_tp1_usd']:.2f} USDT</b> / TP2: <b>+{op['ganancia_trader_tp2_usd']:.2f} USDT</b> | "
+        f"<i>{html.escape(op['pase_asistentes_jefe'][:75])}</i>"
+        for op in v5["operaciones_rojas"]
+    )
+
+    ult_perdidas = ", ".join(
+        f"{p['ticker']}({p['perdida_usd']:+.2f})" for p in perdidas_r[-4:]
+    ) or "Ninguna"
 
     msg = (
         f"🤖 <b>TRADER IA AUTÓNOMO BETA (SPOT)</b>\n"
-        f"📅 <code>{ts}</code> | 🗓️ <code>{data['semana']}</code>\n\n"
-        f"1️⃣ <b>GRUPO TRADER VERDE (3 Traders • Maduración &lt;= 7d):</b>\n"
-        f"{lineas_v1}\n\n"
-        f"2️⃣ <b>GRUPO TRADER ROJO (3 Traders • Top 3 Gráficos y Flujo):</b>\n"
+        f"📅 <code>{ts}</code> | 🗓️ <code>{data['semana']}</code> | 🚫 <b>0 PÉRDIDAS ESTRICTO</b>\n\n"
+        f"1️⃣ <b>GRUPO TRADER VERDE (3 sin repetir + 10 Cazador Táctico):</b>\n"
+        f"{lineas_v1_asig}\n"
+        f"   📡 <i>Seguimiento 10 Verdes:</i>\n"
+        f"{lineas_radar_10}\n\n"
+        f"2️⃣ <b>GRUPO TRADER ROJO (Pase Asistentes+Jefe • Pre-Gatillo):</b>\n"
         f"{lineas_v2}\n\n"
-        f"3️⃣ <b>MESA LIMPIA VERDES Y ROJAS (Jefe + Asistentes):</b>\n"
-        f"   🟢 Verdes: <code>{html.escape(verdes_limpias_txt)}</code>\n"
-        f"   🔴 Rojas: <code>{html.escape(rojas_limpias_txt)}</code>\n\n"
+        f"3️⃣ <b>MESA LIMPIA VERDES (10) Y ROJAS (Jefe + Asistentes):</b>\n"
+        f"   🟢 Verdes radar: <b>{len(radar_10)}/10</b> | 🔴 Rojas activas: <b>{sum(1 for x in v2_traders if x['ticker'] != '—')}/3</b>\n\n"
         f"4️⃣ <b>ANÁLISIS / APRENDIZAJE + CALCULADORA ({calc['meta_semanal_usd']:.0f} USDT / {calc['operaciones_meta_semana']} ops):</b>\n"
         f"   🧮 Faltante: <b>{calc['faltante_para_meta_usd']:.2f} USDT</b> | "
         f"Restan <b>{calc['operaciones_restantes']}</b> ops → "
         f"<b>{calc['usd_por_op_restante']:.2f} USDT/op</b> (<b>+{calc['pct_necesario_por_op_restante']:.2f}%</b>/slot)\n"
-        f"   🧠 Historial: WR {apr['win_rate_pct']}% | Cerrado {apr['pnl_cerrado_hist_usd']:+.2f} USDT | "
-        f"Verdes {apr['pnl_verdes_hist_usd']:+.2f} / Rojas {apr['pnl_rojas_hist_usd']:+.2f}"
+        f"   🧠 Historial: WR {apr['win_rate_pct']}% | Cerrado {apr['pnl_cerrado_hist_usd']:+.2f} USDT\n\n"
+        f"5️⃣ <b>EJECUCIÓN PRE-GATILLO, GANADORA Y PÉRDIDAS (Sin investigar):</b>\n"
+        f"{lineas_v5}\n"
+        f"   📝 <i>Bitácora Pérdidas ({len(perdidas_r)} reg.):</i> <code>{html.escape(ult_perdidas)}</code>"
     )
     enviar_telegram(msg)
     enviar_telegram_documento(
         ruta_excel,
-        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • 4 Viñetas + Calculadora ({ts})."
+        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Viñeta Pre-Gatillo + 10 Verdes + Pérdidas ({ts})."
     )
 
 
@@ -896,7 +1136,7 @@ def main():
     pool_verde_json = cargar_json(JSON_POOL_VERDE)
 
     precios_vivo = obtener_precios_spot()
-    aprendizaje = cargar_historial_y_aprendizaje(aprendizaje_previo)
+    aprendizaje = cargar_historial_y_aprendizaje(aprendizaje_previo, precios_vivo)
     salida = construir_trader_ia_beta(cerebro, estado_mc, pool_verde_json, precios_vivo, aprendizaje)
 
     try:
