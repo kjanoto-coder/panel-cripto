@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: bot-pre-explosion-etapa2
+  group: bot-pre-explosion-etapa2-${{ github.workflow_run.head_branch || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
