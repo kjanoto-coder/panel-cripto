@@ -4,7 +4,8 @@
 TRADER IA AUTÓNOMO BETA (SPOT - ACCIÓN CONTINUA AL ALZA)
 - Flujo de mando: Matriz Central -> Asistentes + Jefe -> Trader.
 - Evalúa impulso/estructura y entra en zona pre-gatillo para capturar subidas en Verdes y Rojas.
-- Mantiene rotación continua con relevo asignado, plan de salida (TP1/TP2/protección/SL) y regla de 0 pérdidas.
+- Mantiene rotación continua con relevo + próxima vista, plan de salida (TP1/TP2/protección/SL),
+  resumen limpio en vivo, memoria por ciclo y reporte diario de mejoras.
 """
 
 import os
@@ -38,6 +39,7 @@ TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "18574").strip()
 INTERVALO_REPORTE_MIN = int(os.getenv("INTERVALO_REPORTE_MIN", "10"))
 ENVIAR_EXCEL_CADA_CORRIDA = os.getenv("ENVIAR_EXCEL_CADA_CORRIDA", "false").strip().lower() in ("1", "true", "si", "yes")
 ENVIAR_EXCEL_AHORA = os.getenv("ENVIAR_EXCEL_AHORA", "false").strip().lower() in ("1", "true", "si", "yes")
+ENVIAR_REPORTE_DIARIO = os.getenv("ENVIAR_REPORTE_DIARIO", "false").strip().lower() in ("1", "true", "si", "yes")
 
 JSON_CEREBRO_CENTRAL = "cerebro_matriz_central.json"
 JSON_ESTADO_CENTRAL = "estado_matriz_central.json"
@@ -47,6 +49,7 @@ EXCEL_HISTORIAL_PREVIO = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
 
 JSON_ESTADO_BETA = "estado_trader_ia_autonomo_beta.json"
 JSON_APRENDIZAJE_BETA = "aprendizaje_trader_ia_beta.json"
+JSON_DIARIO_BETA = "reporte_diario_trader_ia_beta.json"
 EXCEL_SALIDA_BETA = "TRADER_IA_AUTONOMO_BETA.xlsx"
 
 CAPITAL_BASE_USD = float(os.getenv("CAPITAL_BASE_USD", "3500.0"))
@@ -301,6 +304,8 @@ def cargar_historial_y_aprendizaje(aprendizaje_previo: dict, precios_vivo: dict)
         "Regla de 0 pérdidas activa: todo desvío bajo cero queda asentado en bitácora para calibrar entradas.",
     ]
 
+    prev_dict = dict(aprendizaje_previo or {})
+
     return {
         "arrancar_desde_cero": ARRANCAR_DESDE_CERO,
         "cero_perdidas_estricto": CERO_PERDIDAS_ESTRICTO,
@@ -329,6 +334,13 @@ def cargar_historial_y_aprendizaje(aprendizaje_previo: dict, precios_vivo: dict)
             "max_dias_maduracion_verde": MAX_DIAS_MADURACION_VERDE,
         },
         "lecciones_activas": lecciones,
+        "observaciones_ciclo": prev_dict.get("observaciones_ciclo", []),
+        "stats_por_moneda": prev_dict.get("stats_por_moneda", {}),
+        "stats_pre_gatillo": prev_dict.get("stats_pre_gatillo", {
+            "dentro_banda_0_8": {"muestras": 0, "positivos": 0, "desvios": 0, "pnl_acum": 0.0},
+            "fuera_banda_0_8": {"muestras": 0, "positivos": 0, "desvios": 0, "pnl_acum": 0.0},
+        }),
+        "sugerencias_mejora": prev_dict.get("sugerencias_mejora", []),
     }
 
 
@@ -679,7 +691,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
         })
 
     for m in e1_top10:
-        if len(candidatas_rojas) >= 8:
+        if len(candidatas_rojas) >= 9:
             break
         tk = normalizar_ticker(m.get("ticker"))
         if not tk or tk in vistos_r or tk in excluidos_rojas:
@@ -707,7 +719,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
         })
 
     for g in ganadoras_mercado:
-        if len(candidatas_rojas) >= 8:
+        if len(candidatas_rojas) >= 9:
             break
         tk = normalizar_ticker(g.get("ticker"))
         if not tk or tk in vistos_r or tk in excluidos_rojas:
@@ -735,15 +747,21 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     activas_rojas = [c for c in candidatas_rojas if c["precio_entrada"] > 0]
     top_3_rojas = activas_rojas[:3]
     relevos_rojos = activas_rojas[3:6]
+    proximas_vistas_rojas = activas_rojas[6:9]
 
     grupo_trader_rojo = []
     traders_rojos_nombres = ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]
 
     for idx_r, r_nombre in enumerate(traders_rojos_nombres):
         relevo_mon = relevos_rojos[idx_r] if idx_r < len(relevos_rojos) else None
+        proxima_mon = proximas_vistas_rojas[idx_r] if idx_r < len(proximas_vistas_rojas) else None
         relevo_txt = (
             f"{relevo_mon['ticker']} @ {formatear_precio(relevo_mon['precio_entrada'])}"
             if relevo_mon else "En espera de pase Asistentes+Jefe"
+        )
+        proxima_vista_txt = (
+            f"{proxima_mon['ticker']} @ {formatear_precio(proxima_mon['precio_entrada'])}"
+            if proxima_mon else "Radar continuo Asistentes+Jefe"
         )
 
         if idx_r < len(top_3_rojas):
@@ -794,7 +812,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 estado_op = "PRE_GATILLO_ALZA" if en_zona_pre_gatillo else "EN_SUBIDA_ACTIVA"
                 alcance_txt = (
                     f"{'En banda pre-gatillo' if en_zona_pre_gatillo else 'En subida activa'} • Avance TP1 {avance_tp1_pct:.1f}% "
-                    f"({pnl_op_actual_usd:+.2f} USDT) • Relevo: {relevo_txt}"
+                    f"({pnl_op_actual_usd:+.2f} USDT) • Relevo: {relevo_txt} • Próxima: {proxima_vista_txt}"
                 )
 
             grupo_trader_rojo.append({
@@ -816,6 +834,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 "tp2": tp2_p,
                 "plan_salida": salida_plan,
                 "siguiente_relevo": relevo_txt,
+                "proxima_vista": proxima_vista_txt,
                 "var_vs_entrada_pct": var_vs_ent_pct,
                 "avance_tp1_pct": avance_tp1_pct,
                 "alcanzo_tp1": alcanzo_tp1,
@@ -847,11 +866,12 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 "tp2": 0.0,
                 "plan_salida": "Sin posición abierta",
                 "siguiente_relevo": relevo_txt,
+                "proxima_vista": proxima_vista_txt,
                 "var_vs_entrada_pct": 0.0,
                 "avance_tp1_pct": 0.0,
                 "alcanzo_tp1": False,
                 "alcanzo_tp2": False,
-                "alcance_ganadora_txt": f"Rotación continua • Relevo listo: {relevo_txt}",
+                "alcance_ganadora_txt": f"Rotación continua • Relevo listo: {relevo_txt} • Próxima: {proxima_vista_txt}",
                 "asignacion_usd": 0.0,
                 "ganancia_op_tp1_usd": 0.0,
                 "ganancia_op_tp2_usd": 0.0,
@@ -884,11 +904,11 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "score": c["score_base"],
             "alineacion_5m": c["alineacion_5m"],
             "aprobada_jefe": i < 3 and c["precio_entrada"] > 0,
-            "motivo_jefe": c["criterio_decision"] if i < 3 else "Relevo / seguimiento continuo",
+            "motivo_jefe": c["criterio_decision"] if i < 3 else "Relevo / próxima vista continua",
             "precio_ref": c["precio_entrada"],
             "var_24h": c["var_24h"],
         }
-        for i, c in enumerate(candidatas_rojas[:6])
+        for i, c in enumerate(candidatas_rojas[:9])
     ]
 
     pnl_vivo_rojas = round(sum(float(t.get("pnl_op_actual_usd", 0.0)) for t in grupo_trader_rojo), 2)
@@ -917,6 +937,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 "distancia_pre_gatillo_pct": t["distancia_pre_gatillo_pct"],
                 "plan_salida": t["plan_salida"],
                 "siguiente_relevo": t["siguiente_relevo"],
+                "proxima_vista": t["proxima_vista"],
                 "estado_seguimiento": t["estado"],
                 "alcance_ganadora": t["alcance_ganadora_txt"],
                 "ganancia_trader_tp1_usd": t["ganancia_op_tp1_usd"],
@@ -946,7 +967,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     return {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-1.9-ACTION",
+        "version": "BETA-2.0-ACTION",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
@@ -964,6 +985,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "cero_perdidas_estricto": CERO_PERDIDAS_ESTRICTO,
             "top_3_rojas": top_3_rojas,
             "relevos_rojos": relevos_rojos,
+            "proximas_vistas_rojas": proximas_vistas_rojas,
             "traders": grupo_trader_rojo,
             "registro_perdidas_rojas": [p for p in registro_perdidas if p.get("rama") == "ROJO"],
         },
@@ -978,6 +1000,171 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": vineta_5_ejecucion_pre_gatillo,
     }
+
+
+def actualizar_aprendizaje_autonomo(aprendizaje_previo: dict, data: dict) -> dict:
+    ahora_dt = ahora_art()
+    ts_art = data.get("actualizado_art") or ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
+    fecha_hoy = ahora_dt.strftime("%Y-%m-%d")
+
+    base = dict(aprendizaje_previo or {})
+    observaciones = list(base.get("observaciones_ciclo") or [])
+    stats_monedas = dict(base.get("stats_por_moneda") or {})
+    stats_pre_gatillo = dict(base.get("stats_pre_gatillo") or {
+        "dentro_banda_0_8": {"muestras": 0, "positivos": 0, "desvios": 0, "pnl_acum": 0.0},
+        "fuera_banda_0_8": {"muestras": 0, "positivos": 0, "desvios": 0, "pnl_acum": 0.0},
+    })
+
+    rojas = data.get("vineta_2_grupo_trader_rojo", {}).get("traders", [])
+    for t in rojas:
+        tk = str(t.get("ticker") or "")
+        if not tk or tk == "—":
+            continue
+
+        pnl_op = round(float(t.get("pnl_op_actual_usd", 0.0)), 2)
+        dist_pct = float(t.get("distancia_pre_gatillo_pct", 0.0))
+        var_ent = float(t.get("var_vs_entrada_pct", 0.0))
+        estado = str(t.get("estado") or "")
+
+        m_stat = stats_monedas.get(tk) or {
+            "muestras": 0,
+            "ciclos_positivos": 0,
+            "ciclos_desvio": 0,
+            "pnl_acum_usd": 0.0,
+            "mejor_pnl_usd": 0.0,
+            "peor_pnl_usd": 0.0,
+            "ultima_actualizacion": ts_art,
+        }
+        m_stat["muestras"] = int(m_stat.get("muestras", 0)) + 1
+        if pnl_op > 0:
+            m_stat["ciclos_positivos"] = int(m_stat.get("ciclos_positivos", 0)) + 1
+        elif pnl_op < 0:
+            m_stat["ciclos_desvio"] = int(m_stat.get("ciclos_desvio", 0)) + 1
+
+        m_stat["pnl_acum_usd"] = round(float(m_stat.get("pnl_acum_usd", 0.0)) + pnl_op, 2)
+        m_stat["mejor_pnl_usd"] = round(max(float(m_stat.get("mejor_pnl_usd", 0.0)), pnl_op), 2)
+        m_stat["peor_pnl_usd"] = round(min(float(m_stat.get("peor_pnl_usd", 0.0)), pnl_op), 2)
+        m_stat["ultima_actualizacion"] = ts_art
+        stats_monedas[tk] = m_stat
+
+        clave_banda = "dentro_banda_0_8" if abs(dist_pct) <= MAX_DIST_PRE_GATILLO_PCT else "fuera_banda_0_8"
+        b_stat = stats_pre_gatillo.get(clave_banda) or {
+            "muestras": 0, "positivos": 0, "desvios": 0, "pnl_acum": 0.0
+        }
+        b_stat["muestras"] = int(b_stat.get("muestras", 0)) + 1
+        if pnl_op > 0:
+            b_stat["positivos"] = int(b_stat.get("positivos", 0)) + 1
+        elif pnl_op < 0:
+            b_stat["desvios"] = int(b_stat.get("desvios", 0)) + 1
+        b_stat["pnl_acum"] = round(float(b_stat.get("pnl_acum", 0.0)) + pnl_op, 2)
+        stats_pre_gatillo[clave_banda] = b_stat
+
+        observaciones.append({
+            "fecha": fecha_hoy,
+            "ts_art": ts_art,
+            "trader": t.get("trader"),
+            "moneda": tk,
+            "estado": estado,
+            "dist_pre_gatillo_pct": dist_pct,
+            "var_vs_entrada_pct": var_ent,
+            "pnl_usd": pnl_op,
+            "relevo": t.get("siguiente_relevo"),
+            "proxima_vista": t.get("proxima_vista"),
+        })
+
+    observaciones = observaciones[-500:]
+
+    sugerencias = []
+    monedas_desvio = [
+        (tk, s) for tk, s in stats_monedas.items()
+        if int(s.get("ciclos_desvio", 0)) >= 2 and float(s.get("pnl_acum_usd", 0.0)) < 0
+    ]
+    if monedas_desvio:
+        nombres_d = ", ".join(f"{tk} ({s['pnl_acum_usd']:+.2f} USD)" for tk, s in monedas_desvio[:3])
+        sugerencias.append(f"Revisar filtro antes de entrar en monedas con desvíos repetidos: {nombres_d}.")
+
+    dentro_b = stats_pre_gatillo.get("dentro_banda_0_8", {})
+    fuera_b = stats_pre_gatillo.get("fuera_banda_0_8", {})
+    if int(fuera_b.get("muestras", 0)) >= 3 and float(fuera_b.get("pnl_acum", 0.0)) < float(dentro_b.get("pnl_acum", 0.0)):
+        sugerencias.append(
+            f"Endurecer MAX_DIST_PRE_GATILLO_PCT (actual {MAX_DIST_PRE_GATILLO_PCT}%): entradas dentro de banda rinden mejor que fuera de banda."
+        )
+    elif int(dentro_b.get("muestras", 0)) >= 5 and int(dentro_b.get("desvios", 0)) == 0:
+        sugerencias.append(
+            f"La banda pre-gatillo de ±{MAX_DIST_PRE_GATILLO_PCT}% no registró desvíos; mantener disciplina y evaluar ajuste de TP1."
+        )
+
+    if not sugerencias:
+        sugerencias.append("Acumular más ciclos para comparar qué monedas y qué distancia pre-gatillo sostienen mejor las subidas hacia TP1.")
+
+    base.update({
+        "actualizado_art": ts_art,
+        "fecha_ultimo_ciclo": fecha_hoy,
+        "total_observaciones": len(observaciones),
+        "stats_por_moneda": stats_monedas,
+        "stats_pre_gatillo": stats_pre_gatillo,
+        "sugerencias_mejora": sugerencias,
+        "observaciones_ciclo": observaciones,
+    })
+    return base
+
+
+def generar_y_enviar_reporte_diario(data: dict, aprendizaje_autonomo: dict, enviar_tg: bool = False) -> dict:
+    ahora_dt = ahora_art()
+    fecha_hoy = ahora_dt.strftime("%Y-%m-%d")
+    ts_art = data.get("actualizado_art") or ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
+    calc = data.get("vineta_4_aprendizaje_y_calculadora", {}).get("calculadora_meta", {})
+
+    obs_hoy = [
+        o for o in (aprendizaje_autonomo.get("observaciones_ciclo") or [])
+        if o.get("fecha") == fecha_hoy
+    ]
+    total_obs_hoy = len(obs_hoy)
+    positivos_hoy = sum(1 for o in obs_hoy if float(o.get("pnl_usd", 0.0)) > 0)
+    desvios_hoy = sum(1 for o in obs_hoy if float(o.get("pnl_usd", 0.0)) < 0)
+
+    stats_m = aprendizaje_autonomo.get("stats_por_moneda") or {}
+    ranking_m = sorted(stats_m.items(), key=lambda kv: float(kv[1].get("pnl_acum_usd", 0.0)), reverse=True)
+    mejores_txt = ", ".join(f"{tk}({s['pnl_acum_usd']:+.2f})" for tk, s in ranking_m[:3] if float(s.get("pnl_acum_usd", 0.0)) >= 0) or "Sin positivos aún"
+    peores_txt = ", ".join(f"{tk}({s['pnl_acum_usd']:+.2f})" for tk, s in reversed(ranking_m) if float(s.get("pnl_acum_usd", 0.0)) < 0)[:60] or "Ninguna"
+
+    sugerencias = aprendizaje_autonomo.get("sugerencias_mejora") or []
+    sugerencias_txt = "\n".join(f"• {html.escape(s)}" for s in sugerencias)
+
+    reporte_diario = {
+        "fecha": fecha_hoy,
+        "actualizado_art": ts_art,
+        "meta_sprint_usd": float(calc.get("meta_semanal_usd", META_SEMANAL_USD)),
+        "pnl_vivo_actual_usd": float(calc.get("pnl_sprint_actual_usd", 0.0)),
+        "faltante_para_meta_usd": float(calc.get("faltante_para_meta_usd", META_SEMANAL_USD)),
+        "observaciones_hoy": total_obs_hoy,
+        "ciclos_positivos_hoy": positivos_hoy,
+        "ciclos_desvio_hoy": desvios_hoy,
+        "mejores_monedas": mejores_txt,
+        "monedas_con_desvio": peores_txt,
+        "sugerencias_mejora": sugerencias,
+    }
+
+    try:
+        with open(JSON_DIARIO_BETA, "w", encoding="utf-8") as f:
+            json.dump(reporte_diario, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"⚠️ Error guardando reporte diario: {e}")
+
+    if enviar_tg:
+        msg = (
+            f"📘 <b>REPORTE DIARIO • TRADER IA BETA</b> ({html.escape(fecha_hoy)})\n"
+            f"🎯 Meta: <b>{reporte_diario['meta_sprint_usd']:.0f} USD</b> | "
+            f"Actual: <b>{reporte_diario['pnl_vivo_actual_usd']:+.2f} USD</b> | "
+            f"Falta: <b>{reporte_diario['faltante_para_meta_usd']:.2f} USD</b>\n"
+            f"📊 Ciclos hoy: <b>{total_obs_hoy}</b> (✅ {positivos_hoy} pos / ⚠️ {desvios_hoy} desvío)\n"
+            f"🏆 Destacadas: <code>{html.escape(mejores_txt)}</code>\n"
+            f"🔻 Con desvío: <code>{html.escape(peores_txt)}</code>\n\n"
+            f"🛠️ <b>En qué mejorar:</b>\n{sugerencias_txt}"
+        )
+        enviar_telegram(msg)
+
+    return reporte_diario
 
 
 def generar_excel_beta(data: dict) -> str:
@@ -1049,14 +1236,14 @@ def generar_excel_beta(data: dict) -> str:
     c2 = [
         "Trader", "Op #", "Estado", "Moneda", "Pre-Gatillo ($)", "Actual ($)",
         "Dist %", "SL ($)", "TP1 ($)", "TP2 ($)", "Ganancia TP1 ($)",
-        "Ganancia TP2 ($)", "PnL Vivo ($)", "Siguiente Relevo", "Plan de Salida"
+        "Ganancia TP2 ($)", "PnL Vivo ($)", "Siguiente Relevo", "Próxima Vista", "Plan de Salida"
     ]
     _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO EN ACCIÓN (ROTACIÓN, SALIDA Y GANANCIA) • {data['actualizado_art']}", c2)
     for r_i, t in enumerate(data["vineta_2_grupo_trader_rojo"]["traders"], 4):
         vals = [
             t["trader"], t["ranking_opcion"], t["estado"], t["ticker"], t["precio_entrada"], t["precio_actual"],
             t["distancia_pre_gatillo_pct"], t["stop_loss"], t["tp1"], t["tp2"], t["ganancia_op_tp1_usd"],
-            t["ganancia_op_tp2_usd"], t["pnl_op_actual_usd"], t["siguiente_relevo"], t["plan_salida"]
+            t["ganancia_op_tp2_usd"], t["pnl_op_actual_usd"], t["siguiente_relevo"], t.get("proxima_vista", ""), t["plan_salida"]
         ]
         for c_i, v in enumerate(vals, 1):
             cell = ws2.cell(r_i, c_i, v)
@@ -1114,6 +1301,7 @@ def generar_excel_beta(data: dict) -> str:
         ("% Necesario por Op (Plan)", f"{calc['pct_necesario_por_op_plan']}%"),
         ("% Necesario por Op (Restante)", f"{calc['pct_necesario_por_op_restante']}%"),
         ("Win Rate Histórico (%)", f"{apr['win_rate_pct']}%"),
+        ("Observaciones Acumuladas", apr.get("total_observaciones", 0)),
         ("PnL Cerrado Histórico ($)", apr["pnl_cerrado_hist_usd"]),
     ]
     for r_i, (k, v) in enumerate(filas_calc, 4):
@@ -1126,7 +1314,7 @@ def generar_excel_beta(data: dict) -> str:
     ws5 = wb.create_sheet("5_EJECUCION_PRE_GATILLO")
     c5 = [
         "Trader", "Moneda", "Pre-Gatillo ($)", "Actual ($)", "Ganancia TP1 ($)",
-        "Ganancia TP2 ($)", "PnL Vivo ($)", "Siguiente Relevo", "Plan de Salida", "Alcance Ganadora"
+        "Ganancia TP2 ($)", "PnL Vivo ($)", "Siguiente Relevo", "Próxima Vista", "Plan de Salida"
     ]
     _hdr(ws5, "VIÑETA 5 • EJECUCIÓN EN ACCIÓN, SALIDA, RELEVO, GANANCIAS Y PÉRDIDAS", c5)
     v5_ops = data["vineta_5_ejecucion_pre_gatillo_y_ganancias"]["operaciones_rojas"]
@@ -1134,7 +1322,7 @@ def generar_excel_beta(data: dict) -> str:
         vals = [
             op["trader"], op["moneda"], op["entrada_pre_gatillo"], op["precio_actual"],
             op["ganancia_trader_tp1_usd"], op["ganancia_trader_tp2_usd"], op["pnl_actual_trader_usd"],
-            op["siguiente_relevo"], op["plan_salida"], op["alcance_ganadora"]
+            op["siguiente_relevo"], op.get("proxima_vista", ""), op["plan_salida"]
         ]
         for c_i, v in enumerate(vals, 1):
             cell = ws5.cell(r_i, c_i, v)
@@ -1210,57 +1398,50 @@ def enviar_telegram_documento(ruta: str, caption: str) -> None:
 def construir_resumen_10m(data: dict) -> str:
     ts = data.get("actualizado_art", "")
     calc = data.get("vineta_4_aprendizaje_y_calculadora", {}).get("calculadora_meta", {})
-    v1 = data.get("vineta_1_grupo_trader_verde", {}).get("traders", [])
     v2 = data.get("vineta_2_grupo_trader_rojo", {}).get("traders", [])
-    v5 = data.get("vineta_5_ejecucion_pre_gatillo_y_ganancias", {})
-    perdidas = v5.get("registro_perdidas", [])
-    ganadoras = data.get("monedas_ganadoras_vivo", [])
 
-    ganadoras_txt = ", ".join(
-        f"{g['ticker']}(+{float(g.get('cambio_24h', 0.0)):.1f}%)"
-        for g in ganadoras[:5]
-    ) or "Sin subas destacadas"
+    meta_usd = float(calc.get("meta_semanal_usd", META_SEMANAL_USD))
+    ganancia_actual_usd = round(float(calc.get("pnl_sprint_actual_usd", 0.0)), 2)
+    faltante_usd = round(max(0.0, meta_usd - ganancia_actual_usd), 2)
 
-    verdes_lineas = []
-    for t in v1:
-        if t.get("ticker") and t.get("ticker") != "—":
-            verdes_lineas.append(
-                f"• <b>{html.escape(t['ticker'])}</b> ({t['trader']}): "
-                f"<code>{formatear_precio(t['precio_entrada'])}</code>→<code>{formatear_precio(t['precio_actual'])}</code> | "
-                f"PnL <b>{t['pnl_op_actual_usd']:+.2f}</b> | Relevo: <code>{html.escape(t['siguiente_relevo'])}</code>"
-            )
-    verdes_txt = "\n".join(verdes_lineas) if verdes_lineas else "• Rotando a relevo verde"
+    lineas_traders = []
+    traders_en_perdida = []
 
-    rojas_lineas = []
-    for t in v2:
-        if t.get("ticker") and t.get("ticker") != "—":
-            rojas_lineas.append(
-                f"• <b>{html.escape(t['ticker'])}</b> ({t['trader']}): "
-                f"<code>{formatear_precio(t['precio_entrada'])}</code>→<code>{formatear_precio(t['precio_actual'])}</code> | "
-                f"PnL <b>{t['pnl_op_actual_usd']:+.2f}</b> | TP1 <b>+{t['ganancia_op_tp1_usd']:.2f} USDT</b>\n"
-                f"  <i>Salida:</i> <code>{html.escape(t['plan_salida'])}</code> | <i>Relevo:</i> <code>{html.escape(t['siguiente_relevo'])}</code>"
-            )
-    rojas_txt = "\n".join(rojas_lineas) if rojas_lineas else "• Rotando a relevo rojo"
+    for t in v2[:3]:
+        nombre = html.escape(str(t.get("trader") or "TRADER_ROJO"))
+        tk = str(t.get("ticker") or "—")
+        if not tk or tk == "—":
+            lineas_traders.append(f"• <b>{nombre}</b>: — | Entrada: — | Ganancia: <b>$0.00</b>")
+            continue
 
-    if perdidas:
-        ultimas_p = ", ".join(f"{p['ticker']}:{p['perdida_usd']:+.2f}" for p in perdidas[-3:])
-        estado_perdidas = f"⚠️ <b>{len(perdidas)}</b> reg. ({ultimas_p})"
+        p_ent = formatear_precio(float(t.get("precio_entrada", 0.0)))
+        pnl_op = round(float(t.get("pnl_op_actual_usd", 0.0)), 2)
+        signo = "+" if pnl_op > 0 else ""
+        relevo = html.escape(str(t.get("siguiente_relevo") or "—"))
+        lineas_traders.append(
+            f"• <b>{nombre}</b> (<code>{html.escape(tk)}</code>): "
+            f"Entrada <code>{html.escape(p_ent)}</code> | Ganancia: <b>{signo}{pnl_op:.2f} USD</b> | Relevo: <code>{relevo}</code>"
+        )
+        if pnl_op < 0:
+            traders_en_perdida.append(f"{nombre} ({html.escape(tk)}: {pnl_op:.2f} USD)")
+
+    if traders_en_perdida:
+        alerta_perdida = "⚠️ <b>Con pérdida:</b> " + ", ".join(traders_en_perdida)
     else:
-        estado_perdidas = "✅ <b>0 pérdidas</b> en ciclo"
+        alerta_perdida = "✅ <b>Sin pérdidas:</b> Ningún trader rojo en negativo"
+
+    cuerpo_traders = "\n".join(lineas_traders) if lineas_traders else "• Sin traders rojos activos"
 
     return (
-        f"⚡ <b>ACCIÓN CADA {INTERVALO_REPORTE_MIN} MIN</b> • <code>{html.escape(ts)}</code>\n"
-        f"🎯 Sprint: <b>{calc.get('faltante_para_meta_usd', 600.0):.2f} USDT</b> faltantes de "
-        f"<b>{calc.get('meta_semanal_usd', 600.0):.0f}</b> (PnL vivo: <b>{calc.get('pnl_vivo_simulado_usd', 0.0):+.2f}</b>) | "
-        f"<b>{calc.get('usd_por_op_restante', 120.0):.2f} USDT/op</b>\n"
-        f"🚀 Ganadoras mercado: <b>{html.escape(ganadoras_txt)}</b>\n"
-        f"🟢 Verdes en acción:\n{verdes_txt}\n"
-        f"🔴 Rojas en acción (pre-gatillo, salida y relevo):\n{rojas_txt}\n"
-        f"🚫 Regla 0 pérdidas: {estado_perdidas}"
+        f"🎯 <b>META: {meta_usd:.0f} USD</b> • <code>{html.escape(ts)}</code>\n"
+        f"💰 Ganancia actual: <b>{ganancia_actual_usd:+.2f} USD</b> | Falta para la meta: <b>{faltante_usd:.2f} USD</b>\n\n"
+        f"🔴 <b>Traders en rojo:</b>\n"
+        f"{cuerpo_traders}\n\n"
+        f"{alerta_perdida}"
     )
 
 
-def publicar_reporte_beta(data: dict, ruta_excel: str = EXCEL_SALIDA_BETA) -> None:
+def publicar_reporte_beta(data: dict, aprendizaje_autonomo: dict, ruta_excel: str = EXCEL_SALIDA_BETA) -> None:
     ts = data["actualizado_art"]
     resumen_10m = construir_resumen_10m(data)
     enviar_telegram(resumen_10m)
@@ -1271,6 +1452,12 @@ def publicar_reporte_beta(data: dict, ruta_excel: str = EXCEL_SALIDA_BETA) -> No
             ruta_excel,
             f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Acción continua al alza + Salidas + Relevo ({ts})."
         )
+
+    es_cierre_nocturno = ahora_art().hour >= 22 and ahora_art().minute == 0
+    if ENVIAR_REPORTE_DIARIO or es_cierre_nocturno:
+        generar_y_enviar_reporte_diario(data, aprendizaje_autonomo, enviar_tg=True)
+    else:
+        generar_y_enviar_reporte_diario(data, aprendizaje_autonomo, enviar_tg=False)
 
 
 def main():
@@ -1285,17 +1472,19 @@ def main():
     precios_vivo = obtener_precios_spot()
     aprendizaje = cargar_historial_y_aprendizaje(aprendizaje_previo, precios_vivo)
     salida = construir_trader_ia_beta(cerebro, estado_mc, pool_verde_json, precios_vivo, aprendizaje)
+    aprendizaje_actualizado = actualizar_aprendizaje_autonomo(aprendizaje, salida)
+    salida["vineta_4_aprendizaje_y_calculadora"]["aprendizaje"] = aprendizaje_actualizado
 
     try:
         with open(JSON_ESTADO_BETA, "w", encoding="utf-8") as f:
             json.dump(salida, f, ensure_ascii=False, indent=2)
         with open(JSON_APRENDIZAJE_BETA, "w", encoding="utf-8") as f:
-            json.dump(aprendizaje, f, ensure_ascii=False, indent=2)
+            json.dump(aprendizaje_actualizado, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print(f"⚠️ Error guardando JSONs de Trader IA Autónomo Beta: {e}")
 
     ruta_excel = generar_excel_beta(salida)
-    publicar_reporte_beta(salida, ruta_excel)
+    publicar_reporte_beta(salida, aprendizaje_actualizado, ruta_excel)
     print("✅ TRADER IA AUTÓNOMO BETA finalizado.")
 
 
