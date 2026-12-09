@@ -1,0 +1,55 @@
+name: Trader IA Autonomo Beta
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      incluir_arrastre_perdidas:
+        description: "Incluir arrastre de pérdidas cerradas en la meta semanal (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+
+jobs:
+  run-trader-beta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests openpyxl
+
+      - name: Ejecutar Trader IA Autonomo Beta
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID }}
+          CAPITAL_BASE_USD: "3500.0"
+          META_SEMANAL_USD: "600.0"
+          OPERACIONES_SEMANALES_META: "5"
+          INCLUIR_ARRASTRE_PERDIDAS: ${{ inputs.incluir_arrastre_perdidas || 'false' }}
+        run: |
+          python trader_ia_autonomo_beta.py
+
+      - name: Guardar salidas en el repositorio
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Trader IA Autonomo Beta ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git push
+          else
+            echo "Sin cambios en archivos para commitear."
+          fi
