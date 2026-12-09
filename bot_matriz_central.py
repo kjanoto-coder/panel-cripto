@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MATRIZ CENTRAL V5.1 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
+BOT MATRIZ CENTRAL V5.2 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
 Arquitectura de 5 Etapas Limpias para Ejecución Directa del Bot Trader / Gestor:
   1. ETAPA 1 • CAZADOR TÁCTICO: Top 10 filtradas y limpias, marcando las 5 mejores que pasan a E2.
   2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde (nunca se dejan de seguir) + Amarillas + Rojas.
@@ -44,12 +44,11 @@ from google import genai
 TZ_ART = timezone(timedelta(hours=-3))
 
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
+TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "-1003937091631").strip()
 TELEGRAM_TOPIC_ID = (
     os.getenv("TOPIC_ID_MATRIZ_CENTRAL")
     or os.getenv("TOPIC_ID_CENTRAL")
-    or os.getenv("TELEGRAM_MESSAGE_THREAD_ID")
-    or ""
+    or "33812"
 ).strip()
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
@@ -87,6 +86,8 @@ def ahora_art() -> datetime:
 
 def es_ticker_valido(base: str) -> bool:
     if not base or base in EXCL_BASE:
+        return False
+    if base.isdigit():
         return False
     if not re.match(r"^[A-Z0-9]+$", base):
         return False
@@ -547,7 +548,7 @@ def actualizar_pool_verde_persistente(
     # 1. Incorporar o actualizar las 10 filtradas de Etapa 1
     for m in etapa1_top10:
         tk = m.get("ticker", "")
-        if not tk:
+        if not tk or not es_ticker_valido(tk):
             continue
         vivo = mapa_vivo.get(tk, {})
         p_act = float(vivo.get("precio") or m.get("precio_actual") or m.get("precio_inicio") or 0.0)
@@ -577,6 +578,10 @@ def actualizar_pool_verde_persistente(
     # 2. Actualizar estado vivo y fase de TODO el historial acumulado
     activas_pool = []
     for tk, info in list(items.items()):
+        if not es_ticker_valido(tk):
+            del items[tk]
+            continue
+
         vivo = mapa_vivo.get(tk, {})
         p_act = float(vivo.get("precio") or info.get("precio_actual") or 0.0)
         p_ing = float(info.get("precio_ingreso") or p_act or 0.0)
@@ -591,7 +596,6 @@ def actualizar_pool_verde_persistente(
 
         fase = "ROJO" if tk in e2_rojas_set else ("AMARILLO" if tk in e2_amarillas_set else "VERDE")
 
-        # Retirar únicamente si ya cumplió explosión (+15%) o rompió suelo (-8%) tras varios días
         if var_ing >= 15.0 or (var_ing <= -8.0 and dias >= 3):
             del items[tk]
             continue
@@ -603,7 +607,9 @@ def actualizar_pool_verde_persistente(
         info["var_24h"] = float(vivo.get("cambio_24h", 0.0))
         activas_pool.append(info)
 
-    activas_pool.sort(key=lambda x: (not x.get("elegida_top5_e1", False), -float(x.get("blindaje_e1", 0)), x.get("dias_seguimiento", 0)))
+    activas_pool.sort(
+        key=lambda x: (not x.get("elegida_top5_e1", False), -float(x.get("blindaje_e1", 0)), x.get("dias_seguimiento", 0))
+    )
 
     try:
         with open(JSON_POOL_VERDE, "w", encoding="utf-8") as f:
@@ -630,7 +636,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
     # --------------------------------------------------------------------------
     candidatas_e1 = [
         m for m in (e1.get("monedas") or {}).values()
-        if m.get("ticker") and m["ticker"] not in caida_libre
+        if m.get("ticker") and es_ticker_valido(m["ticker"]) and m["ticker"] not in caida_libre
     ]
     candidatas_e1.sort(key=lambda x: (-float(x.get("blindaje_pct", 0)), not x.get("en_radar_activo", False), x["ticker"]))
     etapa1_top10 = []
@@ -674,6 +680,8 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
     amarillas_detalle = []
     for a in e2.get("amarillas", []):
         tk = a["ticker"]
+        if not es_ticker_valido(tk):
+            continue
         vivo = mapa_vivo.get(tk, {})
         amarillas_detalle.append({
             "ticker": tk,
@@ -686,6 +694,8 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
     rojas_detalle = []
     for r in e2.get("rojas", []):
         tk = r["ticker"]
+        if not es_ticker_valido(tk):
+            continue
         vivo = mapa_vivo.get(tk, {})
         rojas_detalle.append({
             "ticker": tk,
@@ -735,7 +745,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
     # --------------------------------------------------------------------------
     # VIÑETA 4: ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS / 1 DÍA ANTES)
     # --------------------------------------------------------------------------
-    pool_pregatillo = list(e2.get("top_10_e2") or [])
+    pool_pregatillo = [x for x in (e2.get("top_10_e2") or []) if es_ticker_valido(x.get("ticker", ""))]
     if not pool_pregatillo:
         for idx, p in enumerate(pool_verde_continuo[:10], 1):
             pool_pregatillo.append({
@@ -880,7 +890,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
     ordenes_ejecutables_gestor = ordenes_trader_rojas + ordenes_trader_verdes
 
     return {
-        "version": "V5.1-SINGLE-SOURCE-OF-TRUTH",
+        "version": "V5.2-SINGLE-SOURCE-OF-TRUTH",
         "actualizado_art": ts_art,
         "fecha": fecha_hoy,
         "resumen_jefe": resumen_jefe,
@@ -1056,26 +1066,24 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
 
 
 # ==============================================================================
-# 6. TELEGRAM: REPORTE EJECUTIVO DE 5 VIÑETAS LIMPIAS
+# 6. TELEGRAM: REPORTE EJECUTIVO DE 5 VIÑETAS LIMPIAS (BLINDADO A TÓPICO 33812)
 # ==============================================================================
 def enviar_telegram_texto(texto: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not texto:
         return
+    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else 33812
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
+        "message_thread_id": tid,
         "text": texto[:4000],
         "parse_mode": "HTML",
         "disable_web_page_preview": True
     }
-    if tid:
-        payload["message_thread_id"] = tid
     try:
         res = requests.post(url, json=payload, timeout=20).json()
-        if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
-            payload.pop("message_thread_id", None)
-            requests.post(url, json=payload, timeout=20)
+        if not res.get("ok"):
+            print(f"⚠️ Error Telegram en tópico {tid}: {res.get('description')}")
     except Exception as e:
         print(f"⚠️ Error enviando mensaje Telegram Matriz Central: {e}")
 
@@ -1083,22 +1091,19 @@ def enviar_telegram_texto(texto: str) -> None:
 def enviar_telegram_documento(ruta: str, caption: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(ruta):
         return
+    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else 33812
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
-    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
     data = {
         "chat_id": TELEGRAM_CHAT_ID,
+        "message_thread_id": tid,
         "caption": caption[:1020],
         "parse_mode": "HTML"
     }
-    if tid:
-        data["message_thread_id"] = tid
     try:
         with open(ruta, "rb") as doc:
             res = requests.post(url, data=data, files={"document": doc}, timeout=30).json()
-            if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
-                data.pop("message_thread_id", None)
-                doc.seek(0)
-                requests.post(url, data=data, files={"document": doc}, timeout=30)
+            if not res.get("ok"):
+                print(f"⚠️ Error enviando Excel en tópico {tid}: {res.get('description')}")
     except Exception as e:
         print(f"⚠️ Error enviando Excel Matriz Central: {e}")
 
@@ -1183,9 +1188,8 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
 # ==============================================================================
 def main():
     inicio = ahora_art()
-    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.1 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.2 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
-    # Guardar lista previa de órdenes para detectar cambios reales cada 15 min
     estado_previo = cargar_json(JSON_ESTADO_CENTRAL)
     ordenes_previas = [
         (o.get("ticker"), o.get("carril"), o.get("prioridad", o.get("accion")))
@@ -1234,7 +1238,7 @@ def main():
     else:
         print("🔕 Sin cambios nuevos en órdenes y corte intermedio: JSONs y Excel actualizados silenciosamente.")
 
-    print("🏁 Matriz Central V5.1 finalizada con éxito.")
+    print("🏁 Matriz Central V5.2 finalizada con éxito.")
 
 
 if __name__ == "__main__":
