@@ -49,7 +49,15 @@ jobs:
           git add -A
           if ! git diff --staged --quiet; then
             git commit -m "Update Trader IA Autonomo Beta ($(date -u +'%Y-%m-%d %H:%M UTC'))"
-            git push
+            for intento in 1 2 3; do
+              git pull --rebase origin main || git pull --rebase
+              if git push; then
+                echo "Push realizado con exito en el intento $intento."
+                break
+              fi
+              echo "Reintentando push ($intento/3)..."
+              sleep 3
+            done
           else
             echo "Sin cambios en archivos para commitear."
           fi
