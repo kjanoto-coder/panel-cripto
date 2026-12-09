@@ -2,7 +2,7 @@
   "bot": "TRADER IA AUTÓNOMO BETA",
   "mercado": "BINANCE_SPOT",
   "version": "BETA-1.0",
-  "actualizado_art": "2026-12-09 13:19:53 ART",
+  "actualizado_art": "2026-12-09 13:25:14 ART",
   "semana": "2026-W50",
   "mando": "Matriz Central -> Asistentes + Jefe -> Traders Spot (Verdes <=7d / Rojas Top 3)",
   "vineta_1_grupo_trader_verde": {
@@ -17,8 +17,8 @@
         "horizonte": "Zona Dorada Fib (0.53)",
         "dentro_7_dias": true,
         "precio_entrada": 0.000357,
-        "var_24h": 5.0,
-        "vol_usdt": 224191.17,
+        "var_24h": 5.31,
+        "vol_usdt": 221594.61,
         "blindaje": 98.0,
         "estructura": "Suelo / Base 1d"
       },
@@ -29,9 +29,9 @@
         "dias_maduracion_est": 0.64,
         "horizonte": "Zona Dorada Fib (0.64)",
         "dentro_7_dias": true,
-        "precio_entrada": 0.09338,
-        "var_24h": 5.23,
-        "vol_usdt": 4134287.92,
+        "precio_entrada": 0.09317,
+        "var_24h": 5.28,
+        "vol_usdt": 4125286.44,
         "blindaje": 92.0,
         "estructura": "Recuperación 1d"
       }
@@ -58,10 +58,10 @@
         "symbol": "ESPUSDT",
         "horizonte": "Zona Dorada Fib (0.64)",
         "dias_maduracion_est": 0.64,
-        "precio_entrada": 0.09338,
-        "stop_loss": 0.0891779,
-        "tp1": 0.1036518,
-        "tp2": 0.1101884,
+        "precio_entrada": 0.09317,
+        "stop_loss": 0.08897735,
+        "tp1": 0.1034187,
+        "tp2": 0.1099406,
         "asignacion_usd": 583.34,
         "flujo_compra": "Compra escalonada en soporte / base 1D validada por Asistentes + Jefe"
       },
@@ -96,7 +96,7 @@
         "prioridad_mc": "P1 • GATILLO INMEDIATO",
         "precio_entrada": 0.00239,
         "var_24h": 4.37,
-        "vol_usdt": 552712.67
+        "vol_usdt": 557086.16
       },
       {
         "ticker": "A",
@@ -107,9 +107,9 @@
         "alineacion_5m": "0/4",
         "bb_1h": "-",
         "prioridad_mc": "P1 • GATILLO INMEDIATO",
-        "precio_entrada": 0.0549,
-        "var_24h": 0.0,
-        "vol_usdt": 234434.95
+        "precio_entrada": 0.055,
+        "var_24h": 0.36,
+        "vol_usdt": 232120.89
       },
       {
         "ticker": "ACT",
@@ -122,7 +122,7 @@
         "prioridad_mc": "P1 • GATILLO INMEDIATO",
         "precio_entrada": 0.01162,
         "var_24h": -0.51,
-        "vol_usdt": 1197651.06
+        "vol_usdt": 1196521.79
       }
     ],
     "traders": [
@@ -153,10 +153,10 @@
         "score": 83.2,
         "alineacion_5m": "0/4",
         "bb_1h": "-",
-        "precio_entrada": 0.0549,
-        "stop_loss": 0.0529785,
-        "tp1": 0.061488,
-        "tp2": 0.06588,
+        "precio_entrada": 0.055,
+        "stop_loss": 0.053075,
+        "tp1": 0.0616,
+        "tp2": 0.066,
         "asignacion_usd": 1166.67,
         "flujo_compra": "Flujo 5m 0/4 • BB1H - • Aprobada Asistentes + Jefe"
       },
@@ -188,7 +188,7 @@
         "aprobada_jefe": true,
         "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
         "precio_ref": 0.000357,
-        "var_24h": 5.0,
+        "var_24h": 5.31,
         "blindaje": 98.0
       },
       {
@@ -207,8 +207,8 @@
         "dias_est": 4.0,
         "aprobada_jefe": true,
         "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
-        "precio_ref": 0.0983,
-        "var_24h": -3.34,
+        "precio_ref": 0.0981,
+        "var_24h": -3.25,
         "blindaje": 85.0
       },
       {
@@ -217,8 +217,8 @@
         "dias_est": 0.64,
         "aprobada_jefe": true,
         "motivo_jefe": "Aprobada: maduración <= 7d y soporte limpio",
-        "precio_ref": 0.09338,
-        "var_24h": 5.23,
+        "precio_ref": 0.09317,
+        "var_24h": 5.28,
         "blindaje": 92.0
       },
       {
@@ -262,8 +262,8 @@
         "alineacion_5m": "0/4",
         "aprobada_jefe": true,
         "motivo_jefe": "Top 3 pre-gatillo aprobada para ejecución",
-        "precio_ref": 0.0549,
-        "var_24h": 0.0
+        "precio_ref": 0.055,
+        "var_24h": 0.36
       },
       {
         "rank": 3,
@@ -295,8 +295,8 @@
         "alineacion_5m": "0/4",
         "aprobada_jefe": false,
         "motivo_jefe": "Reserva / seguimiento de flujo",
-        "precio_ref": 0.09338,
-        "var_24h": 5.23
+        "precio_ref": 0.09317,
+        "var_24h": 5.28
       },
       {
         "rank": 6,
@@ -306,8 +306,8 @@
         "alineacion_5m": "2/4",
         "aprobada_jefe": false,
         "motivo_jefe": "Reserva / seguimiento de flujo",
-        "precio_ref": 0.01263,
-        "var_24h": 3.61
+        "precio_ref": 0.0126,
+        "var_24h": 3.11
       }
     ],
     "en_custodia_previa": [
