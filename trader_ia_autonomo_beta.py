@@ -824,7 +824,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     return {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-1.6",
+        "version": "BETA-1.7",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
@@ -1098,10 +1098,11 @@ def construir_resumen_10m(data: dict) -> str:
             )
     rojas_txt = "\n".join(rojas_lineas) if rojas_lineas else "• Esperando pase de Asistentes + Jefe"
 
-    estado_perdidas = (
-        f"⚠️ <b>{len(perdidas)}</b> reg. ({', '.join(f\"{p['ticker']}:{p['perdida_usd']:+.2f}\" for p in perdidas[-3:])})"
-        if perdidas else "✅ <b>0 pérdidas</b> en ciclo"
-    )
+    if perdidas:
+        ultimas_p = ", ".join(f"{p['ticker']}:{p['perdida_usd']:+.2f}" for p in perdidas[-3:])
+        estado_perdidas = f"⚠️ <b>{len(perdidas)}</b> reg. ({ultimas_p})"
+    else:
+        estado_perdidas = "✅ <b>0 pérdidas</b> en ciclo"
 
     return (
         f"⏱️ <b>RESUMEN CADA {INTERVALO_REPORTE_MIN} MIN</b> • <code>{html.escape(ts)}</code>\n"
