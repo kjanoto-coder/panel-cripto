@@ -34,17 +34,18 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           TOPIC_ID_RESUMEN: ${{ secrets.TOPIC_ID_RESUMEN }}
+          CAPITAL_BASE_USD: "3500.0"
+          META_SEMANAL_USD: "600.0"
+          GUARDAR_DIARIO_JSON: "true"
         run: python bot_resumen_semanal.py
 
-      - name: Guardar ID del tema si fue creado automáticamente
+      - name: Guardar cambios de estado y tema en el repositorio
         run: |
-          if [ -f resumen_topic_config.json ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add resumen_topic_config.json
-            if ! git diff --staged --quiet; then
-              git commit -m "Guardar ID tema Resumen Telegram"
-              git pull --rebase -X ours origin main || true
-              git push
-            fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add resumen_topic_config.json resumen_diario_evolucion.json 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "Actualizar resumen diario y tema Telegram"
+            git pull --rebase -X ours origin main || true
+            git push
           fi
