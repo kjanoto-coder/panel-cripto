@@ -226,7 +226,6 @@ def _limpiar_html_seguro(texto: str) -> str:
     if corte < 1000:
         corte = 3920
     recortado = s[:corte]
-    # Evitar cortar una etiqueta HTML a mitad
     ultimo_lt = recortado.rfind("<")
     ultimo_gt = recortado.rfind(">")
     if ultimo_lt > ultimo_gt:
@@ -475,7 +474,6 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
                 var_15m = round(((cl15 - o15) / o15) * 100, 2) if o15 > 0 else 0.0
                 rsi_1h = calcular_rsi(c1h, 14)
 
-                # ATR 1H porcentual para Stop Dinámico anti-barrida
                 rangos_1h = [
                     ((float(x[2]) - float(x[3])) / float(x[4])) * 100.0
                     for x in k1h[-14:]
@@ -581,7 +579,6 @@ def _leer_hoja_limpia(path: str, sheet: str) -> pd.DataFrame:
     return df.dropna(how="all").reset_index(drop=True)
 
 def _leer_celda_pct_excel(ws, row_idx: int, col_idx: int, default: float = 0.0) -> float:
-    """Lee un porcentaje desde openpyxl respetando si la celda tiene formato '%' o ya viene en escala 0-100."""
     if not col_idx or col_idx < 1:
         return default
     cell = ws.cell(row=row_idx, column=col_idx)
@@ -808,7 +805,6 @@ def _registrar_consagracion_en_excel_ganadoras(
     fecha_verde: str,
     fecha_ganadora: str,
 ) -> None:
-    """Sincroniza bidireccionalmente una moneda consagrada (>=+8%) hacia AUDITORIA_VERDE_GANADORAS.xlsx."""
     gan_files = sorted(
         [p for p in glob.glob("AUDITORIA_VERDE_GANADORAS*.xlsx") if not os.path.basename(p).startswith("~$")],
         key=lambda p: -os.path.getmtime(p),
@@ -892,7 +888,8 @@ def _preparar_registro_maestro(df_reg: pd.DataFrame) -> pd.DataFrame:
     work = df_reg.copy()
     work["Moneda_clean"] = work[col_mon_r].astype(str).str.strip().str.upper()
     work["hora_clean"] = work[col_hor_r].astype(str).str.strip().str[:5] if col_hor_r else ""
-    fec_str = work[col_fec_r].astype(str).str[:10] if col_fec_r else ""
+    dt_fec = pd.to_datetime(work[col_fec_r], errors="coerce") if col_fec_r else pd.Series([pd.NaT] * len(work))
+    fec_str = dt_fec.dt.strftime("%Y-%m-%d").fillna(work[col_fec_r].astype(str).str[:10] if col_fec_r else "")
     work["fecha_clean"] = fec_str
     work["ts_orden"] = pd.to_datetime(
         fec_str + " " + work["hora_clean"].replace("", "00:00"),
@@ -1095,7 +1092,7 @@ def _enriquecer_auditorias_con_resultados(
         prev = estados_map.get(sym, {"estado": "PENDIENTE", "ret_act_pct": 0.0, "ret_max_pct": 0.0})
         best_max = max(prev["ret_max_pct"], max_g)
         estados_map[sym] = {
-            "estado": "GANADORA",
+            "estado": "GANADORA" if best_max >= UMBRAL_GANADORA_PCT else (prev["estado"] or "PENDIENTE"),
             "ret_act_pct": round(ret_g if ret_g != 0.0 else prev["ret_act_pct"], 2),
             "ret_max_pct": round(best_max, 2),
         }
@@ -1113,9 +1110,9 @@ def _enriquecer_auditorias_con_resultados(
         prev = estados_map.get(sym, {"estado": "PENDIENTE", "ret_act_pct": 0.0, "ret_max_pct": 0.0})
         best_max = max(prev["ret_max_pct"], ret_m_reg, ret_live, ret_snap)
         best_act = ret_live if ret_live != 0.0 else prev["ret_act_pct"]
-        es_gan = ("GANADOR" in prev["estado"]) or ("GANADOR" in est_r) or (best_max >= UMBRAL_GANADORA_PCT)
+        es_gan = (best_max >= UMBRAL_GANADORA_PCT) or ("GANADOR" in est_r and best_max >= UMBRAL_GANADORA_PCT)
         estados_map[sym] = {
-            "estado": "GANADORA" if es_gan else (prev["estado"] or est_r or "PENDIENTE"),
+            "estado": "GANADORA" if es_gan else (prev["estado"] if "GANADOR" not in prev["estado"] else "PENDIENTE"),
             "ret_act_pct": round(best_act, 2),
             "ret_max_pct": round(best_max, 2),
         }
@@ -1124,9 +1121,9 @@ def _enriquecer_auditorias_con_resultados(
         for sym, item in (dic_aud or {}).items():
             st = estados_map.get(sym)
             if st:
-                es_gan = ("GANADOR" in st["estado"]) or (st["ret_max_pct"] >= UMBRAL_GANADORA_PCT)
+                es_gan = st["ret_max_pct"] >= UMBRAL_GANADORA_PCT
                 es_tp1 = st["ret_max_pct"] >= UMBRAL_EXPLOSION_TP1_PCT
-                item["Estado_Resultado"] = "GANADORA" if es_gan else st["estado"]
+                item["Estado_Resultado"] = "GANADORA" if es_gan else (st["estado"] if st["estado"] != "GANADORA" else "PENDIENTE")
                 if "Retorno_Actual_Pct" in item:
                     item["Retorno_Actual_Pct"] = st["ret_act_pct"]
                 item["Retorno_Maximo_Pct"] = st["ret_max_pct"]
@@ -1220,6 +1217,7 @@ def _upsert_puente(puente: dict, sym: str, base: str, **kwargs) -> None:
             it["precio_actual_e1"] = p_act_e1
         if f_e1 and (not it["fecha_primera_e1"] or f_e1 < it["fecha_primera_e1"]):
             it["fecha_primera_e1"] = f_e1
+            it["fecha_e1"] = it["fecha_primera_e1"]
         if kwargs.get("dictamen_e1"):
             it["dictamen_e1"] = str(kwargs.get("dictamen_e1")).strip()
 
@@ -1229,6 +1227,15 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
     radar_live_syms = set()
     auditoria_amarillas = {}
     auditoria_rojas = {}
+
+    caz_files = sorted(
+        [p for p in glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx") if not os.path.basename(p).startswith("~$")],
+        key=lambda p: -os.path.getmtime(p),
+    )
+    ruta_caz_top = caz_files[0] if caz_files else ""
+    mtime_caz = os.path.getmtime(ruta_caz_top) if ruta_caz_top and os.path.exists(ruta_caz_top) else 0.0
+    mtime_json = os.path.getmtime(REPORTE_IA_TACTICO_FILE) if os.path.exists(REPORTE_IA_TACTICO_FILE) else 0.0
+    json_mas_fresco = bool(mtime_json > (mtime_caz + 5.0))
 
     if os.path.exists(REPORTE_IA_TACTICO_FILE):
         try:
@@ -1243,13 +1250,14 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                         sym, base = _normalizar_sym_base(it.get("symbol") or it.get("moneda") or it.get("base"))
                         if not sym:
                             continue
-                        radar_live_syms.add(sym)
                         etapa_raw = it.get("etapa") or it.get("catalogacion") or it.get("color") or ""
                         prob_v = _normalizar_pct_100(it.get("prob_ia") or it.get("blindaje_pct"), 65.0)
                         p_ini_rt = _a_float_seguro(it.get("precio_inicio") or it.get("precio_entrada"), 0.0)
                         p_act_rt = _a_float_seguro(it.get("precio_actual") or it.get("precio"), 0.0)
                         et_norm_rt = _normalizar_etapa_e1(etapa_raw, prob_v)
                         via_rap_rt = bool(et_norm_rt == "VERDE" and prob_v >= UMBRAL_VIA_RAPIDA_VERDE_IA)
+                        if json_mas_fresco:
+                            radar_live_syms.add(sym)
                         _upsert_puente(
                             puente, sym, base,
                             etapa_e1=etapa_raw,
@@ -1263,26 +1271,23 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                             ob_ratio_e1=_a_float_seguro(it.get("ob_ratio"), 1.15),
                             fib_e1=_a_float_seguro(it.get("fib_30d") or it.get("fibonacci"), 0.5),
                             rep_e1=_a_int_seguro(it.get("recurrencia") or it.get("apariciones"), 1),
-                            fecha_e1=fecha_hoy,
-                            en_radar_activo_e1=True,
+                            fecha_e1=str(it.get("fecha") or fecha_hoy)[:10],
+                            en_radar_activo_e1=json_mas_fresco,
                             en_cazador=True,
                             graduada_90=bool(es_prio or it.get("graduada") or et_norm_rt == "ROJO"),
                             prioridad_etapa2_hoy=bool(es_prio or via_rap_rt),
-                            fuente_live_cazador=True,
+                            fuente_live_cazador=json_mas_fresco,
                             paso_por_verde_cazador=(_etiqueta_color_simple(etapa_raw) == "VERDE"),
                             via_rapida_verde=via_rap_rt,
                         )
         except Exception as e:
             log.warning(f"Error leyendo {REPORTE_IA_TACTICO_FILE}: {e}")
 
-    caz_files = sorted(
-        [p for p in glob.glob("HISTORICO_CAZADOR_TACTICO*.xlsx") if not os.path.basename(p).startswith("~$")],
-        key=lambda p: -os.path.getmtime(p),
-    )
     for ruta_caz in caz_files[:1]:
         try:
             xls = pd.ExcelFile(ruta_caz)
             hojas = set(xls.sheet_names)
+            excel_mas_fresco = not json_mas_fresco
 
             verdes_hist_caz = set()
             if "3_REGISTRO_MAESTRO" in hojas:
@@ -1309,6 +1314,8 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                 col_p_act = _buscar_columna(df_act, ("PRECIO ACTUAL",))
                 col_est1d = _buscar_columna(df_act, ("ESTRUCTURA 1D",))
                 col_fib = _buscar_columna(df_act, ("FIBONACCI 4H", "FIBONACCI"))
+                col_ob = _buscar_columna(df_act, ("OB RATIO", "OB"))
+                col_ven = _buscar_columna(df_act, ("VENTANA SIMILITUD", "VENTANA"))
 
                 if col_mon:
                     for _, row in df_act.iterrows():
@@ -1329,7 +1336,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                             or "OPERAR_ESCALADA" in accion.upper()
                             or "PRIORIDAD_A_SEMANAL" in accion.upper()
                         )
-                        ob_col = _a_float_seguro(row.get("OB RATIO"), 0.0) if "OB RATIO" in df_act.columns else 0.0
+                        ob_col = _a_float_seguro(row.get(col_ob), 0.0) if col_ob else 0.0
                         m_ob = re.search(r"OB[:\s]*([0-9]+(?:\.[0-9]+)?)x", dictamen, re.IGNORECASE)
                         ob_ratio = ob_col if ob_col > 0 else (float(m_ob.group(1)) if m_ob else 1.15)
                         m_rep = re.search(r"Rep\s*(\d+)", dictamen, re.IGNORECASE)
@@ -1348,7 +1355,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                             precio_e1=p_ini_e1,
                             precio_actual_e1=p_act_e1,
                             estructura_1d_e1=(row.get(col_est1d) if col_est1d else None) or "Suelo / Base 1d",
-                            ventana_e1=row.get("VENTANA SIMILITUD") or "2-4 días",
+                            ventana_e1=(row.get(col_ven) if col_ven else None) or "2-4 días",
                             dictamen_e1=dictamen,
                             accion_e1=accion,
                             ob_ratio_e1=ob_ratio,
@@ -1359,7 +1366,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                             en_cazador=True,
                             graduada_90=bool(et_norm_act == "ROJO" or "GRADUADA" in accion.upper()),
                             prioridad_etapa2_hoy=es_prio_e2,
-                            fuente_live_cazador=True,
+                            fuente_live_cazador=excel_mas_fresco,
                             paso_por_verde_cazador=(sym in verdes_hist_caz or _etiqueta_color_simple(etapa_col_val) == "VERDE"),
                             via_rapida_verde=via_rap_act,
                         )
@@ -1381,11 +1388,14 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                 if col_mon_r:
                     if col_fec_r:
                         df_reg["_dt_sort"] = pd.to_datetime(df_reg[col_fec_r], errors="coerce")
+                        df_reg["_fec_norm"] = df_reg["_dt_sort"].dt.strftime("%Y-%m-%d").fillna(df_reg[col_fec_r].astype(str).str[:10])
                         df_reg = df_reg.sort_values("_dt_sort", kind="mergesort").reset_index(drop=True)
+                    else:
+                        df_reg["_fec_norm"] = ""
                     df_reg["base_clean"] = df_reg[col_mon_r].astype(str).str.strip().str.upper()
 
                     df_hoy = (
-                        df_reg[df_reg[col_fec_r].astype(str).str.startswith(fecha_hoy)].copy()
+                        df_reg[df_reg["_fec_norm"] == fecha_hoy].copy()
                         if col_fec_r
                         else df_reg.iloc[0:0].copy()
                     )
@@ -1413,6 +1423,7 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                         entrega_txt = str(ult_f.get(col_ent_r) or "").upper() if col_ent_r else ""
                         et_norm_h = _normalizar_etapa_e1(cat_hist, prob_hist)
                         via_rap_h = bool(et_norm_h == "VERDE" and prob_hist >= UMBRAL_VIA_RAPIDA_VERDE_IA)
+                        f_reg_h = str(grp.iloc[0].get("_fec_norm") or fecha_hoy)[:10]
 
                         _upsert_puente(
                             puente, sym, b_ok,
@@ -1426,17 +1437,16 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
                             accion_e1=entrega_txt,
                             fib_e1=_a_float_seguro(ult_f.get(col_fib_r) if col_fib_r else 0.5, 0.5),
                             rep_e1=int(len(grp)),
-                            fecha_e1=fecha_hoy,
+                            fecha_e1=f_reg_h,
                             en_radar_activo_e1=True,
                             en_cazador=True,
                             graduada_90=bool(et_norm_h == "ROJO"),
                             prioridad_etapa2_hoy=via_rap_h,
-                            fuente_live_cazador=True,
+                            fuente_live_cazador=excel_mas_fresco,
                             paso_por_verde_cazador=(sym in verdes_hist_caz or _etiqueta_color_simple(cat_hist) == "VERDE"),
                             via_rapida_verde=via_rap_h,
                         )
 
-                    # Rescate Vía Rápida Verde (>=95% IA en últimos 4d) y Rojas Internas de Cazador en Compresión/Base
                     if col_fec_r and "_dt_sort" in df_reg.columns:
                         dt_hoy_ref = pd.to_datetime(fecha_hoy, errors="coerce")
                         if pd.notna(dt_hoy_ref):
@@ -1471,24 +1481,25 @@ def cargar_puente_cazador_tactico(fecha_hoy: str, reg_prev: dict = None) -> tupl
 
                                 radar_live_syms.add(sym)
                                 p_ult = _a_float_seguro(ult_f.get(col_pin_r) if col_pin_r else 0.0, 0.0)
+                                f_orig = str(ult_f.get("_fec_norm") or fecha_hoy)[:10]
                                 _upsert_puente(
                                     puente, sym, b_ok,
                                     etapa_e1="VERDE" if es_via_rapida else "ROJO",
                                     prob_ia_e1=prob_h,
                                     precio_e1=p_ult,
-                                    precio_actual_e1=p_ult,
+                                    precio_actual_e1=0.0,
                                     estructura_1d_e1=est_1d_h or "Suelo / Base 1d",
                                     ventana_e1=(ult_f.get(col_ven_r) if col_ven_r else None) or "1-3 días",
                                     dictamen_e1=(ult_f.get(col_mot_r) if col_mot_r else "") or ("VÍA RÁPIDA VERDE IA" if es_via_rapida else "ROJA EMBUDO CAZADOR"),
                                     accion_e1="VIA_RAPIDA_VERDE" if es_via_rapida else "ROJA_EMBUDO_CAZADOR",
                                     fib_e1=_a_float_seguro(ult_f.get(col_fib_r) if col_fib_r else 0.5, 0.5),
                                     rep_e1=int(len(grp)),
-                                    fecha_e1=str(ult_f.get(col_fec_r) or fecha_hoy)[:10],
+                                    fecha_e1=f_orig,
                                     en_radar_activo_e1=True,
                                     en_cazador=True,
                                     graduada_90=bool(es_roja_embudo),
                                     prioridad_etapa2_hoy=bool(es_via_rapida),
-                                    fuente_live_cazador=True,
+                                    fuente_live_cazador=excel_mas_fresco,
                                     paso_por_verde_cazador=(sym in verdes_hist_caz or es_via_rapida),
                                     via_rapida_verde=es_via_rapida,
                                     roja_embudo_cazador=es_roja_embudo,
@@ -1740,7 +1751,6 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     secundarios_raw.sort(key=lambda x: (x[1], x[2]), reverse=True)
     secundarios = [x[0] for x in secundarios_raw]
 
-    # Centinela Universal Spot con filtro de liquidez Spot real (>= $250k)
     centinela_pool = [
         m for m in web_spot
         if m["symbol"] not in prioritarios
@@ -1753,7 +1763,8 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     centinela_pool.sort(key=lambda x: float(x.get("vol_spot", 0.0)), reverse=True)
     centinela_syms = {m["symbol"] for m in centinela_pool[:12]}
 
-    candidatos_syms = (prioritarios + secundarios)[:22] + [m["symbol"] for m in centinela_pool[:12]]
+    top_e1_limit = max(22, len(prioritarios))
+    candidatos_syms = (prioritarios + secundarios)[:top_e1_limit] + [m["symbol"] for m in centinela_pool[:12]]
     resultados = []
 
     if not session or not candidatos_syms:
@@ -1810,7 +1821,6 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
             patron_roj = aud_roj.get(sym, {}).get("Patron_Evolucion", "ROJA_DIRECTA")
             _registrar_snapshot_entrada_roja(r_reg, ts_now, precio, tec, patron_roj, checks_ok)
 
-        # Modo Descuento Rojas + Stop Dinámico ATR 1H + Vigilancia 2do Impulso
         via_rapida_verde = bool(p_caz.get("via_rapida_verde") or r_reg.get("via_rapida_verde"))
         roja_embudo_caz = bool(p_caz.get("roja_embudo_cazador") or r_reg.get("roja_embudo_cazador"))
         modo_descuento = bool(
@@ -1976,7 +1986,6 @@ def _limpiar_y_deduplicar_hoja_candidatas(
     prio_bloque = {"ROJO": 3, "AMARILLO": 2, "VERDE": 1, "INVESTIGACION_AMARILLA": 0}
     dedup = {}
 
-    # 1. Insertar todos los candidatos vivos del corte actual sin truncar
     for c in (candidatos or []):
         mon_val = c["base"].upper()
         dedup[mon_val] = [
@@ -1997,7 +2006,6 @@ def _limpiar_y_deduplicar_hoja_candidatas(
             round(c["tp2_prec"], 8),
         ]
 
-    # 2. Preservar filas históricas activas en Spot que no estén ya en cand_live
     for row in rows_raw:
         mon_val = str(row[0] or "").strip().upper()
         if not mon_val or mon_val in cand_live:
@@ -2184,7 +2192,6 @@ def _sincronizar_hoja_precision_rojas(wb: openpyxl.Workbook, candidatos: list, p
         ws13.cell(idx, 16).value = f"=N{idx}*(1+$P$4)"
         ws13.cell(idx, 17).value = f"=N{idx}*(1+$Q$4)"
 
-    # Limpiar filas residuales si se redujo la lista
     for r_clear in range(7 + len(all_rows), old_max_row + 1):
         for c_clear in range(1, 19):
             ws13.cell(r_clear, c_clear).value = None
@@ -2832,6 +2839,17 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
         "amarillas_investigacion": ctx.get("amarillas_investigacion") or [],
         "doble_carril_5m": ctx.get("resumen_doble_carril") or {},
         "top_candidatos": candidatos[:15],
+        "matriz_central_sync": {
+            "fuente": "ETAPA_2_PRE_EXPLOSION",
+            "timestamp_art": ctx.get("ts_now"),
+            "excel": EXCEL_PRE_FILE,
+            "universo_spot": len(ctx.get("mapa_mkt") or {}),
+            "puente_e1": len(puente),
+            "radar_activo_e1": radar_activos_bases,
+            "stats_ganadoras": ctx.get("stats_ganadoras") or {},
+            "integridad": ctx.get("integridad") or {},
+            "candidatos_operativos": candidatos[:10],
+        },
     }
     try:
         with open(REPORTE_IA_PRE_FILE, "w", encoding="utf-8") as f:
@@ -3030,7 +3048,6 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
 # 7. MÓDULO ADICIONAL EN CADENA: PRE-GATILLO 5M (FUTURO) + AUTOPSIA 24H (PASADO)
 # ==============================================================================
 def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
-    """Núcleo reutilizable para calcular alineación 5m en vivo o en autopsia histórica."""
     closes5 = [float(x[4]) for x in k5]
     highs5 = [float(x[2]) for x in k5]
     vols5 = [float(x[5]) for x in k5]
@@ -3112,7 +3129,6 @@ def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
     }
 
 def _evaluar_pregatillo_5m(session: requests.Session, symbol: str) -> dict:
-    """Evalúa alineación alcista intradía en velas de 5m + compresión Bollinger en 1h."""
     for base_url in BINANCE_SPOT_ENDPOINTS:
         try:
             r5 = session.get(
@@ -3156,7 +3172,6 @@ def _evaluar_pregatillo_5m(session: requests.Session, symbol: str) -> dict:
     }
 
 def _reconstruir_autopsia_24h_ganadora(session: requests.Session, symbol: str, base: str, p_ref: float, p_pico: float) -> dict:
-    """Investiga hacia atrás en 1h, 15m y 5m las condiciones reales previas al impulso de una ganadora."""
     out = {
         "ok": False,
         "vol_1h_prev": 0.0,
@@ -3231,12 +3246,6 @@ def _reconstruir_autopsia_24h_ganadora(session: requests.Session, symbol: str, b
     return out
 
 def _ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
-    """
-    Ejecuta en cadena:
-    - Carril 2 (Hacia el Futuro): Zoom 5m sobre las ROJAS comprimidas del corte vivo.
-    - Carril 1 (Hacia Atrás): Auditoría 24h de selecciones previas + autopsia real de ganadoras activas en Spot.
-    - Calibración: Cruce estadístico real según nivel de alineación 5m.
-    """
     excel_path = _asegurar_excel_pre_file()
     if not os.path.exists(excel_path):
         return
@@ -3255,7 +3264,6 @@ def _ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
     bitacora_5m = data_g.setdefault("bitacora_pregatillo_5m", {})
     autopsias_cache = data_g.setdefault("autopsias_ganadoras_24h", {})
 
-    # 1. CARRIL 2 (HACIA EL FUTURO): Filtrar monedas ROJAS comprimidas vigentes en cadena
     rojas_comprimidas = []
     for c in (candidatos or []):
         if c.get("etapa") != "ROJO":
@@ -3374,7 +3382,6 @@ def _ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
 
     filas_carril_2.sort(key=lambda x: (x["alin_5m"], x["potencial"]), reverse=True)
 
-    # 2. Actualizar métricas reales contra Binance para toda la bitácora 5m + Consagración Bidireccional Inmutable
     for f_sel, bucket in bitacora_5m.items():
         if not isinstance(bucket, dict):
             continue
@@ -3429,7 +3436,6 @@ def _ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
             if worst_min <= sl_din_ref:
                 reg_b["toco_sl"] = True
 
-    # 3. CARRIL 1 (HACIA ATRÁS): Autopsia Forense de Ganadoras Activas + Selecciones Previas (deduplicadas por Moneda+Fecha)
     filas_autopsia = []
     vistos_aut_clave = set()
 
@@ -3648,7 +3654,6 @@ def _ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
         "carril1_top": filas_autopsia[:5],
     }
 
-    # 4. Escribir las 3 hojas al final del Excel sin tocar las hojas 0..16
     try:
         wb = openpyxl.load_workbook(excel_path)
         for sh_del in (HOJA_CARRIL2_5M, HOJA_CARRIL1_AUTOPSIA, HOJA_CALIBRACION_5M):
