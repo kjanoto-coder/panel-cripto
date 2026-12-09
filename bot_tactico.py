@@ -46,7 +46,8 @@ except Exception:
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-TELEGRAM_TOPIC_ID = (os.getenv("TOPIC_ID_TACTICO") or os.getenv("TOPIC_ID_CENTRAL") or "4").strip()
+_raw_topic_tactico = (os.getenv("TOPIC_ID_TACTICO") or os.getenv("TOPIC_ID_CAZADOR") or "4").strip()
+TELEGRAM_TOPIC_ID = _raw_topic_tactico if (_raw_topic_tactico.isdigit() and int(_raw_topic_tactico) > 1) else "4"
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 BASE_URL_NETLIFY = "https://gregarious-frangollo-0346c5.netlify.app"
 
@@ -140,13 +141,13 @@ def evaluar_senal_prioridad(
 ) -> dict:
     """
     Evalúa la calidad operativa de una señal según las tasas históricas de conversión a ganadora:
-    - Recurrencia >= 3 + Escalada: 69.8% (PRIORIDAD_MAXIMA)
-    - Escalada Color (SÍ): 67.2% (OPERAR_ESCALADA)
-    - Confluencia Cazador+Pre: 65.5% (OPERAR_CONFLUENCIA)
-    - Solo Pre-Explosión: 47.3% (OBSERVAR_PRE_EXPLOSION)
-    - Verde Inicial Limpio: 43.2% (OBSERVAR_VERDE_BASE)
-    - Sin Escalada (NO): 20.6% (DESCARTAR_BAJA_CONV)
-    - 1 Aparición Sola: 6.5% (DESCARTAR_BAJA_CONV)
+- Recurrencia >= 3 + Escalada: 69.8% (PRIORIDAD_MAXIMA)
+- Escalada Color (SÍ): 67.2% (OPERAR_ESCALADA)
+- Confluencia Cazador+Pre: 65.5% (OPERAR_CONFLUENCIA)
+- Solo Pre-Explosión: 47.3% (OBSERVAR_PRE_EXPLOSION)
+- Verde Inicial Limpio: 43.2% (OBSERVAR_VERDE_BASE)
+- Sin Escalada (NO): 20.6% (DESCARTAR_BAJA_CONV)
+- 1 Aparición Sola: 6.5% (DESCARTAR_BAJA_CONV)
     """
     rep = max(1, int(apariciones or 1))
 
@@ -484,10 +485,10 @@ def calcular_score_similitud_ley6(tec, stats_rep, dias_activa=0, escalo_activa=F
 def clasificar_modo_operativo_leyes(etapa, tec, stats_rep, info_posta=None, hoy_date=None):
     """
     Determina la etiqueta operativa exacta según las 6 Leyes y Confluencia:
-    - MODO 2 (ROJO COMPRIMIDO / CONFLUENCIA): Etapa 3 + compresión (45%-88%) + (Rep >= 3 o Confluencia)
-    - PRIORIDAD A SEMANAL (LEY 4): Etapa 2 (Amarillo) escalado en <= 4 días con Rep >= 3 o Confluencia
-    - MODO 1 (VERDE SIEMBRA / CONFLUENCIA ELITE): Etapa 1 limpio dentro de ventana <= 20 días
-    - ROTAR_CAPITAL (LEY 5): > 20 días estancado
+- MODO 2 (ROJO COMPRIMIDO / CONFLUENCIA): Etapa 3 + compresión (45%-88%) + (Rep >= 3 o Confluencia)
+- PRIORIDAD A SEMANAL (LEY 4): Etapa 2 (Amarillo) escalado en <= 4 días con Rep >= 3 o Confluencia
+- MODO 1 (VERDE SIEMBRA / CONFLUENCIA ELITE): Etapa 1 limpio dentro de ventana <= 20 días
+- ROTAR_CAPITAL (LEY 5): > 20 días estancado
     """
     info_posta = info_posta or {}
     hoy_date = hoy_date or ahora_art().date()
@@ -1930,10 +1931,10 @@ def _crear_libro_base_desde_cero():
 def _aplicar_formulas_leyes_excel(wb):
     """
     Mantiene sincronizadas:
-    - Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas.
-    - Columnas AB:AJ en `3_REGISTRO_MAESTRO`.
-    - Columnas A:V en `4_RANKING_MONEDAS` usando AGGREGATE(15,6,...) / AGGREGATE(14,6,...) sin errores _xludf.
-    - Tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
+- Rangos dinámicos hasta `max_r_dyn` (5.000+) en TODAS las hojas.
+- Columnas AB:AJ en `3_REGISTRO_MAESTRO`.
+- Columnas A:V en `4_RANKING_MONEDAS` usando AGGREGATE(15,6,...) / AGGREGATE(14,6,...) sin errores _xludf.
+- Tabla resumen de `6_FILTRO_POTENCIAL_VERDE`.
     """
     ws_res = wb["1_RESUMEN_MENSUAL_IA"]
     ws_reg = wb["3_REGISTRO_MAESTRO"]
@@ -2482,7 +2483,7 @@ def enviar_texto_telegram(texto):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
+    tid = int(TELEGRAM_TOPIC_ID) if (TELEGRAM_TOPIC_ID.isdigit() and int(TELEGRAM_TOPIC_ID) > 1) else 4
     for trozo in _dividir_mensaje_telegram(texto):
         payload = {"chat_id": TELEGRAM_CHAT_ID, "text": trozo, "parse_mode": "HTML", "disable_web_page_preview": True}
         if tid:
@@ -2490,7 +2491,7 @@ def enviar_texto_telegram(texto):
         try:
             r = requests.post(url, json=payload, timeout=15).json()
             if not r.get("ok") and "thread not found" in str(r.get("description", "")).lower():
-                payload.pop("message_thread_id", None)
+                payload["message_thread_id"] = 4
                 requests.post(url, json=payload, timeout=15)
         except Exception as e:
             print(f"⚠️ Error Telegram: {e}")
@@ -2501,14 +2502,13 @@ def enviar_telegram_documento(doc_path, caption_text):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(doc_path):
         return False
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
-    payload = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption_text[:1020], "parse_mode": "HTML"}
-    if TELEGRAM_TOPIC_ID.isdigit():
-        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    tid = int(TELEGRAM_TOPIC_ID) if (TELEGRAM_TOPIC_ID.isdigit() and int(TELEGRAM_TOPIC_ID) > 1) else 4
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption_text[:1020], "parse_mode": "HTML", "message_thread_id": tid}
     try:
         with open(doc_path, 'rb') as doc:
             res = requests.post(url, data=payload, files={"document": doc}, timeout=45).json()
             if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
-                payload.pop("message_thread_id", None)
+                payload["message_thread_id"] = 4
                 doc.seek(0)
                 res = requests.post(url, data=payload, files={"document": doc}, timeout=45).json()
             return bool(res.get("ok"))
@@ -2597,7 +2597,7 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
         return
 
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
-    tid = int(TELEGRAM_TOPIC_ID) if TELEGRAM_TOPIC_ID.isdigit() else None
+    tid = int(TELEGRAM_TOPIC_ID) if (TELEGRAM_TOPIC_ID.isdigit() and int(TELEGRAM_TOPIC_ID) > 1) else 4
     texto_limpio = msg.strip()
     cabe = len(texto_limpio) <= 1020
 
@@ -2612,7 +2612,7 @@ def enviar_bloque_posta(num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
                 with open(fname, 'rb') as ph:
                     res = requests.post(url, data=pf, files={"photo": ph}, timeout=25).json()
                 if not res.get("ok") and "thread not found" in str(res.get("description", "")).lower():
-                    pf.pop("message_thread_id", None)
+                    pf["message_thread_id"] = 4
                     ph.seek(0)
                     res = requests.post(url, data=pf, files={"photo": ph}, timeout=25).json()
                 if res.get("ok"):
