@@ -9,7 +9,7 @@
   "prom_perdida_usd": -104.02,
   "dd_promedio_pct": 7.43,
   "pnl_cerrado_hist_usd": -517.64,
-  "pnl_abierto_hist_raw_usd": 69.88,
+  "pnl_abierto_hist_raw_usd": 71.75,
   "pnl_sprint_actual_usd": 0.0,
   "pnl_verdes_hist_usd": 2.45,
   "pnl_rojas_hist_usd": -520.09,
@@ -22,9 +22,9 @@
       "estado": "ABIERTA",
       "capital": 1166.67,
       "precio_entrada": 0.13632,
-      "precio_actual": 0.14448,
-      "pnl_usd": 69.88,
-      "rend_pct": 5.99,
+      "precio_actual": 0.14471,
+      "pnl_usd": 71.75,
+      "rend_pct": 6.15,
       "drawdown_pct": -0.81
     }
   ],
@@ -96,10 +96,63 @@
     "max_dias_maduracion_verde": 7
   },
   "lecciones_activas": [
-    "Acción continua al alza: entrada en pre-gatillo sobre señales filtradas por Asistentes + Jefe y rotación inmediata a relevo.",
-    "Salida escalonada definida (TP1, TP2, protección en subida y corte defensivo) sin dejar operaciones paradas.",
-    "Regla de 0 pérdidas activa: todo desvío bajo cero queda asentado en bitácora para calibrar entradas."
+    "Acción continua sin pausas: cada trader opera su moneda y mantiene lista una segunda en etapa pre-gatillo para rotar.",
+    "Monitoreo permanente en pre-gatillo para anticipar entradas al alza y aplicar salida escalonada (TP1/TP2/protección/SL).",
+    "IA de aprendizaje continuo: registra cada operación y rotación para proponer mejoras diarias concretas."
   ],
+  "operaciones_aprendizaje": {
+    "TRADER_ROJO_1": {
+      "id_op": "TRADER_ROJO_1_EDEN_202612092043",
+      "fecha": "2026-12-09",
+      "trader": "TRADER_ROJO_1",
+      "moneda": "EDEN",
+      "entrada": 0.1061,
+      "precio_actual": 0.1061,
+      "pnl_actual_usd": 0.0,
+      "max_pnl_usd": 0.0,
+      "min_pnl_usd": 0.0,
+      "dist_entrada_pct": 0.0,
+      "ciclos": 1,
+      "estado_op": "PRE_GATILLO_ACTIVO",
+      "segunda_en_mira": "KAT @ $0.002780 (PRE-GATILLO LISTO)",
+      "abierta_en": "2026-12-09 20:43:51 ART",
+      "actualizada_en": "2026-12-09 20:43:51 ART"
+    },
+    "TRADER_ROJO_2": {
+      "id_op": "TRADER_ROJO_2_ALLO_202612092043",
+      "fecha": "2026-12-09",
+      "trader": "TRADER_ROJO_2",
+      "moneda": "ALLO",
+      "entrada": 0.1597,
+      "precio_actual": 0.1597,
+      "pnl_actual_usd": 0.0,
+      "max_pnl_usd": 0.0,
+      "min_pnl_usd": 0.0,
+      "dist_entrada_pct": 0.0,
+      "ciclos": 1,
+      "estado_op": "PRE_GATILLO_ACTIVO",
+      "segunda_en_mira": "CREAM @ $2.1000 (PRE-GATILLO LISTO)",
+      "abierta_en": "2026-12-09 20:43:51 ART",
+      "actualizada_en": "2026-12-09 20:43:51 ART"
+    },
+    "TRADER_ROJO_3": {
+      "id_op": "TRADER_ROJO_3_IOTX_202612092043",
+      "fecha": "2026-12-09",
+      "trader": "TRADER_ROJO_3",
+      "moneda": "IOTX",
+      "entrada": 0.004527,
+      "precio_actual": 0.004527,
+      "pnl_actual_usd": 0.0,
+      "max_pnl_usd": 0.0,
+      "min_pnl_usd": 0.0,
+      "dist_entrada_pct": 0.0,
+      "ciclos": 1,
+      "estado_op": "PRE_GATILLO_ACTIVO",
+      "segunda_en_mira": "G @ $0.002390 (PRE-GATILLO LISTO)",
+      "abierta_en": "2026-12-09 20:43:51 ART",
+      "actualizada_en": "2026-12-09 20:43:51 ART"
+    }
+  },
   "observaciones_ciclo": [
     {
       "fecha": "2026-12-09",
@@ -172,17 +225,53 @@
       "pnl_usd": 0.0,
       "relevo": "ACT @ $0.01170",
       "proxima_vista": "KMNO @ $0.01921"
+    },
+    {
+      "fecha": "2026-12-09",
+      "ts_art": "2026-12-09 20:43:51 ART",
+      "trader": "TRADER_ROJO_1",
+      "moneda": "EDEN",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "KAT @ $0.002780 (PRE-GATILLO LISTO)",
+      "proxima_vista": "ACT @ $0.01170"
+    },
+    {
+      "fecha": "2026-12-09",
+      "ts_art": "2026-12-09 20:43:51 ART",
+      "trader": "TRADER_ROJO_2",
+      "moneda": "ALLO",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "CREAM @ $2.1000 (PRE-GATILLO LISTO)",
+      "proxima_vista": "A @ $0.05400"
+    },
+    {
+      "fecha": "2026-12-09",
+      "ts_art": "2026-12-09 20:43:51 ART",
+      "trader": "TRADER_ROJO_3",
+      "moneda": "IOTX",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "G @ $0.002390 (PRE-GATILLO LISTO)",
+      "proxima_vista": "KMNO @ $0.01921"
     }
   ],
   "stats_por_moneda": {
     "IOTX": {
-      "muestras": 2,
+      "muestras": 3,
       "ciclos_positivos": 0,
       "ciclos_desvio": 0,
       "pnl_acum_usd": 0.0,
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
-      "ultima_actualizacion": "2026-12-09 20:41:00 ART"
+      "ultima_actualizacion": "2026-12-09 20:43:51 ART"
     },
     "CREAM": {
       "muestras": 2,
@@ -201,6 +290,24 @@
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
       "ultima_actualizacion": "2026-12-09 20:41:00 ART"
+    },
+    "EDEN": {
+      "muestras": 1,
+      "ciclos_positivos": 0,
+      "ciclos_desvio": 0,
+      "pnl_acum_usd": 0.0,
+      "mejor_pnl_usd": 0.0,
+      "peor_pnl_usd": 0.0,
+      "ultima_actualizacion": "2026-12-09 20:43:51 ART"
+    },
+    "ALLO": {
+      "muestras": 1,
+      "ciclos_positivos": 0,
+      "ciclos_desvio": 0,
+      "pnl_acum_usd": 0.0,
+      "mejor_pnl_usd": 0.0,
+      "peor_pnl_usd": 0.0,
+      "ultima_actualizacion": "2026-12-09 20:43:51 ART"
     }
   },
   "stats_pre_gatillo": {
@@ -215,12 +322,18 @@
       "positivos": 0,
       "desvios": 0,
       "pnl_acum": 0.0
+    },
+    "en_pre_gatillo": {
+      "muestras": 3,
+      "positivos": 0,
+      "desvios": 0,
+      "pnl_acum": 0.0
     }
   },
   "sugerencias_mejora": [
-    "La banda pre-gatillo de ±0.8% no registró desvíos; mantener disciplina y evaluar ajuste de TP1."
+    "Seguir evaluando cada operación en pre-gatillo y comparar rendimiento por moneda para ajustar parámetros mañana."
   ],
-  "actualizado_art": "2026-12-09 20:41:00 ART",
+  "actualizado_art": "2026-12-09 20:43:51 ART",
   "fecha_ultimo_ciclo": "2026-12-09",
-  "total_observaciones": 6
+  "total_observaciones": 9
 }
