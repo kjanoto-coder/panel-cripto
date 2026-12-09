@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V9.5.0: BLINDAJE TOTAL + DOBLE CARRIL 5M + AUTOPSIA + ATR + CONSAGRACIÓN)
+bot_pre_explosion.py — ETAPA 2 (V9.5.1: BLINDAJE TOTAL + DOBLE CARRIL 5M + AUTOPSIA + ATR + CONSAGRACIÓN)
 - Mantiene intactas las 20 hojas (0..19), estructuras JSON y envío sincronizado a Telegram.
 - 1) Vía Rápida Verde: rescata monedas VERDE con Blindaje IA >= 95% de Cazador Táctico sin esperar 3 días.
 - 2) Importación Rojas Internas: incorpora ROJAS de Cazador en Compresión/Suelo 1D al radar.
@@ -20,6 +20,7 @@ import glob
 import time
 import shutil
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
@@ -33,7 +34,7 @@ log = logging.getLogger("bot_pre_explosion")
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-VERSION_TAG = "V9.5.0-BLINDAJE-TOTAL"
+VERSION_TAG = "V9.5.1-BLINDAJE-TOTAL"
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -109,6 +110,7 @@ EXCL_BASE = {
 }
 
 _CACHE_TECNICO = {}
+_CACHE_LOCK = threading.Lock()
 
 # ==============================================================================
 # 2. UTILIDADES DE FECHA, FORMATO Y NORMALIZACIÓN
@@ -313,7 +315,8 @@ def crear_sesion_binance() -> requests.Session:
     return s
 
 def obtener_datos_binance(session: requests.Session):
-    _CACHE_TECNICO.clear()
+    with _CACHE_LOCK:
+        _CACHE_TECNICO.clear()
     spot_activos, tickers_spot, vol_futuros = set(), [], {}
     for base_url in BINANCE_SPOT_ENDPOINTS:
         try:
@@ -348,7 +351,7 @@ def obtener_datos_binance(session: requests.Session):
     return spot_activos, tickers_spot, vol_futuros
 
 def calcular_rsi(cierres: list, p: int = 14) -> float:
-    if len(cierres) <= p:
+    if not cierres or len(cierres) <= p:
         return 50.0
     deltas = [cierres[i] - cierres[i - 1] for i in range(1, len(cierres))]
     g = [d if d > 0 else 0.0 for d in deltas]
@@ -369,7 +372,7 @@ def _calcular_ema_serie(vals: list, periodo: int) -> list:
     return emas
 
 def evaluar_gatillo_cruce_15m(k15: list) -> dict:
-    if len(k15) < 102:
+    if not k15 or len(k15) < 102:
         return {
             "gatillo_15m": False,
             "acomodo_parcial_15m": False,
@@ -441,8 +444,9 @@ def evaluar_gatillo_cruce_15m(k15: list) -> dict:
     }
 
 def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> dict:
-    if symbol in _CACHE_TECNICO:
-        return dict(_CACHE_TECNICO[symbol])
+    with _CACHE_LOCK:
+        if symbol in _CACHE_TECNICO:
+            return dict(_CACHE_TECNICO[symbol])
 
     for base_url in BINANCE_SPOT_ENDPOINTS:
         try:
@@ -469,7 +473,7 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
 
                 c1h = [float(x[4]) for x in k1h]
                 o1h, cl1h = float(k1h[-1][1]), c1h[-1]
-                o15, cl15 = float(k15[-1][1]), float(k15[-1][4])
+                o15, cl15 = (float(k15[-1][1]), float(k15[-1][4])) if k15 else (cl1h, cl1h)
                 var_1h = round(((cl1h - o1h) / o1h) * 100, 2) if o1h > 0 else 0.0
                 var_15m = round(((cl15 - o15) / o15) * 100, 2) if o15 > 0 else 0.0
                 rsi_1h = calcular_rsi(c1h, 14)
@@ -541,7 +545,8 @@ def analizar_tecnico_pre_explosion(session: requests.Session, symbol: str) -> di
                     "estructura_1d": est_1d,
                     **gatillo_info,
                 }
-                _CACHE_TECNICO[symbol] = out
+                with _CACHE_LOCK:
+                    _CACHE_TECNICO[symbol] = out
                 return dict(out)
         except Exception:
             continue
@@ -3086,10 +3091,13 @@ def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
     techo_5m = max(highs5[-14:-2]) if len(highs5) >= 14 else max(highs5[:-1])
     ruptura_5m = closes5[-1] > techo_5m if techo_5m > 0 else False
 
-    c1h = [float(x[4]) for x in k1h[-20:]]
-    sma20_1h = sum(c1h) / len(c1h)
-    std20_1h = math.sqrt(sum((v - sma20_1h) ** 2 for v in c1h) / len(c1h))
-    bb_width_1h_pct = round(((4.0 * std20_1h) / sma20_1h) * 100.0, 2) if sma20_1h > 0 else 10.0
+    c1h_slice = [float(x[4]) for x in k1h[-20:]]
+    if c1h_slice:
+        sma20_1h = sum(c1h_slice) / len(c1h_slice)
+        std20_1h = math.sqrt(sum((v - sma20_1h) ** 2 for v in c1h_slice) / len(c1h_slice))
+        bb_width_1h_pct = round(((4.0 * std20_1h) / sma20_1h) * 100.0, 2) if sma20_1h > 0 else 10.0
+    else:
+        bb_width_1h_pct = 10.0
 
     c1 = ema_alineada
     c2 = macd_cruce
