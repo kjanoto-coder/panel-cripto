@@ -9,7 +9,7 @@
   "prom_perdida_usd": -104.02,
   "dd_promedio_pct": 7.43,
   "pnl_cerrado_hist_usd": -517.64,
-  "pnl_abierto_hist_raw_usd": 73.03,
+  "pnl_abierto_hist_raw_usd": 72.68,
   "pnl_sprint_actual_usd": 0.0,
   "pnl_verdes_hist_usd": 2.45,
   "pnl_rojas_hist_usd": -520.09,
@@ -22,9 +22,9 @@
       "estado": "ABIERTA",
       "capital": 1166.67,
       "precio_entrada": 0.13632,
-      "precio_actual": 0.14486,
-      "pnl_usd": 73.03,
-      "rend_pct": 6.26,
+      "precio_actual": 0.14481,
+      "pnl_usd": 72.68,
+      "rend_pct": 6.23,
       "drawdown_pct": -0.81
     }
   ],
@@ -38,7 +38,7 @@
       "perdida_usd": -253.28,
       "rend_pct": -21.71,
       "drawdown_pct": -21.71,
-      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar filtro pre-gatillo de Asistentes + Jefe"
+      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar pase pre-gatillo de Asistentes + Jefe"
     },
     {
       "semana": "2026-W49",
@@ -49,7 +49,7 @@
       "perdida_usd": -45.38,
       "rend_pct": -3.89,
       "drawdown_pct": -3.89,
-      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar filtro pre-gatillo de Asistentes + Jefe"
+      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar pase pre-gatillo de Asistentes + Jefe"
     },
     {
       "semana": "2026-W49",
@@ -60,7 +60,7 @@
       "perdida_usd": -52.73,
       "rend_pct": -4.52,
       "drawdown_pct": -4.52,
-      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar filtro pre-gatillo de Asistentes + Jefe"
+      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar pase pre-gatillo de Asistentes + Jefe"
     },
     {
       "semana": "2026-W49",
@@ -71,7 +71,7 @@
       "perdida_usd": -116.43,
       "rend_pct": -9.98,
       "drawdown_pct": -9.98,
-      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar filtro pre-gatillo de Asistentes + Jefe"
+      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar pase pre-gatillo de Asistentes + Jefe"
     },
     {
       "semana": "2026-W49",
@@ -82,7 +82,7 @@
       "perdida_usd": -52.27,
       "rend_pct": -4.48,
       "drawdown_pct": -4.48,
-      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar filtro pre-gatillo de Asistentes + Jefe"
+      "motivo_registro": "Pérdida registrada: incumple regla de 0 pérdidas; ajustar pase pre-gatillo de Asistentes + Jefe"
     }
   ],
   "parametros_calibrados": {
@@ -96,8 +96,8 @@
     "max_dias_maduracion_verde": 7
   },
   "lecciones_activas": [
-    "El trader no investiga: ejecuta solo la señal aprobada por Asistentes + Jefe en zona pre-gatillo.",
-    "Precisión pre-gatillo: banda <= ±0.8% de entrada, TP1 +8.0% / TP2 +15.0% y SL -3.5%.",
-    "Regla de 0 pérdidas activa: no se admiten pérdidas; toda pérdida o desvío queda asentado en bitácora."
+    "Rotación continua: los traders nunca cortan racha; siempre tienen relevo listo y salida definida.",
+    "El trader no investiga: ejecuta el pase de Asistentes + Jefe en entrada pre-gatillo para entrar en ganancia.",
+    "Regla de 0 pérdidas activa: no se admiten pérdidas; cualquier pérdida o desvío queda asentado en bitácora."
   ]
 }
