@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA (SPOT - OPERACIÓN CONTINUA EN VIVO)
-- Flujo de mando: Matriz Central -> Asistentes + Jefe -> Trader (rotación continua + pre-gatillo).
-- El trader NO investiga: ejecuta lo aprobado por Asistentes + Jefe, gestiona salidas (TP1/TP2/protección/SL)
-  y rota al relevo asignado sin cortar racha.
-- Reportes cada 10 minutos al tópico de Telegram + seguimiento en vivo de monedas ganadoras del mercado.
+TRADER IA AUTÓNOMO BETA (SPOT - ACCIÓN CONTINUA AL ALZA)
+- Flujo de mando: Matriz Central -> Asistentes + Jefe -> Trader.
+- Evalúa impulso/estructura y entra en zona pre-gatillo para capturar subidas en Verdes y Rojas.
+- Mantiene rotación continua con relevo asignado, plan de salida (TP1/TP2/protección/SL) y regla de 0 pérdidas.
 """
 
 import os
@@ -297,9 +296,9 @@ def cargar_historial_y_aprendizaje(aprendizaje_previo: dict, precios_vivo: dict)
     pnl_rojas = round(sum(t["pnl_usd"] for t in rojas_hist), 2)
 
     lecciones = [
-        "Operación continua en vivo: los traders nunca cortan racha; siempre tienen relevo listo y salida definida.",
-        "El trader no investiga: ejecuta el pase de Asistentes + Jefe en entrada pre-gatillo para entrar en ganancia.",
-        "Regla de 0 pérdidas activa: no se admiten pérdidas; cualquier pérdida o desvío queda asentado en bitácora.",
+        "Acción continua al alza: entrada en pre-gatillo sobre señales filtradas por Asistentes + Jefe y rotación inmediata a relevo.",
+        "Salida escalonada definida (TP1, TP2, protección en subida y corte defensivo) sin dejar operaciones paradas.",
+        "Regla de 0 pérdidas activa: todo desvío bajo cero queda asentado en bitácora para calibrar entradas.",
     ]
 
     return {
@@ -388,14 +387,20 @@ def _plan_salida_profesional(p_ent: float, p_act: float, sl_p: float, tp1_p: flo
     if p_ent <= 0:
         return "Sin orden"
     if p_act >= tp2_p and tp2_p > 0:
-        return f"SALIR / COBRAR TP2 ({formatear_precio(tp2_p)}) y rotar a relevo"
+        return f"COBRAR TP2 ({formatear_precio(tp2_p)}) y rotar a relevo"
     if p_act >= tp1_p and tp1_p > 0:
         be_plus = round(p_ent * 1.015, 8)
-        return f"ASEGURAR TP1 ({formatear_precio(tp1_p)}), subir salida a {formatear_precio(be_plus)} y preparar relevo"
+        return f"ASEGURAR TP1 ({formatear_precio(tp1_p)}), proteger en {formatear_precio(be_plus)} y rotar"
     if p_act > p_ent:
         trail_stop = round(p_act * 0.985, 8)
-        return f"En subida: salida protegida en {formatear_precio(trail_stop)} -> TP1 {formatear_precio(tp1_p)} -> TP2 {formatear_precio(tp2_p)}"
-    return f"Salida defensiva en {formatear_precio(sl_p)} | Ganancia en TP1 {formatear_precio(tp1_p)} / TP2 {formatear_precio(tp2_p)}"
+        return f"En subida: proteger en {formatear_precio(trail_stop)} -> TP1 {formatear_precio(tp1_p)} / TP2 {formatear_precio(tp2_p)}"
+    return f"Corte defensivo en {formatear_precio(sl_p)} | Objetivo subida TP1 {formatear_precio(tp1_p)} / TP2 {formatear_precio(tp2_p)}"
+
+
+def _puntaje_impulso_alza(var_24h: float, vol_usdt: float, base_score: float = 70.0) -> float:
+    bonus_momentum = max(-8.0, min(15.0, var_24h * 0.6))
+    bonus_liquidez = 4.0 if vol_usdt >= 2_000_000 else (2.0 if vol_usdt >= 500_000 else 0.0)
+    return round(base_score + bonus_momentum + bonus_liquidez, 2)
 
 
 def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: dict, precios_vivo: dict, aprendizaje: dict) -> dict:
@@ -461,7 +466,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "rank_cazador": idx,
             "ticker": tk,
             "symbol": f"{tk}USDT",
-            "estado_seguimiento": "EN_CUSTODIA_PREVIA" if en_cust else ("OPERANDO_EN_VIVO_VERDE" if aprobada else "REVISAR_VENTANA_7D"),
+            "estado_seguimiento": "EN_CUSTODIA_PREVIA" if en_cust else ("OPERANDO_ALZA_VERDE" if aprobada else "REVISAR_VENTANA_7D"),
             "aprobada_jefe": aprobada,
             "horizonte": horiz,
             "dias_maduracion_est": dias_est,
@@ -473,6 +478,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "var_24h": var_24h,
             "vol_usdt": vol_usdt,
             "blindaje": blindaje,
+            "impulso_score": _puntaje_impulso_alza(var_24h, vol_usdt, blindaje),
         })
 
     for p in pool_verde_mc:
@@ -486,6 +492,9 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
         horiz = str(p.get("ventana_dias") or "2-5 días")
         dias_est = extraer_dias_ventana(horiz)
         p_ref = float(vivo.get("precio") or p.get("precio_actual") or 0.0)
+        var_24h = float(vivo.get("cambio_24h", p.get("var_24h", 0.0)))
+        vol_usdt = float(vivo.get("vol_usdt", p.get("vol_usdt", 0.0)))
+        blindaje = float(p.get("blindaje_e1", 72.0))
         sl_p = round(p_ref * (1.0 - SL_VERDES_PCT / 100.0), 8) if p_ref > 0 else 0.0
         tp1_p = round(p_ref * (1.0 + TP1_VERDES_PCT / 100.0), 8) if p_ref > 0 else 0.0
         tp2_p = round(p_ref * (1.0 + TP2_VERDES_PCT / 100.0), 8) if p_ref > 0 else 0.0
@@ -493,7 +502,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "rank_cazador": len(radar_10_verdes) + 1,
             "ticker": tk,
             "symbol": f"{tk}USDT",
-            "estado_seguimiento": "OPERANDO_EN_VIVO_VERDE" if p_ref > 0 else "SIN_PRECIO",
+            "estado_seguimiento": "OPERANDO_ALZA_VERDE" if p_ref > 0 else "SIN_PRECIO",
             "aprobada_jefe": p_ref > 0 and dias_est <= MAX_DIAS_MADURACION_VERDE,
             "horizonte": horiz,
             "dias_maduracion_est": dias_est,
@@ -502,9 +511,39 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "stop_loss": sl_p,
             "tp1": tp1_p,
             "tp2": tp2_p,
-            "var_24h": float(vivo.get("cambio_24h", p.get("var_24h", 0.0))),
-            "vol_usdt": float(vivo.get("vol_usdt", p.get("vol_usdt", 0.0))),
-            "blindaje": float(p.get("blindaje_e1", 72.0)),
+            "var_24h": var_24h,
+            "vol_usdt": vol_usdt,
+            "blindaje": blindaje,
+            "impulso_score": _puntaje_impulso_alza(var_24h, vol_usdt, blindaje),
+        })
+
+    for g in ganadoras_mercado:
+        if len(radar_10_verdes) >= 10:
+            break
+        tk = normalizar_ticker(g.get("ticker"))
+        if not tk or tk in vistos_10:
+            continue
+        vistos_10.add(tk)
+        p_ref = float(g.get("precio", 0.0))
+        var_24h = float(g.get("cambio_24h", 0.0))
+        vol_usdt = float(g.get("vol_usdt", 0.0))
+        radar_10_verdes.append({
+            "rank_cazador": len(radar_10_verdes) + 1,
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "estado_seguimiento": "OPERANDO_ALZA_VERDE" if p_ref > 0 else "SIN_PRECIO",
+            "aprobada_jefe": p_ref > 0,
+            "horizonte": "1-3 días",
+            "dias_maduracion_est": 2.0,
+            "dentro_7_dias": True,
+            "precio_actual": p_ref,
+            "stop_loss": round(p_ref * (1.0 - SL_VERDES_PCT / 100.0), 8) if p_ref > 0 else 0.0,
+            "tp1": round(p_ref * (1.0 + TP1_VERDES_PCT / 100.0), 8) if p_ref > 0 else 0.0,
+            "tp2": round(p_ref * (1.0 + TP2_VERDES_PCT / 100.0), 8) if p_ref > 0 else 0.0,
+            "var_24h": var_24h,
+            "vol_usdt": vol_usdt,
+            "blindaje": 76.0,
+            "impulso_score": _puntaje_impulso_alza(var_24h, vol_usdt, 76.0),
         })
 
     candidatas_verdes_unicas = [
@@ -512,7 +551,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
         if m["precio_actual"] > 0 and m["ticker"] not in tickers_en_custodia
     ]
     candidatas_verdes_unicas.sort(
-        key=lambda x: (0 if x["dentro_7_dias"] else 1, -float(x["blindaje"]), -float(x["vol_usdt"]))
+        key=lambda x: (0 if x["dentro_7_dias"] else 1, -float(x["impulso_score"]), -float(x["vol_usdt"]))
     )
 
     traders_verdes_nombres = ["TRADER_VERDE_1", "TRADER_VERDE_2", "TRADER_VERDE_3"]
@@ -553,7 +592,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                     "motivo_registro": f"Regla 0 pérdidas: {t_nombre} en {mon['ticker']} marca {pnl_v_usd:+.2f} USDT ({var_vs_ent:+.2f}%)",
                 })
             else:
-                estado_v = "OPERANDO_EN_VIVO"
+                estado_v = "OPERANDO_ALZA_EN_VIVO"
 
             grupo_trader_verde.append({
                 "trader": t_nombre,
@@ -574,7 +613,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 "siguiente_relevo": relevo_v_txt,
                 "plan_salida": plan_sal_v,
                 "asignacion_usd": slot_usd,
-                "flujo_compra": f"Pase Asistentes+Jefe • Activo en vivo #{idx_t + 1} sin repetir",
+                "flujo_compra": f"Pase Asistentes+Jefe • Impulso {mon['impulso_score']:.1f} sin repetir",
             })
         else:
             grupo_trader_verde.append({
@@ -596,7 +635,7 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                 "siguiente_relevo": relevo_v_txt,
                 "plan_salida": "Sin posición abierta",
                 "asignacion_usd": 0.0,
-                "flujo_compra": "Asistentes+Jefe buscando próximo relevo verde",
+                "flujo_compra": "Asistentes+Jefe pasando próximo relevo alcista",
             })
 
     candidatas_rojas = []
@@ -614,12 +653,14 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
         score = float(r.get("score_final", 75.0))
         fase = str(r.get("color") or "ROJO").upper()
         alin = str(r.get("alineacion_5m") or "1/4")
+        var_24h = float(vivo.get("cambio_24h", r.get("var_24h", 0.0)))
+        vol_usdt = float(vivo.get("vol_usdt", 0.0))
         bonus_gatillo = 4.0 if ("3/4" in alin or "4/4" in alin) else (2.0 if "2/4" in alin else 0.0)
         bonus_rojo = 3.0 if fase == "ROJO" else (1.0 if fase == "AMARILLO" else 0.0)
-        rank_score = round(score + bonus_gatillo + bonus_rojo, 2)
+        rank_score = round(_puntaje_impulso_alza(var_24h, vol_usdt, score) + bonus_gatillo + bonus_rojo, 2)
 
         pase_jefe_txt = (
-            f"Pase Asistentes+Jefe (Score {score:.1f}, 5m {alin}, {fase}) -> Pre-gatillo {formatear_precio(p_ent)}"
+            f"Pase Asistentes+Jefe (Score {score:.1f}, 5m {alin}, 24h {var_24h:+.1f}%) -> Pre-gatillo {formatear_precio(p_ent)}"
         )
 
         candidatas_rojas.append({
@@ -632,8 +673,8 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             "bb_1h": str(r.get("bb_1h") or "Comprimida"),
             "precio_entrada": p_ent,
             "precio_actual": p_act,
-            "var_24h": float(vivo.get("cambio_24h", r.get("var_24h", 0.0))),
-            "vol_usdt": float(vivo.get("vol_usdt", 0.0)),
+            "var_24h": var_24h,
+            "vol_usdt": vol_usdt,
             "criterio_decision": pase_jefe_txt,
         })
 
@@ -648,19 +689,21 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
         p_ent = float(m.get("precio_actual") or vivo.get("precio") or 0.0)
         p_act = float(vivo.get("precio") or p_ent)
         sc = float(m.get("blindaje_pct", 75.0))
+        var_24h = float(vivo.get("cambio_24h", m.get("var_24h", 0.0)))
+        vol_usdt = float(vivo.get("vol_usdt", m.get("vol_usdt", 0.0)))
         candidatas_rojas.append({
             "ticker": tk,
             "symbol": f"{tk}USDT",
             "fase": "ROJO",
             "score_base": sc,
-            "rank_score": sc,
+            "rank_score": _puntaje_impulso_alza(var_24h, vol_usdt, sc),
             "alineacion_5m": "2/4",
             "bb_1h": "Observación",
             "precio_entrada": p_ent,
             "precio_actual": p_act,
-            "var_24h": float(vivo.get("cambio_24h", m.get("var_24h", 0.0))),
-            "vol_usdt": float(vivo.get("vol_usdt", m.get("vol_usdt", 0.0))),
-            "criterio_decision": f"Pase Asistentes+Jefe (Blindaje {sc:.1f}%) -> Pre-gatillo {formatear_precio(p_ent)}",
+            "var_24h": var_24h,
+            "vol_usdt": vol_usdt,
+            "criterio_decision": f"Pase Asistentes+Jefe (Blindaje {sc:.1f}%, 24h {var_24h:+.1f}%) -> Pre-gatillo {formatear_precio(p_ent)}",
         })
 
     for g in ganadoras_mercado:
@@ -671,19 +714,21 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
             continue
         vistos_r.add(tk)
         p_ent = float(g.get("precio", 0.0))
+        var_24h = float(g.get("cambio_24h", 0.0))
+        vol_usdt = float(g.get("vol_usdt", 0.0))
         candidatas_rojas.append({
             "ticker": tk,
             "symbol": f"{tk}USDT",
             "fase": "ROJO",
-            "score_base": 74.0,
-            "rank_score": 74.0 + min(10.0, float(g.get("cambio_24h", 0.0)) / 5.0),
+            "score_base": 75.0,
+            "rank_score": _puntaje_impulso_alza(var_24h, vol_usdt, 75.0),
             "alineacion_5m": "3/4",
             "bb_1h": "Impulso Ganadora",
             "precio_entrada": p_ent,
             "precio_actual": p_ent,
-            "var_24h": float(g.get("cambio_24h", 0.0)),
-            "vol_usdt": float(g.get("vol_usdt", 0.0)),
-            "criterio_decision": f"Pase Asistentes+Jefe (Ganadora +{float(g.get('cambio_24h', 0.0)):.2f}%) -> Pre-gatillo {formatear_precio(p_ent)}",
+            "var_24h": var_24h,
+            "vol_usdt": vol_usdt,
+            "criterio_decision": f"Pase Asistentes+Jefe (Ganadora +{var_24h:.2f}%) -> Pre-gatillo {formatear_precio(p_ent)}",
         })
 
     candidatas_rojas.sort(key=lambda x: (-float(x["rank_score"]), -float(x["vol_usdt"])))
@@ -746,9 +791,9 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
                     ),
                 })
             else:
-                estado_op = "PRE_GATILLO_PRECISION" if en_zona_pre_gatillo else "EN_GANANCIA_SEGUIMIENTO"
+                estado_op = "PRE_GATILLO_ALZA" if en_zona_pre_gatillo else "EN_SUBIDA_ACTIVA"
                 alcance_txt = (
-                    f"{'En banda pre-gatillo' if en_zona_pre_gatillo else 'En ganancia'} • Avance TP1 {avance_tp1_pct:.1f}% "
+                    f"{'En banda pre-gatillo' if en_zona_pre_gatillo else 'En subida activa'} • Avance TP1 {avance_tp1_pct:.1f}% "
                     f"({pnl_op_actual_usd:+.2f} USDT) • Relevo: {relevo_txt}"
                 )
 
@@ -860,8 +905,8 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     )
 
     vineta_5_ejecucion_pre_gatillo = {
-        "rol_trader": "Solo ejecuta en entrada pre-gatillo lo pasado por Asistentes + Jefe (sin investigar) y rota sin cortar racha",
-        "objetivo_entrada": "Entrar en ganancia, tener salida clara y evitar pérdidas (regla estricta de 0 pérdidas)",
+        "rol_trader": "Ejecuta en entrada pre-gatillo lo aprobado por Asistentes + Jefe para capturar subidas y rota sin cortar racha",
+        "objetivo_entrada": "Entrar antes o al inicio de la subida, asegurar ganancia y aplicar regla de 0 pérdidas",
         "operaciones_rojas": [
             {
                 "trader": t["trader"],
@@ -901,13 +946,13 @@ def construir_trader_ia_beta(cerebro: dict, estado_mc: dict, pool_verde_json: di
     return {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-1.8-LIVE",
+        "version": "BETA-1.9-ACTION",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
         "arrancar_desde_cero": ARRANCAR_DESDE_CERO,
         "regla_cero_perdidas": CERO_PERDIDAS_ESTRICTO,
-        "mando": "Matriz Central -> Asistentes + Jefe -> Trader (Operación continua en vivo + Pre-Gatillo + Salida definida)",
+        "mando": "Matriz Central -> Asistentes + Jefe -> Trader (Acción continua al alza + Pre-Gatillo + Salida definida)",
         "monedas_ganadoras_vivo": ganadoras_mercado,
         "vineta_1_grupo_trader_verde": {
             "traders_count": 3,
@@ -969,7 +1014,7 @@ def generar_excel_beta(data: dict) -> str:
         "Trader", "Estado", "Moneda", "Entrada ($)", "Actual ($)", "PnL Vivo ($)",
         "SL ($)", "TP1 ($)", "Relevo", "Plan de Salida"
     ]
-    _hdr(ws1, f"VIÑETA 1A • 3 TRADERS VERDES EN VIVO (SIN DUPLICAR) • {data['actualizado_art']}", c1)
+    _hdr(ws1, f"VIÑETA 1A • 3 TRADERS VERDES EN ACCIÓN (SIN DUPLICAR) • {data['actualizado_art']}", c1)
     for r_i, t in enumerate(data["vineta_1_grupo_trader_verde"]["traders"], 4):
         vals = [
             t["trader"], t["estado"], t["ticker"], t["precio_entrada"], t["precio_actual"],
@@ -984,7 +1029,7 @@ def generar_excel_beta(data: dict) -> str:
     ws1.merge_cells(start_row=start_radar, start_column=1, end_row=start_radar, end_column=10)
     ws1.cell(start_radar, 1, "SEGUIMIENTO CONTINUO • 10 MONEDAS CAZADOR TÁCTICO").fill = fill_dark
     ws1.cell(start_radar, 1).font = font_title
-    r_cols = ["#", "Moneda", "Estado Seguimiento", "Aprobada", "Horizonte", "Precio Actual ($)", "SL ($)", "TP1 ($)", "Var 24h %", "Blindaje"]
+    r_cols = ["#", "Moneda", "Estado Seguimiento", "Aprobada", "Horizonte", "Precio Actual ($)", "SL ($)", "TP1 ($)", "Var 24h %", "Impulso"]
     for idx, h in enumerate(r_cols, 1):
         c = ws1.cell(start_radar + 1, idx, h)
         c.fill, c.font, c.border = fill_sub, font_hdr, border
@@ -992,7 +1037,7 @@ def generar_excel_beta(data: dict) -> str:
     for idx_m, m in enumerate(data["vineta_1_grupo_trader_verde"]["radar_10_cazador_tactico"], start_radar + 2):
         vals = [
             m["rank_cazador"], m["ticker"], m["estado_seguimiento"], "SÍ" if m["aprobada_jefe"] else "NO",
-            m["horizonte"], m["precio_actual"], m["stop_loss"], m["tp1"], round(float(m["var_24h"]) / 100.0, 4), m["blindaje"]
+            m["horizonte"], m["precio_actual"], m["stop_loss"], m["tp1"], round(float(m["var_24h"]) / 100.0, 4), m.get("impulso_score", m["blindaje"])
         ]
         for c_i, v in enumerate(vals, 1):
             cell = ws1.cell(idx_m, c_i, v)
@@ -1006,7 +1051,7 @@ def generar_excel_beta(data: dict) -> str:
         "Dist %", "SL ($)", "TP1 ($)", "TP2 ($)", "Ganancia TP1 ($)",
         "Ganancia TP2 ($)", "PnL Vivo ($)", "Siguiente Relevo", "Plan de Salida"
     ]
-    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO EN VIVO (ROTACIÓN, SALIDA Y GANANCIA) • {data['actualizado_art']}", c2)
+    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO EN ACCIÓN (ROTACIÓN, SALIDA Y GANANCIA) • {data['actualizado_art']}", c2)
     for r_i, t in enumerate(data["vineta_2_grupo_trader_rojo"]["traders"], 4):
         vals = [
             t["trader"], t["ranking_opcion"], t["estado"], t["ticker"], t["precio_entrada"], t["precio_actual"],
@@ -1083,7 +1128,7 @@ def generar_excel_beta(data: dict) -> str:
         "Trader", "Moneda", "Pre-Gatillo ($)", "Actual ($)", "Ganancia TP1 ($)",
         "Ganancia TP2 ($)", "PnL Vivo ($)", "Siguiente Relevo", "Plan de Salida", "Alcance Ganadora"
     ]
-    _hdr(ws5, "VIÑETA 5 • EJECUCIÓN EN VIVO, SALIDA, RELEVO, GANANCIAS Y PÉRDIDAS", c5)
+    _hdr(ws5, "VIÑETA 5 • EJECUCIÓN EN ACCIÓN, SALIDA, RELEVO, GANANCIAS Y PÉRDIDAS", c5)
     v5_ops = data["vineta_5_ejecucion_pre_gatillo_y_ganancias"]["operaciones_rojas"]
     for r_i, op in enumerate(v5_ops, 4):
         vals = [
@@ -1204,13 +1249,13 @@ def construir_resumen_10m(data: dict) -> str:
         estado_perdidas = "✅ <b>0 pérdidas</b> en ciclo"
 
     return (
-        f"⏱️ <b>EN VIVO CADA {INTERVALO_REPORTE_MIN} MIN</b> • <code>{html.escape(ts)}</code>\n"
+        f"⚡ <b>ACCIÓN CADA {INTERVALO_REPORTE_MIN} MIN</b> • <code>{html.escape(ts)}</code>\n"
         f"🎯 Sprint: <b>{calc.get('faltante_para_meta_usd', 600.0):.2f} USDT</b> faltantes de "
         f"<b>{calc.get('meta_semanal_usd', 600.0):.0f}</b> (PnL vivo: <b>{calc.get('pnl_vivo_simulado_usd', 0.0):+.2f}</b>) | "
         f"<b>{calc.get('usd_por_op_restante', 120.0):.2f} USDT/op</b>\n"
         f"🚀 Ganadoras mercado: <b>{html.escape(ganadoras_txt)}</b>\n"
-        f"🟢 Verdes en vivo:\n{verdes_txt}\n"
-        f"🔴 Rojas en vivo (pre-gatillo, salida y relevo):\n{rojas_txt}\n"
+        f"🟢 Verdes en acción:\n{verdes_txt}\n"
+        f"🔴 Rojas en acción (pre-gatillo, salida y relevo):\n{rojas_txt}\n"
         f"🚫 Regla 0 pérdidas: {estado_perdidas}"
     )
 
@@ -1224,7 +1269,7 @@ def publicar_reporte_beta(data: dict, ruta_excel: str = EXCEL_SALIDA_BETA) -> No
     if ENVIAR_EXCEL_CADA_CORRIDA or ENVIAR_EXCEL_AHORA or es_hora_en_punto:
         enviar_telegram_documento(
             ruta_excel,
-            f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Operación continua en vivo + Salidas + Relevo ({ts})."
+            f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Acción continua al alza + Salidas + Relevo ({ts})."
         )
 
 
