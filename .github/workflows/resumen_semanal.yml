@@ -27,7 +27,7 @@ jobs:
       - name: Instalar dependencias
         run: pip install requests openpyxl
 
-      - name: Generar y enviar resumen semanal V3.1
+      - name: Generar y enviar resumen semanal
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
