@@ -35,11 +35,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests openpyxl google-genai
 
-      - name: Ejecutar Bot Matriz Central V5.0
+      - name: Ejecutar Bot Matriz Central V5.1
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TOPIC_ID_MATRIZ_CENTRAL: ${{ secrets.TOPIC_ID_MATRIZ_CENTRAL }}
+          TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_matriz_central.py
 
@@ -50,7 +51,7 @@ jobs:
           git pull --rebase origin ${{ github.ref_name }} || true
           git add MATRIZ_CENTRAL_MAESTRA.xlsx cerebro_matriz_central.json estado_matriz_central.json historial_pool_verde.json || true
           if ! git diff --staged --quiet; then
-            git commit -m "🧠 Matriz Central V5.0 • Actualización cada 15m"
+            git commit -m "🧠 Matriz Central V5.1 • Actualización cada 15m"
             git push origin HEAD:${{ github.ref_name }}
           else
             echo "Sin cambios nuevos para commitear."
