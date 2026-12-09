@@ -3,17 +3,17 @@
 """
 BOT MATRIZ CENTRAL V5.4 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
 Arquitectura de 5 Etapas Limpias para Ejecución Directa del Bot Trader / Gestor:
-  1. ETAPA 1 • CAZADOR TÁCTICO: Top 10 filtradas (desempate por fase E2 + volumen 24h), marcando Top 5 a E2.
-  2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde (nunca se dejan de seguir) + Amarillas + Rojas.
-  3. ETAPA 3 • MESA TRADER VERDES (DÍAS): Selección puntual para compra tranquila en soporte (horizonte días).
-  4. ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS): Las 10 del embudo ordenadas por score con prioridad P1/P2/P3.
-  5. ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO: Comparativa Ganadoras Binance vs. Radar completo (E1+E2+E3+E4).
+1. ETAPA 1 • CAZADOR TÁCTICO: Top 10 filtradas (desempate por fase E2 + volumen 24h), marcando Top 5 a E2.
+2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde (nunca se dejan de seguir) + Amarillas + Rojas.
+3. ETAPA 3 • MESA TRADER VERDES (DÍAS): Selección puntual para compra tranquila en soporte (horizonte días).
+4. ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS): Las 10 del embudo ordenadas por score con prioridad P1/P2/P3.
+5. ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO: Comparativa Ganadoras Binance vs. Radar completo (E1+E2+E3+E4).
 
 Salidas contractuales para Traders/Gestor (sin re-análisis):
-  - cerebro_matriz_central.json (contrato completo)
-  - estado_matriz_central.json (órdenes ejecutables directas para Traders)
-  - historial_pool_verde.json (memoria continua de monedas en seguimiento)
-  - MATRIZ_CENTRAL_MAESTRA.xlsx (5 pestañas limpias)
+- cerebro_matriz_central.json (contrato completo)
+- estado_matriz_central.json (órdenes ejecutables directas para Traders)
+- historial_pool_verde.json (memoria continua de monedas en seguimiento)
+- MATRIZ_CENTRAL_MAESTRA.xlsx (5 pestañas limpias)
 """
 
 import os
@@ -68,6 +68,8 @@ JSON_ESTADO_CENTRAL = "estado_matriz_central.json"
 JSON_POOL_VERDE = "historial_pool_verde.json"
 
 MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"]
+
+PESO_FASE = {"ROJO": 3, "AMARILLO": 2, "VERDE": 1}
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -400,7 +402,6 @@ def cargar_etapa_2() -> dict:
             "estado_5m": str(row.get("Estado Gatillo") or row.get("Acción") or "").strip()
         }
 
-    # Mapa completo de métricas vivas de Pre-Explosión por ticker
     mapa_e2_detalle = {}
 
     for row in hoja_cand:
@@ -549,7 +550,6 @@ def cargar_etapa_3() -> dict:
 
 
 def cargar_en_custodia() -> set:
-    """Lee posiciones actualmente abiertas en el Gestor para evitar reentradas duplicadas."""
     en_custodia = set()
     est_g = cargar_json(JSON_GESTOR_ESTADO)
     for it in est_g.get("posiciones_abiertas") or est_g.get("activas") or []:
@@ -588,10 +588,6 @@ def actualizar_pool_verde_persistente(
     mapa_vivo: dict,
     fecha_hoy: str
 ) -> list:
-    """
-    Regla fundamental: las monedas filtradas en Verde NUNCA salen del radar mientras maduran.
-    Solo se cierran si alcanzan +15% desde ingreso o pierden -8% de invalidez estructural.
-    """
     pool_data = cargar_json(JSON_POOL_VERDE)
     items = pool_data.get("monedas") if isinstance(pool_data.get("monedas"), dict) else {}
 
@@ -656,11 +652,10 @@ def actualizar_pool_verde_persistente(
         info["vol_usdt"] = float(vivo.get("vol_usdt", 0.0))
         activas_pool.append(info)
 
-    peso_fase = {"ROJO": 3, "AMARILLO": 2, "VERDE": 1}
     activas_pool.sort(
         key=lambda x: (
             not x.get("elegida_top5_e1", False),
-            -peso_fase.get(x.get("fase_actual", "VERDE"), 1),
+            -PESO_FASE.get(x.get("fase_actual", "VERDE"), 1),
             -float(x.get("blindaje_e1", 0)),
             -float(x.get("vol_usdt", 0))
         )
@@ -695,10 +690,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         x["ticker"] for x in e2.get("top_10_e2", []) if x.get("color") == "AMARILLO"
     }
 
-    # --------------------------------------------------------------------------
-    # VIÑETA 1: ETAPA 1 • CAZADOR TÁCTICO (10 FILTRADAS -> MARCAR 5 MEJORES A E2)
-    # Desempate real: Blindaje % -> Fase en E2 (Rojo > Amarillo > Verde) -> Volumen 24h USDT
-    # --------------------------------------------------------------------------
+    # VIÑETA 1: ETAPA 1 • CAZADOR TÁCTICO
     def _peso_e2(tk: str) -> int:
         if tk in e2_rojas_set:
             return 3
@@ -744,9 +736,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
 
     etapa1_top5_set = {x["ticker"] for x in etapa1_top10 if x["elegida_top5"]}
 
-    # --------------------------------------------------------------------------
-    # VIÑETA 2: ETAPA 2 • PRE-EXPLOSIÓN (POOL VERDE CONTINUO + AMARILLO + ROJO)
-    # --------------------------------------------------------------------------
+    # VIÑETA 2: ETAPA 2 • PRE-EXPLOSIÓN
     pool_verde_continuo = actualizar_pool_verde_persistente(
         etapa1_top10, etapa1_top5_set, e2_rojas_set, e2_amarillas_set, mapa_vivo, fecha_hoy
     )
@@ -781,9 +771,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         })
     rojas_detalle.sort(key=lambda x: -float(x.get("score", 0)))
 
-    # --------------------------------------------------------------------------
-    # VIÑETA 3: ETAPA 3 • MESA TRADER VERDES (HORIZONTE DÍAS • COMPRA TRANQUILA)
-    # --------------------------------------------------------------------------
+    # VIÑETA 3: ETAPA 3 • MESA TRADER VERDES (HORIZONTE DÍAS)
     candidatas_verdes_dias = [
         p for p in pool_verde_continuo
         if p.get("fase_actual") in ("VERDE", "AMARILLO")
@@ -822,22 +810,16 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "motivo": f"Verde madurando ({v.get('dias_seguimiento', 0)}d en radar) • {v.get('estructura_1d', 'Base 1d')} • Horizonte {horiz}"
         })
 
-    # --------------------------------------------------------------------------
     # VIÑETA 4: ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS / 1 DÍA ANTES)
-    # Usa las mismas 10 monedas del embudo (E1/Pool Verde) cruzadas con datos vivos E2
-    # y ordenadas estrictamente de mayor a menor score_final.
-    # --------------------------------------------------------------------------
     pool_10_embudo = []
     vistos_pg = set()
 
-    # Primero las 10 del embudo E1 / Pool Verde
     for m in etapa1_top10:
         tk = m["ticker"]
         if tk not in vistos_pg:
             vistos_pg.add(tk)
             pool_10_embudo.append(tk)
 
-    # Completar hasta 10 si hiciera falta con el Pool Verde continuo
     for p in pool_verde_continuo:
         tk = p["ticker"]
         if len(pool_10_embudo) >= 10:
@@ -865,7 +847,6 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "🟢→🟡→🔴" if fase_actual == "ROJO" else ("🟢→🟡" if fase_actual == "AMARILLO" else "🟢")
         )
 
-        # Score compuesto limpio (Base E2 si existe + Blindaje E1 + Bonus E3)
         base_e2 = float(det_e2.get("potencial_99", 0.0))
         blind_e1 = float(det_e1.get("blindaje_pct", 80.0))
         if base_e2 > 0:
@@ -894,11 +875,10 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "elegida_top5": tk in etapa1_top5_set
         })
 
-    # Ordenar estrictamente de MAYOR a MENOR score_final (desempate: fase ROJO > AMARILLO > VERDE y volumen)
     evaluadas_pregatillo.sort(
         key=lambda x: (
             -float(x["score_final"]),
-            -peso_fase.get(x["color"], 1),
+            -PESO_FASE.get(str(x.get("color", "")).upper(), 1),
             -float(x["vol_usdt"])
         )
     )
@@ -961,9 +941,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
                 **fila_pg
             })
 
-    # --------------------------------------------------------------------------
-    # VIÑETA 5: ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO (BINANCE VS RADAR)
-    # --------------------------------------------------------------------------
+    # VIÑETA 5: ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO
     set_pool_verde = {x["ticker"] for x in pool_verde_continuo}
     set_pregatillo = {x["ticker"] for x in tabla_10_pregatillo}
     set_e1_all = set((e1.get("monedas") or {}).keys())
@@ -1092,7 +1070,6 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
             c.fill, c.font, c.border = fill_sub, font_hdr, border
             c.alignment = Alignment(horizontal="center", vertical="center")
 
-    # PESTAÑA 1: ETAPA 1 • CAZADOR TÁCTICO (10 -> 5)
     ws1 = wb.create_sheet("1_ETAPA1_CAZADOR_10A5")
     hdr1 = ["Rank", "Etiqueta Embudo", "Moneda", "Blindaje %", "Precio Actual ($)", "Var 24h %", "Volumen 24h ($M)", "Estructura 1D", "Horizonte", "Estado Custodia"]
     _estilizar_cabecera(ws1, f"1. ETAPA 1 • CAZADOR TÁCTICO: TOP 10 FILTRADAS -> 5 PASAN A PRE-EXPLOSIÓN ({decision['actualizado_art']})", hdr1)
@@ -1115,7 +1092,6 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
             c.fill, c.border = fl, border
             c.font = font_bold if ci in (2, 3, 4) else font_body
 
-    # PESTAÑA 2: ETAPA 2 • PRE-EXPLOSIÓN (POOL VERDE CONTINUO + AMARILLO + ROJO)
     ws2 = wb.create_sheet("2_ETAPA2_POOL_VERDE_SEMAFORO")
     hdr2 = ["Moneda", "Fase Actual", "Marca Top 5 E1", "Días en Seguimiento", "Precio Ingreso ($)", "Precio Actual ($)", "Var Acumulada %", "Blindaje E1 %", "Estructura 1D"]
     _estilizar_cabecera(ws2, "2. ETAPA 2 • PRE-EXPLOSIÓN: SEGUIMIENTO CONTINUO POOL VERDE + ESCALADA AMARILLO/ROJO", hdr2)
@@ -1139,7 +1115,6 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
             c.fill, c.border = fl, border
             c.font = font_bold if ci in (1, 2, 3) else font_body
 
-    # PESTAÑA 3: ETAPA 3 • MESA TRADER VERDES (HORIZONTE DÍAS)
     ws3 = wb.create_sheet("3_ETAPA3_TRADER_VERDES_DIAS")
     hdr3 = ["ID Orden", "Moneda", "Acción", "Horizonte", "Entrada ($)", "Limit Escalonada (-1.5%)", "Stop Loss (-4.2%)", "TP1 (+12%)", "TP2 (+20%)", "Motivo Técnico"]
     _estilizar_cabecera(ws3, "3. ETAPA 3 • MESA TRADER VERDES: COMPRA EN SOPORTE SIN APURO (HORIZONTE DÍAS)", hdr3)
@@ -1157,7 +1132,6 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
             c.fill, c.border = fill_green, border
             c.font = font_bold if ci in (1, 2, 5) else font_body
 
-    # PESTAÑA 4: ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS / 1 DÍA ANTES)
     ws4 = wb.create_sheet("4_ETAPA4_ROJAS_PREGATILLO")
     hdr4 = ["Rank", "Prioridad Compra", "Moneda", "Fase", "Modo Entrada", "Score %", "Alineación 5m", "BB 1H", "Entrada ($)", "Limit2 ($)", "SL (-3.5%)", "TP1 (+15.5%)", "TP2 (+23.5%)"]
     _estilizar_cabecera(ws4, "4. ETAPA 4 • MESA TRADER ROJAS COMPRIMIDAS PRE-GATILLO (10 DEL EMBUDO • HORAS / 1 DÍA ANTES)", hdr4)
@@ -1179,7 +1153,6 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
             c.fill, c.border = fl, border
             c.font = font_bold if ci in (2, 3, 6, 9) else font_body
 
-    # PESTAÑA 5: ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO
     ws5 = wb.create_sheet("5_ETAPA5_AUTOPSIA_GANADORAS")
     hdr5 = ["Rank Binance", "Moneda", "Subida 24h %", "Precio Vivo ($)", "Volumen 24h ($M)", "Cobertura Previa en Nuestro Radar"]
     _estilizar_cabecera(ws5, "5. ETAPA 5 • RESULTADOS EN VIVO: GANADORAS BINANCE (>= +8%) VS MONEDAS COMPRIMIDAS", hdr5)
@@ -1258,14 +1231,12 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     e4_rojas = decision["etapa_4_mesa_trader_rojas"]["top_10_priorizadas"]
     e5 = decision["etapa_5_autopsia_ganadoras"]
 
-    # VIÑETA 1: ETAPA 1
     v1_items = []
     for x in e1_10:
         marca = "⭐" if x["elegida_top5"] else "•"
         v1_items.append(f"{marca}<b>{x['ticker']}</b> ({x['blindaje_pct']:.0f}%)")
     txt_v1 = " | ".join(v1_items) if v1_items else "Sin datos en corte"
 
-    # VIÑETA 2: ETAPA 2
     pool_v = e2["pool_verde_continuo"]
     v_str = ", ".join(
         f"{'⭐' if x.get('elegida_top5_e1') else ''}{x['ticker']}({x.get('dias_seguimiento', 0)}d)"
@@ -1274,7 +1245,6 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     a_str = ", ".join(f"{x['ticker']}({x['score']}%)" for x in e2["amarillas"][:8]) or "—"
     r_str = ", ".join(f"{x['ticker']}({x['score']}%)" for x in e2["rojas"][:8]) or "—"
 
-    # VIÑETA 3: ETAPA 3 (TRADER VERDES - DÍAS)
     if e3_verdes:
         lines_v3 = "\n".join(
             f"   • <b>{o['ticker']}</b> | Ent: <code>{formatear_precio(o['precio_entrada'])}</code> | "
@@ -1284,14 +1254,12 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     else:
         lines_v3 = "   • <i>Sin nuevas entradas Verdes en soporte este corte.</i>"
 
-    # VIÑETA 4: ETAPA 4 (TRADER ROJAS PRE-GATILLO - HORAS)
     lines_v4 = "\n".join(
         f"   {x['rank']}. <b>{x['ticker']}</b> [{html.escape(x['prioridad'])}] | "
         f"Score: <b>{x['score_final']:.1f}%</b> | Ent: <code>{formatear_precio(x['precio_entrada'])}</code> | 5m: <code>{x['alineacion_5m']}</code>"
         for x in e4_rojas[:6]
     ) or "   • <i>Sin candidatas en pre-gatillo.</i>"
 
-    # VIÑETA 5: ETAPA 5 (RESULTADOS GANADORAS BINANCE VS RADAR COMPLETO)
     top_cap = [
         f"{x['ticker']}({x['cambio_24h']:+.1f}%)"
         for x in e5["comparativa_vivo"]
