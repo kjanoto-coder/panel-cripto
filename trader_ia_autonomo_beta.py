@@ -789,7 +789,7 @@ def generar_excel_beta(data: dict) -> str:
 
 
 # ==============================================================================
-# 6. REPORTE TELEGRAM (4 VIÑETAS)
+# 6. REPORTE TELEGRAM (4 VIÑETAS + EXCEL ADJUNTO)
 # ==============================================================================
 def enviar_telegram(texto: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not texto:
@@ -810,7 +810,26 @@ def enviar_telegram(texto: str) -> None:
         print(f"⚠️ Error enviando mensaje a Telegram: {e}")
 
 
-def publicar_reporte_beta(data: dict) -> None:
+def enviar_telegram_documento(ruta: str, caption: str) -> None:
+    if not TELEGRAM_BOT_TOKEN or not os.path.exists(ruta):
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+    data = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "message_thread_id": int(TELEGRAM_TOPIC_ID),
+        "caption": caption[:1020],
+        "parse_mode": "HTML",
+    }
+    try:
+        with open(ruta, "rb") as doc:
+            res = requests.post(url, data=data, files={"document": doc}, timeout=30).json()
+            if not res.get("ok"):
+                print(f"⚠️ Error enviando Excel a Telegram: {res.get('description')}")
+    except Exception as e:
+        print(f"⚠️ Error adjuntando Excel a Telegram: {e}")
+
+
+def publicar_reporte_beta(data: dict, ruta_excel: str = EXCEL_SALIDA_BETA) -> None:
     ts = data["actualizado_art"]
     v1_traders = data["vineta_1_grupo_trader_verde"]["traders"]
     v2_traders = data["vineta_2_grupo_trader_rojo"]["traders"]
@@ -858,6 +877,10 @@ def publicar_reporte_beta(data: dict) -> None:
         f"Verdes {apr['pnl_verdes_hist_usd']:+.2f} / Rojas {apr['pnl_rojas_hist_usd']:+.2f}"
     )
     enviar_telegram(msg)
+    enviar_telegram_documento(
+        ruta_excel,
+        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • 4 Viñetas + Calculadora ({ts})."
+    )
 
 
 # ==============================================================================
@@ -884,8 +907,8 @@ def main():
     except Exception as e:
         print(f"⚠️ Error guardando JSONs de Trader IA Autónomo Beta: {e}")
 
-    generar_excel_beta(salida)
-    publicar_reporte_beta(salida)
+    ruta_excel = generar_excel_beta(salida)
+    publicar_reporte_beta(salida, ruta_excel)
     print("✅ TRADER IA AUTÓNOMO BETA finalizado.")
 
 
