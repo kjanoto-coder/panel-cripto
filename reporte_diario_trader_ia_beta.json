@@ -1,14 +1,19 @@
 {
   "fecha": "2026-12-10",
-  "actualizado_art": "2026-12-10 12:31:09 ART",
+  "actualizado_art": "2026-12-10 13:30:04 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 0.0,
-  "pnl_vivo_actual_usd": -29.16,
-  "faltante_para_meta_usd": 629.16,
-  "cierres_hoy": 0,
-  "observaciones_hoy": 231,
+  "pnl_cerrado_usd": 187.07,
+  "pnl_vivo_actual_usd": 190.5,
+  "cierres_ganadores_hoy": 5,
+  "diagnostico_ia_salidas": {
+    "total_monedas_observadas": 5,
+    "salidas_optimas_o_acertadas": 1,
+    "salidas_tempranas_siguio_subiendo": 4,
+    "promedio_subida_post_cierre_pct": 4.35,
+    "promedio_bajada_post_cierre_pct": -4.18
+  },
   "sugerencias_mejora": [
-    "Operación persistente activa: TP rotación +5.0%, Trailing +2.5% / -1.2% y SL -3.0%.",
-    "Revisar cierres del día para ajustar el porcentaje de rotación según volatilidad real de las monedas."
+    "IA Post-Cierre detectó 4 salidas tempranas (promedio +4.35% extra tras vender): ampliar Trailing Retroceso de 1.2% a 1.5% o subir TP1 de 5.0% a 6.0%.",
+    "Asistente + Jefe mantienen 2 pasos adelante desde respaldo histórico con Tolerancia 0 Pérdidas activa."
   ]
 }
