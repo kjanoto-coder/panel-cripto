@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA V5.6 (MATRIZ FIRST + ANTI-LLEGADA-TARDE + ESCALONADAS + 0 PÉRDIDAS)
-- Respeta la prioridad de Bot Matriz y filtra entradas tardías (cambio 24h > techo configurable).
+TRADER IA AUTÓNOMO BETA V5.7 (ESTADO_MATRIZ_CENTRAL + MATRIZ FIRST + ESCALONADAS + 0 PÉRDIDAS)
+- Lee órdenes ejecutables de estado_matriz_central.json (carril TRADER_ROJO_PREGATILLO) en orden de rank/score.
 - Operación en vivo cada 5s sin detenerse; reporte cada 10m; Excel cada hora; reporte IA 22:00 ART.
 - Tolerancia 0 Pérdidas estricta: jamás cierra en negativo (piso mínimo +0.50%).
 - Salidas Escalonadas + Trailing ajustado desde el máximo:
-  - Tramo 1 (40%): cobra al +2.5% y sube piso del resto a +0.50%.
-  - Tramo 2 (30%): cobra al +5.5% y sube piso del resto a +2.80%.
+  - Tramo 1 (40%): cobra al +2.5% (o TP1 si viene en orden) y sube piso del resto a +0.50%.
+  - Tramo 2 (30%): cobra al +5.5% (o TP2 si viene en orden) y sube piso del resto a +2.80%.
   - Tramo 3 (30%): corredor; vende al retroceder desde el máximo (-0.30% base; -1.20% si max_subida >= +8.0%,
     con piso garantizado >= +4.50% en ese tramo) o al perder EMA7 + BB Media en 5m sobre piso positivo.
 - Todo queda registrado en Excel (6 hojas) y pasa a Observación Post-Cierre IA (24h).
@@ -77,8 +77,8 @@ REINVERTIR_GANANCIA_SEMANAL = os.getenv("REINVERTIR_GANANCIA_SEMANAL", "true").s
 
 # Filtro anti-llegada-tarde y prioridad Bot Matriz
 TECHO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT", "6.5"))
-PISO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("PISO_CAMBIO_24H_ENTRADA_PCT", "-2.5"))
-MAX_DIST_PRE_GATILLO_PCT = float(os.getenv("MAX_DIST_PRE_GATILLO_PCT", "0.80"))
+PISO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("PISO_CAMBIO_24H_ENTRADA_PCT", "-3.5"))
+MAX_DIST_PRE_GATILLO_PCT = float(os.getenv("MAX_DIST_PRE_GATILLO_PCT", "1.50"))
 
 # Parámetros de Salidas Escalonadas + Retroceso desde Pico + 0 Pérdidas
 CERO_PERDIDAS_ESTRICTO = True
@@ -331,11 +331,19 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
     return res
 
 
+def _umbral_pct_desde_entrada(p_ent: float, p_objetivo_raw: float, pct_default: float) -> float:
+    if p_ent > 0 and p_objetivo_raw and float(p_objetivo_raw) > p_ent:
+        pct_calc = ((float(p_objetivo_raw) - p_ent) / p_ent) * 100.0
+        if 0.5 <= pct_calc <= 40.0:
+            return round(pct_calc, 2)
+    return pct_default
+
+
 def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: dict) -> dict:
     """
     Evalúa la posición con Salidas Escalonadas + Trailing desde Pico + 0 Pérdidas:
-    - Tramo 1 (40%): cobra al +2.5% y mueve el piso del resto a +0.50%.
-    - Tramo 2 (30%): cobra al +5.5% y mueve el piso del resto a +2.80%.
+    - Tramo 1 (40%): cobra al umbral escalón 1 (o TP1 de orden) y mueve el piso del resto a +0.50%.
+    - Tramo 2 (30%): cobra al umbral escalón 2 (o TP2 de orden) y mueve el piso del resto a +2.80%.
     - Trailing desde máximo: al superar +0.80%, vende al retroceder desde el pico
       (-0.30% base; -1.20% si max_subida >= +8.0% para no cortar rallies extensos,
       siempre respetando el piso positivo garantizado).
@@ -348,28 +356,30 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
     t1_hecho = bool(pos.get("tramo_1_cobrado", False))
     t2_hecho = bool(pos.get("tramo_2_cobrado", False))
 
+    esc1_pct = _umbral_pct_desde_entrada(p_ent, pos.get("tp1_orden", 0.0), ESCALON_1_PCT)
+    esc2_pct = _umbral_pct_desde_entrada(p_ent, pos.get("tp2_orden", 0.0), ESCALON_2_PCT)
+    if esc2_pct <= esc1_pct:
+        esc2_pct = round(max(ESCALON_2_PCT, esc1_pct + 2.5), 2)
+
     var_pct = ((p_act - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
     max_subida_pct = ((p_max - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
     retroceso_pico_pct = ((p_act - p_max) / p_max) * 100.0 if p_max > 0 else 0.0
 
-    # Si hubo subida fuerte (>= +8.0%), ampliamos el margen de respiro del corredor para no cortar antes de tiempo
     trail_pct_activo = CORREDOR_TRAIL_PCT if (t2_hecho and max_subida_pct >= CORREDOR_SUBIDA_ACTIVA_PCT) else MAX_RETROCESO_PICO_PCT
 
-    # Piso dinámico garantizado (Tolerancia 0 Pérdidas estricto)
     if t2_hecho:
         piso_pct_garantizado = max(2.80, CORREDOR_PISO_GARANTIZADO_PCT) if max_subida_pct >= CORREDOR_SUBIDA_ACTIVA_PCT else 2.80
         fase_tramo = "CORREDOR_LIBRE_30%"
     elif t1_hecho:
-        piso_pct_garantizado = PISO_MINIMO_GANANCIA_NETA_PCT  # +0.50%
+        piso_pct_garantizado = PISO_MINIMO_GANANCIA_NETA_PCT
         fase_tramo = "TRAMO_2+3_ACTIVOS (60%)"
     else:
-        piso_pct_garantizado = PISO_MINIMO_GANANCIA_NETA_PCT  # +0.50%
+        piso_pct_garantizado = PISO_MINIMO_GANANCIA_NETA_PCT
         fase_tramo = "TRAMO_1+2+3_COMPLETO (100%)"
 
     piso_garantizado_p = round(p_ent * (1.0 + piso_pct_garantizado / 100.0), 8)
 
-    # 1) Cobro parcial Tramo 1 (40% al +2.5%)
-    if (not t1_hecho) and var_pct >= ESCALON_1_PCT:
+    if (not t1_hecho) and var_pct >= esc1_pct:
         cap_cobrar = min(round(cap_inicial * ESCALON_1_FRACCION, 2), cap_restante)
         pnl_parcial = round(cap_cobrar * (var_pct / 100.0), 2)
         if pnl_parcial > 0:
@@ -380,15 +390,14 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
                 "capital_a_cerrar": cap_cobrar,
                 "pnl_a_cerrar": pnl_parcial,
                 "fraccion_vendida": ESCALON_1_FRACCION,
-                "motivo": f"PARCIAL 1/3 (40% en +{var_pct:.2f}% >= +{ESCALON_1_PCT:.1f}%) | Piso resto a +0.50%",
+                "motivo": f"PARCIAL 1/3 (40% en +{var_pct:.2f}% >= +{esc1_pct:.2f}%) | Piso resto a +0.50%",
                 "precio_stop_dinamico": round(p_ent * (1.0 + PISO_MINIMO_GANANCIA_NETA_PCT / 100.0), 8),
                 "retroceso_actual_pico_pct": retroceso_pico_pct,
                 "fase_tramo": "TRAMO_2+3_ACTIVOS (60%)",
                 "plan_salida_txt": "",
             }
 
-    # 2) Cobro parcial Tramo 2 (30% al +5.5%)
-    if t1_hecho and (not t2_hecho) and var_pct >= ESCALON_2_PCT:
+    if t1_hecho and (not t2_hecho) and var_pct >= esc2_pct:
         cap_cobrar = min(round(cap_inicial * ESCALON_2_FRACCION, 2), cap_restante)
         pnl_parcial = round(cap_cobrar * (var_pct / 100.0), 2)
         if pnl_parcial > 0:
@@ -399,18 +408,17 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
                 "capital_a_cerrar": cap_cobrar,
                 "pnl_a_cerrar": pnl_parcial,
                 "fraccion_vendida": ESCALON_2_FRACCION,
-                "motivo": f"PARCIAL 2/3 (30% en +{var_pct:.2f}% >= +{ESCALON_2_PCT:.1f}%) | Corredor 30% con retroceso máx -{trail_pct_activo:.2f}%",
+                "motivo": f"PARCIAL 2/3 (30% en +{var_pct:.2f}% >= +{esc2_pct:.2f}%) | Corredor 30% con retroceso máx -{trail_pct_activo:.2f}%",
                 "precio_stop_dinamico": round(p_ent * 1.028, 8),
                 "retroceso_actual_pico_pct": retroceso_pico_pct,
                 "fase_tramo": "CORREDOR_LIBRE_30%",
                 "plan_salida_txt": "",
             }
 
-    # 3) Antes de alcanzar +0.80% de subida, mantiene custodia 0 pérdidas (+0.50% piso)
     if max_subida_pct < TRAILING_ACTIVACION_PCT:
         plan_txt = (
-            f"Escalonada [{fase_tramo}] | 1er cobro 40% en +{ESCALON_1_PCT:.1f}% "
-            f"({formatear_precio(p_ent * (1.0 + ESCALON_1_PCT / 100.0))}) | {ind_5m['lectura_tecnica']}"
+            f"Escalonada [{fase_tramo}] | 1er cobro 40% en +{esc1_pct:.2f}% "
+            f"({formatear_precio(p_ent * (1.0 + esc1_pct / 100.0))}) | {ind_5m['lectura_tecnica']}"
         )
         return {
             "accion": "MANTENER",
@@ -457,10 +465,10 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
             }
 
     sig_objetivo = (
-        f"1er cobro 40% @ {formatear_precio(p_ent * (1.0 + ESCALON_1_PCT / 100.0))}"
+        f"1er cobro 40% @ {formatear_precio(p_ent * (1.0 + esc1_pct / 100.0))}"
         if not t1_hecho
         else (
-            f"2do cobro 30% @ {formatear_precio(p_ent * (1.0 + ESCALON_2_PCT / 100.0))}"
+            f"2do cobro 30% @ {formatear_precio(p_ent * (1.0 + esc2_pct / 100.0))}"
             if not t2_hecho
             else f"Corredor 30% libre (venta si retrocede -{trail_pct_activo:.2f}% desde pico)"
         )
@@ -644,9 +652,8 @@ def _actualizar_observacion_post_cierre(obs_list: list, precios_vivo: dict, ahor
 
 
 def _puntaje_pre_explosion(var_24h: float, vol_usdt: float, base_score: float = 75.0, en_pre_gatillo: bool = False) -> float:
-    # Favorece acumulación temprana / pre-gatillo en vez de monedas que ya explotaron en 24h
     if var_24h <= TECHO_CAMBIO_24H_ENTRADA_PCT:
-        bonus_temprano = max(-2.0, min(10.0, (var_24h + 1.0) * 1.4))
+        bonus_temprano = max(-2.0, min(10.0, (var_24h + 1.5) * 1.4))
     else:
         bonus_temprano = -max(6.0, (var_24h - TECHO_CAMBIO_24H_ENTRADA_PCT) * 1.5)
     bonus_liquidez = 4.0 if vol_usdt >= 2_000_000 else (2.0 if vol_usdt >= 500_000 else 0.0)
@@ -685,6 +692,23 @@ def ejecutar_ciclo_en_vivo(
     capital_activo = CAPITAL_BASE_USD + max(0.0, pnl_cerrado_sprint) if REINVERTIR_GANANCIA_SEMANAL else CAPITAL_BASE_USD
     slot_usd = round(capital_activo / 3.0, 2)
 
+    ordenes_ejecutables_mc = list(estado_mc.get("ordenes_ejecutables") or [])
+    ordenes_rojas_mc = [
+        o for o in ordenes_ejecutables_mc
+        if str(o.get("carril") or "").upper() == "TRADER_ROJO_PREGATILLO"
+        and not bool(o.get("en_custodia", False))
+    ]
+    ordenes_rojas_mc.sort(
+        key=lambda x: (
+            int(a_float(x.get("rank"), 99)),
+            -float(a_float(x.get("score_final"), 0.0)),
+        )
+    )
+    ordenes_verdes_mc = [
+        o for o in ordenes_ejecutables_mc
+        if str(o.get("carril") or "").upper() == "TRADER_VERDE_DIAS"
+    ]
+
     e1_top10 = cerebro.get("etapa_1_cazador_top10") or []
     e2_bloque = cerebro.get("etapa_2_preexplosion") or {}
     pool_verde_mc = e2_bloque.get("pool_verde_continuo") or []
@@ -702,7 +726,7 @@ def ejecutar_ciclo_en_vivo(
 
     ganadoras_mercado = obtener_ganadoras_mercado(precios_vivo, vetadas_total, top_n=8)
 
-    # Radar Verdes
+    # Radar Verdes (priorizando órdenes verdes de estado_matriz_central.json + Cazador Táctico)
     meta_por_tk = {}
     for p in pool_verde_mc:
         tk = normalizar_ticker(p.get("ticker"))
@@ -715,7 +739,43 @@ def ejecutar_ciclo_en_vivo(
 
     radar_10_verdes = []
     vistos_10 = set()
-    for idx, item_e1 in enumerate(e1_top10, 1):
+
+    for idx, ov in enumerate(ordenes_verdes_mc, 1):
+        tk = normalizar_ticker(ov.get("ticker"))
+        if not tk or tk in vistos_10 or tk in vetadas_total:
+            continue
+        vistos_10.add(tk)
+        vivo = precios_vivo.get(tk, {})
+        horiz = str(ov.get("horizonte") or "2-5 días")
+        dias_est = extraer_dias_ventana(horiz)
+        p_ref = float(vivo.get("precio") or ov.get("precio_entrada") or 0.0)
+        var_24h = float(vivo.get("cambio_24h", 0.0))
+        vol_usdt = float(vivo.get("vol_usdt", 0.0))
+        blindaje = float(ov.get("blindaje_e1", 85.0))
+        tp1_v = float(ov.get("tp1") or (p_ref * (1.0 + TP1_VERDES_PCT / 100.0)))
+        tp2_v = float(ov.get("tp2") or (p_ref * (1.0 + TP2_VERDES_PCT / 100.0)))
+        radar_10_verdes.append({
+            "rank_cazador": idx,
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "estado_seguimiento": "RESPALDO_VERDE_MATRIZ" if p_ref > 0 else "SIN_PRECIO",
+            "aprobada_jefe": dias_est <= MAX_DIAS_MADURACION_VERDE and p_ref > 0,
+            "horizonte": horiz,
+            "dias_maduracion_est": dias_est,
+            "dentro_7_dias": dias_est <= MAX_DIAS_MADURACION_VERDE,
+            "precio_actual": p_ref,
+            "stop_loss": round(p_ref * (1.0 + PISO_MINIMO_GANANCIA_NETA_PCT / 100.0), 8) if p_ref > 0 else 0.0,
+            "tp1": round(tp1_v, 8) if p_ref > 0 else 0.0,
+            "tp2": round(tp2_v, 8) if p_ref > 0 else 0.0,
+            "var_24h": var_24h,
+            "vol_usdt": vol_usdt,
+            "blindaje": blindaje,
+            "impulso_score": _puntaje_pre_explosion(var_24h, vol_usdt, blindaje, en_pre_gatillo=True),
+        })
+
+    for idx, item_e1 in enumerate(e1_top10, len(radar_10_verdes) + 1):
+        if len(radar_10_verdes) >= 10:
+            break
         tk = normalizar_ticker(item_e1.get("ticker"))
         if not tk or tk in vistos_10 or tk in vetadas_total:
             continue
@@ -811,12 +871,27 @@ def ejecutar_ciclo_en_vivo(
                 "asignacion_usd": slot_usd,
             })
 
-    # Pool filtrado priorizando Bot Matriz + filtro anti-llegada-tarde
+    # Pool filtrado priorizando ordenes_ejecutables (TRADER_ROJO_PREGATILLO) de estado_matriz_central.json
     candidatas_rojas = []
     candidatas_tardias_respaldo = []
     vistos_r = set()
 
-    def _agregar_filtrada(tk_raw, p_gatillo_raw, score_raw, fase_raw, alin_raw, bb_raw, var_24h_raw, vol_raw, origen_txt, prioridad_fuente: int):
+    def _agregar_filtrada(
+        tk_raw,
+        p_gatillo_raw,
+        score_raw,
+        fase_raw,
+        alin_raw,
+        bb_raw,
+        var_24h_raw,
+        vol_raw,
+        origen_txt,
+        prioridad_fuente: int,
+        rank_orden: int = 99,
+        tp1_orden: float = 0.0,
+        tp2_orden: float = 0.0,
+        prioridad_txt: str = "",
+    ):
         tk = normalizar_ticker(tk_raw)
         if not tk or tk in vistos_r or tk in vetadas_total or tk in tickers_asignados_verdes or tk in monedas_en_cooldown:
             return
@@ -837,66 +912,131 @@ def ejecutar_ciclo_en_vivo(
         en_pre_gatillo = abs(dist_pct) <= MAX_DIST_PRE_GATILLO_PCT
         es_entrada_temprana = (PISO_CAMBIO_24H_ENTRADA_PCT <= var_24h <= TECHO_CAMBIO_24H_ENTRADA_PCT)
 
+        bonus_p1 = 8.0 if "GATILLO INMEDIATO" in str(prioridad_txt).upper() else 0.0
         rank_score = round(
             _puntaje_pre_explosion(var_24h, vol_usdt, score, en_pre_gatillo=en_pre_gatillo)
             + (5.0 if ("3/4" in alin or "4/4" in alin) else 0.0)
-            + (prioridad_fuente * 10.0),
+            + (prioridad_fuente * 15.0)
+            + bonus_p1
+            - min(20.0, max(0.0, (rank_orden - 1) * 1.5)),
             2,
         )
-        item = {
+        etiqueta_pri = f" [{prioridad_txt}]" if prioridad_txt else ""
+        candidatas_rojas.append({
             "ticker": tk,
             "symbol": f"{tk}USDT",
             "fase": fase,
             "score_base": score,
             "rank_score": rank_score,
+            "rank_orden": rank_orden,
             "prioridad_fuente": prioridad_fuente,
             "alineacion_5m": alin,
             "bb_1h": str(bb_raw or "Comprimida"),
             "precio_gatillo": p_gatillo,
             "precio_entrada": p_vivo,
             "precio_actual": p_vivo,
+            "tp1_orden": float(tp1_orden or 0.0),
+            "tp2_orden": float(tp2_orden or 0.0),
             "distancia_pre_gatillo_pct": dist_pct,
             "en_pre_gatillo": en_pre_gatillo,
             "entrada_temprana": es_entrada_temprana,
-            "estado_pre_gatillo": "PRE_GATILLO_BASE" if (en_pre_gatillo and es_entrada_temprana) else ("FILTRADA_EN_SEGUIMIENTO" if es_entrada_temprana else "AVANZADA_24H"),
+            "estado_pre_gatillo": "PRE_GATILLO_MATRIZ" if en_pre_gatillo else "SEGUIMIENTO_GATILLO",
             "var_24h": var_24h,
             "vol_usdt": vol_usdt,
-            "criterio_decision": f"{origen_txt} (Score {score:.1f}, 5m {alin}, 24h {var_24h:+.1f}%)",
-        }
-        if es_entrada_temprana:
-            candidatas_rojas.append(item)
-        else:
-            candidatas_tardias_respaldo.append(item)
+            "criterio_decision": f"{origen_txt}{etiqueta_pri} (#{rank_orden} • Score {score:.1f} • 24h {var_24h:+.2f}%)",
+        })
+        if not es_entrada_temprana:
+            candidatas_tardias_respaldo.append(candidatas_rojas[-1])
 
-    # 1) Máxima prioridad: lo que entrega Bot Matriz (Etapa 4)
-    for r in e4_top10_mc:
+    # 1) Máxima prioridad: ordenes_ejecutables (TRADER_ROJO_PREGATILLO) de estado_matriz_central.json
+    for idx_o, o in enumerate(ordenes_rojas_mc, 1):
         _agregar_filtrada(
-            r.get("ticker"), r.get("precio_entrada"), r.get("score_final", 82.0),
-            r.get("color", "ROJO"), r.get("alineacion_5m", "3/4"), r.get("bb_1h", "Comprimida"),
-            r.get("var_24h", 0.0), r.get("vol_usdt", 0.0), "Bot Matriz (Pase Asistentes+Jefe)", 10
-        )
-    # 2) Segunda prioridad: Matriz Maestra / Historial Ganador
-    for ex in candidatas_excel:
-        _agregar_filtrada(
-            ex.get("ticker"), ex.get("precio_entrada"), ex.get("score", 78.0),
-            "ROJO", "3/4", "Respaldo", 0.0, 0.0, ex.get("origen", "Respaldo Maestro"), 5
-        )
-    # 3) Tercera prioridad: Cazador Táctico
-    for m in e1_top10:
-        _agregar_filtrada(
-            m.get("ticker"), m.get("precio_actual"), m.get("blindaje_pct", 76.0),
-            "ROJO", "3/4", "Cazador", m.get("var_24h", 0.0), m.get("vol_usdt", 0.0), "Radar Cazador+Jefe", 3
-        )
-    # 4) Respaldo de mercado
-    for g in ganadoras_mercado:
-        _agregar_filtrada(
-            g.get("ticker"), g.get("precio"), 75.0,
-            "ROJO", "3/4", "Impulso", g.get("cambio_24h", 0.0), g.get("vol_usdt", 0.0), "Flujo Validado+Jefe", 1
+            tk_raw=o.get("ticker"),
+            p_gatillo_raw=o.get("precio_entrada"),
+            score_raw=o.get("score_final", 82.0),
+            fase_raw=o.get("color", "ROJO"),
+            alin_raw=o.get("alineacion_5m", "3/4"),
+            bb_raw=o.get("bb_1h", "Comprimida"),
+            var_24h_raw=o.get("var_24h", 0.0),
+            vol_raw=o.get("vol_usdt", 0.0),
+            origen_txt="Matriz Pre-Gatillo",
+            prioridad_fuente=10,
+            rank_orden=int(a_float(o.get("rank"), idx_o)),
+            tp1_orden=a_float(o.get("tp1"), 0.0),
+            tp2_orden=a_float(o.get("tp2"), 0.0),
+            prioridad_txt=str(o.get("prioridad") or ""),
         )
 
-    candidatas_rojas.sort(key=lambda x: (-float(x["rank_score"]), -float(x["vol_usdt"])))
-    candidatas_tardias_respaldo.sort(key=lambda x: (-int(x["prioridad_fuente"]), -float(x["rank_score"])))
-    pool_combinado_rojas = candidatas_rojas + candidatas_tardias_respaldo
+    # 2) Segunda prioridad: Etapa 4 del cerebro central
+    for idx_e4, r in enumerate(e4_top10_mc, 1):
+        _agregar_filtrada(
+            tk_raw=r.get("ticker"),
+            p_gatillo_raw=r.get("precio_entrada"),
+            score_raw=r.get("score_final", 80.0),
+            fase_raw=r.get("color", "ROJO"),
+            alin_raw=r.get("alineacion_5m", "3/4"),
+            bb_raw=r.get("bb_1h", "Comprimida"),
+            var_24h_raw=r.get("var_24h", 0.0),
+            vol_raw=r.get("vol_usdt", 0.0),
+            origen_txt="Cerebro Etapa 4",
+            prioridad_fuente=7,
+            rank_orden=idx_e4,
+            tp1_orden=a_float(r.get("tp1"), 0.0),
+            tp2_orden=a_float(r.get("tp2"), 0.0),
+        )
+
+    # 3) Respaldo Excel Maestro
+    for idx_ex, ex in enumerate(candidatas_excel, 1):
+        _agregar_filtrada(
+            tk_raw=ex.get("ticker"),
+            p_gatillo_raw=ex.get("precio_entrada"),
+            score_raw=ex.get("score", 78.0),
+            fase_raw="ROJO",
+            alin_raw="3/4",
+            bb_raw="Respaldo",
+            var_24h_raw=0.0,
+            vol_raw=0.0,
+            origen_txt=ex.get("origen", "Respaldo Maestro"),
+            prioridad_fuente=5,
+            rank_orden=idx_ex,
+        )
+
+    # 4) Radar Cazador Táctico
+    for idx_m, m in enumerate(e1_top10, 1):
+        _agregar_filtrada(
+            tk_raw=m.get("ticker"),
+            p_gatillo_raw=m.get("precio_actual"),
+            score_raw=m.get("blindaje_pct", 76.0),
+            fase_raw="ROJO",
+            alin_raw="3/4",
+            bb_raw="Cazador",
+            var_24h_raw=m.get("var_24h", 0.0),
+            vol_raw=m.get("vol_usdt", 0.0),
+            origen_txt="Radar Cazador",
+            prioridad_fuente=3,
+            rank_orden=idx_m,
+        )
+
+    # 5) Mercado spot
+    for idx_g, g in enumerate(ganadoras_mercado, 1):
+        _agregar_filtrada(
+            tk_raw=g.get("ticker"),
+            p_gatillo_raw=g.get("precio"),
+            score_raw=75.0,
+            fase_raw="ROJO",
+            alin_raw="3/4",
+            bb_raw="Impulso",
+            var_24h_raw=g.get("cambio_24h", 0.0),
+            vol_raw=g.get("vol_usdt", 0.0),
+            origen_txt="Flujo Mercado",
+            prioridad_fuente=1,
+            rank_orden=idx_g,
+        )
+
+    candidatas_tempranas = [c for c in candidatas_rojas if c["entrada_temprana"]]
+    candidatas_tempranas.sort(key=lambda x: (-int(x["prioridad_fuente"]), int(x["rank_orden"]), -float(x["rank_score"])))
+    candidatas_tardias_respaldo.sort(key=lambda x: (-int(x["prioridad_fuente"]), int(x["rank_orden"]), -float(x["rank_score"])))
+    pool_combinado_rojas = candidatas_tempranas + candidatas_tardias_respaldo
 
     traders_rojos_nombres = ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]
     tickers_en_uso = {
@@ -905,15 +1045,18 @@ def ejecutar_ciclo_en_vivo(
     }
 
     def _tomar_siguiente_filtrada(excluir: set, solo_tempranas: bool = True):
-        origen = candidatas_rojas if solo_tempranas else pool_combinado_rojas
+        origen = candidatas_tempranas if solo_tempranas else pool_combinado_rojas
         for c in origen:
             if c["ticker"] not in excluir:
                 return c
+        if solo_tempranas:
+            for c in candidatas_tardias_respaldo:
+                if c["ticker"] not in excluir:
+                    return c
         return None
 
     planes_salida_vivos = {}
 
-    # Evaluar operaciones en vivo con SALIDAS ESCALONADAS + CORTE DESDE PICO / 0 PÉRDIDAS
     for r_nombre in traders_rojos_nombres:
         pos = posiciones_activas.get(r_nombre)
         if not isinstance(pos, dict) or not pos.get("ticker"):
@@ -1069,7 +1212,6 @@ def ejecutar_ciclo_en_vivo(
                 f"   ↳ Rotó al instante a <b>{rotada_a}</b> | <b>{tk}</b> pasó a 👁️ <b>Observación Post-Cierre IA</b>"
             )
 
-    # Apertura inmediata para cualquier trader libre (priorizando entradas tempranas / Bot Matriz)
     cap_nuevo_slot = round((CAPITAL_BASE_USD + max(0.0, pnl_cerrado_sprint)) / 3.0, 2) if REINVERTIR_GANANCIA_SEMANAL else round(CAPITAL_BASE_USD / 3.0, 2)
     for r_nombre in traders_rojos_nombres:
         if r_nombre in posiciones_activas and posiciones_activas[r_nombre].get("ticker"):
@@ -1096,6 +1238,8 @@ def ejecutar_ciclo_en_vivo(
             "precio_actual": p_new,
             "precio_maximo": p_new,
             "precio_minimo": p_new,
+            "tp1_orden": float(cand.get("tp1_orden") or 0.0),
+            "tp2_orden": float(cand.get("tp2_orden") or 0.0),
             "max_subida_pct": 0.0,
             "max_retroceso_pct": 0.0,
             "retroceso_pico_pct": 0.0,
@@ -1118,7 +1262,6 @@ def ejecutar_ciclo_en_vivo(
             f"⚡ <b>{r_nombre}</b> entró en <b>{tk_new}</b> @ <code>{formatear_precio(p_new)}</code> ({cand['criterio_decision']} | {ind_new['lectura_tecnica']})"
         )
 
-    # Asignar siempre 2 PASOS ADELANTE desde el pool temprano de Matriz
     reservados_adelante = set(tickers_en_uso) | monedas_en_cooldown
     grupo_trader_rojo = []
     top_3_rojas_out = []
@@ -1158,8 +1301,10 @@ def ejecutar_ciclo_en_vivo(
             eval_s = planes_salida_vivos.get(r_nombre) or evaluar_salidas_escalonadas(
                 pos, p_a, p_m, obtener_indicadores_5m(tk, p_a)
             )
-            tp1_p = round(p_e * (1.0 + ESCALON_1_PCT / 100.0), 8)
-            tp2_p = round(p_e * (1.0 + ESCALON_2_PCT / 100.0), 8)
+            esc1_p_eff = _umbral_pct_desde_entrada(p_e, pos.get("tp1_orden", 0.0), ESCALON_1_PCT)
+            esc2_p_eff = _umbral_pct_desde_entrada(p_e, pos.get("tp2_orden", 0.0), ESCALON_2_PCT)
+            tp1_p = round(p_e * (1.0 + esc1_p_eff / 100.0), 8)
+            tp2_p = round(p_e * (1.0 + esc2_p_eff / 100.0), 8)
             var_vs_ent_pct = float(pos.get("var_vs_entrada_pct", 0.0))
             pnl_op_actual_usd = float(pos.get("pnl_op_actual_usd", 0.0))
 
@@ -1206,8 +1351,8 @@ def ejecutar_ciclo_en_vivo(
                     f"Pico +{max_sub_pct:.2f}% (vs pico {ret_pico_pct:.2f}%)"
                 ),
                 "asignacion_usd": cap_rest,
-                "ganancia_op_tp1_usd": round(cap_ini * ESCALON_1_FRACCION * (ESCALON_1_PCT / 100.0), 2),
-                "ganancia_op_tp2_usd": round(cap_ini * ESCALON_2_FRACCION * (ESCALON_2_PCT / 100.0), 2),
+                "ganancia_op_tp1_usd": round(cap_ini * ESCALON_1_FRACCION * (esc1_p_eff / 100.0), 2),
+                "ganancia_op_tp2_usd": round(cap_ini * ESCALON_2_FRACCION * (esc2_p_eff / 100.0), 2),
                 "pnl_op_actual_usd": pnl_op_actual_usd,
                 "var_24h": float(precios_vivo.get(tk, {}).get("cambio_24h", 0.0)),
                 "ciclos_abierta": int(pos.get("ticks_vivo", 1)),
@@ -1278,7 +1423,7 @@ def ejecutar_ciclo_en_vivo(
     salida = {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-5.6-MATRIZ-FIRST-ANTI-TARDIA-ESCALONADAS",
+        "version": "BETA-5.7-ESTADO-MATRIZ-PREGATILLO-ESCALONADAS",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
@@ -1311,7 +1456,7 @@ def ejecutar_ciclo_en_vivo(
             "calculadora_meta": calculadora,
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"Matriz First + Escalonada 40/30/30 + trailing desde pico (0 Pérdidas)",
+            "rol_trader": f"Matriz Pre-Gatillo + Escalonada 40/30/30 + trailing desde pico (0 Pérdidas)",
             "operaciones_rojas": [
                 {
                     "trader": t["trader"],
@@ -1433,7 +1578,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
         )
     else:
         sugerencias.append(
-            f"Regla activa: Prioridad Bot Matriz + entrada temprana (24h <= +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%) + escalonada 40/30/30 + trailing desde pico (piso +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)."
+            f"Regla activa: Órdenes Pre-Gatillo de Matriz + entrada temprana (24h <= +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%) + escalonada 40/30/30 + trailing desde pico (piso +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)."
         )
 
     sugerencias.append(
@@ -1519,7 +1664,7 @@ def generar_excel_beta(data: dict) -> str:
     # HOJA 2: TRADERS ROJOS EN VIVO
     ws2 = wb.create_sheet("2_GRUPO_TRADER_ROJO")
     c2 = ["Trader", "Tramo / Estado", "Moneda", "% Vivo", "Entrada ($)", "Pico Subida ($)", "Max Subida %", "Retroceso Pico %", "Actual ($)", f"Stop -{MAX_RETROCESO_PICO_PCT:.2f}% Pico ($)", "Ya Cobrado ($)", "PnL Vivo ($)", "Paso +1 (Mira)", "Paso +2 (Recámara)", "Plan Escalonado Dinámico"]
-    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO (MATRIZ FIRST + ESCALONADA 40/30/30 + TRAILING PICO) • {data['actualizado_art']}", c2)
+    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO (MATRIZ PREGATILLO + ESCALONADA 40/30/30 + TRAILING PICO) • {data['actualizado_art']}", c2)
     for r_i, t in enumerate(data["vineta_2_grupo_trader_rojo"]["traders"], 4):
         vals = [
             t["trader"], t["estado"], t["ticker"], f"{t.get('fraccion_restante_pct', 100)}%",
@@ -1536,7 +1681,7 @@ def generar_excel_beta(data: dict) -> str:
     # HOJA 3: MESA LIMPIA JEFE
     ws3 = wb.create_sheet("3_MESA_LIMPIA_JEFE")
     c3 = ["Rama", "Moneda", "Aprobada Jefe", "Precio Ref ($)", "Var 24h %", "Dictamen / Respaldo"]
-    _hdr(ws3, "VIÑETA 3 • MESA LIMPIA FILTRADA (BOT MATRIZ + ASISTENTE + JEFE 2 PASOS ADELANTE)", c3)
+    _hdr(ws3, "VIÑETA 3 • MESA LIMPIA FILTRADA (MATRIZ PREGATILLO + ASISTENTE + JEFE 2 PASOS ADELANTE)", c3)
     fila_idx = 4
     for v in data["vineta_3_mesa_limpia_jefe"]["verdes"]:
         vals = ["VERDE", v["ticker"], "SÍ" if v["aprobada_jefe"] else "NO", v["precio_ref"], round(float(v["var_24h"]) / 100.0, 4), v["motivo_jefe"]]
@@ -1564,7 +1709,7 @@ def generar_excel_beta(data: dict) -> str:
     _hdr(ws4, f"VIÑETA 4 • CALCULADORA CONTINUA Y DIAGNÓSTICO IA DE SALIDAS • {data['actualizado_art']}", c4)
     filas_calc = [
         ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min)"),
-        ("Estrategia de Salida", f"MATRIZ FIRST + ESCALONADA 40/30/30 + trailing pico (Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
+        ("Estrategia de Salida", f"MATRIZ PREGATILLO + ESCALONADA 40/30/30 + trailing pico (Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
         ("Tolerancia Pérdidas", f"0 PÉRDIDAS ESTRICTO (Piso mínimo +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)"),
         ("Capital Base Activo ($)", calc["capital_base_usd"]),
         ("Capital por Trader ($)", calc["capital_por_trader_usd"]),
@@ -1743,10 +1888,10 @@ def construir_resumen_10m(data: dict) -> str:
     )
 
     return (
-        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • MATRIZ FIRST + ESCALONADA</b> • <code>{html.escape(ts)}</code>\n"
+        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • MATRIZ PREGATILLO + ESCALONADA</b> • <code>{html.escape(ts)}</code>\n"
         f"💰 Ganancia neta: <b>{ganancia_actual_usd:+.2f} USD</b> (Cobrado: <b>+{cerrado_usd:.2f}</b> | Vivo: <b>{flotante_usd:+.2f}</b>)\n"
         f"{estado_meta}\n\n"
-        f"🔴 <b>Traders en vivo (Matriz First • Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}% • 40/30/30):</b>\n"
+        f"🔴 <b>Traders en vivo (Matriz Pre-Gatillo • Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}% • 40/30/30):</b>\n"
         f"{cuerpo_traders}"
         f"{bloque_obs}\n\n"
         f"🛡️ <b>Tolerancia 0 Pérdidas activa (+{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)</b> | Cobros ganadores: <b>{apr.get('trades_cerrados', 0)}</b>"
@@ -1808,7 +1953,7 @@ def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
 
 def main():
     inicio = ahora_art()
-    print(f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.6 (MATRIZ FIRST + TECHO 24H +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}% + ESCALONADA 40/30/30) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.7 (ESTADO_MATRIZ_CENTRAL PREGATILLO + ESCALONADA 40/30/30) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     aprendizaje_previo = cargar_json(JSON_APRENDIZAJE_BETA)
     aprendizaje = inicializar_estado_aprendizaje(aprendizaje_previo)
@@ -1862,7 +2007,7 @@ def main():
                     ultima_hora_excel = ahora.hour
                     enviar_telegram_documento(
                         ruta_xl,
-                        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Matriz First + Escalonada ({salida['actualizado_art']})."
+                        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Matriz Pre-Gatillo + Escalonada ({salida['actualizado_art']})."
                     )
 
                 hoy_str = ahora.strftime("%Y-%m-%d")
