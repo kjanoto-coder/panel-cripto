@@ -1,23 +1,23 @@
 {
   "fecha": "2026-12-10",
-  "actualizado_art": "2026-12-10 15:41:24 ART",
+  "actualizado_art": "2026-12-10 15:50:04 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 226.77,
-  "pnl_vivo_actual_usd": 230.0,
-  "deuda_recuperacion_activa_usd": 101.16,
-  "cierres_hoy": 24,
+  "pnl_cerrado_usd": 226.64,
+  "pnl_vivo_actual_usd": 230.25,
+  "deuda_recuperacion_activa_usd": 101.29,
+  "cierres_hoy": 25,
   "diagnostico_ia_salidas": {
     "total_monedas_observadas": 10,
-    "salidas_optimas_o_acertadas": 8,
-    "rebotes_posteriores_al_corte": 1,
-    "promedio_subida_post_cierre_pct": 5.25,
-    "promedio_bajada_post_cierre_pct": -5.28,
+    "salidas_optimas_o_acertadas": 6,
+    "rebotes_posteriores_al_corte": 3,
+    "promedio_subida_post_cierre_pct": 5.29,
+    "promedio_bajada_post_cierre_pct": -5.86,
     "fallos_pase_asistente_jefe": 4,
-    "fallos_trader_ejecucion": 8,
-    "deuda_recuperacion_activa_usd": 101.16
+    "fallos_trader_ejecucion": 9,
+    "deuda_recuperacion_activa_usd": 101.29
   },
   "sugerencias_mejora": [
-    "Auditoría IA: se registraron 8 cortes en Trader con tope -0.30% y rotación automática al relevo (deuda pendiente: +101.16 USD).",
+    "Aprendizaje Asistente/Jefe en 'MATRIZ_COMPRESION | 24H_TEMPRANA(<=6.5%)': Corte en ESP (#1, -0.13 USD) con PERDIDA_IMPULSO_5M (Bajo EMA7+BBmid | RSI 51): exigir mejor sincronía de gatillo/impulso antes de disparar en 'MATRIZ_COMPRESION | 24H_TEMPRANA(<=6.5%)'.",
     "Cooldown anti-recompra (30 min) y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
