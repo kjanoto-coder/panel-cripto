@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA V5.8 (BLINDADO: CORTE MAX -0.30% + RELEVO RECUPERADOR + ATRIBUCIÓN IA)
-- Lee órdenes ejecutables de estado_matriz_central.json (carril TRADER_ROJO_PREGATILLO) en orden de rank/score.
-- Operación en vivo cada 5s sin detenerse; reporte cada 10m; Excel cada 15m (configurable); reporte IA 22:00 ART.
+TRADER IA AUTÓNOMO BETA V5.9 (BLINDADO: MESA REVISADA ASISTENTE/JEFE + CORTE -0.30% + RELEVO + APRENDIZAJE PASE)
+- Opera exclusivamente monedas ROJO revisadas por Asistente y Jefe (hasta 10 de la Matriz / Etapa 4),
+  repartidas en los 3 traders y reevaluadas en cada ciclo para tener listo el relevo (Paso +1 / Paso +2).
 - Corte automático en contra con tope máximo de -0.30% desde entrada (o pérdida de impulso 5m) sin esperar rebote,
   anotando la deuda a recuperar para el relevo siguiente; y escalonada 40/30/30 con trailing desde pico al subir.
-- Auditoría automática de atribución (PASE_ASISTENTE_JEFE vs TRADER_EJECUCION) + Excel (6 hojas) + Observación 24h.
+- Auditoría automática de atribución (PASE_ASISTENTE_JEFE vs TRADER_EJECUCION) + aprendizaje de contexto de pase
+  sobre monedas ya investigadas + Excel (6 hojas) + Observación 24h.
 """
 
 import os
@@ -50,6 +51,11 @@ INTERVALO_EXCEL_MIN = int(os.getenv("INTERVALO_EXCEL_MIN", "15"))
 ENVIAR_EXCEL_CADA_CORRIDA = os.getenv("ENVIAR_EXCEL_CADA_CORRIDA", "false").strip().lower() in ("1", "true", "si", "yes")
 ENVIAR_EXCEL_AHORA = os.getenv("ENVIAR_EXCEL_AHORA", "false").strip().lower() in ("1", "true", "si", "yes")
 ENVIAR_REPORTE_DIARIO = os.getenv("ENVIAR_REPORTE_DIARIO", "false").strip().lower() in ("1", "true", "si", "yes")
+
+# Blindaje de selección: operar solo monedas revisadas por Asistente y Jefe (sin rellenos genéricos de mercado)
+SOLO_LISTA_REVISADA_MATRIZ = os.getenv("SOLO_LISTA_REVISADA_MATRIZ", "true").strip().lower() in ("1", "true", "si", "yes")
+MAX_MONEDAS_MESA_ROJA = max(3, int(os.getenv("MAX_MONEDAS_MESA_ROJA", "10")))
+BLOQUEAR_ENTRADA_SIN_IMPULSO_5M = os.getenv("BLOQUEAR_ENTRADA_SIN_IMPULSO_5M", "true").strip().lower() in ("1", "true", "si", "yes")
 
 # Archivos de respaldo e historial
 JSON_CEREBRO_CENTRAL = "cerebro_matriz_central.json"
@@ -338,6 +344,82 @@ def _umbral_pct_desde_entrada(p_ent: float, p_objetivo_raw: float, pct_default: 
         if 0.5 <= pct_calc <= 40.0:
             return round(pct_calc, 2)
     return pct_default
+
+
+def _clave_contexto_pase(pos_o_cand: dict) -> str:
+    """
+    Identifica el contexto de selección/pase del Asistente y Jefe sobre una moneda
+    ya investigada (ej. etapa/prioridad y rango de 24h) para que aprendan qué contexto
+    rindió y cuál cortó antes de tiempo.
+    """
+    crit = str(pos_o_cand.get("criterio_decision") or "").upper()
+    if "GATILLO INMEDIATO" in crit:
+        tipo = "MATRIZ_GATILLO_INMEDIATO"
+    elif "COMPRESIÓN" in crit or "COMPRESION" in crit or "P2" in crit:
+        tipo = "MATRIZ_COMPRESION"
+    elif "MATRIZ" in crit:
+        tipo = "MATRIZ_PREGATILLO"
+    elif "ETAPA 4" in crit:
+        tipo = "JEFE_ETAPA_4"
+    else:
+        tipo = "PASE_REVISADO"
+
+    var_24 = float(pos_o_cand.get("var_24h_entrada", pos_o_cand.get("var_24h", 0.0)) or 0.0)
+    tramo_24 = "24H_ALTA(>6.5%)" if var_24 > TECHO_CAMBIO_24H_ENTRADA_PCT else ("24H_TEMPRANA(<=6.5%)" if var_24 >= PISO_CAMBIO_24H_ENTRADA_PCT else "24H_BAJA(<-3.5%)")
+    return f"{tipo} | {tramo_24}"
+
+
+def _registrar_aprendizaje_pase_y_jefe(
+    aprendizaje: dict,
+    pos: dict,
+    evento_tipo: str,
+    pnl_usd: float,
+    motivo: str,
+    ts_art: str,
+) -> None:
+    """
+    Actualiza el aprendizaje específico de Asistente y Jefe sobre monedas ya investigadas:
+    no veta a ciegas una moneda buena por un corte, sino que ajusta el peso del contexto
+    de pase/entrada (ej. prioridad/etapa o 24h) cuando corta en contra o cobra bien.
+    """
+    perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
+    ctx = _clave_contexto_pase(pos)
+    tk = str(pos.get("ticker") or "")
+    rank_ord = int(pos.get("rank_orden", 99) or 99)
+    lec_5m = str(pos.get("lectura_tecnica_5m") or "")
+
+    perf = perfiles_pase.get(ctx) or {
+        "contexto": ctx,
+        "cortes_contra": 0,
+        "cierres_positivos": 0,
+        "pnl_acum_usd": 0.0,
+        "ajuste_score_pase": 0.0,
+        "ultimas_monedas_corte": [],
+        "ultima_leccion": "",
+        "actualizado_art": ts_art,
+    }
+
+    perf["pnl_acum_usd"] = round(float(perf.get("pnl_acum_usd", 0.0)) + float(pnl_usd), 2)
+    perf["actualizado_art"] = ts_art
+
+    if evento_tipo == "CORTE" or float(pnl_usd) < 0:
+        perf["cortes_contra"] = int(perf.get("cortes_contra", 0)) + 1
+        # Penalización moderada y acotada (-2.5 por corte, hasta -12.0) para priorizar pases más limpios dentro de las monedas investigadas
+        perf["ajuste_score_pase"] = round(max(-12.0, float(perf.get("ajuste_score_pase", 0.0)) - 2.5), 2)
+        ult = list(perf.get("ultimas_monedas_corte") or [])
+        ult.append(f"{tk}(#{rank_ord},{pnl_usd:+.2f}$)")
+        perf["ultimas_monedas_corte"] = ult[-6:]
+        perf["ultima_leccion"] = (
+            f"Corte en {tk} (#{rank_ord}, {pnl_usd:+.2f} USD) con {lec_5m or 'impulso débil'}: "
+            f"exigir mejor sincronía de gatillo/impulso antes de disparar en '{ctx}'."
+        )
+    elif float(pnl_usd) > 0:
+        perf["cierres_positivos"] = int(perf.get("cierres_positivos", 0)) + 1
+        perf["ajuste_score_pase"] = round(min(10.0, float(perf.get("ajuste_score_pase", 0.0)) + 1.0), 2)
+        perf["ultima_leccion"] = f"Cobro positivo en {tk} (#{rank_ord}, +{pnl_usd:.2f} USD): contexto '{ctx}' validado."
+
+    perfiles_pase[ctx] = perf
+    aprendizaje["aprendizaje_pase_asistente_jefe"] = perfiles_pase
 
 
 def evaluar_atribucion_trade(pos: dict, var_24h_actual: float = 0.0) -> dict:
@@ -648,6 +730,8 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
         "intervalo_excel_min": INTERVALO_EXCEL_MIN,
+        "solo_lista_revisada_matriz": SOLO_LISTA_REVISADA_MATRIZ,
+        "max_monedas_mesa_roja": MAX_MONEDAS_MESA_ROJA,
         "tope_maximo_corte_perdida_pct": TOPE_MAXIMO_CORTE_PERDIDA_PCT,
         "stop_perdida_auto_pct": STOP_PERDIDA_AUTO_PCT,
         "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
@@ -658,6 +742,7 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
         "pnl_sprint_actual_usd": pnl_cerrado,
         "deuda_recuperacion_trader": deuda_trader,
         "conteo_atribucion_errores": atribucion_conteo,
+        "aprendizaje_pase_asistente_jefe": dict(prev.get("aprendizaje_pase_asistente_jefe") or {}),
         "posiciones_activas_sprint": posiciones_activas,
         "cierres_sprint": cierres_sprint,
         "monedas_en_observacion_post_cierre": obs_post_cierre,
@@ -762,6 +847,7 @@ def ejecutar_ciclo_en_vivo(
     obs_post_cierre = list(aprendizaje.get("monedas_en_observacion_post_cierre") or [])
     deuda_por_trader = dict(aprendizaje.get("deuda_recuperacion_trader") or {})
     conteo_atrib = dict(aprendizaje.get("conteo_atribucion_errores") or {"PASE_ASISTENTE_JEFE": 0, "TRADER_EJECUCION": 0})
+    perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
     eventos_instantaneos = []
 
     obs_post_cierre = _actualizar_observacion_post_cierre(obs_post_cierre, precios_vivo, ahora_dt)
@@ -804,7 +890,7 @@ def ejecutar_ciclo_en_vivo(
     stats_m = aprendizaje.get("stats_por_moneda") or {}
     vetadas_total = set(monedas_vetadas)
     for tk_s, st in stats_m.items():
-        if int(st.get("ciclos_desvio", 0)) >= 10 and float(st.get("pnl_acum_usd", 0.0)) < -15.0:
+        if int(st.get("ciclos_desvio", 0)) >= 12 and float(st.get("pnl_acum_usd", 0.0)) < -25.0:
             vetadas_total.add(tk_s)
 
     ganadoras_mercado = obtener_ganadoras_mercado(precios_vivo, vetadas_total, top_n=8)
@@ -973,6 +1059,8 @@ def ejecutar_ciclo_en_vivo(
         tp2_orden: float = 0.0,
         prioridad_txt: str = "",
     ):
+        if len(vistos_r) >= MAX_MONEDAS_MESA_ROJA:
+            return
         tk = normalizar_ticker(tk_raw)
         if not tk or tk in vistos_r or tk in vetadas_total or tk in tickers_asignados_verdes or tk in monedas_en_cooldown:
             return
@@ -993,22 +1081,30 @@ def ejecutar_ciclo_en_vivo(
         en_pre_gatillo = abs(dist_pct) <= MAX_DIST_PRE_GATILLO_PCT
         es_entrada_temprana = (PISO_CAMBIO_24H_ENTRADA_PCT <= var_24h <= TECHO_CAMBIO_24H_ENTRADA_PCT)
 
+        criterio_base = f"{origen_txt}{' [' + prioridad_txt + ']' if prioridad_txt else ''} (#{rank_orden} • Score {score:.1f} • 24h {var_24h:+.2f}%)"
+        ctx_pase = _clave_contexto_pase({
+            "criterio_decision": criterio_base,
+            "var_24h_entrada": var_24h,
+        })
+        ajuste_aprendido = float((perfiles_pase.get(ctx_pase) or {}).get("ajuste_score_pase", 0.0) or 0.0)
+
         bonus_p1 = 8.0 if "GATILLO INMEDIATO" in str(prioridad_txt).upper() else 0.0
         rank_score = round(
             _puntaje_pre_explosion(var_24h, vol_usdt, score, en_pre_gatillo=en_pre_gatillo)
             + (5.0 if ("3/4" in alin or "4/4" in alin) else 0.0)
             + (prioridad_fuente * 15.0)
             + bonus_p1
+            + ajuste_aprendido
             - min(20.0, max(0.0, (rank_orden - 1) * 1.5)),
             2,
         )
-        etiqueta_pri = f" [{prioridad_txt}]" if prioridad_txt else ""
         candidatas_rojas.append({
             "ticker": tk,
             "symbol": f"{tk}USDT",
             "fase": fase,
             "score_base": score,
             "rank_score": rank_score,
+            "ajuste_aprendido_pase": ajuste_aprendido,
             "rank_orden": rank_orden,
             "prioridad_fuente": prioridad_fuente,
             "alineacion_5m": alin,
@@ -1024,12 +1120,13 @@ def ejecutar_ciclo_en_vivo(
             "estado_pre_gatillo": "PRE_GATILLO_MATRIZ" if en_pre_gatillo else "SEGUIMIENTO_GATILLO",
             "var_24h": var_24h,
             "vol_usdt": vol_usdt,
-            "criterio_decision": f"{origen_txt}{etiqueta_pri} (#{rank_orden} • Score {score:.1f} • 24h {var_24h:+.2f}%)",
+            "criterio_decision": criterio_base,
         })
         if not es_entrada_temprana:
             candidatas_tardias_respaldo.append(candidatas_rojas[-1])
 
-    for idx_o, o in enumerate(ordenes_rojas_mc, 1):
+    # 1) Prioridad máxima: monedas ROJO ya revisadas por Asistente y Jefe en la Matriz Pre-Gatillo
+    for idx_o, o in enumerate(ordenes_rojas_mc[:MAX_MONEDAS_MESA_ROJA], 1):
         _agregar_filtrada(
             tk_raw=o.get("ticker"),
             p_gatillo_raw=o.get("precio_entrada"),
@@ -1039,7 +1136,7 @@ def ejecutar_ciclo_en_vivo(
             bb_raw=o.get("bb_1h", "Comprimida"),
             var_24h_raw=o.get("var_24h", 0.0),
             vol_raw=o.get("vol_usdt", 0.0),
-            origen_txt="Matriz Pre-Gatillo",
+            origen_txt="Matriz Pre-Gatillo (Revisada)",
             prioridad_fuente=10,
             rank_orden=int(a_float(o.get("rank"), idx_o)),
             tp1_orden=a_float(o.get("tp1"), 0.0),
@@ -1047,7 +1144,10 @@ def ejecutar_ciclo_en_vivo(
             prioridad_txt=str(o.get("prioridad") or ""),
         )
 
-    for idx_e4, r in enumerate(e4_top10_mc, 1):
+    # 2) Completar hasta el cupo de 10 monedas revisadas desde Mesa ROJA Jefe Etapa 4
+    for idx_e4, r in enumerate(e4_top10_mc[:MAX_MONEDAS_MESA_ROJA], 1):
+        if len(vistos_r) >= MAX_MONEDAS_MESA_ROJA:
+            break
         _agregar_filtrada(
             tk_raw=r.get("ticker"),
             p_gatillo_raw=r.get("precio_entrada"),
@@ -1057,61 +1157,69 @@ def ejecutar_ciclo_en_vivo(
             bb_raw=r.get("bb_1h", "Comprimida"),
             var_24h_raw=r.get("var_24h", 0.0),
             vol_raw=r.get("vol_usdt", 0.0),
-            origen_txt="Cerebro Etapa 4",
-            prioridad_fuente=7,
+            origen_txt="Cerebro Etapa 4 (Jefe)",
+            prioridad_fuente=8,
             rank_orden=idx_e4,
             tp1_orden=a_float(r.get("tp1"), 0.0),
             tp2_orden=a_float(r.get("tp2"), 0.0),
         )
 
-    for idx_ex, ex in enumerate(candidatas_excel, 1):
-        _agregar_filtrada(
-            tk_raw=ex.get("ticker"),
-            p_gatillo_raw=ex.get("precio_entrada"),
-            score_raw=ex.get("score", 78.0),
-            fase_raw="ROJO",
-            alin_raw="3/4",
-            bb_raw="Respaldo",
-            var_24h_raw=0.0,
-            vol_raw=0.0,
-            origen_txt=ex.get("origen", "Respaldo Maestro"),
-            prioridad_fuente=5,
-            rank_orden=idx_ex,
-        )
+    # 3) Solo si se desactiva explícitamente SOLO_LISTA_REVISADA_MATRIZ se usan respaldos externos
+    if not SOLO_LISTA_REVISADA_MATRIZ:
+        for idx_ex, ex in enumerate(candidatas_excel, 1):
+            if len(vistos_r) >= MAX_MONEDAS_MESA_ROJA:
+                break
+            _agregar_filtrada(
+                tk_raw=ex.get("ticker"),
+                p_gatillo_raw=ex.get("precio_entrada"),
+                score_raw=ex.get("score", 78.0),
+                fase_raw="ROJO",
+                alin_raw="3/4",
+                bb_raw="Respaldo",
+                var_24h_raw=0.0,
+                vol_raw=0.0,
+                origen_txt=ex.get("origen", "Respaldo Maestro"),
+                prioridad_fuente=5,
+                rank_orden=idx_ex,
+            )
 
-    for idx_m, m in enumerate(e1_top10, 1):
-        _agregar_filtrada(
-            tk_raw=m.get("ticker"),
-            p_gatillo_raw=m.get("precio_actual"),
-            score_raw=m.get("blindaje_pct", 76.0),
-            fase_raw="ROJO",
-            alin_raw="3/4",
-            bb_raw="Cazador",
-            var_24h_raw=m.get("var_24h", 0.0),
-            vol_raw=m.get("vol_usdt", 0.0),
-            origen_txt="Radar Cazador",
-            prioridad_fuente=3,
-            rank_orden=idx_m,
-        )
+        for idx_m, m in enumerate(e1_top10, 1):
+            if len(vistos_r) >= MAX_MONEDAS_MESA_ROJA:
+                break
+            _agregar_filtrada(
+                tk_raw=m.get("ticker"),
+                p_gatillo_raw=m.get("precio_actual"),
+                score_raw=m.get("blindaje_pct", 76.0),
+                fase_raw="ROJO",
+                alin_raw="3/4",
+                bb_raw="Cazador",
+                var_24h_raw=m.get("var_24h", 0.0),
+                vol_raw=m.get("vol_usdt", 0.0),
+                origen_txt="Radar Cazador",
+                prioridad_fuente=3,
+                rank_orden=idx_m,
+            )
 
-    for idx_g, g in enumerate(ganadoras_mercado, 1):
-        _agregar_filtrada(
-            tk_raw=g.get("ticker"),
-            p_gatillo_raw=g.get("precio"),
-            score_raw=75.0,
-            fase_raw="ROJO",
-            alin_raw="3/4",
-            bb_raw="Impulso",
-            var_24h_raw=g.get("cambio_24h", 0.0),
-            vol_raw=g.get("vol_usdt", 0.0),
-            origen_txt="Flujo Mercado",
-            prioridad_fuente=1,
-            rank_orden=idx_g,
-        )
+        for idx_g, g in enumerate(ganadoras_mercado, 1):
+            if len(vistos_r) >= MAX_MONEDAS_MESA_ROJA:
+                break
+            _agregar_filtrada(
+                tk_raw=g.get("ticker"),
+                p_gatillo_raw=g.get("precio"),
+                score_raw=75.0,
+                fase_raw="ROJO",
+                alin_raw="3/4",
+                bb_raw="Impulso",
+                var_24h_raw=g.get("cambio_24h", 0.0),
+                vol_raw=g.get("vol_usdt", 0.0),
+                origen_txt="Flujo Mercado",
+                prioridad_fuente=1,
+                rank_orden=idx_g,
+            )
 
     candidatas_tempranas = [c for c in candidatas_rojas if c["entrada_temprana"]]
-    candidatas_tempranas.sort(key=lambda x: (-int(x["prioridad_fuente"]), int(x["rank_orden"]), -float(x["rank_score"])))
-    candidatas_tardias_respaldo.sort(key=lambda x: (-int(x["prioridad_fuente"]), int(x["rank_orden"]), -float(x["rank_score"])))
+    candidatas_tempranas.sort(key=lambda x: (-int(x["prioridad_fuente"]), -float(x["rank_score"]), int(x["rank_orden"])))
+    candidatas_tardias_respaldo.sort(key=lambda x: (-int(x["prioridad_fuente"]), -float(x["rank_score"]), int(x["rank_orden"])))
     pool_combinado_rojas = candidatas_tempranas + candidatas_tardias_respaldo
 
     traders_rojos_nombres = ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]
@@ -1120,15 +1228,25 @@ def ejecutar_ciclo_en_vivo(
         if isinstance(pos, dict) and pos.get("ticker")
     }
 
-    def _tomar_siguiente_filtrada(excluir: set, solo_tempranas: bool = True):
+    def _tomar_siguiente_filtrada(excluir: set, solo_tempranas: bool = True, exigir_impulso_5m: bool = False):
         origen = candidatas_tempranas if solo_tempranas else pool_combinado_rojas
         for c in origen:
-            if c["ticker"] not in excluir:
-                return c
+            if c["ticker"] in excluir:
+                continue
+            if exigir_impulso_5m and BLOQUEAR_ENTRADA_SIN_IMPULSO_5M:
+                ind_c = obtener_indicadores_5m(c["ticker"], float(c["precio_entrada"]))
+                if ind_c.get("perdida_impulso_tecnica"):
+                    continue
+            return c
         if solo_tempranas:
             for c in candidatas_tardias_respaldo:
-                if c["ticker"] not in excluir:
-                    return c
+                if c["ticker"] in excluir:
+                    continue
+                if exigir_impulso_5m and BLOQUEAR_ENTRADA_SIN_IMPULSO_5M:
+                    ind_c = obtener_indicadores_5m(c["ticker"], float(c["precio_entrada"]))
+                    if ind_c.get("perdida_impulso_tecnica"):
+                        continue
+                return c
         return None
 
     planes_salida_vivos = {}
@@ -1209,6 +1327,8 @@ def ejecutar_ciclo_en_vivo(
             else:
                 pos["tramo_2_cobrado"] = True
 
+            _registrar_aprendizaje_pase_y_jefe(aprendizaje, pos, "PARCIAL", pnl_p, eval_esc["motivo"], ts_art)
+
             id_parcial = f"{r_nombre}_{tk}_T{eval_esc['tramo_num']}_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
             cierres_sprint.append({
                 "id_operacion": id_parcial,
@@ -1251,6 +1371,8 @@ def ejecutar_ciclo_en_vivo(
                 culpable_corte = "TRADER_EJECUCION"
                 conteo_atrib["TRADER_EJECUCION"] = int(conteo_atrib.get("TRADER_EJECUCION", 0)) + 1
 
+            _registrar_aprendizaje_pase_y_jefe(aprendizaje, pos, "CORTE", pnl_c, eval_esc["motivo"], ts_art)
+
             deuda_acum_t = round(float(deuda_por_trader.get(r_nombre, 0.0)) + faltante_a_recuperar, 2)
             deuda_por_trader[r_nombre] = deuda_acum_t
 
@@ -1258,8 +1380,16 @@ def ejecutar_ciclo_en_vivo(
             monedas_en_cooldown.add(tk)
             posiciones_activas.pop(r_nombre, None)
 
-            siguiente = _tomar_siguiente_filtrada(tickers_en_uso | monedas_en_cooldown, solo_tempranas=True)
-            rotada_a = siguiente["ticker"] if siguiente else "FILTRANDO_RESPALDO"
+            siguiente = _tomar_siguiente_filtrada(
+                tickers_en_uso | monedas_en_cooldown,
+                solo_tempranas=True,
+                exigir_impulso_5m=True,
+            ) or _tomar_siguiente_filtrada(
+                tickers_en_uso | monedas_en_cooldown,
+                solo_tempranas=True,
+                exigir_impulso_5m=False,
+            )
+            rotada_a = siguiente["ticker"] if siguiente else "ESPERANDO_MESA_REVISADA"
             id_corte = f"{r_nombre}_{tk}_CORTE_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
 
             cierres_sprint.append({
@@ -1299,12 +1429,22 @@ def ejecutar_ciclo_en_vivo(
                 deuda_cubierta = min(deuda_actual_t, pnl_f)
                 deuda_por_trader[r_nombre] = round(max(0.0, deuda_actual_t - deuda_cubierta), 2)
 
+            _registrar_aprendizaje_pase_y_jefe(aprendizaje, pos, "CIERRE_FINAL", pnl_f, eval_esc["motivo"], ts_art)
+
             tickers_en_uso.discard(tk)
             monedas_en_cooldown.add(tk)
             posiciones_activas.pop(r_nombre, None)
 
-            siguiente = _tomar_siguiente_filtrada(tickers_en_uso | monedas_en_cooldown, solo_tempranas=True)
-            rotada_a = siguiente["ticker"] if siguiente else "FILTRANDO_RESPALDO"
+            siguiente = _tomar_siguiente_filtrada(
+                tickers_en_uso | monedas_en_cooldown,
+                solo_tempranas=True,
+                exigir_impulso_5m=True,
+            ) or _tomar_siguiente_filtrada(
+                tickers_en_uso | monedas_en_cooldown,
+                solo_tempranas=True,
+                exigir_impulso_5m=False,
+            )
+            rotada_a = siguiente["ticker"] if siguiente else "ESPERANDO_MESA_REVISADA"
             id_final = f"{r_nombre}_{tk}_FINAL_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
 
             cierres_sprint.append({
@@ -1362,9 +1502,23 @@ def ejecutar_ciclo_en_vivo(
     for r_nombre in traders_rojos_nombres:
         if r_nombre in posiciones_activas and posiciones_activas[r_nombre].get("ticker"):
             continue
-        cand = _tomar_siguiente_filtrada(tickers_en_uso | monedas_en_cooldown, solo_tempranas=True)
+        cand = _tomar_siguiente_filtrada(
+            tickers_en_uso | monedas_en_cooldown,
+            solo_tempranas=True,
+            exigir_impulso_5m=True,
+        )
         if not cand:
-            cand = _tomar_siguiente_filtrada(tickers_en_uso, solo_tempranas=True)
+            cand = _tomar_siguiente_filtrada(
+                tickers_en_uso | monedas_en_cooldown,
+                solo_tempranas=True,
+                exigir_impulso_5m=False,
+            )
+        if not cand:
+            cand = _tomar_siguiente_filtrada(
+                tickers_en_uso,
+                solo_tempranas=True,
+                exigir_impulso_5m=False,
+            )
         if not cand:
             continue
         tk_new = cand["ticker"]
@@ -1430,21 +1584,21 @@ def ejecutar_ciclo_en_vivo(
         deuda_t = round(float(deuda_por_trader.get(r_nombre, 0.0)), 2)
         tag_rec = f" [Rec +{deuda_t:.2f}$]" if deuda_t > 0 else ""
 
-        paso1_mon = _tomar_siguiente_filtrada(reservados_adelante, solo_tempranas=True)
+        paso1_mon = _tomar_siguiente_filtrada(reservados_adelante, solo_tempranas=True, exigir_impulso_5m=False)
         if paso1_mon:
             reservados_adelante.add(paso1_mon["ticker"])
             segunda_en_mira_out.append(paso1_mon)
             relevo_txt = f"{paso1_mon['ticker']} @ {formatear_precio(paso1_mon['precio_entrada'])}{tag_rec} (Paso +1)"
         else:
-            relevo_txt = f"Matriz preparando Paso +1{tag_rec}"
+            relevo_txt = f"Mesa revisada preparando Paso +1{tag_rec}"
 
-        paso2_mon = _tomar_siguiente_filtrada(reservados_adelante, solo_tempranas=True)
+        paso2_mon = _tomar_siguiente_filtrada(reservados_adelante, solo_tempranas=True, exigir_impulso_5m=False)
         if paso2_mon:
             reservados_adelante.add(paso2_mon["ticker"])
             proximas_vistas_out.append(paso2_mon)
             proxima_vista_txt = f"{paso2_mon['ticker']} @ {formatear_precio(paso2_mon['precio_entrada'])} (Paso +2)"
         else:
-            proxima_vista_txt = "Matriz preparando Paso +2"
+            proxima_vista_txt = "Mesa revisada preparando Paso +2"
 
         pos = posiciones_activas.get(r_nombre)
         if isinstance(pos, dict) and pos.get("ticker"):
@@ -1587,13 +1741,13 @@ def ejecutar_ciclo_en_vivo(
             "precio_ref": c["precio_entrada"],
             "var_24h": c["var_24h"],
         }
-        for i, c in enumerate(pool_combinado_rojas[:12])
+        for i, c in enumerate(pool_combinado_rojas[:MAX_MONEDAS_MESA_ROJA])
     ]
 
     salida = {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-5.8-BLINDADO-CORTE-030-RELEVO-ATRIBUCION",
+        "version": "BETA-5.9-BLINDADO-MESA-REVISADA-CORTE-030-RELEVO",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
@@ -1628,7 +1782,7 @@ def ejecutar_ciclo_en_vivo(
             "calculadora_meta": calculadora,
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"Matriz Pre-Gatillo + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo Recuperador + Escalonada 40/30/30",
+            "rol_trader": f"Mesa Revisada Asistente/Jefe + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo Recuperador + Escalonada 40/30/30",
             "operaciones_rojas": [
                 {
                     "trader": t["trader"],
@@ -1689,6 +1843,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
     obs_post = list(aprendizaje.get("monedas_en_observacion_post_cierre") or [])
     conteo_atrib = dict(aprendizaje.get("conteo_atribucion_errores") or {"PASE_ASISTENTE_JEFE": 0, "TRADER_EJECUCION": 0})
     deuda_trader = dict(aprendizaje.get("deuda_recuperacion_trader") or {})
+    perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
 
     for t in salida.get("vineta_2_grupo_trader_rojo", {}).get("traders", []):
         trader_id = str(t.get("trader") or "")
@@ -1752,9 +1907,17 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
     deuda_activa = round(sum(max(0.0, float(v)) for v in deuda_trader.values()), 2)
 
     sugerencias = []
-    if fallos_pase > fallos_trader and fallos_pase > 0:
+    peores_pases = sorted(
+        perfiles_pase.values(),
+        key=lambda x: (-int(x.get("cortes_contra", 0)), float(x.get("ajuste_score_pase", 0.0))),
+    )
+    if peores_pases and int(peores_pases[0].get("cortes_contra", 0)) > 0:
         sugerencias.append(
-            f"Auditoría IA: predominan desvíos en Pase Asistente/Jefe ({fallos_pase} vs {fallos_trader} en Trader). Revisar entradas con 24h alta o distancia al gatillo."
+            f"Aprendizaje Asistente/Jefe en '{peores_pases[0].get('contexto')}': {peores_pases[0].get('ultima_leccion')}"
+        )
+    elif fallos_pase > fallos_trader and fallos_pase > 0:
+        sugerencias.append(
+            f"Auditoría IA: predominan desvíos en Pase Asistente/Jefe ({fallos_pase} vs {fallos_trader} en Trader). Ajustando prioridad dentro de monedas revisadas."
         )
     elif fallos_trader > 0:
         sugerencias.append(
@@ -1770,7 +1933,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
         )
     else:
         sugerencias.append(
-            f"Regla blindada activa: Corte automático máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo recuperador + Escalonada 40/30/30 + trailing pico."
+            f"Regla blindada activa: Mesa revisada (top {MAX_MONEDAS_MESA_ROJA}) + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo recuperador + Escalonada 40/30/30."
         )
 
     sugerencias.append(
@@ -1887,7 +2050,7 @@ def generar_excel_beta(data: dict) -> str:
                 cell.number_format = "+0.00%;-0.00%;0.00%"
         fila_idx += 1
     for r in data["vineta_3_mesa_limpia_jefe"]["rojas"]:
-        vals = ["ROJO_FILTRADA", r["ticker"], "SÍ", r["precio_ref"], round(float(r["var_24h"]) / 100.0, 4), r["motivo_jefe"]]
+        vals = ["ROJO_REVISADA", r["ticker"], "SÍ", r["precio_ref"], round(float(r["var_24h"]) / 100.0, 4), r["motivo_jefe"]]
         for c_i, val in enumerate(vals, 1):
             cell = ws3.cell(fila_idx, c_i, val)
             cell.fill, cell.border, cell.font = fill_red, border, font_body
@@ -1904,6 +2067,7 @@ def generar_excel_beta(data: dict) -> str:
     _hdr(ws4, f"VIÑETA 4 • CALCULADORA CONTINUA Y DIAGNÓSTICO IA • {data['actualizado_art']}", c4)
     filas_calc = [
         ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min | Excel cada {INTERVALO_EXCEL_MIN} min)"),
+        ("Selección Activa", f"Mesa Revisada Asistente/Jefe (Top {MAX_MONEDAS_MESA_ROJA} | Solo revisadas: {'SÍ' if SOLO_LISTA_REVISADA_MATRIZ else 'NO'})"),
         ("Corte Máximo en Contra", f"-{STOP_PERDIDA_AUTO_PCT:.2f}% desde entrada (Relevo toma la posta para recuperar)"),
         ("Estrategia de Salida", f"MATRIZ PREGATILLO + ESCALONADA 40/30/30 + trailing pico (Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
         ("Capital Base Activo ($)", calc["capital_base_usd"]),
@@ -2068,7 +2232,7 @@ def construir_resumen_10m(data: dict) -> str:
             f"   ↳ Paso +1: <code>{paso1}</code> | Paso +2: <code>{paso2}</code>"
         )
 
-    cuerpo_traders = "\n".join(lineas_traders) if lineas_traders else "• Cargando monedas filtradas..."
+    cuerpo_traders = "\n".join(lineas_traders) if lineas_traders else "• Cargando monedas revisadas de la Matriz..."
 
     bloque_obs = ""
     if obs_post:
@@ -2090,7 +2254,7 @@ def construir_resumen_10m(data: dict) -> str:
         f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • BLINDADO -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO</b> • <code>{html.escape(ts)}</code>\n"
         f"💰 Ganancia neta: <b>{ganancia_actual_usd:+.2f} USD</b> (Cobrado: <b>{cerrado_usd:+.2f}</b> | Vivo: <b>{flotante_usd:+.2f}</b> | A recuperar: <b>+{deuda_rec_usd:.2f}</b>)\n"
         f"{estado_meta}\n\n"
-        f"🔴 <b>Traders en vivo (Matriz Pre-Gatillo • Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% • 40/30/30):</b>\n"
+        f"🔴 <b>Traders en vivo (Mesa Revisada Top {MAX_MONEDAS_MESA_ROJA} • Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% • 40/30/30):</b>\n"
         f"{cuerpo_traders}"
         f"{bloque_obs}\n\n"
         f"🧠 <b>Atribución acumulada:</b> Pase/Jefe <b>{diag.get('fallos_pase_asistente_jefe', 0)}</b> | Trader <b>{diag.get('fallos_trader_ejecucion', 0)}</b> | Eventos: <b>{apr.get('trades_cerrados', 0)}</b>"
@@ -2155,7 +2319,7 @@ def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
 def main():
     inicio = ahora_art()
     print(
-        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.8 (CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO + ATRIBUCIÓN IA | "
+        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.9 (MESA REVISADA TOP {MAX_MONEDAS_MESA_ROJA} • CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO + ATRIBUCIÓN IA | "
         f"Reporte {INTERVALO_REPORTE_MIN}m | Excel {INTERVALO_EXCEL_MIN}m) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART"
     )
 
@@ -2228,7 +2392,7 @@ def main():
         if not MODO_CONTINUO_VIVO or time.time() >= fin_sesion:
             break
 
-        if ahora.minute % 5 == 0 and ahora.second < SEGUNDOS_POLL_VIVO:
+        if (ahora.second < SEGUNDOS_POLL_VIVO) and (int(time.time()) % 60 < SEGUNDOS_POLL_VIVO):
             cerebro = cargar_json(JSON_CEREBRO_CENTRAL) or cerebro
             estado_mc = cargar_json(JSON_ESTADO_CENTRAL) or estado_mc
             pool_verde_json = cargar_json(JSON_POOL_VERDE) or pool_verde_json
