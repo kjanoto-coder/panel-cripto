@@ -3,7 +3,7 @@
 """
 TRADER IA AUTÓNOMO BETA V5.7 (ESTADO_MATRIZ_CENTRAL + MATRIZ FIRST + ESCALONADAS + 0 PÉRDIDAS)
 - Lee órdenes ejecutables de estado_matriz_central.json (carril TRADER_ROJO_PREGATILLO) en orden de rank/score.
-- Operación en vivo cada 5s sin detenerse; reporte cada 10m; Excel cada hora; reporte IA 22:00 ART.
+- Operación en vivo cada 5s sin detenerse; reporte cada 10m; Excel cada 15m (configurable); reporte IA 22:00 ART.
 - Tolerancia 0 Pérdidas estricta al cerrar: jamás cierra en negativo (piso mínimo +0.50%).
 - Salidas Escalonadas + Trailing ajustado desde el máximo:
   - Tramo 1 (40%): cobra al +2.5% (o TP1 si viene en orden) y sube piso del resto a +0.50%.
@@ -49,6 +49,7 @@ MODO_CONTINUO_VIVO = os.getenv("MODO_CONTINUO_VIVO", "true").strip().lower() in 
 SEGUNDOS_POLL_VIVO = int(os.getenv("SEGUNDOS_POLL_VIVO", "5"))
 DURACION_SESION_MIN = int(os.getenv("DURACION_SESION_MIN", "55"))
 INTERVALO_REPORTE_MIN = int(os.getenv("INTERVALO_REPORTE_MIN", "10"))
+INTERVALO_EXCEL_MIN = int(os.getenv("INTERVALO_EXCEL_MIN", "15"))
 
 ENVIAR_EXCEL_CADA_CORRIDA = os.getenv("ENVIAR_EXCEL_CADA_CORRIDA", "false").strip().lower() in ("1", "true", "si", "yes")
 ENVIAR_EXCEL_AHORA = os.getenv("ENVIAR_EXCEL_AHORA", "false").strip().lower() in ("1", "true", "si", "yes")
@@ -569,6 +570,7 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
         "modo_continuo_vivo": MODO_CONTINUO_VIVO,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
+        "intervalo_excel_min": INTERVALO_EXCEL_MIN,
         "cero_perdidas_estricto": CERO_PERDIDAS_ESTRICTO,
         "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "trades_cerrados": len(cierres_positivos),
@@ -820,7 +822,7 @@ def ejecutar_ciclo_en_vivo(
             "rank_cazador": len(radar_10_verdes) + 1,
             "ticker": tk,
             "symbol": f"{tk}USDT",
-            "estado_seguimiento": "RESPALDO_VERDE_ACTIVO",
+            "estado_seguimiento": "RESPALDO_VERDE_ACTIVO" if p_ref > 0 else "SIN_PRECIO",
             "aprobada_jefe": True,
             "horizonte": "1-3 días",
             "dias_maduracion_est": 2.0,
@@ -1421,6 +1423,7 @@ def ejecutar_ciclo_en_vivo(
         "semana": semana_iso,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
+        "intervalo_excel_min": INTERVALO_EXCEL_MIN,
         "cero_perdidas_estricto": True,
         "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "techo_cambio_24h_entrada_pct": TECHO_CAMBIO_24H_ENTRADA_PCT,
@@ -1449,7 +1452,7 @@ def ejecutar_ciclo_en_vivo(
             "calculadora_meta": calculadora,
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"Matriz Pre-Gatillo + Escalonada 40/30/30 + trailing desde pico (0 Pérdidas)",
+            "rol_trader": "Matriz Pre-Gatillo + Escalonada 40/30/30 + trailing desde pico (0 Pérdidas)",
             "operaciones_rojas": [
                 {
                     "trader": t["trader"],
@@ -1701,7 +1704,7 @@ def generar_excel_beta(data: dict) -> str:
     diag = apr.get("diagnostico_ia_salidas") or {}
     _hdr(ws4, f"VIÑETA 4 • CALCULADORA CONTINUA Y DIAGNÓSTICO IA DE SALIDAS • {data['actualizado_art']}", c4)
     filas_calc = [
-        ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min)"),
+        ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min | Excel cada {INTERVALO_EXCEL_MIN} min)"),
         ("Estrategia de Salida", f"MATRIZ PREGATILLO + ESCALONADA 40/30/30 + trailing pico (Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
         ("Tolerancia Pérdidas", f"0 PÉRDIDAS AL CERRAR (Piso mínimo +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)"),
         ("Capital Base Activo ($)", calc["capital_base_usd"]),
@@ -1946,7 +1949,10 @@ def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
 
 def main():
     inicio = ahora_art()
-    print(f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.7 (ESTADO_MATRIZ_CENTRAL PREGATILLO + ESCALONADA 40/30/30) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(
+        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.7 (ESTADO_MATRIZ_CENTRAL PREGATILLO + ESCALONADA 40/30/30 | "
+        f"Reporte {INTERVALO_REPORTE_MIN}m | Excel {INTERVALO_EXCEL_MIN}m) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART"
+    )
 
     aprendizaje_previo = cargar_json(JSON_APRENDIZAJE_BETA)
     aprendizaje = inicializar_estado_aprendizaje(aprendizaje_previo)
@@ -1958,7 +1964,7 @@ def main():
 
     fin_sesion = time.time() + (DURACION_SESION_MIN * 60 if MODO_CONTINUO_VIVO else 0)
     ultimo_bloque_10m = -1
-    ultima_hora_excel = -1
+    ultimo_bloque_excel = -1
     ultimo_dia_diario = ""
     primera_vuelta = True
 
@@ -1978,8 +1984,13 @@ def main():
                 aprendizaje=aprendizaje,
             )
 
-            bloque_10m_actual = (ahora.hour * 6) + (ahora.minute // INTERVALO_REPORTE_MIN)
+            bloque_10m_actual = (ahora.hour * 6) + (ahora.minute // max(1, INTERVALO_REPORTE_MIN))
             toca_reporte_10m = (bloque_10m_actual != ultimo_bloque_10m)
+
+            min_del_dia = (ahora.hour * 60) + ahora.minute
+            bloque_excel_actual = min_del_dia // max(1, INTERVALO_EXCEL_MIN)
+            toca_excel_intervalo = (bloque_excel_actual != ultimo_bloque_excel) and (not primera_vuelta)
+            toca_excel = toca_excel_intervalo or ENVIAR_EXCEL_CADA_CORRIDA or (primera_vuelta and ENVIAR_EXCEL_AHORA)
 
             aprendizaje = registrar_aprendizaje_tick(aprendizaje, salida, registrar_obs=toca_reporte_10m)
             salida["vineta_4_aprendizaje_y_calculadora"]["aprendizaje"] = aprendizaje
@@ -1993,21 +2004,19 @@ def main():
                 ruta_xl = guardar_archivos_estado(salida, aprendizaje)
                 enviar_telegram(construir_resumen_10m(salida))
 
-                toca_excel = (ahora.minute < INTERVALO_REPORTE_MIN and ahora.hour != ultima_hora_excel) or (
-                    primera_vuelta and (ENVIAR_EXCEL_AHORA or ENVIAR_EXCEL_CADA_CORRIDA)
-                )
-                if toca_excel:
-                    ultima_hora_excel = ahora.hour
-                    enviar_telegram_documento(
-                        ruta_xl,
-                        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Matriz Pre-Gatillo + Escalonada ({salida['actualizado_art']})."
-                    )
-
                 hoy_str = ahora.strftime("%Y-%m-%d")
                 toca_diario = (ahora.hour >= 22 and hoy_str != ultimo_dia_diario) or (primera_vuelta and ENVIAR_REPORTE_DIARIO)
                 generar_y_enviar_reporte_diario(salida, aprendizaje, enviar_tg=toca_diario)
                 if toca_diario:
                     ultimo_dia_diario = hoy_str
+
+            if toca_excel:
+                ultimo_bloque_excel = bloque_excel_actual
+                ruta_xl = guardar_archivos_estado(salida, aprendizaje)
+                enviar_telegram_documento(
+                    ruta_xl,
+                    f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Cada {INTERVALO_EXCEL_MIN} min ({salida['actualizado_art']})."
+                )
 
             primera_vuelta = False
 
