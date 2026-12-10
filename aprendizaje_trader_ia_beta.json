@@ -9,7 +9,7 @@
   "prom_perdida_usd": -104.02,
   "dd_promedio_pct": 7.43,
   "pnl_cerrado_hist_usd": -517.64,
-  "pnl_abierto_hist_raw_usd": 63.35,
+  "pnl_abierto_hist_raw_usd": 63.12,
   "pnl_sprint_actual_usd": 0.0,
   "pnl_verdes_hist_usd": 2.45,
   "pnl_rojas_hist_usd": -520.09,
@@ -22,9 +22,9 @@
       "estado": "ABIERTA",
       "capital": 1166.67,
       "precio_entrada": 0.13632,
-      "precio_actual": 0.14372,
-      "pnl_usd": 63.35,
-      "rend_pct": 5.43,
+      "precio_actual": 0.14369,
+      "pnl_usd": 63.12,
+      "rend_pct": 5.41,
       "drawdown_pct": -0.81
     }
   ],
@@ -102,38 +102,38 @@
   ],
   "operaciones_aprendizaje": {
     "TRADER_ROJO_1": {
-      "id_op": "TRADER_ROJO_1_UMA_202612100910",
+      "id_op": "TRADER_ROJO_1_UMA_202612100920",
       "fecha": "2026-12-10",
       "trader": "TRADER_ROJO_1",
       "moneda": "UMA",
-      "entrada": 0.3,
-      "precio_actual": 0.3,
+      "entrada": 0.296,
+      "precio_actual": 0.296,
       "pnl_actual_usd": 0.0,
       "max_pnl_usd": 0.0,
       "min_pnl_usd": 0.0,
       "dist_entrada_pct": 0.0,
       "ciclos": 1,
       "estado_op": "PRE_GATILLO_ACTIVO",
-      "segunda_en_mira": "MUUB @ $12.7000 (PRE-GATILLO LISTO)",
-      "abierta_en": "2026-12-10 09:10:56 ART",
-      "actualizada_en": "2026-12-10 09:10:56 ART"
+      "segunda_en_mira": "SHELL @ $0.02788 (PRE-GATILLO LISTO)",
+      "abierta_en": "2026-12-10 09:20:58 ART",
+      "actualizada_en": "2026-12-10 09:20:58 ART"
     },
     "TRADER_ROJO_2": {
-      "id_op": "TRADER_ROJO_2_SAPIEN_202612100910",
+      "id_op": "TRADER_ROJO_2_SAPIEN_202612100920",
       "fecha": "2026-12-10",
       "trader": "TRADER_ROJO_2",
       "moneda": "SAPIEN",
-      "entrada": 0.03635,
-      "precio_actual": 0.03635,
+      "entrada": 0.03664,
+      "precio_actual": 0.03664,
       "pnl_actual_usd": 0.0,
       "max_pnl_usd": 0.0,
       "min_pnl_usd": 0.0,
       "dist_entrada_pct": 0.0,
       "ciclos": 1,
       "estado_op": "PRE_GATILLO_ACTIVO",
-      "segunda_en_mira": "GNS @ $0.18900 (PRE-GATILLO LISTO)",
-      "abierta_en": "2026-12-10 09:10:56 ART",
-      "actualizada_en": "2026-12-10 09:10:56 ART"
+      "segunda_en_mira": "KDA @ $0.006000 (PRE-GATILLO LISTO)",
+      "abierta_en": "2026-12-10 09:20:58 ART",
+      "actualizada_en": "2026-12-10 09:20:58 ART"
     },
     "TRADER_ROJO_3": {
       "id_op": "TRADER_ROJO_3_CREAM_202612100910",
@@ -146,11 +146,11 @@
       "max_pnl_usd": 0.0,
       "min_pnl_usd": 0.0,
       "dist_entrada_pct": 0.0,
-      "ciclos": 1,
+      "ciclos": 2,
       "estado_op": "PRE_GATILLO_ACTIVO",
-      "segunda_en_mira": "A @ $0.05430 (PRE-GATILLO LISTO)",
+      "segunda_en_mira": "MUBARAK @ $0.02627 (PRE-GATILLO LISTO)",
       "abierta_en": "2026-12-10 09:10:56 ART",
-      "actualizada_en": "2026-12-10 09:10:56 ART"
+      "actualizada_en": "2026-12-10 09:20:58 ART"
     }
   },
   "observaciones_ciclo": [
@@ -2997,6 +2997,42 @@
       "pnl_usd": 0.0,
       "relevo": "A @ $0.05430 (PRE-GATILLO LISTO)",
       "proxima_vista": "ENA @ $0.09970"
+    },
+    {
+      "fecha": "2026-12-10",
+      "ts_art": "2026-12-10 09:20:58 ART",
+      "trader": "TRADER_ROJO_1",
+      "moneda": "UMA",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "SHELL @ $0.02788 (PRE-GATILLO LISTO)",
+      "proxima_vista": "SOXLB @ $34.5500"
+    },
+    {
+      "fecha": "2026-12-10",
+      "ts_art": "2026-12-10 09:20:58 ART",
+      "trader": "TRADER_ROJO_2",
+      "moneda": "SAPIEN",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "KDA @ $0.006000 (PRE-GATILLO LISTO)",
+      "proxima_vista": "UNI @ $3.8900"
+    },
+    {
+      "fecha": "2026-12-10",
+      "ts_art": "2026-12-10 09:20:58 ART",
+      "trader": "TRADER_ROJO_3",
+      "moneda": "CREAM",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "MUBARAK @ $0.02627 (PRE-GATILLO LISTO)",
+      "proxima_vista": "A @ $0.05440"
     }
   ],
   "stats_por_moneda": {
@@ -3010,13 +3046,13 @@
       "ultima_actualizacion": "2026-12-10 08:31:10 ART"
     },
     "CREAM": {
-      "muestras": 9,
+      "muestras": 10,
       "ciclos_positivos": 0,
       "ciclos_desvio": 0,
       "pnl_acum_usd": 0.0,
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
-      "ultima_actualizacion": "2026-12-10 09:10:56 ART"
+      "ultima_actualizacion": "2026-12-10 09:20:58 ART"
     },
     "G": {
       "muestras": 2,
@@ -3073,13 +3109,13 @@
       "ultima_actualizacion": "2026-12-09 23:41:05 ART"
     },
     "UMA": {
-      "muestras": 16,
+      "muestras": 17,
       "ciclos_positivos": 0,
       "ciclos_desvio": 0,
       "pnl_acum_usd": 0.0,
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
-      "ultima_actualizacion": "2026-12-10 09:10:56 ART"
+      "ultima_actualizacion": "2026-12-10 09:20:58 ART"
     },
     "GNS": {
       "muestras": 1,
@@ -3091,13 +3127,13 @@
       "ultima_actualizacion": "2026-12-10 07:50:53 ART"
     },
     "SAPIEN": {
-      "muestras": 3,
+      "muestras": 4,
       "ciclos_positivos": 0,
       "ciclos_desvio": 0,
       "pnl_acum_usd": 0.0,
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
-      "ultima_actualizacion": "2026-12-10 09:10:56 ART"
+      "ultima_actualizacion": "2026-12-10 09:20:58 ART"
     }
   },
   "stats_pre_gatillo": {
@@ -3114,7 +3150,7 @@
       "pnl_acum": 0.0
     },
     "en_pre_gatillo": {
-      "muestras": 231,
+      "muestras": 234,
       "positivos": 2,
       "desvios": 1,
       "pnl_acum": 6.66
@@ -3123,7 +3159,7 @@
   "sugerencias_mejora": [
     "Seguir evaluando cada operación en pre-gatillo y comparar rendimiento por moneda para ajustar parámetros mañana."
   ],
-  "actualizado_art": "2026-12-10 09:10:56 ART",
+  "actualizado_art": "2026-12-10 09:20:58 ART",
   "fecha_ultimo_ciclo": "2026-12-10",
-  "total_observaciones": 237
+  "total_observaciones": 240
 }
