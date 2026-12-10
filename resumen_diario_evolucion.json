@@ -1,9 +1,9 @@
 {
   "fecha": "2026-12-10",
-  "actualizado_art": "2026-12-10 17:31:39 ART",
+  "actualizado_art": "2026-12-10 17:41:32 ART",
   "semana": "2026-W50",
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": 224.78,
+  "ganancia_acumulada_usd": 220.71,
   "perdidas_cerradas_usd": -124.6,
   "perdidas_cerradas_detalle": [
     "TRADER_ROJO_1 (VTHO: -7.35$)",
@@ -24,16 +24,19 @@
     "TRADER_ROJO_2 (A: -2.39$)",
     "TRADER_ROJO_2 (XVG: -7.31$)"
   ],
-  "en_custodia_sin_cerrar": [],
-  "progreso_meta_pct": 37.5,
-  "faltante_meta_pct": 62.5,
-  "faltante_usd": 375.22,
+  "en_custodia_sin_cerrar": [
+    "TRADER_ROJO_1 (A: -2.36$)",
+    "TRADER_ROJO_2 (G: -5.32$)"
+  ],
+  "progreso_meta_pct": 36.8,
+  "faltante_meta_pct": 63.2,
+  "faltante_usd": 379.29,
   "pnl_cerrado_usd": 224.78,
-  "pnl_flotante_usd": 0.0,
+  "pnl_flotante_usd": -4.07,
   "ganancia_total_por_trader": {
-    "TRADER_ROJO_1": 131.57,
-    "TRADER_ROJO_2": 176.44,
-    "TRADER_ROJO_3": -83.23
+    "TRADER_ROJO_1": 129.21,
+    "TRADER_ROJO_2": 171.12,
+    "TRADER_ROJO_3": -79.62
   },
   "posiciones_rojas": [
     {
@@ -42,15 +45,15 @@
       "ticker": "A",
       "frac_pct": 100,
       "p_ent": 0.0536,
-      "p_act": 0.0536,
+      "p_act": 0.0535,
       "p_stop": 0.053868,
-      "var_pct": 0.0,
+      "var_pct": -0.19,
       "max_sub_pct": 0.0,
-      "ret_pico_pct": 0.0,
-      "pnl_vivo": 0.0,
+      "ret_pico_pct": -0.19,
+      "pnl_vivo": -2.36,
       "pnl_parcial": 0.0,
       "relevo": "ESP",
-      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 67)"
+      "lectura_5m": "RESPIRANDO_BAJO_EMA7 (RSI 62)"
     },
     {
       "vacio": false,
@@ -58,12 +61,12 @@
       "ticker": "G",
       "frac_pct": 100,
       "p_ent": 0.00231,
-      "p_act": 0.00231,
+      "p_act": 0.0023,
       "p_stop": 0.00232155,
-      "var_pct": 0.0,
+      "var_pct": -0.43,
       "max_sub_pct": 0.0,
-      "ret_pico_pct": 0.0,
-      "pnl_vivo": 0.0,
+      "ret_pico_pct": -0.43,
+      "pnl_vivo": -5.32,
       "pnl_parcial": 0.0,
       "relevo": "XVG",
       "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 50)"
@@ -74,15 +77,15 @@
       "ticker": "VTHO",
       "frac_pct": 100,
       "p_ent": 0.000344,
-      "p_act": 0.000344,
+      "p_act": 0.000345,
       "p_stop": 0.00034572,
-      "var_pct": 0.0,
+      "var_pct": 0.29,
       "max_sub_pct": 0.29,
-      "ret_pico_pct": -0.29,
-      "pnl_vivo": 0.0,
+      "ret_pico_pct": 0.0,
+      "pnl_vivo": 3.61,
       "pnl_parcial": 0.0,
       "relevo": "BANANAS31",
-      "lectura_5m": "RESPIRANDO_BAJO_EMA7 (RSI 60)"
+      "lectura_5m": "PERDIDA_IMPULSO_5M (EMA7/BB/RSI 50)"
     }
   ]
 }
