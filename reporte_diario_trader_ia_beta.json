@@ -1,25 +1,25 @@
 {
   "fecha": "2026-12-10",
-  "actualizado_art": "2026-12-10 19:21:22 ART",
+  "actualizado_art": "2026-12-10 19:31:53 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 157.67,
-  "pnl_vivo_actual_usd": 157.67,
-  "deuda_recuperacion_activa_usd": 189.39,
-  "cierres_hoy": 48,
+  "pnl_cerrado_usd": 157.01,
+  "pnl_vivo_actual_usd": 164.08,
+  "deuda_recuperacion_activa_usd": 190.05,
+  "cierres_hoy": 49,
   "diagnostico_ia_salidas": {
     "total_monedas_observadas": 12,
     "salidas_optimas_o_acertadas": 4,
-    "rebotes_posteriores_al_corte": 8,
-    "promedio_subida_post_cierre_pct": 9.15,
-    "promedio_bajada_post_cierre_pct": -5.5,
+    "rebotes_posteriores_al_corte": 7,
+    "promedio_subida_post_cierre_pct": 9.98,
+    "promedio_bajada_post_cierre_pct": -5.54,
     "fallos_pase_asistente_jefe": 6,
-    "fallos_trader_ejecucion": 28,
-    "deuda_recuperacion_activa_usd": 189.39,
-    "monedas_penalizadas_o_bloqueadas": 9
+    "fallos_trader_ejecucion": 29,
+    "deuda_recuperacion_activa_usd": 190.05,
+    "monedas_penalizadas_o_bloqueadas": 10
   },
   "sugerencias_mejora": [
     "Aprendizaje por moneda (APE, 3 corte(s), penalización -24.0 pts): Penalizada (-24.0 pts) tras 3 corte(s): solo reentrar si hay RSI 5m >= 35 y recuperación clara sobre EMA7.",
-    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en MUBARAK (#7, -2.42 USD) con PERDIDA_IMPULSO_5M (EMA7/BB/RSI 50): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
+    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en ESP (#9, -0.66 USD) con PERDIDA_IMPULSO_5M (EMA7/BB/RSI 26): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
     "Cooldown anti-recompra (30 min), bloqueo tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
