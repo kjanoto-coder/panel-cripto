@@ -1,5 +1,5 @@
 {
-  "ultima_actualizacion": "2026-12-10 19:35",
+  "ultima_actualizacion": "2026-12-10 19:37",
   "dias": {
     "2026-12-06": [
       {
@@ -28521,7 +28521,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🔴",
-      "prob_ia_e1": 40.0,
+      "prob_ia_e1": 51.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "nan",
@@ -30033,7 +30033,7 @@
       "precio_verde": 0.0189,
       "es_oro": true,
       "graduada_90": true,
-      "prioridad_etapa2_hoy": true,
+      "prioridad_etapa2_hoy": false,
       "en_cazador": true,
       "origen": "CAZADOR_TACTICO",
       "estado": "ACIERTO",
@@ -30042,7 +30042,7 @@
       "apariciones_total": 1,
       "ganadoras_hist": 0,
       "wins_mes_actual": 0,
-      "color_actual": "AMARILLO",
+      "color_actual": "ROJO",
       "historial_colores": [
         {
           "color": "VERDE",
@@ -30054,7 +30054,7 @@
         }
       ],
       "ruta_colores_txt": "🟢->🟡",
-      "prob_ia_e1": 68.0,
+      "prob_ia_e1": 50.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 0.5,
       "ventana_tiempo_est": "nan",
@@ -30108,9 +30108,25 @@
       "en_radar_activo_e1": true,
       "paso_por_verde_pre_explosion": true,
       "color_verde_previo": "VERDE",
-      "snapshots_entrada_roja": [],
+      "snapshots_entrada_roja": [
+        {
+          "ts_entrada_roja": "2026-12-10 19:37",
+          "precio_entrada_roja": 0.01125,
+          "patron_evolucion": "ROJA_DESDE_VERDE (V->R)",
+          "checks_ok": 5,
+          "ob_ratio": 1.65,
+          "vol_1h": 0.28,
+          "vol_15m": 2.549,
+          "rsi_1h": 49.6,
+          "spread_15m": 1.1,
+          "estructura_1d": "Suelo / Base 1d",
+          "max_retorno_post_roja_pct": 0.0,
+          "llego_8pct": false,
+          "llego_15_5pct": false
+        }
+      ],
       "via_rapida_verde": false,
-      "roja_embudo_cazador": false,
+      "roja_embudo_cazador": true,
       "precio_inicial_ref": 0.01146
     },
     "FIOUSDT": {
@@ -35276,7 +35292,7 @@
       "recurrencia_cazador": 1,
       "ganadoras_hist": 0,
       "color_actual": "AMARILLO",
-      "prob_ia_e1": 47.0,
+      "prob_ia_e1": 56.0,
       "ob_ratio_e1": 1.15,
       "fib_e1": 6.5,
       "ventana_tiempo_est": "Fib (0.70)",
@@ -35684,8 +35700,8 @@
         "toco_tp2": true,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.0515,
-        "ret_actual_pct": 28.43,
+        "ultimo_precio": 0.0512,
+        "ret_actual_pct": 27.68,
         "max_precio": 0.05620015
       },
       "VTHOUSDT": {
@@ -35749,8 +35765,8 @@
         "toco_tp2": true,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.0515,
-        "ret_actual_pct": 22.04
+        "ultimo_precio": 0.0512,
+        "ret_actual_pct": 21.33
       },
       "GUSDT": {
         "symbol": "GUSDT",
@@ -35842,8 +35858,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": false,
-        "ultimo_precio": 0.0532,
-        "ret_actual_pct": -1.66
+        "ultimo_precio": 0.0531,
+        "ret_actual_pct": -1.85
       },
       "牛来USDT": {
         "symbol": "牛来USDT",
@@ -35873,8 +35889,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.03333,
-        "ret_actual_pct": -1.74
+        "ultimo_precio": 0.0332,
+        "ret_actual_pct": -2.12
       },
       "KMNOUSDT": {
         "symbol": "KMNOUSDT",
@@ -35904,8 +35920,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.01847,
-        "ret_actual_pct": -5.04
+        "ultimo_precio": 0.01844,
+        "ret_actual_pct": -5.19
       },
       "XVGUSDT": {
         "symbol": "XVGUSDT",
@@ -35935,8 +35951,8 @@
         "toco_tp2": false,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.001504,
-        "ret_actual_pct": -4.08
+        "ultimo_precio": 0.001499,
+        "ret_actual_pct": -4.4
       },
       "MUBARAKUSDT": {
         "symbol": "MUBARAKUSDT",
@@ -35966,8 +35982,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.02562,
-        "ret_actual_pct": -4.97
+        "ultimo_precio": 0.02555,
+        "ret_actual_pct": -5.23
       },
       "ACTUSDT": {
         "symbol": "ACTUSDT",
@@ -35997,8 +36013,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.01165,
-        "ret_actual_pct": 0.26
+        "ultimo_precio": 0.01164,
+        "ret_actual_pct": 0.17
       },
       "SOMIUSDT": {
         "symbol": "SOMIUSDT",
@@ -36028,8 +36044,8 @@
         "toco_tp2": false,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.1394,
-        "ret_actual_pct": -8.11
+        "ultimo_precio": 0.1397,
+        "ret_actual_pct": -7.91
       },
       "ESPUSDT": {
         "symbol": "ESPUSDT",
@@ -36059,8 +36075,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.09177,
-        "ret_actual_pct": -1.69
+        "ultimo_precio": 0.09185,
+        "ret_actual_pct": -1.61
       },
       "SOLUSDT": {
         "symbol": "SOLUSDT",
@@ -36085,13 +36101,13 @@
         "spread_15m": 2.13,
         "estructura_1d": "Suelo / Base 1d",
         "max_ret_pct": 2.33,
-        "min_ret_pct": -5.11,
+        "min_ret_pct": -5.13,
         "toco_tp1": false,
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 58.83,
-        "ret_actual_pct": -4.85
+        "ultimo_precio": 58.75,
+        "ret_actual_pct": -4.98
       }
     },
     "2026-12-10": {
@@ -36123,8 +36139,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.09177,
-        "ret_actual_pct": -3.53
+        "ultimo_precio": 0.09185,
+        "ret_actual_pct": -3.45
       },
       "XVGUSDT": {
         "symbol": "XVGUSDT",
@@ -36154,8 +36170,8 @@
         "toco_tp2": false,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.001504,
-        "ret_actual_pct": -8.4
+        "ultimo_precio": 0.001499,
+        "ret_actual_pct": -8.71
       },
       "MUBARAKUSDT": {
         "symbol": "MUBARAKUSDT",
@@ -36185,8 +36201,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.02562,
-        "ret_actual_pct": -2.88
+        "ultimo_precio": 0.02555,
+        "ret_actual_pct": -3.15
       },
       "VTHOUSDT": {
         "symbol": "VTHOUSDT",
@@ -36278,8 +36294,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": false,
-        "ultimo_precio": 0.0532,
-        "ret_actual_pct": -1.12
+        "ultimo_precio": 0.0531,
+        "ret_actual_pct": -1.3
       },
       "APEUSDT": {
         "symbol": "APEUSDT",
@@ -36309,8 +36325,8 @@
         "toco_tp2": false,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.0515,
-        "ret_actual_pct": 9.57
+        "ultimo_precio": 0.0512,
+        "ret_actual_pct": 8.94
       },
       "SOMIUSDT": {
         "symbol": "SOMIUSDT",
@@ -36340,8 +36356,8 @@
         "toco_tp2": false,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.1394,
-        "ret_actual_pct": -8.95
+        "ultimo_precio": 0.1397,
+        "ret_actual_pct": -8.75
       },
       "KMNOUSDT": {
         "symbol": "KMNOUSDT",
@@ -36371,8 +36387,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": false,
-        "ultimo_precio": 0.01847,
-        "ret_actual_pct": -2.94
+        "ultimo_precio": 0.01844,
+        "ret_actual_pct": -3.1
       },
       "COMPUSDT": {
         "symbol": "COMPUSDT",
@@ -36402,8 +36418,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": false,
-        "ultimo_precio": 10.85,
-        "ret_actual_pct": -0.46
+        "ultimo_precio": 10.82,
+        "ret_actual_pct": -0.73
       },
       "MEMEUSDT": {
         "symbol": "MEMEUSDT",
@@ -36433,8 +36449,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.000352,
-        "ret_actual_pct": -5.88
+        "ultimo_precio": 0.000351,
+        "ret_actual_pct": -6.15
       },
       "SOLUSDT": {
         "symbol": "SOLUSDT",
@@ -36459,13 +36475,13 @@
         "spread_15m": 0.77,
         "estructura_1d": "Suelo / Base 1d",
         "max_ret_pct": 3.74,
-        "min_ret_pct": -3.8,
+        "min_ret_pct": -3.82,
         "toco_tp1": false,
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 58.83,
-        "ret_actual_pct": -3.54
+        "ultimo_precio": 58.75,
+        "ret_actual_pct": -3.67
       },
       "API3USDT": {
         "symbol": "API3USDT",
@@ -36495,8 +36511,8 @@
         "toco_tp2": true,
         "toco_8pct": true,
         "toco_sl": true,
-        "ultimo_precio": 0.1578,
-        "ret_actual_pct": -0.5
+        "ultimo_precio": 0.158,
+        "ret_actual_pct": -0.38
       },
       "BANANAS31USDT": {
         "symbol": "BANANAS31USDT",
@@ -36526,8 +36542,8 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.005025,
-        "ret_actual_pct": -2.65
+        "ultimo_precio": 0.005016,
+        "ret_actual_pct": -2.83
       },
       "ALGOUSDT": {
         "symbol": "ALGOUSDT",
@@ -36557,8 +36573,39 @@
         "toco_tp2": false,
         "toco_8pct": false,
         "toco_sl": true,
-        "ultimo_precio": 0.0982,
-        "ret_actual_pct": 0.41
+        "ultimo_precio": 0.098,
+        "ret_actual_pct": 0.2
+      },
+      "FIDAUSDT": {
+        "symbol": "FIDAUSDT",
+        "base": "FIDA",
+        "fecha_seleccion": "2026-12-10",
+        "ts_primera_foto": "2026-12-10 19:37",
+        "ruta": "🟢->🟡->🔴",
+        "recorrido": "ROJA_DESDE_VERDE (V->R)",
+        "precio_ref": 0.01125,
+        "max_precio": 0.01164037,
+        "sl_ref": 0.01085625,
+        "tp1_ref": 0.01299375,
+        "tp2_ref": 0.01389375,
+        "checks_macro": 5,
+        "alineacion_5m": 1,
+        "ob_ratio": 1.65,
+        "vol_1h": 0.28,
+        "vol_15m": 2.55,
+        "vol_5m": 6.25,
+        "bb_width_1h": 4.02,
+        "rsi_1h": 49.6,
+        "spread_15m": 1.1,
+        "estructura_1d": "Suelo / Base 1d",
+        "max_ret_pct": 3.47,
+        "min_ret_pct": -1.51,
+        "toco_tp1": false,
+        "toco_tp2": false,
+        "toco_8pct": false,
+        "toco_sl": false,
+        "ultimo_precio": 0.01125,
+        "ret_actual_pct": 0.0
       }
     }
   },
