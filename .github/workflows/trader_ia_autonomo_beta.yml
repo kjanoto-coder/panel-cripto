@@ -1,12 +1,12 @@
-name: Trader IA Autonomo Beta (Cada 10 Min)
+name: Trader IA Autonomo Beta (En Vivo 24/7 + Reporte 10m)
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       enviar_excel_ahora:
-        description: "Adjuntar Excel TRADER_IA_AUTONOMO_BETA.xlsx en esta ejecucion"
+        description: "Adjuntar Excel TRADER_IA_AUTONOMO_BETA.xlsx al iniciar"
         required: false
         default: "true"
         type: choice
@@ -14,7 +14,7 @@ on:
           - "true"
           - "false"
       reiniciar_sprint_manual:
-        description: "Reiniciar contador semanal y operaciones desde cero"
+        description: "Reiniciar contador semanal desde cero"
         required: false
         default: "false"
         type: choice
@@ -25,9 +25,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: trader-ia-autonomo-beta-live
+  cancel-in-progress: false
+
 jobs:
   run-trader-beta:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
@@ -47,11 +52,14 @@ jobs:
         run: |
           rm -f aprendizaje_trader_ia_beta.json estado_trader_ia_autonomo_beta.json reporte_diario_trader_ia_beta.json
 
-      - name: Ejecutar Trader IA Autonomo Beta
+      - name: Ejecutar Trader IA Autonomo Beta V5 en Vivo
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOPIC_ID: "18574"
+          MODO_CONTINUO_VIVO: "true"
+          SEGUNDOS_POLL_VIVO: "5"
+          DURACION_SESION_MIN: "55"
           INTERVALO_REPORTE_MIN: "10"
           ENVIAR_EXCEL_AHORA: ${{ github.event.inputs.enviar_excel_ahora || 'false' }}
           ENVIAR_EXCEL_CADA_CORRIDA: "false"
@@ -61,22 +69,24 @@ jobs:
           REINVERTIR_GANANCIA_SEMANAL: "true"
           OPERACIONES_SEMANALES_META: "5"
           DIAS_SPRINT_META: "5"
-          MAX_DIST_PRE_GATILLO_PCT: "0.8"
-          TP1_ROJAS_PCT: "5.0"
-          TP2_ROJAS_PCT: "10.0"
-          TRAILING_ACTIVACION_PCT: "2.5"
-          TRAILING_RETROCESO_PCT: "1.2"
-          SL_ROJAS_PCT: "3.0"
+          PISO_MINIMO_GANANCIA_NETA_PCT: "0.40"
+          MAX_DIST_PRE_GATILLO_PCT: "0.80"
+          TP1_ROJAS_PCT: "3.5"
+          TP2_ROJAS_PCT: "7.0"
+          TRAILING_ACTIVACION_PCT: "1.4"
+          TRAILING_RETROCESO_PCT: "0.5"
+          HORAS_OBSERVACION_POST_CIERRE: "24"
         run: |
           python trader_ia_autonomo_beta.py
 
-      - name: Guardar estado, cierres y Excel actualizados
+      - name: Guardar estado, cierres, observacion IA y Excel
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add estado_trader_ia_autonomo_beta.json aprendizaje_trader_ia_beta.json reporte_diario_trader_ia_beta.json TRADER_IA_AUTONOMO_BETA.xlsx 2>/dev/null || true
           if ! git diff --staged --quiet; then
-            git commit -m "chore: operaciones y cierres trader ia autonomo beta"
+            git commit -m "chore: operaciones en vivo, cierres y post-cierre IA"
           fi
           for intento in 1 2 3; do
             git pull --rebase --autostash origin main || true
