@@ -1,8 +1,9 @@
-name: Bot Resumen Semanal
+name: Bot Resumen Semanal (Cada 10 min • Sincronizado Beta)
 
 on:
   schedule:
-    - cron: "3,18,33,48 * * * *"
+    # Ejecuta cada 10 minutos exactos (:00, :10, :20, :30, :40, :50)
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -15,37 +16,43 @@ permissions:
 jobs:
   enviar_resumen:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
-      - name: Clonar repositorio
+      - name: Clonar repositorio actualizado
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
-        run: pip install requests openpyxl
+        run: pip install requests
 
       - name: Generar y enviar resumen semanal
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
-          TOPIC_ID_RESUMEN: ${{ secrets.TOPIC_ID_RESUMEN }}
+          TOPIC_ID_RESUMEN: ${{ secrets.TOPIC_ID_RESUMEN || vars.TOPIC_ID_RESUMEN || '' }}
           CAPITAL_BASE_USD: "3500.0"
           META_SEMANAL_USD: "600.0"
           GUARDAR_DIARIO_JSON: "true"
         run: python bot_resumen_semanal.py
 
       - name: Guardar cambios de estado y tema en el repositorio
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add resumen_topic_config.json resumen_diario_evolucion.json 2>/dev/null || true
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f resumen_topic_config.json resumen_diario_evolucion.json 2>/dev/null || true
           if ! git diff --staged --quiet; then
-            git commit -m "Actualizar resumen diario y tema Telegram"
-            git pull --rebase -X ours origin main || true
-            git push
+            git commit -m "chore(resumen): actualiza resumen diario y topic Telegram [skip ci]"
+            git pull --rebase -X ours origin "${GITHUB_REF_NAME}" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
