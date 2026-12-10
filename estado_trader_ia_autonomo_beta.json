@@ -2,7 +2,7 @@
   "bot": "TRADER IA AUTÓNOMO BETA",
   "mercado": "BINANCE_SPOT",
   "version": "BETA-2.1-PREGATILLO-AI",
-  "actualizado_art": "2026-12-09 23:01:20 ART",
+  "actualizado_art": "2026-12-09 23:10:49 ART",
   "semana": "2026-W50",
   "intervalo_reporte_min": 10,
   "arrancar_desde_cero": true,
@@ -12,9 +12,9 @@
     {
       "ticker": "IOTX",
       "symbol": "IOTXUSDT",
-      "precio": 0.003979,
-      "cambio_24h": 108.76,
-      "vol_usdt": 20242548.23
+      "precio": 0.003899,
+      "cambio_24h": 105.0,
+      "vol_usdt": 20283992.29
     },
     {
       "ticker": "CREAM",
@@ -26,16 +26,9 @@
     {
       "ticker": "ALLO",
       "symbol": "ALLOUSDT",
-      "precio": 0.1447,
-      "cambio_24h": 32.51,
-      "vol_usdt": 32262885.45
-    },
-    {
-      "ticker": "EDEN",
-      "symbol": "EDENUSDT",
-      "precio": 0.10385,
-      "cambio_24h": 18.0,
-      "vol_usdt": 46283187.19
+      "precio": 0.1477,
+      "cambio_24h": 35.38,
+      "vol_usdt": 32364877.49
     },
     {
       "ticker": "KDA",
@@ -45,18 +38,25 @@
       "vol_usdt": 343775.05
     },
     {
-      "ticker": "KAT",
-      "symbol": "KATUSDT",
-      "precio": 0.00285,
-      "cambio_24h": 15.85,
-      "vol_usdt": 8020145.23
+      "ticker": "RIF",
+      "symbol": "RIFUSDT",
+      "precio": 0.0393,
+      "cambio_24h": 15.25,
+      "vol_usdt": 972082.42
+    },
+    {
+      "ticker": "EDEN",
+      "symbol": "EDENUSDT",
+      "precio": 0.1005,
+      "cambio_24h": 14.11,
+      "vol_usdt": 46253791.71
     }
   ],
   "pool_pre_gatillo_evaluado": [
     {
       "ticker": "ALLO",
-      "precio_ref": 0.1447,
-      "precio_actual": 0.1447,
+      "precio_ref": 0.1477,
+      "precio_actual": 0.1477,
       "dist_pre_gatillo_pct": 0.0,
       "en_pre_gatillo": true,
       "estado_pre_gatillo": "LISTA_PRE_GATILLO",
@@ -64,8 +64,8 @@
     },
     {
       "ticker": "IOTX",
-      "precio_ref": 0.003979,
-      "precio_actual": 0.003979,
+      "precio_ref": 0.003899,
+      "precio_actual": 0.003899,
       "dist_pre_gatillo_pct": 0.0,
       "en_pre_gatillo": true,
       "estado_pre_gatillo": "LISTA_PRE_GATILLO",
@@ -81,13 +81,13 @@
       "rank_score": 105.0
     },
     {
-      "ticker": "EDEN",
-      "precio_ref": 0.10385,
-      "precio_actual": 0.10385,
+      "ticker": "RIF",
+      "precio_ref": 0.0393,
+      "precio_actual": 0.0393,
       "dist_pre_gatillo_pct": 0.0,
       "en_pre_gatillo": true,
       "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-      "rank_score": 104.8
+      "rank_score": 101.15
     },
     {
       "ticker": "KDA",
@@ -99,24 +99,6 @@
       "rank_score": 100.59
     },
     {
-      "ticker": "ACT",
-      "precio_ref": 0.01145,
-      "precio_actual": 0.01136,
-      "dist_pre_gatillo_pct": -0.79,
-      "en_pre_gatillo": true,
-      "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-      "rank_score": 98.06
-    },
-    {
-      "ticker": "LTC",
-      "precio_ref": 35.25,
-      "precio_actual": 35.38,
-      "dist_pre_gatillo_pct": 0.37,
-      "en_pre_gatillo": true,
-      "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-      "rank_score": 94.78
-    },
-    {
       "ticker": "G",
       "precio_ref": 0.00235,
       "precio_actual": 0.00235,
@@ -124,6 +106,24 @@
       "en_pre_gatillo": true,
       "estado_pre_gatillo": "LISTA_PRE_GATILLO",
       "rank_score": 94.75
+    },
+    {
+      "ticker": "MUBARAK",
+      "precio_ref": 0.02637,
+      "precio_actual": 0.0263,
+      "dist_pre_gatillo_pct": -0.27,
+      "en_pre_gatillo": true,
+      "estado_pre_gatillo": "LISTA_PRE_GATILLO",
+      "rank_score": 94.7
+    },
+    {
+      "ticker": "TRX",
+      "precio_ref": 0.2706,
+      "precio_actual": 0.2708,
+      "dist_pre_gatillo_pct": 0.07,
+      "en_pre_gatillo": true,
+      "estado_pre_gatillo": "LISTA_PRE_GATILLO",
+      "rank_score": 94.4
     }
   ],
   "vineta_1_grupo_trader_verde": {
@@ -142,10 +142,10 @@
         "stop_loss": 0.00033138,
         "tp1": 0.00038517,
         "tp2": 0.00040946,
-        "var_24h": 1.17,
-        "vol_usdt": 294749.26,
+        "var_24h": 1.46,
+        "vol_usdt": 295350.62,
         "blindaje": 98.0,
-        "impulso_score": 98.7
+        "impulso_score": 98.88
       },
       {
         "rank_cazador": 2,
@@ -156,14 +156,14 @@
         "horizonte": "Zona Dorada Fib (0.64)",
         "dias_maduracion_est": 0.64,
         "dentro_7_dias": true,
-        "precio_actual": 0.09559,
-        "stop_loss": 0.09128845,
-        "tp1": 0.1061049,
-        "tp2": 0.1127962,
-        "var_24h": -1.87,
-        "vol_usdt": 2893580.47,
+        "precio_actual": 0.09602,
+        "stop_loss": 0.0916991,
+        "tp1": 0.1065822,
+        "tp2": 0.1133036,
+        "var_24h": -1.38,
+        "vol_usdt": 2841581.62,
         "blindaje": 92.0,
-        "impulso_score": 94.88
+        "impulso_score": 95.17
       },
       {
         "rank_cazador": 3,
@@ -174,14 +174,14 @@
         "horizonte": "2-4 días",
         "dias_maduracion_est": 4.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.02641,
-        "stop_loss": 0.02522155,
-        "tp1": 0.0293151,
-        "tp2": 0.0311638,
-        "var_24h": 4.47,
-        "vol_usdt": 1871978.42,
+        "precio_actual": 0.0263,
+        "stop_loss": 0.0251165,
+        "tp1": 0.029193,
+        "tp2": 0.031034,
+        "var_24h": 5.07,
+        "vol_usdt": 1867830.22,
         "blindaje": 85.0,
-        "impulso_score": 89.68
+        "impulso_score": 90.04
       },
       {
         "rank_cazador": 4,
@@ -192,14 +192,14 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.001645,
-        "stop_loss": 0.00157097,
-        "tp1": 0.00182595,
-        "tp2": 0.0019411,
-        "var_24h": 9.52,
-        "vol_usdt": 1655941.08,
+        "precio_actual": 0.001638,
+        "stop_loss": 0.00156429,
+        "tp1": 0.00181818,
+        "tp2": 0.00193284,
+        "var_24h": 9.13,
+        "vol_usdt": 1656582.55,
         "blindaje": 85.0,
-        "impulso_score": 92.71
+        "impulso_score": 92.48
       },
       {
         "rank_cazador": 5,
@@ -210,14 +210,14 @@
         "horizonte": "2-4 días",
         "dias_maduracion_est": 4.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.01136,
-        "stop_loss": 0.0108488,
-        "tp1": 0.0126096,
-        "tp2": 0.0134048,
-        "var_24h": -2.91,
-        "vol_usdt": 831573.57,
+        "precio_actual": 0.01119,
+        "stop_loss": 0.01068645,
+        "tp1": 0.0124209,
+        "tp2": 0.0132042,
+        "var_24h": -4.03,
+        "vol_usdt": 849768.42,
         "blindaje": 85.0,
-        "impulso_score": 85.25
+        "impulso_score": 84.58
       },
       {
         "rank_cazador": 6,
@@ -233,7 +233,7 @@
         "tp1": 0.0026085,
         "tp2": 0.002773,
         "var_24h": -0.42,
-        "vol_usdt": 562248.98,
+        "vol_usdt": 559853.53,
         "blindaje": 85.0,
         "impulso_score": 86.75
       },
@@ -246,53 +246,35 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.0534,
-        "stop_loss": 0.050997,
-        "tp1": 0.059274,
-        "tp2": 0.063012,
-        "var_24h": -2.2,
-        "vol_usdt": 185534.68,
+        "precio_actual": 0.0536,
+        "stop_loss": 0.051188,
+        "tp1": 0.059496,
+        "tp2": 0.063248,
+        "var_24h": -1.29,
+        "vol_usdt": 182217.85,
         "blindaje": 85.0,
-        "impulso_score": 83.68
+        "impulso_score": 84.23
       },
       {
         "rank_cazador": 8,
-        "ticker": "SUI",
-        "symbol": "SUIUSDT",
+        "ticker": "TRX",
+        "symbol": "TRXUSDT",
         "estado_seguimiento": "OPERANDO_ALZA_VERDE",
         "aprobada_jefe": true,
         "horizonte": "2-4 días",
         "dias_maduracion_est": 4.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.5893,
-        "stop_loss": 0.5627815,
-        "tp1": 0.654123,
-        "tp2": 0.695374,
-        "var_24h": -0.44,
-        "vol_usdt": 17673017.15,
+        "precio_actual": 0.2708,
+        "stop_loss": 0.258614,
+        "tp1": 0.300588,
+        "tp2": 0.319544,
+        "var_24h": 0.71,
+        "vol_usdt": 25499242.55,
         "blindaje": 85.0,
-        "impulso_score": 88.74
+        "impulso_score": 89.43
       },
       {
         "rank_cazador": 9,
-        "ticker": "LTC",
-        "symbol": "LTCUSDT",
-        "estado_seguimiento": "OPERANDO_ALZA_VERDE",
-        "aprobada_jefe": true,
-        "horizonte": "2-4 días",
-        "dias_maduracion_est": 4.0,
-        "dentro_7_dias": true,
-        "precio_actual": 35.38,
-        "stop_loss": 33.7879,
-        "tp1": 39.2718,
-        "tp2": 41.7484,
-        "var_24h": 1.61,
-        "vol_usdt": 14924921.78,
-        "blindaje": 85.0,
-        "impulso_score": 89.97
-      },
-      {
-        "rank_cazador": 10,
         "ticker": "ADA",
         "symbol": "ADAUSDT",
         "estado_seguimiento": "OPERANDO_ALZA_VERDE",
@@ -300,14 +282,32 @@
         "horizonte": "2-4 días",
         "dias_maduracion_est": 4.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.1282,
-        "stop_loss": 0.122431,
-        "tp1": 0.142302,
-        "tp2": 0.151276,
-        "var_24h": 0.16,
-        "vol_usdt": 14560168.75,
+        "precio_actual": 0.1284,
+        "stop_loss": 0.122622,
+        "tp1": 0.142524,
+        "tp2": 0.151512,
+        "var_24h": 0.63,
+        "vol_usdt": 14590377.19,
         "blindaje": 85.0,
-        "impulso_score": 89.1
+        "impulso_score": 89.38
+      },
+      {
+        "rank_cazador": 10,
+        "ticker": "XRP",
+        "symbol": "XRPUSDT",
+        "estado_seguimiento": "OPERANDO_ALZA_VERDE",
+        "aprobada_jefe": true,
+        "horizonte": "2-4 días",
+        "dias_maduracion_est": 4.0,
+        "dentro_7_dias": true,
+        "precio_actual": 0.8046,
+        "stop_loss": 0.768393,
+        "tp1": 0.893106,
+        "tp2": 0.949428,
+        "var_24h": 1.71,
+        "vol_usdt": 129290686.71,
+        "blindaje": 85.0,
+        "impulso_score": 90.03
       }
     ],
     "traders": [
@@ -323,14 +323,14 @@
         "stop_loss": 0.00033138,
         "tp1": 0.00038517,
         "tp2": 0.00040946,
-        "var_24h": 1.17,
+        "var_24h": 1.46,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 128.33,
-        "siguiente_relevo": "LTC @ $35.3800",
+        "siguiente_relevo": "MUBARAK @ $0.02630",
         "plan_salida": "Corte defensivo en $0.000331 | Objetivo subida TP1 $0.000385 / TP2 $0.000409",
         "asignacion_usd": 1166.67,
-        "flujo_compra": "Pase Asistentes+Jefe • Impulso 98.7 sin repetir"
+        "flujo_compra": "Pase Asistentes+Jefe • Impulso 98.9 sin repetir"
       },
       {
         "trader": "TRADER_VERDE_2",
@@ -339,19 +339,19 @@
         "symbol": "ESPUSDT",
         "horizonte": "Zona Dorada Fib (0.64)",
         "dias_maduracion_est": 0.64,
-        "precio_entrada": 0.09559,
-        "precio_actual": 0.09559,
-        "stop_loss": 0.09128845,
-        "tp1": 0.1061049,
-        "tp2": 0.1127962,
-        "var_24h": -1.87,
+        "precio_entrada": 0.09602,
+        "precio_actual": 0.09602,
+        "stop_loss": 0.0916991,
+        "tp1": 0.1065822,
+        "tp2": 0.1133036,
+        "var_24h": -1.38,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 128.33,
-        "siguiente_relevo": "MUBARAK @ $0.02641",
-        "plan_salida": "Corte defensivo en $0.09129 | Objetivo subida TP1 $0.10610 / TP2 $0.11280",
+        "siguiente_relevo": "XRP @ $0.80460",
+        "plan_salida": "Corte defensivo en $0.09170 | Objetivo subida TP1 $0.10658 / TP2 $0.11330",
         "asignacion_usd": 1166.67,
-        "flujo_compra": "Pase Asistentes+Jefe • Impulso 94.9 sin repetir"
+        "flujo_compra": "Pase Asistentes+Jefe • Impulso 95.2 sin repetir"
       },
       {
         "trader": "TRADER_VERDE_3",
@@ -360,19 +360,19 @@
         "symbol": "XVGUSDT",
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
-        "precio_entrada": 0.001645,
-        "precio_actual": 0.001645,
-        "stop_loss": 0.00157097,
-        "tp1": 0.00182595,
-        "tp2": 0.0019411,
-        "var_24h": 9.52,
+        "precio_entrada": 0.001638,
+        "precio_actual": 0.001638,
+        "stop_loss": 0.00156429,
+        "tp1": 0.00181818,
+        "tp2": 0.00193284,
+        "var_24h": 9.13,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 128.33,
-        "siguiente_relevo": "ADA @ $0.12820",
-        "plan_salida": "Corte defensivo en $0.001571 | Objetivo subida TP1 $0.001826 / TP2 $0.001941",
+        "siguiente_relevo": "TRX @ $0.27080",
+        "plan_salida": "Corte defensivo en $0.001564 | Objetivo subida TP1 $0.001818 / TP2 $0.001933",
         "asignacion_usd": 1166.67,
-        "flujo_compra": "Pase Asistentes+Jefe • Impulso 92.7 sin repetir"
+        "flujo_compra": "Pase Asistentes+Jefe • Impulso 92.5 sin repetir"
       }
     ]
   },
@@ -388,14 +388,14 @@
         "rank_score": 109.0,
         "alineacion_5m": "3/4",
         "bb_1h": "Impulso Ganadora",
-        "precio_entrada": 0.1447,
-        "precio_actual": 0.1447,
+        "precio_entrada": 0.1477,
+        "precio_actual": 0.1477,
         "distancia_pre_gatillo_pct": 0.0,
         "en_pre_gatillo": true,
         "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-        "var_24h": 32.51,
-        "vol_usdt": 32262885.45,
-        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14470"
+        "var_24h": 35.38,
+        "vol_usdt": 32364877.49,
+        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14770"
       },
       {
         "ticker": "IOTX",
@@ -405,14 +405,14 @@
         "rank_score": 109.0,
         "alineacion_5m": "3/4",
         "bb_1h": "Impulso Ganadora",
-        "precio_entrada": 0.003979,
-        "precio_actual": 0.003979,
+        "precio_entrada": 0.003899,
+        "precio_actual": 0.003899,
         "distancia_pre_gatillo_pct": 0.0,
         "en_pre_gatillo": true,
         "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-        "var_24h": 108.76,
-        "vol_usdt": 20242548.23,
-        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003979"
+        "var_24h": 105.0,
+        "vol_usdt": 20283992.29,
+        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003899"
       },
       {
         "ticker": "CREAM",
@@ -434,21 +434,21 @@
     ],
     "segunda_en_mira_rojas": [
       {
-        "ticker": "EDEN",
-        "symbol": "EDENUSDT",
+        "ticker": "RIF",
+        "symbol": "RIFUSDT",
         "fase": "ROJO",
         "score_base": 75.0,
-        "rank_score": 104.8,
+        "rank_score": 101.15,
         "alineacion_5m": "3/4",
         "bb_1h": "Impulso Ganadora",
-        "precio_entrada": 0.10385,
-        "precio_actual": 0.10385,
+        "precio_entrada": 0.0393,
+        "precio_actual": 0.0393,
         "distancia_pre_gatillo_pct": 0.0,
         "en_pre_gatillo": true,
         "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-        "var_24h": 18.0,
-        "vol_usdt": 46283187.19,
-        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.10385"
+        "var_24h": 15.25,
+        "vol_usdt": 972082.42,
+        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.03930"
       },
       {
         "ticker": "KDA",
@@ -468,42 +468,6 @@
         "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.006000"
       },
       {
-        "ticker": "ACT",
-        "symbol": "ACTUSDT",
-        "fase": "ROJO",
-        "score_base": 87.2,
-        "rank_score": 98.06,
-        "alineacion_5m": "0/4",
-        "bb_1h": "-",
-        "precio_entrada": 0.01145,
-        "precio_actual": 0.01136,
-        "distancia_pre_gatillo_pct": -0.79,
-        "en_pre_gatillo": true,
-        "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-        "var_24h": -2.91,
-        "vol_usdt": 831573.57,
-        "criterio_decision": "Pase Asistentes+Jefe (Score 87.2, 5m 0/4, dist -0.79%) -> Pre-gatillo $0.01145"
-      }
-    ],
-    "proximas_vistas_rojas": [
-      {
-        "ticker": "LTC",
-        "symbol": "LTCUSDT",
-        "fase": "AMARILLO",
-        "score_base": 79.0,
-        "rank_score": 94.78,
-        "alineacion_5m": "2/4",
-        "bb_1h": "Comprimida",
-        "precio_entrada": 35.25,
-        "precio_actual": 35.38,
-        "distancia_pre_gatillo_pct": 0.37,
-        "en_pre_gatillo": true,
-        "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-        "var_24h": 1.61,
-        "vol_usdt": 14924921.78,
-        "criterio_decision": "Pase Asistentes+Jefe (Score 79.0, 5m 2/4, dist +0.37%) -> Pre-gatillo $35.2500"
-      },
-      {
         "ticker": "G",
         "symbol": "GUSDT",
         "fase": "ROJO",
@@ -517,25 +481,61 @@
         "en_pre_gatillo": true,
         "estado_pre_gatillo": "LISTA_PRE_GATILLO",
         "var_24h": -0.42,
-        "vol_usdt": 562248.98,
+        "vol_usdt": 559853.53,
         "criterio_decision": "Pase Asistentes+Jefe (Score 82.0, 5m 0/4, dist +0.00%) -> Pre-gatillo $0.002350"
-      },
+      }
+    ],
+    "proximas_vistas_rojas": [
       {
         "ticker": "MUBARAK",
         "symbol": "MUBARAKUSDT",
         "fase": "ROJO",
         "score_base": 78.8,
-        "rank_score": 94.27,
+        "rank_score": 94.7,
         "alineacion_5m": "0/4",
         "bb_1h": "-",
-        "precio_entrada": 0.0263,
-        "precio_actual": 0.02641,
-        "distancia_pre_gatillo_pct": 0.42,
+        "precio_entrada": 0.02637,
+        "precio_actual": 0.0263,
+        "distancia_pre_gatillo_pct": -0.27,
         "en_pre_gatillo": true,
         "estado_pre_gatillo": "LISTA_PRE_GATILLO",
-        "var_24h": 4.47,
-        "vol_usdt": 1871978.42,
-        "criterio_decision": "Pase Asistentes+Jefe (Score 78.8, 5m 0/4, dist +0.42%) -> Pre-gatillo $0.02630"
+        "var_24h": 5.07,
+        "vol_usdt": 1867830.22,
+        "criterio_decision": "Pase Asistentes+Jefe (Score 78.8, 5m 0/4, dist -0.27%) -> Pre-gatillo $0.02637"
+      },
+      {
+        "ticker": "TRX",
+        "symbol": "TRXUSDT",
+        "fase": "AMARILLO",
+        "score_base": 79.0,
+        "rank_score": 94.4,
+        "alineacion_5m": "2/4",
+        "bb_1h": "Comprimida",
+        "precio_entrada": 0.2706,
+        "precio_actual": 0.2708,
+        "distancia_pre_gatillo_pct": 0.07,
+        "en_pre_gatillo": true,
+        "estado_pre_gatillo": "LISTA_PRE_GATILLO",
+        "var_24h": 0.71,
+        "vol_usdt": 25499242.55,
+        "criterio_decision": "Pase Asistentes+Jefe (Score 79.0, 5m 2/4, dist +0.07%) -> Pre-gatillo $0.27060"
+      },
+      {
+        "ticker": "ADA",
+        "symbol": "ADAUSDT",
+        "fase": "AMARILLO",
+        "score_base": 79.0,
+        "rank_score": 94.3,
+        "alineacion_5m": "2/4",
+        "bb_1h": "Comprimida",
+        "precio_entrada": 0.1282,
+        "precio_actual": 0.1284,
+        "distancia_pre_gatillo_pct": 0.16,
+        "en_pre_gatillo": true,
+        "estado_pre_gatillo": "LISTA_PRE_GATILLO",
+        "var_24h": 0.63,
+        "vol_usdt": 14590377.19,
+        "criterio_decision": "Pase Asistentes+Jefe (Score 79.0, 5m 2/4, dist +0.16%) -> Pre-gatillo $0.12820"
       }
     ],
     "traders": [
@@ -549,27 +549,27 @@
         "score": 75.0,
         "alineacion_5m": "3/4",
         "bb_1h": "Impulso Ganadora",
-        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14470",
-        "precio_entrada": 0.1447,
-        "precio_actual": 0.1447,
+        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14770",
+        "precio_entrada": 0.1477,
+        "precio_actual": 0.1477,
         "distancia_pre_gatillo_pct": 0.0,
-        "stop_loss": 0.1396355,
-        "tp1": 0.156276,
-        "tp2": 0.166405,
-        "plan_salida": "Corte defensivo en $0.13964 | Objetivo subida TP1 $0.15628 / TP2 $0.16640",
-        "siguiente_relevo": "EDEN @ $0.10385 (PRE-GATILLO LISTO)",
-        "segunda_en_mira": "EDEN",
-        "proxima_vista": "LTC @ $35.2500",
+        "stop_loss": 0.1425305,
+        "tp1": 0.159516,
+        "tp2": 0.169855,
+        "plan_salida": "Corte defensivo en $0.14253 | Objetivo subida TP1 $0.15952 / TP2 $0.16986",
+        "siguiente_relevo": "RIF @ $0.03930 (PRE-GATILLO LISTO)",
+        "segunda_en_mira": "RIF",
+        "proxima_vista": "MUBARAK @ $0.02637",
         "var_vs_entrada_pct": 0.0,
         "avance_tp1_pct": 0.0,
         "alcanzo_tp1": false,
         "alcanzo_tp2": false,
-        "alcance_ganadora_txt": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: EDEN @ $0.10385 (PRE-GATILLO LISTO)",
+        "alcance_ganadora_txt": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: RIF @ $0.03930 (PRE-GATILLO LISTO)",
         "asignacion_usd": 1166.67,
         "ganancia_op_tp1_usd": 93.33,
         "ganancia_op_tp2_usd": 175.0,
         "pnl_op_actual_usd": 0.0,
-        "var_24h": 32.51
+        "var_24h": 35.38
       },
       {
         "trader": "TRADER_ROJO_2",
@@ -581,17 +581,17 @@
         "score": 75.0,
         "alineacion_5m": "3/4",
         "bb_1h": "Impulso Ganadora",
-        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003979",
-        "precio_entrada": 0.003979,
-        "precio_actual": 0.003979,
+        "criterio_decision": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003899",
+        "precio_entrada": 0.003899,
+        "precio_actual": 0.003899,
         "distancia_pre_gatillo_pct": 0.0,
-        "stop_loss": 0.00383973,
-        "tp1": 0.00429732,
-        "tp2": 0.00457585,
-        "plan_salida": "Corte defensivo en $0.003840 | Objetivo subida TP1 $0.004297 / TP2 $0.004576",
+        "stop_loss": 0.00376254,
+        "tp1": 0.00421092,
+        "tp2": 0.00448385,
+        "plan_salida": "Corte defensivo en $0.003763 | Objetivo subida TP1 $0.004211 / TP2 $0.004484",
         "siguiente_relevo": "KDA @ $0.006000 (PRE-GATILLO LISTO)",
         "segunda_en_mira": "KDA",
-        "proxima_vista": "G @ $0.002350",
+        "proxima_vista": "TRX @ $0.27060",
         "var_vs_entrada_pct": 0.0,
         "avance_tp1_pct": 0.0,
         "alcanzo_tp1": false,
@@ -601,7 +601,7 @@
         "ganancia_op_tp1_usd": 93.33,
         "ganancia_op_tp2_usd": 175.0,
         "pnl_op_actual_usd": 0.0,
-        "var_24h": 108.76
+        "var_24h": 105.0
       },
       {
         "trader": "TRADER_ROJO_3",
@@ -621,14 +621,14 @@
         "tp1": 2.268,
         "tp2": 2.415,
         "plan_salida": "Corte defensivo en $2.0265 | Objetivo subida TP1 $2.2680 / TP2 $2.4150",
-        "siguiente_relevo": "ACT @ $0.01145 (PRE-GATILLO LISTO)",
-        "segunda_en_mira": "ACT",
-        "proxima_vista": "MUBARAK @ $0.02630",
+        "siguiente_relevo": "G @ $0.002350 (PRE-GATILLO LISTO)",
+        "segunda_en_mira": "G",
+        "proxima_vista": "ADA @ $0.12820",
         "var_vs_entrada_pct": 0.0,
         "avance_tp1_pct": 0.0,
         "alcanzo_tp1": false,
         "alcanzo_tp2": false,
-        "alcance_ganadora_txt": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: ACT @ $0.01145 (PRE-GATILLO LISTO)",
+        "alcance_ganadora_txt": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: G @ $0.002350 (PRE-GATILLO LISTO)",
         "asignacion_usd": 1166.67,
         "ganancia_op_tp1_usd": 93.33,
         "ganancia_op_tp2_usd": 175.0,
@@ -650,7 +650,7 @@
         "precio_ref": 0.000347,
         "sl": 0.00033138,
         "tp1": 0.00038517,
-        "var_24h": 1.17,
+        "var_24h": 1.46,
         "blindaje": 98.0
       },
       {
@@ -660,10 +660,10 @@
         "dias_est": 0.64,
         "aprobada_jefe": true,
         "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 0.09559,
-        "sl": 0.09128845,
-        "tp1": 0.1061049,
-        "var_24h": -1.87,
+        "precio_ref": 0.09602,
+        "sl": 0.0916991,
+        "tp1": 0.1065822,
+        "var_24h": -1.38,
         "blindaje": 92.0
       },
       {
@@ -673,10 +673,10 @@
         "dias_est": 4.0,
         "aprobada_jefe": true,
         "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 0.02641,
-        "sl": 0.02522155,
-        "tp1": 0.0293151,
-        "var_24h": 4.47,
+        "precio_ref": 0.0263,
+        "sl": 0.0251165,
+        "tp1": 0.029193,
+        "var_24h": 5.07,
         "blindaje": 85.0
       },
       {
@@ -686,10 +686,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 0.001645,
-        "sl": 0.00157097,
-        "tp1": 0.00182595,
-        "var_24h": 9.52,
+        "precio_ref": 0.001638,
+        "sl": 0.00156429,
+        "tp1": 0.00181818,
+        "var_24h": 9.13,
         "blindaje": 85.0
       },
       {
@@ -699,10 +699,10 @@
         "dias_est": 4.0,
         "aprobada_jefe": true,
         "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 0.01136,
-        "sl": 0.0108488,
-        "tp1": 0.0126096,
-        "var_24h": -2.91,
+        "precio_ref": 0.01119,
+        "sl": 0.01068645,
+        "tp1": 0.0124209,
+        "var_24h": -4.03,
         "blindaje": 85.0
       },
       {
@@ -725,49 +725,49 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 0.0534,
-        "sl": 0.050997,
-        "tp1": 0.059274,
-        "var_24h": -2.2,
+        "precio_ref": 0.0536,
+        "sl": 0.051188,
+        "tp1": 0.059496,
+        "var_24h": -1.29,
         "blindaje": 85.0
       },
       {
         "rank": 8,
-        "ticker": "SUI",
+        "ticker": "TRX",
         "horizonte": "2-4 días",
         "dias_est": 4.0,
         "aprobada_jefe": true,
         "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 0.5893,
-        "sl": 0.5627815,
-        "tp1": 0.654123,
-        "var_24h": -0.44,
+        "precio_ref": 0.2708,
+        "sl": 0.258614,
+        "tp1": 0.300588,
+        "var_24h": 0.71,
         "blindaje": 85.0
       },
       {
         "rank": 9,
-        "ticker": "LTC",
-        "horizonte": "2-4 días",
-        "dias_est": 4.0,
-        "aprobada_jefe": true,
-        "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 35.38,
-        "sl": 33.7879,
-        "tp1": 39.2718,
-        "var_24h": 1.61,
-        "blindaje": 85.0
-      },
-      {
-        "rank": 10,
         "ticker": "ADA",
         "horizonte": "2-4 días",
         "dias_est": 4.0,
         "aprobada_jefe": true,
         "motivo_jefe": "OPERANDO_ALZA_VERDE",
-        "precio_ref": 0.1282,
-        "sl": 0.122431,
-        "tp1": 0.142302,
-        "var_24h": 0.16,
+        "precio_ref": 0.1284,
+        "sl": 0.122622,
+        "tp1": 0.142524,
+        "var_24h": 0.63,
+        "blindaje": 85.0
+      },
+      {
+        "rank": 10,
+        "ticker": "XRP",
+        "horizonte": "2-4 días",
+        "dias_est": 4.0,
+        "aprobada_jefe": true,
+        "motivo_jefe": "OPERANDO_ALZA_VERDE",
+        "precio_ref": 0.8046,
+        "sl": 0.768393,
+        "tp1": 0.893106,
+        "var_24h": 1.71,
         "blindaje": 85.0
       }
     ],
@@ -779,9 +779,9 @@
         "score": 75.0,
         "alineacion_5m": "3/4",
         "aprobada_jefe": true,
-        "motivo_jefe": "[LISTA_PRE_GATILLO] Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14470",
-        "precio_ref": 0.1447,
-        "var_24h": 32.51
+        "motivo_jefe": "[LISTA_PRE_GATILLO] Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14770",
+        "precio_ref": 0.1477,
+        "var_24h": 35.38
       },
       {
         "rank": 2,
@@ -790,9 +790,9 @@
         "score": 75.0,
         "alineacion_5m": "3/4",
         "aprobada_jefe": true,
-        "motivo_jefe": "[LISTA_PRE_GATILLO] Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003979",
-        "precio_ref": 0.003979,
-        "var_24h": 108.76
+        "motivo_jefe": "[LISTA_PRE_GATILLO] Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003899",
+        "precio_ref": 0.003899,
+        "var_24h": 105.0
       },
       {
         "rank": 3,
@@ -807,14 +807,14 @@
       },
       {
         "rank": 4,
-        "ticker": "EDEN",
+        "ticker": "RIF",
         "fase": "ROJO",
         "score": 75.0,
         "alineacion_5m": "3/4",
         "aprobada_jefe": false,
-        "motivo_jefe": "[LISTA_PRE_GATILLO] Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.10385",
-        "precio_ref": 0.10385,
-        "var_24h": 18.0
+        "motivo_jefe": "[LISTA_PRE_GATILLO] Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.03930",
+        "precio_ref": 0.0393,
+        "var_24h": 15.25
       },
       {
         "rank": 5,
@@ -829,28 +829,6 @@
       },
       {
         "rank": 6,
-        "ticker": "ACT",
-        "fase": "ROJO",
-        "score": 87.2,
-        "alineacion_5m": "0/4",
-        "aprobada_jefe": false,
-        "motivo_jefe": "[LISTA_PRE_GATILLO] Pase Asistentes+Jefe (Score 87.2, 5m 0/4, dist -0.79%) -> Pre-gatillo $0.01145",
-        "precio_ref": 0.01145,
-        "var_24h": -2.91
-      },
-      {
-        "rank": 7,
-        "ticker": "LTC",
-        "fase": "AMARILLO",
-        "score": 79.0,
-        "alineacion_5m": "2/4",
-        "aprobada_jefe": false,
-        "motivo_jefe": "[LISTA_PRE_GATILLO] Pase Asistentes+Jefe (Score 79.0, 5m 2/4, dist +0.37%) -> Pre-gatillo $35.2500",
-        "precio_ref": 35.25,
-        "var_24h": 1.61
-      },
-      {
-        "rank": 8,
         "ticker": "G",
         "fase": "ROJO",
         "score": 82.0,
@@ -861,15 +839,37 @@
         "var_24h": -0.42
       },
       {
-        "rank": 9,
+        "rank": 7,
         "ticker": "MUBARAK",
         "fase": "ROJO",
         "score": 78.8,
         "alineacion_5m": "0/4",
         "aprobada_jefe": false,
-        "motivo_jefe": "[LISTA_PRE_GATILLO] Pase Asistentes+Jefe (Score 78.8, 5m 0/4, dist +0.42%) -> Pre-gatillo $0.02630",
-        "precio_ref": 0.0263,
-        "var_24h": 4.47
+        "motivo_jefe": "[LISTA_PRE_GATILLO] Pase Asistentes+Jefe (Score 78.8, 5m 0/4, dist -0.27%) -> Pre-gatillo $0.02637",
+        "precio_ref": 0.02637,
+        "var_24h": 5.07
+      },
+      {
+        "rank": 8,
+        "ticker": "TRX",
+        "fase": "AMARILLO",
+        "score": 79.0,
+        "alineacion_5m": "2/4",
+        "aprobada_jefe": false,
+        "motivo_jefe": "[LISTA_PRE_GATILLO] Pase Asistentes+Jefe (Score 79.0, 5m 2/4, dist +0.07%) -> Pre-gatillo $0.27060",
+        "precio_ref": 0.2706,
+        "var_24h": 0.71
+      },
+      {
+        "rank": 9,
+        "ticker": "ADA",
+        "fase": "AMARILLO",
+        "score": 79.0,
+        "alineacion_5m": "2/4",
+        "aprobada_jefe": false,
+        "motivo_jefe": "[LISTA_PRE_GATILLO] Pase Asistentes+Jefe (Score 79.0, 5m 2/4, dist +0.16%) -> Pre-gatillo $0.12820",
+        "precio_ref": 0.1282,
+        "var_24h": 0.63
       }
     ],
     "en_custodia_previa": []
@@ -886,7 +886,7 @@
       "prom_perdida_usd": -104.02,
       "dd_promedio_pct": 7.43,
       "pnl_cerrado_hist_usd": -517.64,
-      "pnl_abierto_hist_raw_usd": 65.33,
+      "pnl_abierto_hist_raw_usd": 64.05,
       "pnl_sprint_actual_usd": 0.0,
       "pnl_verdes_hist_usd": 2.45,
       "pnl_rojas_hist_usd": -520.09,
@@ -899,9 +899,9 @@
           "estado": "ABIERTA",
           "capital": 1166.67,
           "precio_entrada": 0.13632,
-          "precio_actual": 0.14395,
-          "pnl_usd": 65.33,
-          "rend_pct": 5.6,
+          "precio_actual": 0.14381,
+          "pnl_usd": 64.05,
+          "rend_pct": 5.49,
           "drawdown_pct": -0.81
         }
       ],
@@ -979,29 +979,29 @@
       ],
       "operaciones_aprendizaje": {
         "TRADER_ROJO_1": {
-          "id_op": "TRADER_ROJO_1_ALLO_202612092301",
+          "id_op": "TRADER_ROJO_1_ALLO_202612092310",
           "fecha": "2026-12-09",
           "trader": "TRADER_ROJO_1",
           "moneda": "ALLO",
-          "entrada": 0.1447,
-          "precio_actual": 0.1447,
+          "entrada": 0.1477,
+          "precio_actual": 0.1477,
           "pnl_actual_usd": 0.0,
           "max_pnl_usd": 0.0,
           "min_pnl_usd": 0.0,
           "dist_entrada_pct": 0.0,
           "ciclos": 1,
           "estado_op": "PRE_GATILLO_ACTIVO",
-          "segunda_en_mira": "EDEN @ $0.10385 (PRE-GATILLO LISTO)",
-          "abierta_en": "2026-12-09 23:01:20 ART",
-          "actualizada_en": "2026-12-09 23:01:20 ART"
+          "segunda_en_mira": "RIF @ $0.03930 (PRE-GATILLO LISTO)",
+          "abierta_en": "2026-12-09 23:10:49 ART",
+          "actualizada_en": "2026-12-09 23:10:49 ART"
         },
         "TRADER_ROJO_2": {
-          "id_op": "TRADER_ROJO_2_IOTX_202612092301",
+          "id_op": "TRADER_ROJO_2_IOTX_202612092310",
           "fecha": "2026-12-09",
           "trader": "TRADER_ROJO_2",
           "moneda": "IOTX",
-          "entrada": 0.003979,
-          "precio_actual": 0.003979,
+          "entrada": 0.003899,
+          "precio_actual": 0.003899,
           "pnl_actual_usd": 0.0,
           "max_pnl_usd": 0.0,
           "min_pnl_usd": 0.0,
@@ -1009,8 +1009,8 @@
           "ciclos": 1,
           "estado_op": "PRE_GATILLO_ACTIVO",
           "segunda_en_mira": "KDA @ $0.006000 (PRE-GATILLO LISTO)",
-          "abierta_en": "2026-12-09 23:01:20 ART",
-          "actualizada_en": "2026-12-09 23:01:20 ART"
+          "abierta_en": "2026-12-09 23:10:49 ART",
+          "actualizada_en": "2026-12-09 23:10:49 ART"
         },
         "TRADER_ROJO_3": {
           "id_op": "TRADER_ROJO_3_CREAM_202612092301",
@@ -1023,11 +1023,11 @@
           "max_pnl_usd": 0.0,
           "min_pnl_usd": 0.0,
           "dist_entrada_pct": 0.0,
-          "ciclos": 1,
+          "ciclos": 2,
           "estado_op": "PRE_GATILLO_ACTIVO",
-          "segunda_en_mira": "ACT @ $0.01145 (PRE-GATILLO LISTO)",
+          "segunda_en_mira": "G @ $0.002350 (PRE-GATILLO LISTO)",
           "abierta_en": "2026-12-09 23:01:20 ART",
-          "actualizada_en": "2026-12-09 23:01:20 ART"
+          "actualizada_en": "2026-12-09 23:10:49 ART"
         }
       },
       "observaciones_ciclo": [
@@ -1642,26 +1642,62 @@
           "pnl_usd": 0.0,
           "relevo": "ACT @ $0.01145 (PRE-GATILLO LISTO)",
           "proxima_vista": "MUBARAK @ $0.02630"
+        },
+        {
+          "fecha": "2026-12-09",
+          "ts_art": "2026-12-09 23:10:49 ART",
+          "trader": "TRADER_ROJO_1",
+          "moneda": "ALLO",
+          "estado": "PRE_GATILLO_ACTIVO",
+          "dist_pre_gatillo_pct": 0.0,
+          "var_vs_entrada_pct": 0.0,
+          "pnl_usd": 0.0,
+          "relevo": "RIF @ $0.03930 (PRE-GATILLO LISTO)",
+          "proxima_vista": "MUBARAK @ $0.02637"
+        },
+        {
+          "fecha": "2026-12-09",
+          "ts_art": "2026-12-09 23:10:49 ART",
+          "trader": "TRADER_ROJO_2",
+          "moneda": "IOTX",
+          "estado": "PRE_GATILLO_ACTIVO",
+          "dist_pre_gatillo_pct": 0.0,
+          "var_vs_entrada_pct": 0.0,
+          "pnl_usd": 0.0,
+          "relevo": "KDA @ $0.006000 (PRE-GATILLO LISTO)",
+          "proxima_vista": "TRX @ $0.27060"
+        },
+        {
+          "fecha": "2026-12-09",
+          "ts_art": "2026-12-09 23:10:49 ART",
+          "trader": "TRADER_ROJO_3",
+          "moneda": "CREAM",
+          "estado": "PRE_GATILLO_ACTIVO",
+          "dist_pre_gatillo_pct": 0.0,
+          "var_vs_entrada_pct": 0.0,
+          "pnl_usd": 0.0,
+          "relevo": "G @ $0.002350 (PRE-GATILLO LISTO)",
+          "proxima_vista": "ADA @ $0.12820"
         }
       ],
       "stats_por_moneda": {
         "IOTX": {
-          "muestras": 17,
+          "muestras": 18,
           "ciclos_positivos": 0,
           "ciclos_desvio": 0,
           "pnl_acum_usd": 0.0,
           "mejor_pnl_usd": 0.0,
           "peor_pnl_usd": 0.0,
-          "ultima_actualizacion": "2026-12-09 23:01:20 ART"
+          "ultima_actualizacion": "2026-12-09 23:10:49 ART"
         },
         "CREAM": {
-          "muestras": 3,
+          "muestras": 4,
           "ciclos_positivos": 0,
           "ciclos_desvio": 0,
           "pnl_acum_usd": 0.0,
           "mejor_pnl_usd": 0.0,
           "peor_pnl_usd": 0.0,
-          "ultima_actualizacion": "2026-12-09 23:01:20 ART"
+          "ultima_actualizacion": "2026-12-09 23:10:49 ART"
         },
         "G": {
           "muestras": 2,
@@ -1682,13 +1718,13 @@
           "ultima_actualizacion": "2026-12-09 22:50:49 ART"
         },
         "ALLO": {
-          "muestras": 15,
+          "muestras": 16,
           "ciclos_positivos": 0,
           "ciclos_desvio": 0,
           "pnl_acum_usd": 0.0,
           "mejor_pnl_usd": 0.0,
           "peor_pnl_usd": 0.0,
-          "ultima_actualizacion": "2026-12-09 23:01:20 ART"
+          "ultima_actualizacion": "2026-12-09 23:10:49 ART"
         },
         "MUUB": {
           "muestras": 2,
@@ -1723,7 +1759,7 @@
           "pnl_acum": 0.0
         },
         "en_pre_gatillo": {
-          "muestras": 45,
+          "muestras": 48,
           "positivos": 0,
           "desvios": 0,
           "pnl_acum": 0.0
@@ -1732,9 +1768,9 @@
       "sugerencias_mejora": [
         "Banda pre-gatillo ±0.8% sin desvíos; mantener rotación continua con 2da moneda lista en la mira."
       ],
-      "actualizado_art": "2026-12-09 23:01:20 ART",
+      "actualizado_art": "2026-12-09 23:10:49 ART",
       "fecha_ultimo_ciclo": "2026-12-09",
-      "total_observaciones": 51
+      "total_observaciones": 54
     },
     "calculadora_meta": {
       "capital_base_usd": 3500.0,
@@ -1765,16 +1801,16 @@
       {
         "trader": "TRADER_ROJO_1",
         "moneda": "ALLO",
-        "pase_asistentes_jefe": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14470",
-        "entrada_pre_gatillo": 0.1447,
-        "precio_actual": 0.1447,
+        "pase_asistentes_jefe": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.14770",
+        "entrada_pre_gatillo": 0.1477,
+        "precio_actual": 0.1477,
         "distancia_pre_gatillo_pct": 0.0,
-        "plan_salida": "Corte defensivo en $0.13964 | Objetivo subida TP1 $0.15628 / TP2 $0.16640",
-        "siguiente_relevo": "EDEN @ $0.10385 (PRE-GATILLO LISTO)",
-        "segunda_en_mira": "EDEN",
-        "proxima_vista": "LTC @ $35.2500",
+        "plan_salida": "Corte defensivo en $0.14253 | Objetivo subida TP1 $0.15952 / TP2 $0.16986",
+        "siguiente_relevo": "RIF @ $0.03930 (PRE-GATILLO LISTO)",
+        "segunda_en_mira": "RIF",
+        "proxima_vista": "MUBARAK @ $0.02637",
         "estado_seguimiento": "PRE_GATILLO_ACTIVO",
-        "alcance_ganadora": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: EDEN @ $0.10385 (PRE-GATILLO LISTO)",
+        "alcance_ganadora": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: RIF @ $0.03930 (PRE-GATILLO LISTO)",
         "ganancia_trader_tp1_usd": 93.33,
         "ganancia_trader_tp2_usd": 175.0,
         "pnl_actual_trader_usd": 0.0
@@ -1782,14 +1818,14 @@
       {
         "trader": "TRADER_ROJO_2",
         "moneda": "IOTX",
-        "pase_asistentes_jefe": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003979",
-        "entrada_pre_gatillo": 0.003979,
-        "precio_actual": 0.003979,
+        "pase_asistentes_jefe": "Flujo Mercado+Jefe (Score 75.0, 5m 3/4, dist +0.00%) -> Pre-gatillo $0.003899",
+        "entrada_pre_gatillo": 0.003899,
+        "precio_actual": 0.003899,
         "distancia_pre_gatillo_pct": 0.0,
-        "plan_salida": "Corte defensivo en $0.003840 | Objetivo subida TP1 $0.004297 / TP2 $0.004576",
+        "plan_salida": "Corte defensivo en $0.003763 | Objetivo subida TP1 $0.004211 / TP2 $0.004484",
         "siguiente_relevo": "KDA @ $0.006000 (PRE-GATILLO LISTO)",
         "segunda_en_mira": "KDA",
-        "proxima_vista": "G @ $0.002350",
+        "proxima_vista": "TRX @ $0.27060",
         "estado_seguimiento": "PRE_GATILLO_ACTIVO",
         "alcance_ganadora": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: KDA @ $0.006000 (PRE-GATILLO LISTO)",
         "ganancia_trader_tp1_usd": 93.33,
@@ -1804,11 +1840,11 @@
         "precio_actual": 2.1,
         "distancia_pre_gatillo_pct": 0.0,
         "plan_salida": "Corte defensivo en $2.0265 | Objetivo subida TP1 $2.2680 / TP2 $2.4150",
-        "siguiente_relevo": "ACT @ $0.01145 (PRE-GATILLO LISTO)",
-        "segunda_en_mira": "ACT",
-        "proxima_vista": "MUBARAK @ $0.02630",
+        "siguiente_relevo": "G @ $0.002350 (PRE-GATILLO LISTO)",
+        "segunda_en_mira": "G",
+        "proxima_vista": "ADA @ $0.12820",
         "estado_seguimiento": "PRE_GATILLO_ACTIVO",
-        "alcance_ganadora": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: ACT @ $0.01145 (PRE-GATILLO LISTO)",
+        "alcance_ganadora": "En pre-gatillo • Avance TP1 0.0% (+0.00 USD) • 2da en mira: G @ $0.002350 (PRE-GATILLO LISTO)",
         "ganancia_trader_tp1_usd": 93.33,
         "ganancia_trader_tp2_usd": 175.0,
         "pnl_actual_trader_usd": 0.0
@@ -1821,7 +1857,7 @@
         "entrada_ref": 0.000347,
         "precio_actual": 0.000347,
         "plan_salida": "Corte defensivo en $0.000331 | Objetivo subida TP1 $0.000385 / TP2 $0.000409",
-        "siguiente_relevo": "LTC @ $35.3800",
+        "siguiente_relevo": "MUBARAK @ $0.02630",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 128.33,
         "pnl_actual_trader_usd": 0.0
@@ -1829,10 +1865,10 @@
       {
         "trader": "TRADER_VERDE_2",
         "moneda": "ESP",
-        "entrada_ref": 0.09559,
-        "precio_actual": 0.09559,
-        "plan_salida": "Corte defensivo en $0.09129 | Objetivo subida TP1 $0.10610 / TP2 $0.11280",
-        "siguiente_relevo": "MUBARAK @ $0.02641",
+        "entrada_ref": 0.09602,
+        "precio_actual": 0.09602,
+        "plan_salida": "Corte defensivo en $0.09170 | Objetivo subida TP1 $0.10658 / TP2 $0.11330",
+        "siguiente_relevo": "XRP @ $0.80460",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 128.33,
         "pnl_actual_trader_usd": 0.0
@@ -1840,10 +1876,10 @@
       {
         "trader": "TRADER_VERDE_3",
         "moneda": "XVG",
-        "entrada_ref": 0.001645,
-        "precio_actual": 0.001645,
-        "plan_salida": "Corte defensivo en $0.001571 | Objetivo subida TP1 $0.001826 / TP2 $0.001941",
-        "siguiente_relevo": "ADA @ $0.12820",
+        "entrada_ref": 0.001638,
+        "precio_actual": 0.001638,
+        "plan_salida": "Corte defensivo en $0.001564 | Objetivo subida TP1 $0.001818 / TP2 $0.001933",
+        "siguiente_relevo": "TRX @ $0.27080",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 128.33,
         "pnl_actual_trader_usd": 0.0
