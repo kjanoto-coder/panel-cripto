@@ -1,23 +1,24 @@
 {
   "fecha": "2026-12-10",
-  "actualizado_art": "2026-12-10 16:11:30 ART",
+  "actualizado_art": "2026-12-10 16:21:21 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 218.41,
-  "pnl_vivo_actual_usd": 223.24,
-  "deuda_recuperacion_activa_usd": 109.52,
-  "cierres_hoy": 28,
+  "pnl_cerrado_usd": 211.1,
+  "pnl_vivo_actual_usd": 215.07,
+  "deuda_recuperacion_activa_usd": 116.83,
+  "cierres_hoy": 29,
   "diagnostico_ia_salidas": {
     "total_monedas_observadas": 10,
-    "salidas_optimas_o_acertadas": 8,
+    "salidas_optimas_o_acertadas": 6,
     "rebotes_posteriores_al_corte": 2,
-    "promedio_subida_post_cierre_pct": 5.49,
+    "promedio_subida_post_cierre_pct": 5.51,
     "promedio_bajada_post_cierre_pct": -5.86,
     "fallos_pase_asistente_jefe": 5,
-    "fallos_trader_ejecucion": 11,
-    "deuda_recuperacion_activa_usd": 109.52
+    "fallos_trader_ejecucion": 12,
+    "deuda_recuperacion_activa_usd": 116.83,
+    "monedas_penalizadas_o_bloqueadas": 0
   },
   "sugerencias_mejora": [
-    "Aprendizaje Asistente/Jefe en 'MATRIZ_COMPRESION | 24H_TEMPRANA(<=6.5%)': Corte en ESP (#1, -0.13 USD) con PERDIDA_IMPULSO_5M (Bajo EMA7+BBmid | RSI 51): exigir mejor sincronía de gatillo/impulso antes de disparar en 'MATRIZ_COMPRESION | 24H_TEMPRANA(<=6.5%)'.",
-    "Cooldown anti-recompra (30 min) y Vigilancia Post-Cierre IA (24h) activos."
+    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en XVG (#3, -7.31 USD) con RESPIRANDO_BAJO_EMA7 (RSI 54): exigir mejor sincronía de gatillo/impulso antes de disparar en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
+    "Cooldown anti-recompra (30 min), bloqueo tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
