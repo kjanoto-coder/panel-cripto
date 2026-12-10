@@ -9,7 +9,7 @@
   "prom_perdida_usd": -104.02,
   "dd_promedio_pct": 7.43,
   "pnl_cerrado_hist_usd": -517.64,
-  "pnl_abierto_hist_raw_usd": 62.07,
+  "pnl_abierto_hist_raw_usd": 62.53,
   "pnl_sprint_actual_usd": 0.0,
   "pnl_verdes_hist_usd": 2.45,
   "pnl_rojas_hist_usd": -520.09,
@@ -22,9 +22,9 @@
       "estado": "ABIERTA",
       "capital": 1166.67,
       "precio_entrada": 0.13632,
-      "precio_actual": 0.14357,
-      "pnl_usd": 62.07,
-      "rend_pct": 5.32,
+      "precio_actual": 0.14363,
+      "pnl_usd": 62.53,
+      "rend_pct": 5.36,
       "drawdown_pct": -0.81
     }
   ],
@@ -102,29 +102,29 @@
   ],
   "operaciones_aprendizaje": {
     "TRADER_ROJO_1": {
-      "id_op": "TRADER_ROJO_1_EDEN_202612100711",
+      "id_op": "TRADER_ROJO_1_EDEN_202612100720",
       "fecha": "2026-12-10",
       "trader": "TRADER_ROJO_1",
       "moneda": "EDEN",
-      "entrada": 0.14115,
-      "precio_actual": 0.14115,
+      "entrada": 0.14423,
+      "precio_actual": 0.14423,
       "pnl_actual_usd": 0.0,
       "max_pnl_usd": 0.0,
       "min_pnl_usd": 0.0,
       "dist_entrada_pct": 0.0,
       "ciclos": 1,
       "estado_op": "PRE_GATILLO_ACTIVO",
-      "segunda_en_mira": "API3 @ $0.18290 (PRE-GATILLO LISTO)",
-      "abierta_en": "2026-12-10 07:11:04 ART",
-      "actualizada_en": "2026-12-10 07:11:04 ART"
+      "segunda_en_mira": "MUUB @ $12.5900 (PRE-GATILLO LISTO)",
+      "abierta_en": "2026-12-10 07:20:54 ART",
+      "actualizada_en": "2026-12-10 07:20:54 ART"
     },
     "TRADER_ROJO_2": {
-      "id_op": "TRADER_ROJO_2_IOTX_202612100711",
+      "id_op": "TRADER_ROJO_2_IOTX_202612100720",
       "fecha": "2026-12-10",
       "trader": "TRADER_ROJO_2",
       "moneda": "IOTX",
-      "entrada": 0.004122,
-      "precio_actual": 0.004122,
+      "entrada": 0.004281,
+      "precio_actual": 0.004281,
       "pnl_actual_usd": 0.0,
       "max_pnl_usd": 0.0,
       "min_pnl_usd": 0.0,
@@ -132,25 +132,25 @@
       "ciclos": 1,
       "estado_op": "PRE_GATILLO_ACTIVO",
       "segunda_en_mira": "CREAM @ $2.1000 (PRE-GATILLO LISTO)",
-      "abierta_en": "2026-12-10 07:11:04 ART",
-      "actualizada_en": "2026-12-10 07:11:04 ART"
+      "abierta_en": "2026-12-10 07:20:54 ART",
+      "actualizada_en": "2026-12-10 07:20:54 ART"
     },
     "TRADER_ROJO_3": {
-      "id_op": "TRADER_ROJO_3_UMA_202612100711",
+      "id_op": "TRADER_ROJO_3_UMA_202612100720",
       "fecha": "2026-12-10",
       "trader": "TRADER_ROJO_3",
       "moneda": "UMA",
-      "entrada": 0.316,
-      "precio_actual": 0.316,
+      "entrada": 0.326,
+      "precio_actual": 0.326,
       "pnl_actual_usd": 0.0,
       "max_pnl_usd": 0.0,
       "min_pnl_usd": 0.0,
       "dist_entrada_pct": 0.0,
       "ciclos": 1,
       "estado_op": "PRE_GATILLO_ACTIVO",
-      "segunda_en_mira": "MUBARAK @ $0.02647 (PRE-GATILLO LISTO)",
-      "abierta_en": "2026-12-10 07:11:04 ART",
-      "actualizada_en": "2026-12-10 07:11:04 ART"
+      "segunda_en_mira": "A @ $0.05420 (PRE-GATILLO LISTO)",
+      "abierta_en": "2026-12-10 07:20:54 ART",
+      "actualizada_en": "2026-12-10 07:20:54 ART"
     }
   },
   "observaciones_ciclo": [
@@ -2565,17 +2565,53 @@
       "pnl_usd": 0.0,
       "relevo": "MUBARAK @ $0.02647 (PRE-GATILLO LISTO)",
       "proxima_vista": "A @ $0.05390"
+    },
+    {
+      "fecha": "2026-12-10",
+      "ts_art": "2026-12-10 07:20:54 ART",
+      "trader": "TRADER_ROJO_1",
+      "moneda": "EDEN",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "MUUB @ $12.5900 (PRE-GATILLO LISTO)",
+      "proxima_vista": "XVG @ $0.001544"
+    },
+    {
+      "fecha": "2026-12-10",
+      "ts_art": "2026-12-10 07:20:54 ART",
+      "trader": "TRADER_ROJO_2",
+      "moneda": "IOTX",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "CREAM @ $2.1000 (PRE-GATILLO LISTO)",
+      "proxima_vista": "MUBARAK @ $0.02637"
+    },
+    {
+      "fecha": "2026-12-10",
+      "ts_art": "2026-12-10 07:20:54 ART",
+      "trader": "TRADER_ROJO_3",
+      "moneda": "UMA",
+      "estado": "PRE_GATILLO_ACTIVO",
+      "dist_pre_gatillo_pct": 0.0,
+      "var_vs_entrada_pct": 0.0,
+      "pnl_usd": 0.0,
+      "relevo": "A @ $0.05420 (PRE-GATILLO LISTO)",
+      "proxima_vista": "SOXLB @ $34.0000"
     }
   ],
   "stats_por_moneda": {
     "IOTX": {
-      "muestras": 67,
+      "muestras": 68,
       "ciclos_positivos": 0,
       "ciclos_desvio": 0,
       "pnl_acum_usd": 0.0,
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
-      "ultima_actualizacion": "2026-12-10 07:11:04 ART"
+      "ultima_actualizacion": "2026-12-10 07:20:54 ART"
     },
     "CREAM": {
       "muestras": 5,
@@ -2596,13 +2632,13 @@
       "ultima_actualizacion": "2026-12-09 20:41:00 ART"
     },
     "EDEN": {
-      "muestras": 51,
+      "muestras": 52,
       "ciclos_positivos": 0,
       "ciclos_desvio": 0,
       "pnl_acum_usd": 0.0,
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
-      "ultima_actualizacion": "2026-12-10 07:11:04 ART"
+      "ultima_actualizacion": "2026-12-10 07:20:54 ART"
     },
     "ALLO": {
       "muestras": 61,
@@ -2641,13 +2677,13 @@
       "ultima_actualizacion": "2026-12-09 23:41:05 ART"
     },
     "UMA": {
-      "muestras": 4,
+      "muestras": 5,
       "ciclos_positivos": 0,
       "ciclos_desvio": 0,
       "pnl_acum_usd": 0.0,
       "mejor_pnl_usd": 0.0,
       "peor_pnl_usd": 0.0,
-      "ultima_actualizacion": "2026-12-10 07:11:04 ART"
+      "ultima_actualizacion": "2026-12-10 07:20:54 ART"
     }
   },
   "stats_pre_gatillo": {
@@ -2664,7 +2700,7 @@
       "pnl_acum": 0.0
     },
     "en_pre_gatillo": {
-      "muestras": 195,
+      "muestras": 198,
       "positivos": 2,
       "desvios": 1,
       "pnl_acum": 6.66
@@ -2673,7 +2709,7 @@
   "sugerencias_mejora": [
     "Seguir evaluando cada operación en pre-gatillo y comparar rendimiento por moneda para ajustar parámetros mañana."
   ],
-  "actualizado_art": "2026-12-10 07:11:04 ART",
+  "actualizado_art": "2026-12-10 07:20:54 ART",
   "fecha_ultimo_ciclo": "2026-12-10",
-  "total_observaciones": 201
+  "total_observaciones": 204
 }
