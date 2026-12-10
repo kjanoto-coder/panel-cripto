@@ -1,23 +1,23 @@
 {
   "fecha": "2026-12-10",
-  "actualizado_art": "2026-12-10 15:30:02 ART",
+  "actualizado_art": "2026-12-10 15:41:24 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 237.04,
-  "pnl_vivo_actual_usd": 239.09,
-  "deuda_recuperacion_activa_usd": 90.89,
-  "cierres_hoy": 16,
+  "pnl_cerrado_usd": 226.77,
+  "pnl_vivo_actual_usd": 230.0,
+  "deuda_recuperacion_activa_usd": 101.16,
+  "cierres_hoy": 24,
   "diagnostico_ia_salidas": {
     "total_monedas_observadas": 10,
-    "salidas_optimas_o_acertadas": 7,
-    "rebotes_posteriores_al_corte": 3,
-    "promedio_subida_post_cierre_pct": 5.23,
-    "promedio_bajada_post_cierre_pct": -4.5,
-    "fallos_pase_asistente_jefe": 3,
-    "fallos_trader_ejecucion": 1,
-    "deuda_recuperacion_activa_usd": 90.89
+    "salidas_optimas_o_acertadas": 8,
+    "rebotes_posteriores_al_corte": 1,
+    "promedio_subida_post_cierre_pct": 5.25,
+    "promedio_bajada_post_cierre_pct": -5.28,
+    "fallos_pase_asistente_jefe": 4,
+    "fallos_trader_ejecucion": 8,
+    "deuda_recuperacion_activa_usd": 101.16
   },
   "sugerencias_mejora": [
-    "Auditoría IA: predominan desvíos en Pase Asistente/Jefe (3 vs 1 en Trader). Revisar entradas con 24h alta o distancia al gatillo.",
+    "Auditoría IA: se registraron 8 cortes en Trader con tope -0.30% y rotación automática al relevo (deuda pendiente: +101.16 USD).",
     "Cooldown anti-recompra (30 min) y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
