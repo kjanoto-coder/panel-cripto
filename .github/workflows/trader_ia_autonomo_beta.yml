@@ -2,10 +2,18 @@ name: Trader IA Autónomo Beta V5.8 (En Vivo 5s + Corte -0.30% + Relevo)
 
 on:
   schedule:
-    # Ejecuta cada hora en punto (sesiones continuas cada 5s)
+    # Ejecuta cada hora en punto (sesiones continuas de 55 min cada 5s)
     - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
+      duracion_sesion_min:
+        description: "Duración en minutos (ej. 2 para prueba rápida; 55 para sesión completa)"
+        required: false
+        default: "2"
+      modo_continuo_vivo:
+        description: "true = loop continuo cada 5s | false = 1 pasada rápida"
+        required: false
+        default: "true"
       enviar_excel_ahora:
         description: "Enviar Excel inmediato al iniciar (true/false)"
         required: false
@@ -14,10 +22,6 @@ on:
         description: "Enviar Reporte Diario IA ahora (true/false)"
         required: false
         default: "false"
-      duracion_sesion_min:
-        description: "Duración de la sesión en vivo en minutos"
-        required: false
-        default: "55"
 
 permissions:
   contents: write
@@ -55,10 +59,10 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID || '18574' }}
 
-          # Ciclos en vivo y reportes
-          MODO_CONTINUO_VIVO: "true"
+          # Ciclos en vivo y reportes (schedule usa 55 min; manual usa input, default 2 min)
+          MODO_CONTINUO_VIVO: ${{ github.event.inputs.modo_continuo_vivo || 'true' }}
           SEGUNDOS_POLL_VIVO: "5"
-          DURACION_SESION_MIN: ${{ github.event.inputs.duracion_sesion_min || '55' }}
+          DURACION_SESION_MIN: ${{ github.event.inputs.duracion_sesion_min || (github.event_name == 'schedule' && '55' || '2') }}
           INTERVALO_REPORTE_MIN: "10"
           INTERVALO_EXCEL_MIN: "15"
 
