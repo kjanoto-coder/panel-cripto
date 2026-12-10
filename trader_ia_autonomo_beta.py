@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA V5.0 (VIVO CONTINUO + REGISTRO TOTAL + OBSERVACIÓN POST-CIERRE IA)
-- Operación en vivo cada 5s sin detenerse; reporte al usuario cada 10m; Excel cada hora; reporte IA 22:00 ART.
-- Tolerancia 0 Pérdidas: jamás cierra en negativo; cobra en subida y rota al instante (Asistente+Jefe 2 pasos adelante).
-- Registro integral + Post-Cierre IA:
-  Cada moneda cerrada queda en observación continua para medir si siguió subiendo o cayó tras la salida,
-  evaluando si la salida fue óptima o temprana y proponiendo mejoras reales.
+TRADER IA AUTÓNOMO BETA V5.4 (ESCALONADAS + RETROCESO MÁXIMO -0.30% DESDE PICO + 0 PÉRDIDAS)
+- Operación en vivo cada 5s sin detenerse; reporte cada 10m; Excel cada hora; reporte IA 22:00 ART.
+- Tolerancia 0 Pérdidas estricta: jamás cierra en negativo (piso mínimo +0.50%).
+- Salidas Escalonadas + Trailing ajustado desde el máximo:
+  * Tramo 1 (40%): cobra al +2.5% y sube piso del resto a +0.50%.
+  * Tramo 2 (30%): cobra al +5.5% y sube piso del resto a +2.80%.
+  * Tramo 3 (30%): corredor libre; vende al retroceder -0.30% desde su máximo alcanzado
+    (o al perder EMA7 + BB Media en 5m sobre piso positivo).
+- Todo queda registrado en Excel (6 hojas) y pasa a Observación Post-Cierre IA (24h).
 """
 
 import os
@@ -15,6 +18,7 @@ import sys
 import json
 import glob
 import time
+import math
 import html
 import subprocess
 from datetime import datetime, timezone, timedelta
@@ -70,16 +74,22 @@ DIAS_SPRINT_META = int(os.getenv("DIAS_SPRINT_META", "5"))
 MAX_DIAS_MADURACION_VERDE = 7
 REINVERTIR_GANANCIA_SEMANAL = os.getenv("REINVERTIR_GANANCIA_SEMANAL", "true").strip().lower() in ("1", "true", "si", "yes")
 
+# Parámetros de Salidas Escalonadas + Retroceso Máximo -0.30% desde Pico + 0 Pérdidas
 CERO_PERDIDAS_ESTRICTO = True
-PISO_MINIMO_GANANCIA_NETA_PCT = float(os.getenv("PISO_MINIMO_GANANCIA_NETA_PCT", "0.40"))
+PISO_MINIMO_GANANCIA_NETA_PCT = float(os.getenv("PISO_MINIMO_GANANCIA_NETA_PCT", "0.50"))
 MAX_DIST_PRE_GATILLO_PCT = float(os.getenv("MAX_DIST_PRE_GATILLO_PCT", "0.80"))
-TP1_ROJAS_PCT = float(os.getenv("TP1_ROJAS_PCT", "3.5"))
-TP2_ROJAS_PCT = float(os.getenv("TP2_ROJAS_PCT", "7.0"))
-TRAILING_ACTIVACION_PCT = float(os.getenv("TRAILING_ACTIVACION_PCT", "1.4"))
-TRAILING_RETROCESO_PCT = float(os.getenv("TRAILING_RETROCESO_PCT", "0.5"))
+
+ESCALON_1_PCT = float(os.getenv("ESCALON_1_PCT", "2.5"))      # Cobra 40% al +2.5%
+ESCALON_1_FRACCION = float(os.getenv("ESCALON_1_FRACCION", "0.40"))
+
+ESCALON_2_PCT = float(os.getenv("ESCALON_2_PCT", "5.5"))      # Cobra 30% al +5.5%
+ESCALON_2_FRACCION = float(os.getenv("ESCALON_2_FRACCION", "0.30"))
+
+TRAILING_ACTIVACION_PCT = float(os.getenv("TRAILING_ACTIVACION_PCT", "0.80"))   # Activa trailing al +0.80% (+0.80% - 0.30% = +0.50% piso)
+MAX_RETROCESO_PICO_PCT = float(os.getenv("MAX_RETROCESO_PICO_PCT", "0.30"))     # Señal de venta al retroceder máx 0.30% desde el pico
+COOLDOWN_REENTRADA_MIN = int(os.getenv("COOLDOWN_REENTRADA_MIN", "30"))
 HORAS_OBSERVACION_POST_CIERRE = int(os.getenv("HORAS_OBSERVACION_POST_CIERRE", "24"))
 
-SL_VERDES_PCT = float(os.getenv("SL_VERDES_PCT", "0.0"))
 TP1_VERDES_PCT = float(os.getenv("TP1_VERDES_PCT", "8.0"))
 TP2_VERDES_PCT = float(os.getenv("TP2_VERDES_PCT", "15.0"))
 
@@ -91,6 +101,7 @@ EXCL_BASE = {
 
 HTTP_SESSION = requests.Session()
 HTTP_SESSION.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+CACHE_TECNICO_5M = {}
 
 
 def ahora_art() -> datetime:
@@ -219,6 +230,246 @@ def obtener_precios_spot() -> dict:
     return mapa
 
 
+def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
+    """
+    Calcula en vivo Bandas de Bollinger (20,2), EMA(7) y RSI(14) en velas de 5m
+    para confirmar impulso alcista o pérdida de fuerza.
+    """
+    ahora_ts = time.time()
+    cached = CACHE_TECNICO_5M.get(ticker)
+    if cached and (ahora_ts - cached["ts"] < 15.0):
+        res = dict(cached["data"])
+    else:
+        closes = []
+        sym = f"{ticker}USDT"
+        for base_url in [
+            "https://api.binance.com/api/v3/klines",
+            "https://data-api.binance.vision/api/v3/klines",
+        ]:
+            try:
+                r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "5m", "limit": 30}, timeout=5)
+                if r.status_code == 200 and isinstance(r.json(), list):
+                    closes = [float(k[4]) for k in r.json() if len(k) >= 5]
+                    if len(closes) >= 20:
+                        break
+            except Exception:
+                continue
+
+        if len(closes) >= 20:
+            ventana_bb = closes[-20:]
+            sma20 = sum(ventana_bb) / 20.0
+            var = sum((c - sma20) ** 2 for c in ventana_bb) / 20.0
+            std20 = math.sqrt(var)
+            bb_upper = sma20 + (2.0 * std20)
+            bb_lower = sma20 - (2.0 * std20)
+
+            k_ema = 2.0 / (7.0 + 1.0)
+            ema7 = closes[0]
+            for c in closes[1:]:
+                ema7 = (c * k_ema) + (ema7 * (1.0 - k_ema))
+
+            deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+            ult_14 = deltas[-14:]
+            gan = sum(d for d in ult_14 if d > 0) / 14.0
+            per = sum(-d for d in ult_14 if d < 0) / 14.0
+            rsi14 = 100.0 if per == 0 else round(100.0 - (100.0 / (1.0 + (gan / per))), 1)
+
+            res = {
+                "disponible": True,
+                "bb_upper": bb_upper,
+                "bb_mid": sma20,
+                "bb_lower": bb_lower,
+                "ema7": ema7,
+                "rsi14": rsi14,
+            }
+            CACHE_TECNICO_5M[ticker] = {"ts": ahora_ts, "data": res}
+        else:
+            res = {
+                "disponible": False,
+                "bb_upper": precio_actual * 1.03,
+                "bb_mid": precio_actual,
+                "bb_lower": precio_actual * 0.97,
+                "ema7": precio_actual,
+                "rsi14": 60.0,
+            }
+
+    p = precio_actual if precio_actual > 0 else res["bb_mid"]
+    sobre_bb_sup = res["disponible"] and (p >= res["bb_upper"])
+    sobre_ema7 = (not res["disponible"]) or (p >= res["ema7"])
+    sobre_bb_mid = (not res["disponible"]) or (p >= res["bb_mid"])
+    rsi = float(res["rsi14"])
+
+    perdida_impulso_tecnica = res["disponible"] and (not sobre_ema7) and (not sobre_bb_mid) and (rsi < 52.0)
+
+    if sobre_bb_sup and rsi >= 75.0:
+        lectura = f"IMPULSO_MAXIMO_BB_SUP (RSI {rsi:.0f})"
+    elif sobre_bb_sup:
+        lectura = f"ROMPIENDO_BB_SUP (RSI {rsi:.0f})"
+    elif sobre_ema7:
+        lectura = f"IMPULSO_ACTIVO_EMA7 (RSI {rsi:.0f})"
+    elif perdida_impulso_tecnica:
+        lectura = f"PERDIDA_IMPULSO_5M (Bajo EMA7+BBmid | RSI {rsi:.0f})"
+    else:
+        lectura = f"RESPIRANDO_BAJO_EMA7 (RSI {rsi:.0f})"
+
+    res.update({
+        "sobre_bb_sup": sobre_bb_sup,
+        "sobre_ema7": sobre_ema7,
+        "sobre_bb_mid": sobre_bb_mid,
+        "perdida_impulso_tecnica": perdida_impulso_tecnica,
+        "lectura_tecnica": lectura,
+    })
+    return res
+
+
+def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: dict) -> dict:
+    """
+    Evalúa la posición con Salidas Escalonadas + Retroceso Máximo -0.30% desde Pico + 0 Pérdidas:
+    - Tramo 1 (40%): cobra al +2.5% y mueve el piso del resto a +0.50%.
+    - Tramo 2 (30%): cobra al +5.5% y mueve el piso del resto a +2.80%.
+    - Trailing desde máximo: al superar +0.80%, vende al retroceder -0.30% desde el pico
+      (nunca por debajo del piso positivo garantizado).
+    """
+    p_ent = float(pos["precio_entrada"])
+    cap_inicial = float(pos.get("capital_inicial_usd") or pos.get("capital_usd") or 1166.67)
+    cap_restante = float(pos.get("capital_restante_usd") if pos.get("capital_restante_usd") is not None else cap_inicial)
+    frac_restante = float(pos.get("fraccion_restante") if pos.get("fraccion_restante") is not None else 1.0)
+
+    t1_hecho = bool(pos.get("tramo_1_cobrado", False))
+    t2_hecho = bool(pos.get("tramo_2_cobrado", False))
+
+    var_pct = ((p_act - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
+    max_subida_pct = ((p_max - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
+    retroceso_pico_pct = ((p_act - p_max) / p_max) * 100.0 if p_max > 0 else 0.0
+
+    # Piso dinámico garantizado (Tolerancia 0 Pérdidas estricto)
+    if t2_hecho:
+        piso_pct_garantizado = 2.80
+        fase_tramo = "CORREDOR_LIBRE_30%"
+    elif t1_hecho:
+        piso_pct_garantizado = PISO_MINIMO_GANANCIA_NETA_PCT  # +0.50%
+        fase_tramo = "TRAMO_2+3_ACTIVOS (60%)"
+    else:
+        piso_pct_garantizado = PISO_MINIMO_GANANCIA_NETA_PCT  # +0.50%
+        fase_tramo = "TRAMO_1+2+3_COMPLETO (100%)"
+
+    piso_garantizado_p = round(p_ent * (1.0 + piso_pct_garantizado / 100.0), 8)
+
+    # 1) Cobro parcial Tramo 1 (40% al +2.5%)
+    if (not t1_hecho) and var_pct >= ESCALON_1_PCT:
+        cap_cobrar = min(round(cap_inicial * ESCALON_1_FRACCION, 2), cap_restante)
+        pnl_parcial = round(cap_cobrar * (var_pct / 100.0), 2)
+        if pnl_parcial > 0:
+            return {
+                "accion": "COBRO_PARCIAL_1",
+                "tramo_num": 1,
+                "porcentaje_tramo": int(ESCALON_1_FRACCION * 100),
+                "capital_a_cerrar": cap_cobrar,
+                "pnl_a_cerrar": pnl_parcial,
+                "fraccion_vendida": ESCALON_1_FRACCION,
+                "motivo": f"PARCIAL 1/3 (40% en +{var_pct:.2f}% >= +{ESCALON_1_PCT:.1f}%) | Piso resto a +0.50%",
+                "precio_stop_dinamico": round(p_ent * (1.0 + PISO_MINIMO_GANANCIA_NETA_PCT / 100.0), 8),
+                "retroceso_actual_pico_pct": retroceso_pico_pct,
+                "fase_tramo": "TRAMO_2+3_ACTIVOS (60%)",
+                "plan_salida_txt": "",
+            }
+
+    # 2) Cobro parcial Tramo 2 (30% al +5.5%)
+    if t1_hecho and (not t2_hecho) and var_pct >= ESCALON_2_PCT:
+        cap_cobrar = min(round(cap_inicial * ESCALON_2_FRACCION, 2), cap_restante)
+        pnl_parcial = round(cap_cobrar * (var_pct / 100.0), 2)
+        if pnl_parcial > 0:
+            return {
+                "accion": "COBRO_PARCIAL_2",
+                "tramo_num": 2,
+                "porcentaje_tramo": int(ESCALON_2_FRACCION * 100),
+                "capital_a_cerrar": cap_cobrar,
+                "pnl_a_cerrar": pnl_parcial,
+                "fraccion_vendida": ESCALON_2_FRACCION,
+                "motivo": f"PARCIAL 2/3 (30% en +{var_pct:.2f}% >= +{ESCALON_2_PCT:.1f}%) | Corredor 30% con retroceso máx -{MAX_RETROCESO_PICO_PCT:.2f}%",
+                "precio_stop_dinamico": round(p_ent * 1.028, 8),
+                "retroceso_actual_pico_pct": retroceso_pico_pct,
+                "fase_tramo": "CORREDOR_LIBRE_30%",
+                "plan_salida_txt": "",
+            }
+
+    # 3) Antes de alcanzar +0.80% de subida, mantiene custodia 0 pérdidas (+0.50% piso)
+    if max_subida_pct < TRAILING_ACTIVACION_PCT:
+        plan_txt = (
+            f"Escalonada [{fase_tramo}] | 1er cobro 40% en +{ESCALON_1_PCT:.1f}% "
+            f"({formatear_precio(p_ent * (1.0 + ESCALON_1_PCT / 100.0))}) | {ind_5m['lectura_tecnica']}"
+        )
+        return {
+            "accion": "MANTENER",
+            "precio_stop_dinamico": piso_garantizado_p,
+            "retroceso_actual_pico_pct": retroceso_pico_pct,
+            "fase_tramo": fase_tramo,
+            "plan_salida_txt": plan_txt,
+        }
+
+    # Stop de retroceso máximo -0.30% desde el pico (nunca por debajo del piso positivo garantizado)
+    stop_retroceso_p = round(p_max * (1.0 - (MAX_RETROCESO_PICO_PCT / 100.0)), 8)
+    stop_efectivo_p = max(piso_garantizado_p, stop_retroceso_p)
+
+    # Condiciones de venta blindada (siempre sobre piso positivo):
+    # A) Retrocedió -0.30% desde su máximo alcanzado
+    cayo_desde_pico = (retroceso_pico_pct <= -MAX_RETROCESO_PICO_PCT) and (var_pct >= piso_pct_garantizado)
+    # B) Quiebre técnico confirmado en 5m (bajo EMA7 + BB Media + RSI < 52) con ganancia positiva
+    quiebre_impulso_5m = (
+        bool(ind_5m.get("perdida_impulso_tecnica"))
+        and retroceso_pico_pct <= -0.20
+        and var_pct >= piso_pct_garantizado
+    )
+    # C) Si ya cobró Tramo 1 o Tramo 2 y el precio regresa al piso blindado (+0.50% o +2.80%)
+    toco_piso_blindado = t1_hecho and (p_act <= piso_garantizado_p) and (var_pct >= piso_pct_garantizado)
+
+    if (cayo_desde_pico or quiebre_impulso_5m or toco_piso_blindado) and cap_restante > 0:
+        pnl_final = round(cap_restante * (var_pct / 100.0), 2)
+        if pnl_final > 0:
+            pct_rest_int = int(round(frac_restante * 100))
+            if cayo_desde_pico:
+                razon = f"RETROCESO_MAX_-{MAX_RETROCESO_PICO_PCT:.2f}%_DESDE_PICO ({retroceso_pico_pct:.2f}%)"
+            elif quiebre_impulso_5m:
+                razon = f"PERDIDA_IMPULSO_5M ({ind_5m['lectura_tecnica']} | {retroceso_pico_pct:.2f}% desde pico)"
+            else:
+                razon = f"PISO_BLINDADO_ASEGURADO (+{piso_pct_garantizado:.2f}%)"
+
+            return {
+                "accion": "CIERRE_TOTAL_RESTANTE",
+                "tramo_num": 3,
+                "porcentaje_tramo": pct_rest_int,
+                "capital_a_cerrar": cap_restante,
+                "pnl_a_cerrar": pnl_final,
+                "fraccion_vendida": frac_restante,
+                "motivo": f"CIERRE FINAL ({pct_rest_int}% en +{var_pct:.2f}% | Pico +{max_subida_pct:.2f}% | {razon})",
+                "precio_stop_dinamico": stop_efectivo_p,
+                "retroceso_actual_pico_pct": retroceso_pico_pct,
+                "fase_tramo": "COMPLETADA_100%",
+                "plan_salida_txt": "",
+            }
+
+    sig_objetivo = (
+        f"1er cobro 40% @ {formatear_precio(p_ent * (1.0 + ESCALON_1_PCT / 100.0))}"
+        if not t1_hecho
+        else (
+            f"2do cobro 30% @ {formatear_precio(p_ent * (1.0 + ESCALON_2_PCT / 100.0))}"
+            if not t2_hecho
+            else f"Corredor 30% libre (venta si retrocede -{MAX_RETROCESO_PICO_PCT:.2f}% desde pico)"
+        )
+    )
+    plan_txt = (
+        f"[{fase_tramo}] {sig_objetivo} | Stop -{MAX_RETROCESO_PICO_PCT:.2f}% pico: {formatear_precio(stop_efectivo_p)} "
+        f"(Actual vs pico: {retroceso_pico_pct:.2f}%) | {ind_5m['lectura_tecnica']}"
+    )
+    return {
+        "accion": "MANTENER",
+        "precio_stop_dinamico": stop_efectivo_p,
+        "retroceso_actual_pico_pct": retroceso_pico_pct,
+        "fase_tramo": fase_tramo,
+        "plan_salida_txt": plan_txt,
+    }
+
+
 def cargar_respaldo_excel_maestro() -> tuple[list, set]:
     candidatas_excel = []
     monedas_vetadas_perdida = set()
@@ -295,8 +546,6 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
     cierres_sprint = list(prev.get("cierres_sprint") or []) if misma_semana else []
     pnl_cerrado = round(float(prev.get("pnl_cerrado_sprint_usd", 0.0)), 2) if misma_semana else 0.0
     cierres_positivos = [c for c in cierres_sprint if float(c.get("pnl_usd", 0.0)) >= 0]
-
-    # Observación post-cierre persiste entre semanas para que la IA siga evaluando salidas recientes
     obs_post_cierre = list(prev.get("monedas_en_observacion_post_cierre") or [])
 
     return {
@@ -305,6 +554,7 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
         "cero_perdidas_estricto": CERO_PERDIDAS_ESTRICTO,
+        "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "trades_cerrados": len(cierres_positivos),
         "ganadoras": len(cierres_positivos),
         "perdedoras": 0,
@@ -324,10 +574,6 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
 
 
 def _actualizar_observacion_post_cierre(obs_list: list, precios_vivo: dict, ahora_dt: datetime) -> list:
-    """
-    Actualiza en tiempo real todas las monedas cerradas que están en vigilancia post-cierre:
-    mide si siguieron subiendo o si fueron a la baja después de nuestra salida.
-    """
     ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     ahora_epoch = ahora_dt.timestamp()
     actualizadas = []
@@ -358,16 +604,15 @@ def _actualizar_observacion_post_cierre(obs_list: list, precios_vivo: dict, ahor
         max_subida_post_pct = round(((p_max_post - p_salida) / p_salida) * 100.0, 2)
         max_bajada_post_pct = round(((p_min_post - p_salida) / p_salida) * 100.0, 2)
 
-        # Clasificación de comportamiento post-cierre y veredicto IA
-        if max_subida_post_pct >= 2.0 and var_actual_post_pct > 0.5:
+        if max_subida_post_pct >= 2.0 and var_actual_post_pct > 0.8:
             tendencia = "SIGUIO_SUBIENDO"
-            veredicto_ia = f"SALIDA_TEMPRANA (+{max_subida_post_pct:.2f}% extra tras vender)"
-        elif max_bajada_post_pct <= -1.0 and var_actual_post_pct < 0:
-            tendencia = "FUE_A_LA_BAJA"
-            veredicto_ia = f"SALIDA_OPTIMA (evitó caída de {max_bajada_post_pct:.2f}%)"
+            veredicto_ia = f"REBOTE_POSTERIOR (+{max_subida_post_pct:.2f}% tras corte -{MAX_RETROCESO_PICO_PCT:.2f}%)"
+        elif max_bajada_post_pct <= -0.8 and var_actual_post_pct < 0:
+            tendencia = "SIGUIO_CAYENDO"
+            veredicto_ia = f"CORTE_OPTIMO_EVITO_CAIDA ({max_bajada_post_pct:.2f}% extra)"
         elif var_actual_post_pct > 0.2:
             tendencia = "LEVE_ALZA"
-            veredicto_ia = f"SALIDA_BUENA (subió solo {var_actual_post_pct:+.2f}% más)"
+            veredicto_ia = f"SALIDA_BUENA (varió solo {var_actual_post_pct:+.2f}% más)"
         else:
             tendencia = "RETROCESO_O_LATERAL"
             veredicto_ia = f"SALIDA_ACERTADA ({var_actual_post_pct:+.2f}% post-cierre)"
@@ -390,21 +635,6 @@ def _actualizar_observacion_post_cierre(obs_list: list, precios_vivo: dict, ahor
     return actualizadas
 
 
-def _plan_salida_cero_perdidas(p_ent: float, p_act: float, p_max: float, tp1_p: float, piso_be_p: float) -> str:
-    if p_ent <= 0:
-        return "Esperando entrada pre-gatillo filtrada"
-    var_pct = ((p_act - p_ent) / p_ent) * 100.0
-    max_pct = ((p_max - p_ent) / p_ent) * 100.0
-    if var_pct >= TP1_ROJAS_PCT:
-        return f"COBRANDO TP1 ({formatear_precio(tp1_p)}) -> pasa a Observación IA"
-    if max_pct >= TRAILING_ACTIVACION_PCT:
-        trail_p = max(piso_be_p, round(p_max * (1.0 - TRAILING_RETROCESO_PCT / 100.0), 8))
-        return f"Trailing 0-Pérdidas en {formatear_precio(trail_p)} (Pico +{max_pct:.2f}%) -> TP1 {formatear_precio(tp1_p)}"
-    if p_act >= piso_be_p:
-        return f"En subida (+{var_pct:.2f}%): activa Trailing en +{TRAILING_ACTIVACION_PCT:.1f}% | TP1 {formatear_precio(tp1_p)}"
-    return f"Custodia 0-Pérdidas (no cierra bajo {formatear_precio(piso_be_p)}) -> Objetivo {formatear_precio(tp1_p)}"
-
-
 def _puntaje_impulso_alza(var_24h: float, vol_usdt: float, base_score: float = 75.0) -> float:
     bonus_momentum = max(-4.0, min(14.0, var_24h * 0.6))
     bonus_liquidez = 4.0 if vol_usdt >= 2_000_000 else (2.0 if vol_usdt >= 500_000 else 0.0)
@@ -421,6 +651,7 @@ def ejecutar_ciclo_en_vivo(
     aprendizaje: dict,
 ) -> tuple[dict, list]:
     ahora_dt = ahora_art()
+    ahora_epoch = ahora_dt.timestamp()
     ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     semana_iso = ahora_dt.strftime("%Y-W%V")
 
@@ -430,8 +661,13 @@ def ejecutar_ciclo_en_vivo(
     obs_post_cierre = list(aprendizaje.get("monedas_en_observacion_post_cierre") or [])
     eventos_instantaneos = []
 
-    # Actualizar seguimiento en vivo de todas las monedas ya cerradas (en observación post-cierre)
     obs_post_cierre = _actualizar_observacion_post_cierre(obs_post_cierre, precios_vivo, ahora_dt)
+
+    monedas_en_cooldown = set()
+    for o in obs_post_cierre:
+        cierre_ep = float(o.get("cierre_epoch") or 0.0)
+        if cierre_ep > 0 and ((ahora_epoch - cierre_ep) / 60.0) < COOLDOWN_REENTRADA_MIN:
+            monedas_en_cooldown.add(str(o.get("moneda") or ""))
 
     capital_activo = CAPITAL_BASE_USD + max(0.0, pnl_cerrado_sprint) if REINVERTIR_GANANCIA_SEMANAL else CAPITAL_BASE_USD
     slot_usd = round(capital_activo / 3.0, 2)
@@ -558,7 +794,7 @@ def ejecutar_ciclo_en_vivo(
                 "pnl_op_actual_usd": 0.0,
                 "ganancia_op_tp1_usd": round(slot_usd * (TP1_VERDES_PCT / 100.0), 2),
                 "siguiente_relevo": relevo_v_txt,
-                "plan_salida": f"0-Pérdidas | Objetivo TP1 {formatear_precio(mon['tp1'])}",
+                "plan_salida": f"Salidas escalonadas + corte -{MAX_RETROCESO_PICO_PCT:.2f}% pico -> TP1 {formatear_precio(mon['tp1'])}",
                 "asignacion_usd": slot_usd,
             })
 
@@ -568,7 +804,7 @@ def ejecutar_ciclo_en_vivo(
 
     def _agregar_filtrada(tk_raw, p_gatillo_raw, score_raw, fase_raw, alin_raw, bb_raw, var_24h_raw, vol_raw, origen_txt, prioridad_fuente: int):
         tk = normalizar_ticker(tk_raw)
-        if not tk or tk in vistos_r or tk in vetadas_total or tk in tickers_asignados_verdes:
+        if not tk or tk in vistos_r or tk in vetadas_total or tk in tickers_asignados_verdes or tk in monedas_en_cooldown:
             return
         vivo = precios_vivo.get(tk, {})
         p_vivo = float(vivo.get("precio") or p_gatillo_raw or 0.0)
@@ -647,7 +883,9 @@ def ejecutar_ciclo_en_vivo(
                 return c
         return None
 
-    # Evaluar operaciones en vivo, registrar máximos de subida, cerrar en ganancia y pasar a OBSERVACIÓN POST-CIERRE
+    planes_salida_vivos = {}
+
+    # Evaluar operaciones en vivo con SALIDAS ESCALONADAS + CORTE POR RETROCESO -0.30% / 0 PÉRDIDAS
     for r_nombre in traders_rojos_nombres:
         pos = posiciones_activas.get(r_nombre)
         if not isinstance(pos, dict) or not pos.get("ticker"):
@@ -655,7 +893,18 @@ def ejecutar_ciclo_en_vivo(
 
         tk = pos["ticker"]
         p_ent = float(pos["precio_entrada"])
-        cap_op = float(pos.get("capital_usd") or slot_usd)
+
+        if pos.get("capital_inicial_usd") is None:
+            pos["capital_inicial_usd"] = float(pos.get("capital_usd") or slot_usd)
+        if pos.get("capital_restante_usd") is None:
+            pos["capital_restante_usd"] = float(pos["capital_inicial_usd"])
+        if pos.get("fraccion_restante") is None:
+            pos["fraccion_restante"] = 1.0
+        if pos.get("pnl_parcial_cobrado_op_usd") is None:
+            pos["pnl_parcial_cobrado_op_usd"] = 0.0
+
+        cap_restante = float(pos["capital_restante_usd"])
+
         vivo = precios_vivo.get(tk, {})
         p_act = float(vivo.get("precio") or pos.get("precio_actual") or p_ent)
         p_max = max(float(pos.get("precio_maximo", p_ent)), p_act)
@@ -665,68 +914,113 @@ def ejecutar_ciclo_en_vivo(
         max_subida_pct = round(((p_max - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
         max_retroceso_pct = round(((p_min - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
         retroceso_pico_pct = round(((p_act - p_max) / p_max) * 100.0, 2) if p_max > 0 else 0.0
-        pnl_usd = round(cap_op * (var_pct / 100.0), 2)
+        pnl_flotante_restante = round(cap_restante * (var_pct / 100.0), 2)
+
+        ind_5m = obtener_indicadores_5m(tk, p_act)
+        eval_esc = evaluar_salidas_escalonadas(pos, p_act, p_max, ind_5m)
+        planes_salida_vivos[r_nombre] = eval_esc
 
         pos["precio_actual"] = p_act
         pos["precio_maximo"] = p_max
         pos["precio_minimo"] = p_min
         pos["max_subida_pct"] = max_subida_pct
         pos["max_retroceso_pct"] = max_retroceso_pct
+        pos["retroceso_pico_pct"] = retroceso_pico_pct
         pos["var_vs_entrada_pct"] = var_pct
-        pos["pnl_op_actual_usd"] = pnl_usd
+        pos["pnl_op_actual_usd"] = pnl_flotante_restante
+        pos["lectura_tecnica_5m"] = ind_5m["lectura_tecnica"]
         pos["ticks_vivo"] = int(pos.get("ticks_vivo", 1)) + 1
 
-        motivo_cierre = ""
-        if var_pct >= TP1_ROJAS_PCT:
-            motivo_cierre = f"TAKE_PROFIT (+{var_pct:.2f}% | Pico +{max_subida_pct:.2f}%)"
-        elif (
-            max_subida_pct >= TRAILING_ACTIVACION_PCT
-            and retroceso_pico_pct <= -TRAILING_RETROCESO_PCT
-            and var_pct >= PISO_MINIMO_GANANCIA_NETA_PCT
-            and pnl_usd > 0
-        ):
-            motivo_cierre = f"TRAILING_PROFIT (+{var_pct:.2f}% desde pico +{max_subida_pct:.2f}%)"
+        accion = eval_esc["accion"]
 
-        if motivo_cierre:
-            pnl_cerrado_sprint = round(pnl_cerrado_sprint + pnl_usd, 2)
-            tickers_en_uso.discard(tk)
-            posiciones_activas.pop(r_nombre, None)
+        if accion in ("COBRO_PARCIAL_1", "COBRO_PARCIAL_2"):
+            pnl_p = float(eval_esc["pnl_a_cerrar"])
+            cap_p = float(eval_esc["capital_a_cerrar"])
+            frac_v = float(eval_esc["fraccion_vendida"])
 
-            siguiente = _tomar_siguiente_filtrada(tickers_en_uso)
-            rotada_a = siguiente["ticker"] if siguiente else "FILTRANDO_RESPALDO"
-            id_op = f"{r_nombre}_{tk}_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
+            pnl_cerrado_sprint = round(pnl_cerrado_sprint + pnl_p, 2)
+            pos["capital_restante_usd"] = round(max(0.0, cap_restante - cap_p), 2)
+            pos["fraccion_restante"] = round(max(0.0, float(pos["fraccion_restante"]) - frac_v), 2)
+            pos["pnl_parcial_cobrado_op_usd"] = round(float(pos["pnl_parcial_cobrado_op_usd"]) + pnl_p, 2)
+            pos["pnl_op_actual_usd"] = round(pos["capital_restante_usd"] * (var_pct / 100.0), 2)
 
-            registro_cierre = {
-                "id_operacion": id_op,
+            if accion == "COBRO_PARCIAL_1":
+                pos["tramo_1_cobrado"] = True
+            else:
+                pos["tramo_2_cobrado"] = True
+
+            id_parcial = f"{r_nombre}_{tk}_T{eval_esc['tramo_num']}_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
+            cierres_sprint.append({
+                "id_operacion": id_parcial,
                 "semana": semana_iso,
                 "abierta_en": pos.get("abierta_en", ts_art),
                 "cerrada_en": ts_art,
                 "trader": r_nombre,
                 "moneda": tk,
-                "capital_operado_usd": cap_op,
+                "tipo_salida": f"PARCIAL_{eval_esc['tramo_num']}/3 ({eval_esc['porcentaje_tramo']}%)",
+                "capital_operado_usd": cap_p,
                 "precio_entrada": p_ent,
                 "precio_maximo_subida": p_max,
                 "max_subida_pct": max_subida_pct,
                 "precio_salida": p_act,
                 "rend_cobrado_pct": var_pct,
-                "pnl_usd": pnl_usd,
+                "pnl_usd": pnl_p,
                 "ticks_duracion": pos["ticks_vivo"],
-                "motivo": motivo_cierre,
-                "rotada_a": rotada_a,
-            }
-            cierres_sprint.append(registro_cierre)
+                "motivo": eval_esc["motivo"],
+                "rotada_a": f"Sigue corriendo {int(round(pos['fraccion_restante']*100))}% (corte si retrocede -{MAX_RETROCESO_PICO_PCT:.2f}%)",
+            })
 
-            # Pasar la moneda cerrada a OBSERVACIÓN POST-CIERRE para evaluar si sigue subiendo o baja
+            eventos_instantaneos.append(
+                f"💵 <b>{r_nombre}</b> cobró <b>PARCIAL {eval_esc['tramo_num']}/3 ({eval_esc['porcentaje_tramo']}%)</b> de <b>{tk}</b>:\n"
+                f"   Entrada <code>{formatear_precio(p_ent)}</code> → Cobro <code>{formatear_precio(p_act)}</code> "
+                f"(<b>+{pnl_p:.2f} USD / +{var_pct:.2f}%</b>)\n"
+                f"   ↳ Sigue con el <b>{int(round(pos['fraccion_restante']*100))}%</b> restante (venta automática si retrocede -{MAX_RETROCESO_PICO_PCT:.2f}% desde pico)"
+            )
+
+        elif accion == "CIERRE_TOTAL_RESTANTE":
+            pnl_f = float(eval_esc["pnl_a_cerrar"])
+            cap_f = float(eval_esc["capital_a_cerrar"])
+            pnl_total_op = round(float(pos["pnl_parcial_cobrado_op_usd"]) + pnl_f, 2)
+
+            pnl_cerrado_sprint = round(pnl_cerrado_sprint + pnl_f, 2)
+            tickers_en_uso.discard(tk)
+            monedas_en_cooldown.add(tk)
+            posiciones_activas.pop(r_nombre, None)
+
+            siguiente = _tomar_siguiente_filtrada(tickers_en_uso | monedas_en_cooldown)
+            rotada_a = siguiente["ticker"] if siguiente else "FILTRANDO_RESPALDO"
+            id_final = f"{r_nombre}_{tk}_FINAL_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
+
+            cierres_sprint.append({
+                "id_operacion": id_final,
+                "semana": semana_iso,
+                "abierta_en": pos.get("abierta_en", ts_art),
+                "cerrada_en": ts_art,
+                "trader": r_nombre,
+                "moneda": tk,
+                "tipo_salida": f"CIERRE_FINAL ({eval_esc['porcentaje_tramo']}%)",
+                "capital_operado_usd": cap_f,
+                "precio_entrada": p_ent,
+                "precio_maximo_subida": p_max,
+                "max_subida_pct": max_subida_pct,
+                "precio_salida": p_act,
+                "rend_cobrado_pct": var_pct,
+                "pnl_usd": pnl_f,
+                "ticks_duracion": pos["ticks_vivo"],
+                "motivo": eval_esc["motivo"],
+                "rotada_a": rotada_a,
+            })
+
             obs_post_cierre.append({
-                "id_operacion": id_op,
+                "id_operacion": id_final,
                 "trader": r_nombre,
                 "moneda": tk,
                 "cerrada_en": ts_art,
-                "cierre_epoch": ahora_dt.timestamp(),
+                "cierre_epoch": ahora_epoch,
                 "precio_entrada_op": p_ent,
                 "precio_salida": p_act,
                 "rend_cobrado_pct": var_pct,
-                "pnl_cobrado_usd": pnl_usd,
+                "pnl_cobrado_usd": pnl_total_op,
                 "precio_actual_post": p_act,
                 "precio_maximo_post": p_act,
                 "precio_minimo_post": p_act,
@@ -734,31 +1028,34 @@ def ejecutar_ciclo_en_vivo(
                 "max_subida_post_pct": 0.0,
                 "max_bajada_post_pct": 0.0,
                 "tendencia_post_cierre": "RECIEN_CERRADA_EN_OBSERVACION",
-                "veredicto_ia_salida": "Monitoreando comportamiento tras salida...",
+                "veredicto_ia_salida": "Monitoreando comportamiento tras señal de venta...",
                 "estado_observacion": "EN_OBSERVACION_ACTIVA",
                 "horas_observada": 0.0,
                 "ultima_revision_art": ts_art,
             })
 
             eventos_instantaneos.append(
-                f"💰 <b>{r_nombre}</b> cerró <b>{tk}</b>: Entrada <code>{formatear_precio(p_ent)}</code> → "
-                f"Pico <code>{formatear_precio(p_max)}</code> (+{max_subida_pct:.2f}%) → "
-                f"Salida <code>{formatear_precio(p_act)}</code> (<b>+{pnl_usd:.2f} USD / +{var_pct:.2f}%</b>)\n"
+                f"🏆 <b>{r_nombre}</b> vendió <b>{tk}</b> (corte -{MAX_RETROCESO_PICO_PCT:.2f}% desde pico | 0 Pérdidas):\n"
+                f"   Entrada <code>{formatear_precio(p_ent)}</code> → Pico <code>{formatear_precio(p_max)}</code> (+{max_subida_pct:.2f}%) → "
+                f"Salida <code>{formatear_precio(p_act)}</code> ({retroceso_pico_pct:.2f}% desde pico | Tramo: <b>+{pnl_f:.2f} USD</b> | Total Op: <b>+{pnl_total_op:.2f} USD</b>)\n"
                 f"   ↳ Rotó al instante a <b>{rotada_a}</b> | <b>{tk}</b> pasó a 👁️ <b>Observación Post-Cierre IA</b>"
             )
 
-    # Apertura inmediata sin pausa para cualquier trader libre
+    # Apertura inmediata para cualquier trader libre
     cap_nuevo_slot = round((CAPITAL_BASE_USD + max(0.0, pnl_cerrado_sprint)) / 3.0, 2) if REINVERTIR_GANANCIA_SEMANAL else round(CAPITAL_BASE_USD / 3.0, 2)
     for r_nombre in traders_rojos_nombres:
         if r_nombre in posiciones_activas and posiciones_activas[r_nombre].get("ticker"):
             continue
-        cand = _tomar_siguiente_filtrada(tickers_en_uso)
+        cand = _tomar_siguiente_filtrada(tickers_en_uso | monedas_en_cooldown)
+        if not cand:
+            cand = _tomar_siguiente_filtrada(tickers_en_uso)
         if not cand:
             continue
         tk_new = cand["ticker"]
         p_new = float(cand["precio_entrada"])
         tickers_en_uso.add(tk_new)
-        posiciones_activas[r_nombre] = {
+        ind_new = obtener_indicadores_5m(tk_new, p_new)
+        pos_nueva = {
             "trader": r_nombre,
             "ticker": tk_new,
             "symbol": f"{tk_new}USDT",
@@ -773,18 +1070,28 @@ def ejecutar_ciclo_en_vivo(
             "precio_minimo": p_new,
             "max_subida_pct": 0.0,
             "max_retroceso_pct": 0.0,
+            "retroceso_pico_pct": 0.0,
             "capital_usd": cap_nuevo_slot,
+            "capital_inicial_usd": cap_nuevo_slot,
+            "capital_restante_usd": cap_nuevo_slot,
+            "fraccion_restante": 1.0,
+            "tramo_1_cobrado": False,
+            "tramo_2_cobrado": False,
+            "pnl_parcial_cobrado_op_usd": 0.0,
             "var_vs_entrada_pct": 0.0,
             "pnl_op_actual_usd": 0.0,
+            "lectura_tecnica_5m": ind_new["lectura_tecnica"],
             "ticks_vivo": 1,
             "abierta_en": ts_art,
         }
+        planes_salida_vivos[r_nombre] = evaluar_salidas_escalonadas(pos_nueva, p_new, p_new, ind_new)
+        posiciones_activas[r_nombre] = pos_nueva
         eventos_instantaneos.append(
-            f"⚡ <b>{r_nombre}</b> entró en <b>{tk_new}</b> @ <code>{formatear_precio(p_new)}</code> (Respaldo Asistente+Jefe)"
+            f"⚡ <b>{r_nombre}</b> entró en <b>{tk_new}</b> @ <code>{formatear_precio(p_new)}</code> (Escalonada 40/30/30 + corte -{MAX_RETROCESO_PICO_PCT:.2f}% pico | {ind_new['lectura_tecnica']})"
         )
 
-    # Asignar siempre 2 PASOS ADELANTE (Paso +1 en Mira y Paso +2 en Recámara)
-    reservados_adelante = set(tickers_en_uso)
+    # Asignar siempre 2 PASOS ADELANTE
+    reservados_adelante = set(tickers_en_uso) | monedas_en_cooldown
     grupo_trader_rojo = []
     top_3_rojas_out = []
     segunda_en_mira_out = []
@@ -812,19 +1119,28 @@ def ejecutar_ciclo_en_vivo(
             tk = pos["ticker"]
             p_e = float(pos["precio_entrada"])
             p_a = float(pos["precio_actual"])
-            p_m = float(pos.get("precio_maximo", p_e))
+            p_m = float(pos["precio_maximo"])
             max_sub_pct = float(pos.get("max_subida_pct", 0.0))
-            cap_op = float(pos.get("capital_usd", slot_usd))
+            ret_pico_pct = float(pos.get("retroceso_pico_pct", 0.0))
+            cap_ini = float(pos.get("capital_inicial_usd", slot_usd))
+            cap_rest = float(pos.get("capital_restante_usd", cap_ini))
+            frac_rest_pct = int(round(float(pos.get("fraccion_restante", 1.0)) * 100))
+            pnl_ya_cobrado_op = round(float(pos.get("pnl_parcial_cobrado_op_usd", 0.0)), 2)
 
-            piso_be_p = round(p_e * (1.0 + PISO_MINIMO_GANANCIA_NETA_PCT / 100.0), 8)
-            tp1_p = round(p_e * (1.0 + TP1_ROJAS_PCT / 100.0), 8)
-            tp2_p = round(p_e * (1.0 + TP2_ROJAS_PCT / 100.0), 8)
+            eval_s = planes_salida_vivos.get(r_nombre) or evaluar_salidas_escalonadas(
+                pos, p_a, p_m, obtener_indicadores_5m(tk, p_a)
+            )
+            tp1_p = round(p_e * (1.0 + ESCALON_1_PCT / 100.0), 8)
+            tp2_p = round(p_e * (1.0 + ESCALON_2_PCT / 100.0), 8)
             var_vs_ent_pct = float(pos.get("var_vs_entrada_pct", 0.0))
             pnl_op_actual_usd = float(pos.get("pnl_op_actual_usd", 0.0))
-            avance_tp1_pct = round(max(0.0, min(100.0, (var_vs_ent_pct / TP1_ROJAS_PCT) * 100.0)), 1) if TP1_ROJAS_PCT > 0 else 0.0
 
-            if pnl_op_actual_usd > 0:
-                estado_op = "EN_SUBIDA_ASEGURANDO"
+            if pos.get("tramo_2_cobrado"):
+                estado_op = "CORREDOR_LIBRE_30%"
+            elif pos.get("tramo_1_cobrado"):
+                estado_op = "ESCALON_1_COBRADO (60%)"
+            elif pnl_op_actual_usd > 0:
+                estado_op = "EN_SUBIDA_100%"
             elif pnl_op_actual_usd < 0:
                 estado_op = "CUSTODIA_0_PERDIDAS"
             else:
@@ -840,27 +1156,30 @@ def ejecutar_ciclo_en_vivo(
                 "score": float(pos.get("score", 80.0)),
                 "alineacion_5m": pos.get("alineacion_5m", "3/4"),
                 "bb_1h": pos.get("bb_1h", "Comprimida"),
+                "lectura_tecnica_5m": pos.get("lectura_tecnica_5m", ""),
                 "criterio_decision": pos.get("criterio_decision", ""),
                 "precio_entrada": p_e,
                 "precio_actual": p_a,
                 "precio_maximo": p_m,
                 "max_subida_pct": max_sub_pct,
-                "distancia_pre_gatillo_pct": var_vs_ent_pct,
-                "stop_loss": piso_be_p,
+                "retroceso_pico_pct": ret_pico_pct,
+                "fraccion_restante_pct": frac_rest_pct,
+                "pnl_parcial_cobrado_op_usd": pnl_ya_cobrado_op,
+                "stop_loss": eval_s["precio_stop_dinamico"],
                 "tp1": tp1_p,
                 "tp2": tp2_p,
-                "plan_salida": _plan_salida_cero_perdidas(p_e, p_a, p_m, tp1_p, piso_be_p),
+                "plan_salida": eval_s["plan_salida_txt"],
                 "siguiente_relevo": relevo_txt,
                 "segunda_en_mira": paso1_mon["ticker"] if paso1_mon else "—",
                 "proxima_vista": proxima_vista_txt,
                 "var_vs_entrada_pct": var_vs_ent_pct,
-                "avance_tp1_pct": avance_tp1_pct,
-                "alcanzo_tp1": p_a >= tp1_p,
-                "alcanzo_tp2": p_a >= tp2_p,
-                "alcance_ganadora_txt": f"Vivo {pnl_op_actual_usd:+.2f} USD ({var_vs_ent_pct:+.2f}% | Pico +{max_sub_pct:.2f}%) | Paso +1: {relevo_txt}",
-                "asignacion_usd": cap_op,
-                "ganancia_op_tp1_usd": round(cap_op * (TP1_ROJAS_PCT / 100.0), 2),
-                "ganancia_op_tp2_usd": round(cap_op * (TP2_ROJAS_PCT / 100.0), 2),
+                "alcance_ganadora_txt": (
+                    f"Vivo ({frac_rest_pct}%): {pnl_op_actual_usd:+.2f} USD | "
+                    f"Pico +{max_sub_pct:.2f}% (vs pico {ret_pico_pct:.2f}%)"
+                ),
+                "asignacion_usd": cap_rest,
+                "ganancia_op_tp1_usd": round(cap_ini * ESCALON_1_FRACCION * (ESCALON_1_PCT / 100.0), 2),
+                "ganancia_op_tp2_usd": round(cap_ini * ESCALON_2_FRACCION * (ESCALON_2_PCT / 100.0), 2),
                 "pnl_op_actual_usd": pnl_op_actual_usd,
                 "var_24h": float(precios_vivo.get(tk, {}).get("cambio_24h", 0.0)),
                 "ciclos_abierta": int(pos.get("ticks_vivo", 1)),
@@ -931,12 +1250,13 @@ def ejecutar_ciclo_en_vivo(
     salida = {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-5.0-VIVO-POST-CIERRE-AI",
+        "version": "BETA-5.4-ESCALONADAS-CORTE-0.30PCT-PICO",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
         "cero_perdidas_estricto": True,
+        "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "monedas_vetadas_historial": sorted(list(vetadas_total))[:30],
         "monedas_ganadoras_vivo": ganadoras_mercado,
         "vineta_1_grupo_trader_verde": {
@@ -962,7 +1282,7 @@ def ejecutar_ciclo_en_vivo(
             "calculadora_meta": calculadora,
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": "Opera en vivo cada 5s sin parar; registra entrada, pico de subida, cierre y seguimiento post-cierre IA",
+            "rol_trader": f"Escalonada 40/30/30 + corte -{MAX_RETROCESO_PICO_PCT:.2f}% desde pico (0 Pérdidas)",
             "operaciones_rojas": [
                 {
                     "trader": t["trader"],
@@ -971,16 +1291,17 @@ def ejecutar_ciclo_en_vivo(
                     "entrada_pre_gatillo": t["precio_entrada"],
                     "precio_maximo_subida": t["precio_maximo"],
                     "max_subida_pct": t["max_subida_pct"],
+                    "retroceso_pico_pct": t["retroceso_pico_pct"],
+                    "fraccion_restante_pct": t["fraccion_restante_pct"],
+                    "pnl_parcial_cobrado_op_usd": t["pnl_parcial_cobrado_op_usd"],
                     "precio_actual": t["precio_actual"],
-                    "distancia_pre_gatillo_pct": t["distancia_pre_gatillo_pct"],
+                    "lectura_tecnica_5m": t.get("lectura_tecnica_5m", ""),
                     "plan_salida": t["plan_salida"],
                     "siguiente_relevo": t["siguiente_relevo"],
                     "segunda_en_mira": t.get("segunda_en_mira", "—"),
                     "proxima_vista": t.get("proxima_vista", "—"),
                     "estado_seguimiento": t["estado"],
                     "alcance_ganadora": t["alcance_ganadora_txt"],
-                    "ganancia_trader_tp1_usd": t["ganancia_op_tp1_usd"],
-                    "ganancia_trader_tp2_usd": t["ganancia_op_tp2_usd"],
                     "pnl_actual_trader_usd": t["pnl_op_actual_usd"],
                 }
                 for t in grupo_trader_rojo
@@ -1010,10 +1331,6 @@ def ejecutar_ciclo_en_vivo(
 
 
 def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: bool = False) -> dict:
-    """
-    Analiza tanto las operaciones activas como el comportamiento POST-CIERRE de las monedas vendidas
-    para diagnosticar si las salidas fueron óptimas o tempranas y generar mejoras concretas.
-    """
     ahora_dt = ahora_art()
     ts_art = salida.get("actualizado_art") or ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     fecha_hoy = ahora_dt.strftime("%Y-%m-%d")
@@ -1036,7 +1353,11 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
             "entrada": float(t.get("precio_entrada", 0.0)),
             "precio_maximo_subida": float(t.get("precio_maximo", 0.0)),
             "max_subida_pct": float(t.get("max_subida_pct", 0.0)),
+            "retroceso_pico_pct": float(t.get("retroceso_pico_pct", 0.0)),
+            "fraccion_restante_pct": t.get("fraccion_restante_pct", 100),
+            "pnl_parcial_cobrado_usd": t.get("pnl_parcial_cobrado_op_usd", 0.0),
             "precio_actual": float(t.get("precio_actual", 0.0)),
+            "lectura_tecnica_5m": t.get("lectura_tecnica_5m", ""),
             "pnl_actual_usd": pnl_op,
             "estado_op": t.get("estado", ""),
             "paso_1_mira": t.get("siguiente_relevo", ""),
@@ -1061,33 +1382,33 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
                 "estado": t.get("estado", ""),
                 "entrada": float(t.get("precio_entrada", 0.0)),
                 "max_subida_pct": float(t.get("max_subida_pct", 0.0)),
+                "retroceso_pico_pct": float(t.get("retroceso_pico_pct", 0.0)),
                 "var_vs_entrada_pct": float(t.get("var_vs_entrada_pct", 0.0)),
                 "pnl_usd": pnl_op,
                 "relevo": t.get("siguiente_relevo", ""),
             })
 
-    # Análisis IA de todas las monedas cerradas en observación post-cierre
-    salidas_optimas = [o for o in obs_post if "OPTIMA" in str(o.get("veredicto_ia_salida", "")) or "ACERTADA" in str(o.get("veredicto_ia_salida", ""))]
-    salidas_tempranas = [o for o in obs_post if "TEMPRANA" in str(o.get("veredicto_ia_salida", ""))]
+    salidas_optimas = [o for o in obs_post if "OPTIMO" in str(o.get("veredicto_ia_salida", "")) or "ACERTADA" in str(o.get("veredicto_ia_salida", ""))]
+    rebotes_post = [o for o in obs_post if "REBOTE" in str(o.get("veredicto_ia_salida", ""))]
     prom_subida_post = round(sum(float(o.get("max_subida_post_pct", 0.0)) for o in obs_post) / len(obs_post), 2) if obs_post else 0.0
     prom_bajada_post = round(sum(float(o.get("max_bajada_post_pct", 0.0)) for o in obs_post) / len(obs_post), 2) if obs_post else 0.0
 
     sugerencias = []
-    if len(salidas_tempranas) > len(salidas_optimas) and len(obs_post) >= 2:
+    if len(salidas_optimas) >= 1:
         sugerencias.append(
-            f"IA Post-Cierre detectó {len(salidas_tempranas)} salidas tempranas (promedio +{prom_subida_post:.2f}% extra tras vender): ampliar Trailing Retroceso de {TRAILING_RETROCESO_PCT:.1f}% a {TRAILING_RETROCESO_PCT + 0.3:.1f}% o subir TP1 de {TP1_ROJAS_PCT:.1f}% a {TP1_ROJAS_PCT + 1.0:.1f}%."
+            f"IA Post-Cierre confirma {len(salidas_optimas)} cortes óptimos en -{MAX_RETROCESO_PICO_PCT:.2f}% desde pico (caída extra evitada prom. {prom_bajada_post:.2f}%): mantener Tolerancia 0 Pérdidas."
         )
-    elif len(salidas_optimas) >= 1:
+    elif len(rebotes_post) >= 2:
         sugerencias.append(
-            f"IA Post-Cierre confirma {len(salidas_optimas)} salidas óptimas (retroceso promedio posterior {prom_bajada_post:.2f}%): mantener Trailing activo en +{TRAILING_ACTIVACION_PCT:.1f}% / -{TRAILING_RETROCESO_PCT:.1f}%."
+            f"IA Post-Cierre detectó {len(rebotes_post)} rebotes posteriores (+{prom_subida_post:.2f}%) manteniendo el corte estricto en -{MAX_RETROCESO_PICO_PCT:.2f}%."
         )
     else:
         sugerencias.append(
-            f"Vigilancia Post-Cierre activa ({len(obs_post)} monedas observadas): esperando muestra de cierres para recalibrar TP1 ({TP1_ROJAS_PCT:.1f}%) y Trailing ({TRAILING_ACTIVACION_PCT:.1f}%)."
+            f"Regla activa: Salidas escalonadas 40%/30%/30% + venta automática al retroceder -{MAX_RETROCESO_PICO_PCT:.2f}% desde su máximo (piso +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)."
         )
 
     sugerencias.append(
-        "Asistente + Jefe mantienen 2 pasos adelante desde respaldo histórico con Tolerancia 0 Pérdidas activa."
+        f"Cooldown anti-recompra ({COOLDOWN_REENTRADA_MIN} min) y Vigilancia Post-Cierre IA (24h) activos."
     )
 
     aprendizaje.update({
@@ -1100,7 +1421,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
         "diagnostico_ia_salidas": {
             "total_monedas_observadas": len(obs_post),
             "salidas_optimas_o_acertadas": len(salidas_optimas),
-            "salidas_tempranas_siguio_subiendo": len(salidas_tempranas),
+            "rebotes_posteriores_al_corte": len(rebotes_post),
             "promedio_subida_post_cierre_pct": prom_subida_post,
             "promedio_bajada_post_cierre_pct": prom_bajada_post,
         },
@@ -1141,7 +1462,7 @@ def generar_excel_beta(data: dict) -> str:
 
     # HOJA 1: TRADERS VERDES
     ws1 = wb.create_sheet("1_GRUPO_TRADER_VERDE")
-    c1 = ["Trader", "Estado", "Moneda", "Entrada ($)", "Actual ($)", "PnL Vivo ($)", "Piso 0-Pérdida ($)", "TP1 ($)", "Relevo", "Plan de Salida"]
+    c1 = ["Trader", "Estado", "Moneda", "Entrada ($)", "Actual ($)", "PnL Vivo ($)", "Piso 0-Pérdida ($)", "Escalón TP1 ($)", "Relevo", "Plan de Salida"]
     _hdr(ws1, f"VIÑETA 1A • 3 TRADERS VERDES EN ACCIÓN (RESPALDO FILTRADO) • {data['actualizado_art']}", c1)
     for r_i, t in enumerate(data["vineta_1_grupo_trader_verde"]["traders"], 4):
         vals = [t["trader"], t["estado"], t["ticker"], t["precio_entrada"], t["precio_actual"], t["pnl_op_actual_usd"], t["stop_loss"], t["tp1"], t["siguiente_relevo"], t["plan_salida"]]
@@ -1168,20 +1489,20 @@ def generar_excel_beta(data: dict) -> str:
 
     # HOJA 2: TRADERS ROJOS EN VIVO
     ws2 = wb.create_sheet("2_GRUPO_TRADER_ROJO")
-    c2 = ["Trader", "Op #", "Estado", "Moneda", "Entrada Real ($)", "Pico Subida ($)", "Max Subida %", "Actual ($)", "Var Actual %", "TP1 ($)", "Ganancia TP1 ($)", "PnL Vivo ($)", "Paso +1 (2da en Mira)", "Paso +2 (Recámara)", "Plan de Salida"]
-    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO EN VIVO (REGISTRO SUBIDA + 2 PASOS ADELANTE) • {data['actualizado_art']}", c2)
+    c2 = ["Trader", "Tramo / Estado", "Moneda", "% Vivo", "Entrada ($)", "Pico Subida ($)", "Max Subida %", "Retroceso Pico %", "Actual ($)", f"Stop -{MAX_RETROCESO_PICO_PCT:.2f}% Pico ($)", "Ya Cobrado ($)", "PnL Vivo ($)", "Paso +1 (Mira)", "Paso +2 (Recámara)", "Plan Escalonado Dinámico"]
+    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO (ESCALONADA 40/30/30 + CORTE -{MAX_RETROCESO_PICO_PCT:.2f}% DESDE PICO) • {data['actualizado_art']}", c2)
     for r_i, t in enumerate(data["vineta_2_grupo_trader_rojo"]["traders"], 4):
         vals = [
-            t["trader"], t["ranking_opcion"], t["estado"], t["ticker"], t["precio_entrada"],
-            t["precio_maximo"], t["max_subida_pct"], t["precio_actual"], t["var_vs_entrada_pct"],
-            t["tp1"], t["ganancia_op_tp1_usd"], t["pnl_op_actual_usd"],
+            t["trader"], t["estado"], t["ticker"], f"{t.get('fraccion_restante_pct', 100)}%",
+            t["precio_entrada"], t["precio_maximo"], t["max_subida_pct"], t.get("retroceso_pico_pct", 0.0),
+            t["precio_actual"], t["stop_loss"], t.get("pnl_parcial_cobrado_op_usd", 0.0), t["pnl_op_actual_usd"],
             t["siguiente_relevo"], t.get("proxima_vista", ""), t["plan_salida"]
         ]
-        row_fill = fill_green if float(t["pnl_op_actual_usd"]) > 0 else fill_gold
+        row_fill = fill_green if (float(t["pnl_op_actual_usd"]) > 0 or float(t.get("pnl_parcial_cobrado_op_usd", 0.0)) > 0) else fill_gold
         for c_i, v in enumerate(vals, 1):
             cell = ws2.cell(r_i, c_i, v)
             cell.fill, cell.border = row_fill, border
-            cell.font = font_bold if c_i in (1, 4, 7, 12) else font_body
+            cell.font = font_bold if c_i in (1, 3, 7, 8, 11, 12) else font_body
 
     # HOJA 3: MESA LIMPIA JEFE
     ws3 = wb.create_sheet("3_MESA_LIMPIA_JEFE")
@@ -1214,7 +1535,8 @@ def generar_excel_beta(data: dict) -> str:
     _hdr(ws4, f"VIÑETA 4 • CALCULADORA CONTINUA Y DIAGNÓSTICO IA DE SALIDAS • {data['actualizado_art']}", c4)
     filas_calc = [
         ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min)"),
-        ("Tolerancia Pérdidas", "0 PÉRDIDAS ESTRICTO (Solo cierra en positivo)"),
+        ("Estrategia de Salida", f"ESCALONADA 40/30/30 + corte -{MAX_RETROCESO_PICO_PCT:.2f}% desde pico"),
+        ("Tolerancia Pérdidas", f"0 PÉRDIDAS ESTRICTO (Piso mínimo +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)"),
         ("Capital Base Activo ($)", calc["capital_base_usd"]),
         ("Capital por Trader ($)", calc["capital_por_trader_usd"]),
         ("Meta Referencia Semanal ($)", calc["meta_semanal_usd"]),
@@ -1222,12 +1544,10 @@ def generar_excel_beta(data: dict) -> str:
         ("PnL Flotante en Vivo ($)", calc["pnl_vivo_simulado_usd"]),
         ("Ganancia Neta Semana ($)", calc["pnl_sprint_actual_usd"]),
         ("Faltante para Meta ($)", calc["faltante_para_meta_usd"]),
-        ("Operaciones Ganadoras Cerradas", apr.get("trades_cerrados", 0)),
+        ("Cobros Parciales y Finales Ejecutados", apr.get("trades_cerrados", 0)),
         ("Monedas en Observación Post-Cierre", diag.get("total_monedas_observadas", 0)),
-        ("Salidas Óptimas / Acertadas (IA)", diag.get("salidas_optimas_o_acertadas", 0)),
-        ("Salidas Tempranas - Siguió Subiendo (IA)", diag.get("salidas_tempranas_siguio_subiendo", 0)),
-        ("Prom. Subida Extra Post-Cierre (%)", f"{diag.get('promedio_subida_post_cierre_pct', 0.0):+.2f}%"),
-        ("Prom. Caída Evitada Post-Cierre (%)", f"{diag.get('promedio_bajada_post_cierre_pct', 0.0):+.2f}%"),
+        ("Cortes Óptimos por Pérdida de Impulso (IA)", diag.get("salidas_optimas_o_acertadas", 0)),
+        ("Rebotes Posteriores al Corte (IA)", diag.get("rebotes_posteriores_al_corte", 0)),
         ("Sugerencia Principal IA", (apr.get("sugerencias_mejora") or [""])[0]),
     ]
     for r_i, (k, v) in enumerate(filas_calc, 4):
@@ -1237,35 +1557,36 @@ def generar_excel_beta(data: dict) -> str:
         ck.border, cv.border = border, border
         ck.font, cv.font = font_bold, font_body
 
-    # HOJA 5: EJECUCIÓN E HISTORIAL COMPLETO DE CIERRES
+    # HOJA 5: HISTORIAL COMPLETO DE COBROS PARCIALES Y FINALES
     ws5 = wb.create_sheet("5_EJECUCION_PRE_GATILLO")
-    c5 = ["Hora Cierre", "Trader", "Moneda", "Entrada ($)", "Pico Subida ($)", "Max Subida %", "Salida ($)", "% Cobrado", "Ganancia ($)", "Motivo y Rotación"]
-    _hdr(ws5, "VIÑETA 5 • HISTORIAL COMPLETO DE OPERACIONES CERRADAS (ENTRADA, PICO SUBIDA, SALIDA Y ROTACIÓN)", c5)
+    c5 = ["Hora Cobro", "Trader", "Moneda", "Tipo Salida", "Entrada ($)", "Pico Subida ($)", "Max Subida %", "Precio Cobro ($)", "% Cobrado", "Ganancia ($)", "Detalle y Siguiente Paso"]
+    _hdr(ws5, "VIÑETA 5 • HISTORIAL COMPLETO DE COBROS PARCIALES Y FINALES (ENTRADA, PICO, SALIDA Y ROTACIÓN)", c5)
     cierres = data["vineta_5_ejecucion_pre_gatillo_y_ganancias"].get("cierres_sprint") or []
     if cierres:
         for idx_c, c in enumerate(reversed(cierres), 4):
             vals_c = [
                 c.get("cerrada_en", ""), c.get("trader", ""), c.get("moneda", ""),
+                c.get("tipo_salida", "CIERRE_TOTAL"),
                 c.get("precio_entrada", c.get("entrada", 0.0)),
                 c.get("precio_maximo_subida", 0.0),
                 c.get("max_subida_pct", 0.0),
                 c.get("precio_salida", c.get("salida", 0.0)),
                 c.get("rend_cobrado_pct", c.get("rend_pct", 0.0)),
                 c.get("pnl_usd", 0.0),
-                f"{c.get('motivo', '')} -> Rotó a {c.get('rotada_a', '')}",
+                f"{c.get('motivo', '')} -> {c.get('rotada_a', '')}",
             ]
             for c_i, v in enumerate(vals_c, 1):
                 cell = ws5.cell(idx_c, c_i, v)
                 cell.fill, cell.border = fill_green, border
-                cell.font = font_bold if c_i in (2, 3, 8, 9) else font_body
+                cell.font = font_bold if c_i in (2, 3, 4, 9, 10) else font_body
     else:
-        ws5.cell(4, 1, "Operaciones activas en vivo; aún sin cierres registrados en esta semana.")
+        ws5.cell(4, 1, "Operaciones activas en vivo; aún sin cobros parciales o finales en esta semana.")
 
     # HOJA 6: OBSERVACIÓN POST-CIERRE Y APRENDIZAJE IA
     ws6 = wb.create_sheet("6_OBSERVACION_POST_CIERRE")
     c6 = [
-        "Hora Cierre", "Trader", "Moneda", "Entrada Op ($)", "Precio Salida ($)", "% Cobrado",
-        "Ganancia ($)", "Precio Vivo Post ($)", "Pico Post-Cierre ($)", "Max Subida Post %",
+        "Hora Cierre", "Trader", "Moneda", "Entrada Op ($)", "Precio Cierre Final ($)", "% Final",
+        "Ganancia Total Op ($)", "Precio Vivo Post ($)", "Pico Post-Cierre ($)", "Max Subida Post %",
         "Max Bajada Post %", "Tendencia Post-Cierre", "Veredicto IA de Mejora"
     ]
     _hdr(ws6, "VIÑETA 6 • VIGILANCIA POST-CIERRE EN VIVO (¿SIGUIÓ SUBIENDO O CAYÓ?) • ANÁLISIS IA", c6)
@@ -1279,14 +1600,14 @@ def generar_excel_beta(data: dict) -> str:
                 o.get("max_subida_post_pct", 0.0), o.get("max_bajada_post_pct", 0.0),
                 o.get("tendencia_post_cierre", ""), o.get("veredicto_ia_salida", "")
             ]
-            es_temprana = "TEMPRANA" in str(o.get("veredicto_ia_salida", ""))
-            row_fill = fill_gold if es_temprana else fill_blue
+            es_rebote = "REBOTE" in str(o.get("veredicto_ia_salida", ""))
+            row_fill = fill_gold if es_rebote else fill_blue
             for c_i, v in enumerate(vals_o, 1):
                 cell = ws6.cell(idx_o, c_i, v)
                 cell.fill, cell.border = row_fill, border
                 cell.font = font_bold if c_i in (2, 3, 12, 13) else font_body
     else:
-        ws6.cell(4, 1, "Aún no hay monedas cerradas en observación; al cerrarse la primera operación comenzará su seguimiento aquí.")
+        ws6.cell(4, 1, "Aún no hay monedas cerradas al 100% en observación; al completarse la salida final comenzará su seguimiento aquí.")
 
     for ws in wb.worksheets:
         for col in ws.columns:
@@ -1352,18 +1673,25 @@ def construir_resumen_10m(data: dict) -> str:
     for t in v2[:3]:
         nombre = html.escape(str(t.get("trader") or "TRADER_ROJO"))
         tk = str(t.get("ticker") or "—")
+        frac_pct = int(t.get("fraccion_restante_pct", 100))
+        ya_cob = round(float(t.get("pnl_parcial_cobrado_op_usd", 0.0)), 2)
         paso1 = html.escape(str(t.get("siguiente_relevo") or "—"))
         paso2 = html.escape(str(t.get("proxima_vista") or "—"))
         p_ent = formatear_precio(float(t.get("precio_entrada", 0.0)))
         p_act = formatear_precio(float(t.get("precio_actual", 0.0)))
+        p_stop = formatear_precio(float(t.get("stop_loss", 0.0)))
         max_sub = round(float(t.get("max_subida_pct", 0.0)), 2)
+        ret_pico = round(float(t.get("retroceso_pico_pct", 0.0)), 2)
         pnl_op = round(float(t.get("pnl_op_actual_usd", 0.0)), 2)
         var_pct = round(float(t.get("var_vs_entrada_pct", 0.0)), 2)
+        lec_5m = html.escape(str(t.get("lectura_tecnica_5m") or ""))
 
+        extra_parcial = f" | Cobrado parcial: <b>+{ya_cob:.2f} USD</b>" if ya_cob > 0 else ""
         lineas_traders.append(
-            f"• <b>{nombre}</b> (<code>{html.escape(tk)}</code>): "
-            f"Ent <code>{html.escape(p_ent)}</code> → Vivo <code>{html.escape(p_act)}</code> (Pico +{max_sub:.2f}%) | "
-            f"PnL: <b>{pnl_op:+.2f} USD</b> ({var_pct:+.2f}%)\n"
+            f"• <b>{nombre}</b> (<code>{html.escape(tk)}</code> • <b>{frac_pct}% activo</b>): "
+            f"Ent <code>{html.escape(p_ent)}</code> → Vivo <code>{html.escape(p_act)}</code> (Pico +{max_sub:.2f}% | vs Pico {ret_pico:.2f}%) | "
+            f"PnL vivo: <b>{pnl_op:+.2f} USD</b> ({var_pct:+.2f}%){extra_parcial}\n"
+            f"   ↳ Corte -{MAX_RETROCESO_PICO_PCT:.2f}% pico: <code>{html.escape(p_stop)}</code> | {lec_5m}\n"
             f"   ↳ Paso +1: <code>{paso1}</code> | Paso +2: <code>{paso2}</code>"
         )
 
@@ -1373,7 +1701,7 @@ def construir_resumen_10m(data: dict) -> str:
     if obs_post:
         ultimas_obs = obs_post[-3:]
         lineas_obs = [
-            f"• <code>{html.escape(o['moneda'])}</code> (cobrado +{o['rend_cobrado_pct']:.2f}%): "
+            f"• <code>{html.escape(o['moneda'])}</code> (total op +{o['pnl_cobrado_usd']:.2f} USD): "
             f"post-cierre <b>{o['var_actual_post_pct']:+.2f}%</b> (pico +{o['max_subida_post_pct']:.2f}%) → {html.escape(o['veredicto_ia_salida'])}"
             for o in reversed(ultimas_obs)
         ]
@@ -1386,13 +1714,13 @@ def construir_resumen_10m(data: dict) -> str:
     )
 
     return (
-        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • TRADER EN VIVO (24/7)</b> • <code>{html.escape(ts)}</code>\n"
+        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • ESCALONADA + CORTE -{MAX_RETROCESO_PICO_PCT:.2f}% PICO</b> • <code>{html.escape(ts)}</code>\n"
         f"💰 Ganancia neta: <b>{ganancia_actual_usd:+.2f} USD</b> (Cobrado: <b>+{cerrado_usd:.2f}</b> | Vivo: <b>{flotante_usd:+.2f}</b>)\n"
         f"{estado_meta}\n\n"
-        f"🔴 <b>Traders en vivo (Asistente + Jefe 2 pasos adelante):</b>\n"
+        f"🔴 <b>Traders en vivo (40/30/30 + corte -{MAX_RETROCESO_PICO_PCT:.2f}% desde máximo):</b>\n"
         f"{cuerpo_traders}"
         f"{bloque_obs}\n\n"
-        f"🛡️ <b>Tolerancia 0 Pérdidas activa</b> | Cierres ganadores: <b>{apr.get('trades_cerrados', 0)}</b>"
+        f"🛡️ <b>Tolerancia 0 Pérdidas activa (+{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)</b> | Cobros ganadores: <b>{apr.get('trades_cerrados', 0)}</b>"
     )
 
 
@@ -1428,9 +1756,9 @@ def generar_y_enviar_reporte_diario(data: dict, aprendizaje: dict, enviar_tg: bo
             f"📘 <b>REPORTE DIARIO IA • TRADER IA BETA</b> ({html.escape(fecha_hoy)})\n"
             f"💰 Cobrado acumulado: <b>+{reporte_diario['pnl_cerrado_usd']:.2f} USD</b> | "
             f"Neto semana: <b>{reporte_diario['pnl_vivo_actual_usd']:+.2f} USD</b>\n"
-            f"✅ Cierres ganadores hoy: <b>{len(cierres_hoy)}</b> | "
-            f"Salidas óptimas: <b>{diag.get('salidas_optimas_o_acertadas', 0)}</b> | "
-            f"Salidas tempranas: <b>{diag.get('salidas_tempranas_siguio_subiendo', 0)}</b>\n\n"
+            f"✅ Cobros parciales/finales hoy: <b>{len(cierres_hoy)}</b> | "
+            f"Cortes óptimos: <b>{diag.get('salidas_optimas_o_acertadas', 0)}</b> | "
+            f"Rebotes post-corte: <b>{diag.get('rebotes_posteriores_al_corte', 0)}</b>\n\n"
             f"🧠 <b>Análisis de Mejora IA:</b>\n{sug_txt}"
         )
         enviar_telegram(msg)
@@ -1451,7 +1779,7 @@ def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
 
 def main():
     inicio = ahora_art()
-    print(f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.0 (VIVO CADA {SEGUNDOS_POLL_VIVO}s | REPORTE CADA {INTERVALO_REPORTE_MIN}m) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V5.4 (ESCALONADA 40/30/30 + CORTE -{MAX_RETROCESO_PICO_PCT:.2f}% DESDE PICO + 0 PÉRDIDAS) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     aprendizaje_previo = cargar_json(JSON_APRENDIZAJE_BETA)
     aprendizaje = inicializar_estado_aprendizaje(aprendizaje_previo)
@@ -1505,7 +1833,7 @@ def main():
                     ultima_hora_excel = ahora.hour
                     enviar_telegram_documento(
                         ruta_xl,
-                        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Operación en vivo + Post-Cierre IA ({salida['actualizado_art']})."
+                        f"📊 <b>{html.escape(EXCEL_SALIDA_BETA)}</b> • Escalonada + Corte -{MAX_RETROCESO_PICO_PCT:.2f}% pico ({salida['actualizado_art']})."
                     )
 
                 hoy_str = ahora.strftime("%Y-%m-%d")
