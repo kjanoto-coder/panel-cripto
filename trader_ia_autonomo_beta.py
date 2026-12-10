@@ -4,7 +4,7 @@
 TRADER IA AUTÓNOMO BETA V5.7 (ESTADO_MATRIZ_CENTRAL + MATRIZ FIRST + ESCALONADAS + 0 PÉRDIDAS)
 - Lee órdenes ejecutables de estado_matriz_central.json (carril TRADER_ROJO_PREGATILLO) en orden de rank/score.
 - Operación en vivo cada 5s sin detenerse; reporte cada 10m; Excel cada hora; reporte IA 22:00 ART.
-- Tolerancia 0 Pérdidas estricta: jamás cierra en negativo (piso mínimo +0.50%).
+- Tolerancia 0 Pérdidas estricta al cerrar: jamás cierra en negativo (piso mínimo +0.50%).
 - Salidas Escalonadas + Trailing ajustado desde el máximo:
   - Tramo 1 (40%): cobra al +2.5% (o TP1 si viene en orden) y sube piso del resto a +0.50%.
   - Tramo 2 (30%): cobra al +5.5% (o TP2 si viene en orden) y sube piso del resto a +2.80%.
@@ -208,7 +208,7 @@ def obtener_precios_spot() -> dict:
         "https://data-api.binance.vision/api/v3/ticker/24hr",
     ]:
         try:
-            r = HTTP_SESSION.get(url, timeout=8)
+            r = HTTP_SESSION.get(url, timeout=4)
             if r.status_code == 200 and isinstance(r.json(), list):
                 tickers = r.json()
                 break
@@ -256,7 +256,7 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
             "https://data-api.binance.vision/api/v3/klines",
         ]:
             try:
-                r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "5m", "limit": 30}, timeout=5)
+                r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "5m", "limit": 30}, timeout=4)
                 if r.status_code == 200 and isinstance(r.json(), list):
                     closes = [float(k[4]) for k in r.json() if len(k) >= 5]
                     if len(closes) >= 20:
@@ -341,7 +341,7 @@ def _umbral_pct_desde_entrada(p_ent: float, p_objetivo_raw: float, pct_default: 
 
 def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: dict) -> dict:
     """
-    Evalúa la posición con Salidas Escalonadas + Trailing desde Pico + 0 Pérdidas:
+    Evalúa la posición con Salidas Escalonadas + Trailing desde Pico + 0 Pérdidas al cerrar:
     - Tramo 1 (40%): cobra al umbral escalón 1 (o TP1 de orden) y mueve el piso del resto a +0.50%.
     - Tramo 2 (30%): cobra al umbral escalón 2 (o TP2 de orden) y mueve el piso del resto a +2.80%.
     - Trailing desde máximo: al superar +0.80%, vende al retroceder desde el pico
@@ -726,7 +726,6 @@ def ejecutar_ciclo_en_vivo(
 
     ganadoras_mercado = obtener_ganadoras_mercado(precios_vivo, vetadas_total, top_n=8)
 
-    # Radar Verdes (priorizando órdenes verdes de estado_matriz_central.json + Cazador Táctico)
     meta_por_tk = {}
     for p in pool_verde_mc:
         tk = normalizar_ticker(p.get("ticker"))
@@ -871,7 +870,6 @@ def ejecutar_ciclo_en_vivo(
                 "asignacion_usd": slot_usd,
             })
 
-    # Pool filtrado priorizando ordenes_ejecutables (TRADER_ROJO_PREGATILLO) de estado_matriz_central.json
     candidatas_rojas = []
     candidatas_tardias_respaldo = []
     vistos_r = set()
@@ -948,7 +946,6 @@ def ejecutar_ciclo_en_vivo(
         if not es_entrada_temprana:
             candidatas_tardias_respaldo.append(candidatas_rojas[-1])
 
-    # 1) Máxima prioridad: ordenes_ejecutables (TRADER_ROJO_PREGATILLO) de estado_matriz_central.json
     for idx_o, o in enumerate(ordenes_rojas_mc, 1):
         _agregar_filtrada(
             tk_raw=o.get("ticker"),
@@ -967,7 +964,6 @@ def ejecutar_ciclo_en_vivo(
             prioridad_txt=str(o.get("prioridad") or ""),
         )
 
-    # 2) Segunda prioridad: Etapa 4 del cerebro central
     for idx_e4, r in enumerate(e4_top10_mc, 1):
         _agregar_filtrada(
             tk_raw=r.get("ticker"),
@@ -985,7 +981,6 @@ def ejecutar_ciclo_en_vivo(
             tp2_orden=a_float(r.get("tp2"), 0.0),
         )
 
-    # 3) Respaldo Excel Maestro
     for idx_ex, ex in enumerate(candidatas_excel, 1):
         _agregar_filtrada(
             tk_raw=ex.get("ticker"),
@@ -1001,7 +996,6 @@ def ejecutar_ciclo_en_vivo(
             rank_orden=idx_ex,
         )
 
-    # 4) Radar Cazador Táctico
     for idx_m, m in enumerate(e1_top10, 1):
         _agregar_filtrada(
             tk_raw=m.get("ticker"),
@@ -1017,7 +1011,6 @@ def ejecutar_ciclo_en_vivo(
             rank_orden=idx_m,
         )
 
-    # 5) Mercado spot
     for idx_g, g in enumerate(ganadoras_mercado, 1):
         _agregar_filtrada(
             tk_raw=g.get("ticker"),
@@ -1315,7 +1308,7 @@ def ejecutar_ciclo_en_vivo(
             elif pnl_op_actual_usd > 0:
                 estado_op = "EN_SUBIDA_100%"
             elif pnl_op_actual_usd < 0:
-                estado_op = "CUSTODIA_0_PERDIDAS"
+                estado_op = "FLOTANTE_NEGATIVO_ESPERA"
             else:
                 estado_op = "OPERANDO_EN_VIVO"
 
@@ -1570,7 +1563,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
     sugerencias = []
     if len(salidas_optimas) >= 1:
         sugerencias.append(
-            f"IA Post-Cierre confirma {len(salidas_optimas)} cortes óptimos desde pico (caída extra evitada prom. {prom_bajada_post:.2f}%): mantener Tolerancia 0 Pérdidas."
+            f"IA Post-Cierre confirma {len(salidas_optimas)} cortes óptimos desde pico (caída extra evitada prom. {prom_bajada_post:.2f}%): mantener Tolerancia 0 Pérdidas al cerrar."
         )
     elif len(rebotes_post) >= 2:
         sugerencias.append(
@@ -1710,7 +1703,7 @@ def generar_excel_beta(data: dict) -> str:
     filas_calc = [
         ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min)"),
         ("Estrategia de Salida", f"MATRIZ PREGATILLO + ESCALONADA 40/30/30 + trailing pico (Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
-        ("Tolerancia Pérdidas", f"0 PÉRDIDAS ESTRICTO (Piso mínimo +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)"),
+        ("Tolerancia Pérdidas", f"0 PÉRDIDAS AL CERRAR (Piso mínimo +{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)"),
         ("Capital Base Activo ($)", calc["capital_base_usd"]),
         ("Capital por Trader ($)", calc["capital_por_trader_usd"]),
         ("Meta Referencia Semanal ($)", calc["meta_semanal_usd"]),
@@ -1894,7 +1887,7 @@ def construir_resumen_10m(data: dict) -> str:
         f"🔴 <b>Traders en vivo (Matriz Pre-Gatillo • Techo 24h +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}% • 40/30/30):</b>\n"
         f"{cuerpo_traders}"
         f"{bloque_obs}\n\n"
-        f"🛡️ <b>Tolerancia 0 Pérdidas activa (+{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)</b> | Cobros ganadores: <b>{apr.get('trades_cerrados', 0)}</b>"
+        f"🛡️ <b>Tolerancia 0 Pérdidas al cerrar (+{PISO_MINIMO_GANANCIA_NETA_PCT:.2f}%)</b> | Cobros ganadores: <b>{apr.get('trades_cerrados', 0)}</b>"
     )
 
 
