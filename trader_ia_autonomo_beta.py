@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA V6.1 (100% FUNCIONAL: SIN FUGA DE RELEVOS + MESA ROJO TOP 10 COMPLETA + RSI 5M >= 35 + CORTE -0.30%)
-- Toma estrictamente monedas en bloque ROJO revisadas por el embudo Pre-Explosión
-  (estado_matriz_central.json / cerebro_matriz_central.json / AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx).
-- Completa siempre el listado de Mesa ROJO Pura a 10 monedas revisadas válidas (Var 24h < +12%, sin AMARILLO/VERDE).
-- Exige RSI de 5m >= 35.0 para considerar impulso sano en entradas nuevas.
-- Corte automático en contra con tope máximo de -0.30% desde entrada (o pérdida de impulso 5m) sin esperar rebote,
-  anotando la deuda a recuperar para el relevo siguiente; y escalonada 40/30/30 con trailing desde pico al subir.
+TRADER IA AUTÓNOMO BETA V6.2
+- Basado en V6.1: Mesa ROJO Top 10 revisada, RSI 5m >= 35, corte máx -0.30%, relevo y salidas 40/30/30.
+- Agrega registro detallado de entrada, pico, corte, motivo de pérdida y acción de cada trader.
+- Agrega aprendizaje de errores por moneda/contexto para penalizar reentradas defectuosas y evitar repetir fallos.
 """
 
 import os
@@ -90,6 +87,10 @@ TOPE_MAXIMO_CORTE_PERDIDA_PCT = 0.30
 STOP_PERDIDA_AUTO_PCT = min(TOPE_MAXIMO_CORTE_PERDIDA_PCT, abs(float(os.getenv("STOP_PERDIDA_AUTO_PCT", "0.30"))))
 CORTAR_SIN_IMPULSO_5M = os.getenv("CORTAR_SIN_IMPULSO_5M", "true").strip().lower() in ("1", "true", "si", "yes")
 
+# Aprendizaje de errores para no repetir entradas con cortes seguidos
+PENALIZACION_POR_CORTE_MONEDA = float(os.getenv("PENALIZACION_POR_CORTE_MONEDA", "8.0"))
+MAX_CORTES_ANTES_BLOQUEO_SPRINT = int(os.getenv("MAX_CORTES_ANTES_BLOQUEO_SPRINT", "2"))
+
 # Parámetros de Salidas Escalonadas + Retroceso desde Pico
 PISO_MINIMO_GANANCIA_NETA_PCT = float(os.getenv("PISO_MINIMO_GANANCIA_NETA_PCT", "0.50"))
 
@@ -163,7 +164,6 @@ def a_float(val, default=0.0) -> float:
 
 
 def normalizar_pct_decimal(val) -> float:
-    """Convierte valores porcentuales que en algunas hojas vienen en decimal (ej. 0.014 -> +1.40%)."""
     f = a_float(val, 0.0)
     if -0.5 <= f <= 0.5 and f != 0.0:
         return round(f * 100.0, 2)
@@ -257,10 +257,6 @@ def obtener_precios_spot() -> dict:
 
 
 def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
-    """
-    Calcula en vivo Bandas de Bollinger (20,2), EMA(7) y RSI(14) en velas de 5m.
-    Exige RSI(14) >= RSI_5M_MINIMO_IMPULSO (35.0) para validar impulso sano.
-    """
     ahora_ts = time.time()
     cached = CACHE_TECNICO_5M.get(ticker)
     if cached and (ahora_ts - cached["ts"] < 15.0):
@@ -356,11 +352,6 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
 
 
 def cargar_rojas_auditoria_pre_explosion() -> list:
-    """
-    Lee las monedas en estado ROJO de AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx
-    respetando la jerarquía de 0_TOP_OPERATIVO_MATRIZ, 13_PRECISION_TRADER_ROJAS y 17_PREGATILLO_5M_FUTURO,
-    y filtrando monedas no-ROJO o ya extendidas en 24h (>= +12%).
-    """
     ruta = buscar_archivo(EXCEL_AUDITORIA_PRE_EXP)
     if not ruta:
         return []
@@ -498,23 +489,61 @@ def _clave_contexto_pase(pos_o_cand: dict) -> str:
         tipo = "PASE_REVISADO"
 
     var_24 = float(pos_o_cand.get("var_24h_entrada", pos_o_cand.get("var_24h", 0.0)) or 0.0)
-    tramo_24 = "24H_ALTA(>11.5%)" if var_24 > TECHO_CAMBIO_24H_ENTRADA_PCT else ("24H_TEMPRANA(<=11.5%)" if var_24 >= PISO_CAMBIO_24H_ENTRADA_PCT else "24H_BAJA(<-12%)")
+    tramo_24 = (
+        "24H_ALTA(>11.5%)"
+        if var_24 > TECHO_CAMBIO_24H_ENTRADA_PCT
+        else ("24H_TEMPRANA(<=11.5%)" if var_24 >= PISO_CAMBIO_24H_ENTRADA_PCT else "24H_BAJA(<-12%)")
+    )
     return f"{tipo} | {tramo_24}"
 
 
-def _registrar_aprendizaje_pase_y_jefe(
+def _construir_causa_perdida(
+    trader: str,
+    moneda: str,
+    p_ent: float,
+    p_max: float,
+    p_sal: float,
+    var_pct: float,
+    pnl_usd: float,
+    motivo_tecnico: str,
+    atrib: str,
+    var_24h: float,
+) -> str:
+    max_sub = round(((p_max - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
+    return (
+        f"{trader} entró en {moneda} @ {formatear_precio(p_ent)} (24h {var_24h:+.2f}%), "
+        f"alcanzó pico {formatear_precio(p_max)} (+{max_sub:.2f}%) y salió @ {formatear_precio(p_sal)} "
+        f"({var_pct:+.2f}% / {pnl_usd:+.2f} USD). Motivo: {motivo_tecnico} [{atrib}]."
+    )
+
+
+def _registrar_aprendizaje_error_y_moneda(
     aprendizaje: dict,
     pos: dict,
     evento_tipo: str,
     pnl_usd: float,
     motivo: str,
     ts_art: str,
-) -> None:
+    var_24h_actual: float = 0.0,
+) -> dict:
+    """
+    Aprende de cada corte o cierre para evitar repetir entradas en monedas o contextos
+    que ya fallaron, dejando registro de qué pasó y qué regla aplicar.
+    """
     perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
+    perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
+    bitacora = list(aprendizaje.get("bitacora_perdidas_y_acciones") or [])
+
     ctx = _clave_contexto_pase(pos)
     tk = str(pos.get("ticker") or "")
+    trader = str(pos.get("trader") or "")
     rank_ord = int(pos.get("rank_orden", 99) or 99)
+    p_ent = float(pos.get("precio_entrada", 0.0) or 0.0)
+    p_max = float(pos.get("precio_maximo", p_ent) or p_ent)
+    p_sal = float(pos.get("precio_actual", p_ent) or p_ent)
+    var_pct = round(((p_sal - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
     lec_5m = str(pos.get("lectura_tecnica_5m") or "")
+    atrib = str(pos.get("culpable_probable") or "EN_REGLA")
 
     perf = perfiles_pase.get(ctx) or {
         "contexto": ctx,
@@ -526,27 +555,89 @@ def _registrar_aprendizaje_pase_y_jefe(
         "ultima_leccion": "",
         "actualizado_art": ts_art,
     }
-
     perf["pnl_acum_usd"] = round(float(perf.get("pnl_acum_usd", 0.0)) + float(pnl_usd), 2)
     perf["actualizado_art"] = ts_art
 
+    m_perf = perfiles_moneda.get(tk) or {
+        "moneda": tk,
+        "cortes_contra": 0,
+        "cierres_positivos": 0,
+        "pnl_acum_usd": 0.0,
+        "penalizacion_score": 0.0,
+        "ultimo_error": "",
+        "regla_aprendida": "Sin errores previos",
+        "actualizado_art": ts_art,
+    }
+    m_perf["pnl_acum_usd"] = round(float(m_perf.get("pnl_acum_usd", 0.0)) + float(pnl_usd), 2)
+    m_perf["actualizado_art"] = ts_art
+
+    causa_txt = _construir_causa_perdida(
+        trader=trader,
+        moneda=tk,
+        p_ent=p_ent,
+        p_max=p_max,
+        p_sal=p_sal,
+        var_pct=var_pct,
+        pnl_usd=pnl_usd,
+        motivo_tecnico=motivo,
+        atrib=atrib,
+        var_24h=var_24h_actual,
+    )
+
     if evento_tipo == "CORTE" or float(pnl_usd) < 0:
         perf["cortes_contra"] = int(perf.get("cortes_contra", 0)) + 1
-        perf["ajuste_score_pase"] = round(max(-12.0, float(perf.get("ajuste_score_pase", 0.0)) - 2.5), 2)
+        perf["ajuste_score_pase"] = round(max(-15.0, float(perf.get("ajuste_score_pase", 0.0)) - 2.5), 2)
         ult = list(perf.get("ultimas_monedas_corte") or [])
         ult.append(f"{tk}(#{rank_ord},{pnl_usd:+.2f}$)")
         perf["ultimas_monedas_corte"] = ult[-6:]
         perf["ultima_leccion"] = (
             f"Corte en {tk} (#{rank_ord}, {pnl_usd:+.2f} USD) con {lec_5m or 'impulso débil'}: "
-            f"exigir mejor sincronía de gatillo/impulso antes de disparar en '{ctx}'."
+            f"exigir confirmación de impulso y evitar entrada tardía en '{ctx}'."
         )
+
+        m_perf["cortes_contra"] = int(m_perf.get("cortes_contra", 0)) + 1
+        m_perf["penalizacion_score"] = round(
+            float(m_perf.get("penalizacion_score", 0.0)) - PENALIZACION_POR_CORTE_MONEDA,
+            2,
+        )
+        m_perf["ultimo_error"] = causa_txt
+        m_perf["regla_aprendida"] = (
+            f"Penalizada ({m_perf['penalizacion_score']:.1f} pts) tras {m_perf['cortes_contra']} corte(s): "
+            f"solo reentrar si hay RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} y recuperación clara sobre EMA7."
+        )
+
+        bitacora.append({
+            "ts_art": ts_art,
+            "trader": trader,
+            "moneda": tk,
+            "evento": "CORTE_CON_PERDIDA",
+            "atribucion": atrib,
+            "precio_entrada": p_ent,
+            "precio_maximo": p_max,
+            "precio_salida": p_sal,
+            "var_pct": var_pct,
+            "pnl_usd": round(float(pnl_usd), 2),
+            "lectura_5m": lec_5m,
+            "causa_perdida_detallada": causa_txt,
+            "aprendizaje_aplicado": m_perf["regla_aprendida"],
+        })
     elif float(pnl_usd) > 0:
         perf["cierres_positivos"] = int(perf.get("cierres_positivos", 0)) + 1
         perf["ajuste_score_pase"] = round(min(10.0, float(perf.get("ajuste_score_pase", 0.0)) + 1.0), 2)
         perf["ultima_leccion"] = f"Cobro positivo en {tk} (#{rank_ord}, +{pnl_usd:.2f} USD): contexto '{ctx}' validado."
 
+        m_perf["cierres_positivos"] = int(m_perf.get("cierres_positivos", 0)) + 1
+        m_perf["penalizacion_score"] = round(min(0.0, float(m_perf.get("penalizacion_score", 0.0)) + 2.0), 2)
+        m_perf["regla_aprendida"] = "Contexto favorable validado con ganancia."
+
     perfiles_pase[ctx] = perf
+    if tk:
+        perfiles_moneda[tk] = m_perf
+
     aprendizaje["aprendizaje_pase_asistente_jefe"] = perfiles_pase
+    aprendizaje["aprendizaje_por_moneda"] = perfiles_moneda
+    aprendizaje["bitacora_perdidas_y_acciones"] = bitacora[-250:]
+    return m_perf
 
 
 def evaluar_atribucion_trade(pos: dict, var_24h_actual: float = 0.0) -> dict:
@@ -836,6 +927,8 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
         "deuda_recuperacion_trader": deuda_trader,
         "conteo_atribucion_errores": atribucion_conteo,
         "aprendizaje_pase_asistente_jefe": dict(prev.get("aprendizaje_pase_asistente_jefe") or {}),
+        "aprendizaje_por_moneda": dict(prev.get("aprendizaje_por_moneda") or {}) if misma_semana else {},
+        "bitacora_perdidas_y_acciones": list(prev.get("bitacora_perdidas_y_acciones") or []) if misma_semana else [],
         "posiciones_activas_sprint": posiciones_activas,
         "cierres_sprint": cierres_sprint,
         "monedas_en_observacion_post_cierre": obs_post_cierre,
@@ -942,6 +1035,7 @@ def ejecutar_ciclo_en_vivo(
     deuda_por_trader = dict(aprendizaje.get("deuda_recuperacion_trader") or {})
     conteo_atrib = dict(aprendizaje.get("conteo_atribucion_errores") or {"PASE_ASISTENTE_JEFE": 0, "TRADER_EJECUCION": 0})
     perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
+    perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
     eventos_instantaneos = []
 
     obs_post_cierre = _actualizar_observacion_post_cierre(obs_post_cierre, precios_vivo, ahora_dt)
@@ -951,6 +1045,11 @@ def ejecutar_ciclo_en_vivo(
         cierre_ep = float(o.get("cierre_epoch") or 0.0)
         if cierre_ep > 0 and ((ahora_epoch - cierre_ep) / 60.0) < COOLDOWN_REENTRADA_MIN:
             monedas_en_cooldown.add(str(o.get("moneda") or ""))
+
+    monedas_bloqueadas_por_error = {
+        tk for tk, mp in perfiles_moneda.items()
+        if int(mp.get("cortes_contra", 0)) >= MAX_CORTES_ANTES_BLOQUEO_SPRINT
+    }
 
     capital_activo = CAPITAL_BASE_USD + max(0.0, pnl_cerrado_sprint) if REINVERTIR_GANANCIA_SEMANAL else CAPITAL_BASE_USD
     slot_usd = round(capital_activo / 3.0, 2)
@@ -1163,7 +1262,7 @@ def ejecutar_ciclo_en_vivo(
         tk = normalizar_ticker(tk_raw)
         if not tk or tk in vistos_r or tk in tickers_asignados_verdes:
             return
-        if (not ignorar_cooldown) and (tk in monedas_en_cooldown):
+        if (not ignorar_cooldown) and (tk in monedas_en_cooldown or tk in monedas_bloqueadas_por_error):
             return
         vivo = precios_vivo.get(tk, {})
         p_vivo = float(vivo.get("precio") or p_gatillo_raw or 0.0)
@@ -1190,6 +1289,7 @@ def ejecutar_ciclo_en_vivo(
             "var_24h_entrada": var_24h,
         })
         ajuste_aprendido = float((perfiles_pase.get(ctx_pase) or {}).get("ajuste_score_pase", 0.0) or 0.0)
+        penal_moneda = float((perfiles_moneda.get(tk) or {}).get("penalizacion_score", 0.0) or 0.0)
 
         bonus_p1 = 8.0 if "GATILLO INMEDIATO" in str(prioridad_txt).upper() else 0.0
         rank_score = round(
@@ -1198,6 +1298,7 @@ def ejecutar_ciclo_en_vivo(
             + (prioridad_fuente * 20.0)
             + bonus_p1
             + ajuste_aprendido
+            + penal_moneda
             - min(25.0, max(0.0, (rank_orden - 1) * 2.0)),
             2,
         )
@@ -1207,7 +1308,7 @@ def ejecutar_ciclo_en_vivo(
             "fase": "ROJO",
             "score_base": score,
             "rank_score": rank_score,
-            "ajuste_aprendido_pase": ajuste_aprendido,
+            "ajuste_aprendido_pase": round(ajuste_aprendido + penal_moneda, 2),
             "rank_orden": rank_orden,
             "prioridad_fuente": prioridad_fuente,
             "alineacion_5m": alin,
@@ -1379,6 +1480,7 @@ def ejecutar_ciclo_en_vivo(
         cap_restante = float(pos["capital_restante_usd"])
 
         vivo = precios_vivo.get(tk, {})
+        v24_vivo = float(vivo.get("cambio_24h", pos.get("var_24h_entrada", 0.0)))
         p_act = float(vivo.get("precio") or pos.get("precio_actual") or p_ent)
         p_max = max(float(pos.get("precio_maximo", p_ent)), p_act)
         p_min = min(float(pos.get("precio_minimo", p_ent)), p_act)
@@ -1404,7 +1506,7 @@ def ejecutar_ciclo_en_vivo(
         pos["lectura_tecnica_5m"] = ind_5m["lectura_tecnica"]
         pos["ticks_vivo"] = int(pos.get("ticks_vivo", 1)) + 1
 
-        atrib_actual = evaluar_atribucion_trade(pos, float(vivo.get("cambio_24h", 0.0)))
+        atrib_actual = evaluar_atribucion_trade(pos, v24_vivo)
         pos["culpable_probable"] = atrib_actual["culpable_probable"]
         pos["diagnostico_atribucion"] = atrib_actual["diagnostico_atribucion"]
 
@@ -1433,7 +1535,9 @@ def ejecutar_ciclo_en_vivo(
             else:
                 pos["tramo_2_cobrado"] = True
 
-            _registrar_aprendizaje_pase_y_jefe(aprendizaje, pos, "PARCIAL", pnl_p, eval_esc["motivo"], ts_art)
+            _registrar_aprendizaje_error_y_moneda(aprendizaje, pos, "PARCIAL", pnl_p, eval_esc["motivo"], ts_art, v24_vivo)
+            perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
+            perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
 
             id_parcial = f"{r_nombre}_{tk}_T{eval_esc['tramo_num']}_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
             cierres_sprint.append({
@@ -1477,7 +1581,11 @@ def ejecutar_ciclo_en_vivo(
                 culpable_corte = "TRADER_EJECUCION"
                 conteo_atrib["TRADER_EJECUCION"] = int(conteo_atrib.get("TRADER_EJECUCION", 0)) + 1
 
-            _registrar_aprendizaje_pase_y_jefe(aprendizaje, pos, "CORTE", pnl_c, eval_esc["motivo"], ts_art)
+            m_ap = _registrar_aprendizaje_error_y_moneda(aprendizaje, pos, "CORTE", pnl_c, eval_esc["motivo"], ts_art, v24_vivo)
+            perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
+            perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
+            if int(m_ap.get("cortes_contra", 0)) >= MAX_CORTES_ANTES_BLOQUEO_SPRINT:
+                monedas_bloqueadas_por_error.add(tk)
 
             deuda_acum_t = round(float(deuda_por_trader.get(r_nombre, 0.0)) + faltante_a_recuperar, 2)
             deuda_por_trader[r_nombre] = deuda_acum_t
@@ -1502,6 +1610,19 @@ def ejecutar_ciclo_en_vivo(
             rotada_a = siguiente["ticker"] if siguiente else "ESPERANDO_MESA_REVISADA"
             id_corte = f"{r_nombre}_{tk}_CORTE_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
 
+            causa_det = _construir_causa_perdida(
+                trader=r_nombre,
+                moneda=tk,
+                p_ent=p_ent,
+                p_max=p_max,
+                p_sal=p_act,
+                var_pct=var_pct,
+                pnl_usd=pnl_c,
+                motivo_tecnico=eval_esc["motivo"],
+                atrib=culpable_corte,
+                var_24h=v24_vivo,
+            )
+
             cierres_sprint.append({
                 "id_operacion": id_corte,
                 "semana": semana_iso,
@@ -1519,13 +1640,15 @@ def ejecutar_ciclo_en_vivo(
                 "pnl_usd": pnl_c,
                 "ticks_duracion": pos["ticks_vivo"],
                 "atribucion": culpable_corte,
-                "motivo": f"{eval_esc['motivo']} | Atribución: {culpable_corte} ({atrib_actual['diagnostico_atribucion']})",
+                "motivo": causa_det,
                 "rotada_a": f"{rotada_a} (debe recuperar +{deuda_acum_t:.2f} USD)",
             })
 
             eventos_instantaneos.append(
-                f"🛑 <b>{r_nombre}</b> cortó automático <b>{tk}</b> ({var_pct:+.2f}% / <b>{pnl_c:+.2f} USD</b>) sin esperar suba:\n"
-                f"   ↳ Atribución: <b>{culpable_corte}</b> | Relevo <b>{rotada_a}</b> toma la posta para recuperar <b>+{deuda_acum_t:.2f} USD</b>"
+                f"🛑 <b>{r_nombre}</b> cortó <b>{tk}</b>: ent <code>{formatear_precio(p_ent)}</code> → corte <code>{formatear_precio(p_act)}</code> "
+                f"({var_pct:+.2f}% / <b>{pnl_c:+.2f} USD</b>) | {html.escape(eval_esc['motivo'])}\n"
+                f"   ↳ Atribución: <b>{culpable_corte}</b> | Aprendizaje: <code>{m_ap.get('penalizacion_score', 0.0):.1f} pts</code> | "
+                f"Relevo <b>{rotada_a}</b> (+{deuda_acum_t:.2f} USD)"
             )
 
         elif accion == "CIERRE_TOTAL_RESTANTE":
@@ -1539,7 +1662,9 @@ def ejecutar_ciclo_en_vivo(
                 deuda_cubierta = min(deuda_actual_t, pnl_f)
                 deuda_por_trader[r_nombre] = round(max(0.0, deuda_actual_t - deuda_cubierta), 2)
 
-            _registrar_aprendizaje_pase_y_jefe(aprendizaje, pos, "CIERRE_FINAL", pnl_f, eval_esc["motivo"], ts_art)
+            _registrar_aprendizaje_error_y_moneda(aprendizaje, pos, "CIERRE_FINAL", pnl_f, eval_esc["motivo"], ts_art, v24_vivo)
+            perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
+            perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
 
             tickers_en_uso.discard(tk)
             monedas_en_cooldown.add(tk)
@@ -1848,7 +1973,6 @@ def ejecutar_ciclo_en_vivo(
         for m in radar_10_verdes[:10]
     ]
 
-    # Completar siempre 10 monedas ROJO revisadas válidas para la Mesa ROJO Pura
     mesa_rojas_completa = list(pool_combinado_rojas[:MAX_MONEDAS_MESA_ROJA])
     vistos_mesa_10 = {m["ticker"] for m in mesa_rojas_completa}
     if len(mesa_rojas_completa) < MAX_MONEDAS_MESA_ROJA:
@@ -1891,7 +2015,7 @@ def ejecutar_ciclo_en_vivo(
     salida = {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-6.1-SIN-FUGA-MESA-ROJO-10-RSI35-CORTE-030",
+        "version": "BETA-6.2-BITACORA-PERDIDAS-Y-APRENDIZAJE-ERRORES",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
@@ -1915,6 +2039,7 @@ def ejecutar_ciclo_en_vivo(
             "proximas_vistas_rojas": proximas_vistas_out,
             "traders": grupo_trader_rojo,
             "registro_perdidas_rojas": aprendizaje["registro_perdidas_sprint"],
+            "bitacora_perdidas_y_acciones": aprendizaje.get("bitacora_perdidas_y_acciones", []),
         },
         "vineta_3_mesa_limpia_jefe": {
             "verdes": mesa_limpia_verdes,
@@ -1925,7 +2050,7 @@ def ejecutar_ciclo_en_vivo(
             "calculadora_meta": calculadora,
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"Mesa ROJO Pura Top {MAX_MONEDAS_MESA_ROJA} + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo + 40/30/30",
+            "rol_trader": f"Mesa ROJO Pura Top {MAX_MONEDAS_MESA_ROJA} + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo + Aprendizaje + 40/30/30",
             "operaciones_rojas": [
                 {
                     "trader": t["trader"],
@@ -1969,6 +2094,7 @@ def ejecutar_ciclo_en_vivo(
             "monedas_en_observacion_post_cierre": obs_post_cierre,
             "total_perdidas_registradas": len(aprendizaje["registro_perdidas_sprint"]),
             "registro_perdidas": aprendizaje["registro_perdidas_sprint"],
+            "bitacora_perdidas_y_acciones": aprendizaje.get("bitacora_perdidas_y_acciones", []),
         },
     }
 
@@ -1987,6 +2113,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
     conteo_atrib = dict(aprendizaje.get("conteo_atribucion_errores") or {"PASE_ASISTENTE_JEFE": 0, "TRADER_EJECUCION": 0})
     deuda_trader = dict(aprendizaje.get("deuda_recuperacion_trader") or {})
     perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
+    perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
 
     for t in salida.get("vineta_2_grupo_trader_rojo", {}).get("traders", []):
         trader_id = str(t.get("trader") or "")
@@ -2050,10 +2177,20 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
     deuda_activa = round(sum(max(0.0, float(v)) for v in deuda_trader.values()), 2)
 
     sugerencias = []
+    monedas_con_cortes = sorted(
+        [m for m in perfiles_moneda.values() if int(m.get("cortes_contra", 0)) > 0],
+        key=lambda x: (-int(x.get("cortes_contra", 0)), float(x.get("penalizacion_score", 0.0))),
+    )
     peores_pases = sorted(
         perfiles_pase.values(),
         key=lambda x: (-int(x.get("cortes_contra", 0)), float(x.get("ajuste_score_pase", 0.0))),
     )
+
+    if monedas_con_cortes:
+        mc0 = monedas_con_cortes[0]
+        sugerencias.append(
+            f"Aprendizaje por moneda ({mc0.get('moneda')}, {mc0.get('cortes_contra')} corte(s), penalización {mc0.get('penalizacion_score', 0.0):.1f} pts): {mc0.get('regla_aprendida')}"
+        )
     if peores_pases and int(peores_pases[0].get("cortes_contra", 0)) > 0:
         sugerencias.append(
             f"Aprendizaje Asistente/Jefe en '{peores_pases[0].get('contexto')}': {peores_pases[0].get('ultima_leccion')}"
@@ -2076,11 +2213,11 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
         )
     else:
         sugerencias.append(
-            f"Regla blindada activa: Mesa ROJO pura (Top {MAX_MONEDAS_MESA_ROJA}) + RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo + 40/30/30."
+            f"Regla blindada activa: Mesa ROJO pura (Top {MAX_MONEDAS_MESA_ROJA}) + RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo + Aprendizaje + 40/30/30."
         )
 
     sugerencias.append(
-        f"Cooldown anti-recompra ({COOLDOWN_REENTRADA_MIN} min) y Vigilancia Post-Cierre IA (24h) activos."
+        f"Cooldown anti-recompra ({COOLDOWN_REENTRADA_MIN} min), bloqueo tras {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes y Vigilancia Post-Cierre IA (24h) activos."
     )
 
     aprendizaje.update({
@@ -2099,6 +2236,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
             "fallos_pase_asistente_jefe": fallos_pase,
             "fallos_trader_ejecucion": fallos_trader,
             "deuda_recuperacion_activa_usd": deuda_activa,
+            "monedas_penalizadas_o_bloqueadas": len(monedas_con_cortes),
         },
         "sugerencias_mejora": sugerencias,
     })
@@ -2270,10 +2408,29 @@ def generar_excel_beta(data: dict) -> str:
     else:
         ws6.cell(4, 1, "Aún no hay monedas cerradas al 100% en observación; al completarse la salida final comenzará su seguimiento aquí.")
 
+    ws7 = wb.create_sheet("7_BITACORA_PERDIDAS_IA")
+    c7 = ["Hora", "Trader", "Moneda", "Entrada ($)", "Pico ($)", "Corte ($)", "Var %", "PnL ($)", "Por qué Hubo Pérdida y Qué Aprendió el Trader IA"]
+    _hdr(ws7, "VIÑETA 7 • BITÁCORA DE PÉRDIDAS POR TRADER Y APRENDIZAJE PARA NO REPETIR", c7)
+    bit_list = apr.get("bitacora_perdidas_y_acciones") or []
+    if bit_list:
+        for idx_b, b in enumerate(reversed(bit_list), 4):
+            vals_b = [
+                b.get("ts_art", ""), b.get("trader", ""), b.get("moneda", ""),
+                b.get("precio_entrada", 0.0), b.get("precio_maximo", 0.0), b.get("precio_salida", 0.0),
+                b.get("var_pct", 0.0), b.get("pnl_usd", 0.0),
+                f"{b.get('causa_perdida_detallada', '')} | Aprendizaje: {b.get('aprendizaje_aplicado', '')}",
+            ]
+            for c_i, v in enumerate(vals_b, 1):
+                cell = ws7.cell(idx_b, c_i, v)
+                cell.fill, cell.border = fill_red, border
+                cell.font = font_bold if c_i in (2, 3, 8) else font_body
+    else:
+        ws7.cell(4, 1, "Sin cortes con pérdida registrados hasta el momento.")
+
     for ws in wb.worksheets:
         for col in ws.columns:
             max_len = max((len(str(cell.value or "")) for cell in col), default=12)
-            ws.column_dimensions[get_column_letter(col[0].column)].width = min(58, max(13, max_len + 3))
+            ws.column_dimensions[get_column_letter(col[0].column)].width = min(68, max(13, max_len + 3))
 
     wb.save(EXCEL_SALIDA_BETA)
     return EXCEL_SALIDA_BETA
@@ -2325,6 +2482,7 @@ def construir_resumen_10m(data: dict) -> str:
     v2 = data.get("vineta_2_grupo_trader_rojo", {}).get("traders", [])
     mesa_rojas = data.get("vineta_3_mesa_limpia_jefe", {}).get("rojas", [])
     obs_post = data.get("vineta_5_ejecucion_pre_gatillo_y_ganancias", {}).get("monedas_en_observacion_post_cierre") or []
+    bitacora = apr.get("bitacora_perdidas_y_acciones") or []
 
     meta_usd = float(calc.get("meta_semanal_usd", META_SEMANAL_USD))
     cerrado_usd = round(float(calc.get("pnl_cerrado_sprint_usd", 0.0)), 2)
@@ -2367,6 +2525,18 @@ def construir_resumen_10m(data: dict) -> str:
     top10_txt = ", ".join(f"<code>{html.escape(str(m.get('ticker') or ''))}</code>" for m in mesa_rojas[:10])
     bloque_mesa = f"\n\n🗂️ <b>Mesa ROJO Pura (Top {len(mesa_rojas[:10])}):</b> {top10_txt}" if top10_txt else ""
 
+    bloque_bitacora = ""
+    if bitacora:
+        ult_b = bitacora[-2:]
+        lineas_b = [
+            f"• <b>{html.escape(str(b.get('trader') or ''))}</b> <code>{html.escape(str(b.get('moneda') or ''))}</code>: "
+            f"Ent <code>{html.escape(formatear_precio(float(b.get('precio_entrada', 0.0))))}</code> → "
+            f"Corte <code>{html.escape(formatear_precio(float(b.get('precio_salida', 0.0))))}</code> "
+            f"(<b>{float(b.get('pnl_usd', 0.0)):+.2f} USD</b>) | {html.escape(str(b.get('causa_perdida_detallada', ''))[:140])}"
+            for b in reversed(ult_b)
+        ]
+        bloque_bitacora = "\n\n📋 <b>Bitácora de pérdidas y aprendizaje IA:</b>\n" + "\n".join(lineas_b)
+
     bloque_obs = ""
     if obs_post:
         ultimas_obs = obs_post[-3:]
@@ -2390,6 +2560,7 @@ def construir_resumen_10m(data: dict) -> str:
         f"🔴 <b>Traders en vivo (Mesa ROJO Top {MAX_MONEDAS_MESA_ROJA} • Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% • 40/30/30):</b>\n"
         f"{cuerpo_traders}"
         f"{bloque_mesa}"
+        f"{bloque_bitacora}"
         f"{bloque_obs}\n\n"
         f"🧠 <b>Atribución acumulada:</b> Pase/Jefe <b>{diag.get('fallos_pase_asistente_jefe', 0)}</b> | Trader <b>{diag.get('fallos_trader_ejecucion', 0)}</b> | Eventos: <b>{apr.get('trades_cerrados', 0)}</b>"
     )
@@ -2453,8 +2624,8 @@ def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
 def main():
     inicio = ahora_art()
     print(
-        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V6.1 (100% FUNCIONAL • MESA ROJO TOP {MAX_MONEDAS_MESA_ROJA} • RSI 5M >= {RSI_5M_MINIMO_IMPULSO:.0f} • "
-        f"CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO | Reporte {INTERVALO_REPORTE_MIN}m | Excel {INTERVALO_EXCEL_MIN}m) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART"
+        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V6.2 (BITÁCORA PÉRDIDAS + APRENDIZAJE ERRORES • MESA ROJO TOP {MAX_MONEDAS_MESA_ROJA} • "
+        f"RSI 5M >= {RSI_5M_MINIMO_IMPULSO:.0f} • CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART"
     )
 
     aprendizaje_previo = cargar_json(JSON_APRENDIZAJE_BETA)
