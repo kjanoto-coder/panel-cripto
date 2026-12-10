@@ -1,8 +1,8 @@
-name: Trader IA Autónomo Beta V5.4 (En Vivo 5s + Corte -0.30% Pico)
+name: Trader IA Autónomo Beta V5.8 (En Vivo 5s + Corte -0.30% + Relevo)
 
 on:
   schedule:
-    # Ejecuta cada hora en punto (sesiones continuas de 55 min cada 5s, 24/7)
+    # Ejecuta cada hora en punto (sesiones continuas cada 5s)
     - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
@@ -29,7 +29,7 @@ concurrency:
 jobs:
   ejecutar-trader-beta:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 75
 
     steps:
       - name: Descargar repositorio actualizado
@@ -48,7 +48,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests openpyxl
 
-      - name: Ejecutar Trader IA Autónomo Beta V5.4
+      - name: Ejecutar Trader IA Autónomo Beta V5.8
         env:
           # Credenciales Telegram
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -60,6 +60,7 @@ jobs:
           SEGUNDOS_POLL_VIVO: "5"
           DURACION_SESION_MIN: ${{ github.event.inputs.duracion_sesion_min || '55' }}
           INTERVALO_REPORTE_MIN: "10"
+          INTERVALO_EXCEL_MIN: "15"
 
           # Envío de Excel y Reporte Diario
           ENVIAR_EXCEL_CADA_CORRIDA: "false"
@@ -73,7 +74,9 @@ jobs:
           DIAS_SPRINT_META: "5"
           REINVERTIR_GANANCIA_SEMANAL: "true"
 
-          # Reglas V5.4: Tolerancia 0 Pérdidas + Escalonadas 40/30/30 + Corte -0.30% Pico
+          # Reglas V5.8: Corte máx -0.30% + Relevo Recuperador + Escalonadas 40/30/30 + Trailing Pico
+          STOP_PERDIDA_AUTO_PCT: "0.30"
+          CORTAR_SIN_IMPULSO_5M: "true"
           PISO_MINIMO_GANANCIA_NETA_PCT: "0.50"
           MAX_DIST_PRE_GATILLO_PCT: "0.80"
           ESCALON_1_PCT: "2.5"
@@ -94,11 +97,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f estado_trader_ia_autonomo_beta.json aprendizaje_trader_ia_beta.json reporte_diario_trader_ia_beta.json TRADER_IA_AUTONOMO_BETA.xlsx || true
+
+          ARCHIVOS="estado_trader_ia_autonomo_beta.json aprendizaje_trader_ia_beta.json reporte_diario_trader_ia_beta.json TRADER_IA_AUTONOMO_BETA.xlsx"
+          git add -f $ARCHIVOS || true
+
           if ! git diff --cached --quiet; then
-            git commit -m "chore(beta-v5.4): actualiza estado vivo, aprendizaje IA y Excel [skip ci]"
-            git pull --rebase origin "${GITHUB_REF_NAME}" || true
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          else
-            echo "Sin cambios nuevos para guardar."
+            git commit -m "chore(beta-v5.8): actualiza estado vivo, aprendizaje IA y Excel [skip ci]"
           fi
+
+          git pull --rebase origin "${GITHUB_REF_NAME}" || git rebase --abort || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" || true
