@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MATRIZ CENTRAL V5.4 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
+BOT MATRIZ CENTRAL V5.5 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
 Arquitectura de 5 Etapas Limpias para Ejecución Directa del Bot Trader / Gestor:
 1. ETAPA 1 • CAZADOR TÁCTICO: Top 10 filtradas (desempate por fase E2 + volumen 24h), marcando Top 5 a E2.
 2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde (nunca se dejan de seguir) + Amarillas + Rojas.
@@ -45,7 +45,7 @@ TZ_ART = timezone(timedelta(hours=-3))
 
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = "-1003937091631"
-TELEGRAM_TOPIC_ID = "33812"
+TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "33812").strip()
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
 # Fuentes de entrada de los bots especialistas (E1, E2, E3 y Custodia Gestor)
@@ -883,6 +883,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         )
     )
 
+    tickers_verdes_asignados = {o["ticker"] for o in ordenes_trader_verdes}
     ordenes_trader_rojas = []
     tabla_10_pregatillo = []
 
@@ -890,17 +891,17 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         tk = it["ticker"]
         p_ent = it["precio_entrada"]
         alin_5m = it["alineacion_5m"]
-        score_total = it["score_final"]
         ya_en_cartera = it["en_custodia"]
+        ya_asignada_verde = tk in tickers_verdes_asignados
         es_rojo = it["color"] == "ROJO"
         es_amarillo = it["color"] == "AMARILLO"
-        gatillo_5m_ok = any(k in alin_5m for k in ("3/4", "4/4", "2/4"))
+        gatillo_5m_ok = any(k in alin_5m for k in ("2/4", "3/4", "4/4"))
 
         if ya_en_cartera:
             prioridad = "🔒 EN CUSTODIA"
             modo_entrada = "NO_DUPLICAR"
             limit2 = p_ent
-        elif es_rojo and (gatillo_5m_ok or score_total >= 80.0) and idx <= 4:
+        elif es_rojo and gatillo_5m_ok and idx <= 4:
             prioridad = "P1 • GATILLO INMEDIATO"
             modo_entrada = "50% MARKET + 50% LIMIT (-1.2%)"
             limit2 = round(p_ent * 0.988, 8)
@@ -921,7 +922,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "modo_entrada": modo_entrada,
             "color": it["color"],
             "ruta_colores": it["ruta_colores"],
-            "score_final": score_total,
+            "score_final": it["score_final"],
             "alineacion_5m": alin_5m,
             "bb_1h": it["bb_1h"],
             "precio_entrada": p_ent,
@@ -934,7 +935,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         }
         tabla_10_pregatillo.append(fila_pg)
 
-        if prioridad.startswith(("P1", "P2")) and not ya_en_cartera and len(ordenes_trader_rojas) < 5:
+        if prioridad.startswith(("P1", "P2")) and not ya_en_cartera and not ya_asignada_verde and len(ordenes_trader_rojas) < 5:
             ordenes_trader_rojas.append({
                 "orden_id": f"TRR-{fecha_hoy.replace('-', '')}-{len(ordenes_trader_rojas)+1:02d}",
                 "carril": "TRADER_ROJO_PREGATILLO",
@@ -1007,7 +1008,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
     ordenes_ejecutables_gestor = ordenes_trader_rojas + ordenes_trader_verdes
 
     return {
-        "version": "V5.4-SINGLE-SOURCE-OF-TRUTH",
+        "version": "V5.5-SINGLE-SOURCE-OF-TRUTH",
         "actualizado_art": ts_art,
         "fecha": fecha_hoy,
         "resumen_jefe": resumen_jefe,
@@ -1186,7 +1187,7 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
 def enviar_telegram_texto(texto: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not texto:
         return
-    tid = int(TELEGRAM_TOPIC_ID)
+    tid = int((os.getenv("TELEGRAM_TOPIC_ID") or TELEGRAM_TOPIC_ID or "33812").strip())
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -1206,7 +1207,7 @@ def enviar_telegram_texto(texto: str) -> None:
 def enviar_telegram_documento(ruta: str, caption: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not os.path.exists(ruta):
         return
-    tid = int(TELEGRAM_TOPIC_ID)
+    tid = int((os.getenv("TELEGRAM_TOPIC_ID") or TELEGRAM_TOPIC_ID or "33812").strip())
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
     data = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -1298,7 +1299,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
 # ==============================================================================
 def main():
     inicio = ahora_art()
-    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.4 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.5 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     estado_previo = cargar_json(JSON_ESTADO_CENTRAL)
     ordenes_previas = [
@@ -1348,7 +1349,7 @@ def main():
     else:
         print("🔕 Sin cambios nuevos en órdenes y corte intermedio: JSONs y Excel actualizados silenciosamente.")
 
-    print("🏁 Matriz Central V5.4 finalizada con éxito.")
+    print("🏁 Matriz Central V5.5 finalizada con éxito.")
 
 
 if __name__ == "__main__":
