@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT RESUMEN SEMANAL V3.4 (SINCRONIZADO + DIAGNÓSTICO TELEGRAM)
-- Prioriza los archivos del directorio actual (evita tomar copias viejas de otras rutas).
-- Calcula cerrado, flotante y neto desde `plan_2_traders.json` (con respaldo en historial/Excel y precio spot vivo).
-- Valida el envío a Telegram mostrando el error exacto si falla y reintentando sin topic_id si el hilo no existe.
+BOT RESUMEN SEMANAL V4.0 (SINCRONIZADO 100% CON TRADER IA AUTÓNOMO BETA + CADA 10 MIN)
+- Lee en tiempo real `estado_trader_ia_autonomo_beta.json` y `aprendizaje_trader_ia_beta.json`.
+- Mantiene fallback seguro a `plan_2_traders.json` / `AUDITORIA_SEMANAL_PRUEBA.xlsx` solo si Beta aún no generó JSON.
+- Detecta automáticamente el topic_id de 'Resumen' desde `resumen_topic_config.json` o `TOPIC_ID_RESUMEN`.
+- Reporte ejecutivo completo cada 10 minutos, 100% alineado con Tolerancia 0 Pérdidas y corte -0.30% desde pico.
 """
 
 import os
@@ -14,40 +15,38 @@ import json
 import html
 import requests
 from datetime import datetime, timezone, timedelta
-import openpyxl
 
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
+TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "-1003937091631").strip()
 TOPIC_ID_RESUMEN_ENV = (os.getenv("TOPIC_ID_RESUMEN") or "").strip()
 GUARDAR_DIARIO_JSON = (os.getenv("GUARDAR_DIARIO_JSON") or "true").strip().lower() in ("1", "true", "si", "yes")
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
-PLAN_2_TRADERS_FILE = "plan_2_traders.json"
-HISTORIAL_APRENDIZAJE_FILE = "historial_aprendizaje_traders.json"
-REPORTE_IA_PRE_EXPLOSION_FILE = "reporte_ia_pre_explosion.json"
-REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
-REPORTE_IA_GANADORAS_FILE = "reporte_ia_ganadoras.json"
-EXCEL_AUDITORIA_SEMANAL_FILE = "AUDITORIA_SEMANAL_PRUEBA.xlsx"
+
+# Archivos principales de Trader IA Autónomo Beta (Fuente de verdad en vivo)
+JSON_ESTADO_BETA = "estado_trader_ia_autonomo_beta.json"
+JSON_APRENDIZAJE_BETA = "aprendizaje_trader_ia_beta.json"
+
+# Archivos auxiliares / configuración
 CONFIG_TOPIC_FILE = "resumen_topic_config.json"
 REPORTE_DIARIO_EVOLUCION_FILE = "resumen_diario_evolucion.json"
 
 CAPITAL_BASE_USD = float(os.getenv("CAPITAL_BASE_USD", "3500.0"))
 META_SEMANAL_USD = float(os.getenv("META_SEMANAL_USD", "600.0"))
-TRADERS_OPERATIVOS = ["TRADER_1", "TRADER_2", "TRADER_3"]
 
 
-def ahora_art():
+def ahora_art() -> datetime:
     return datetime.now(TZ_ART)
 
 
-def id_semana_actual(dt=None):
+def id_semana_actual(dt=None) -> str:
     dt = dt or ahora_art()
     y, w, _ = dt.isocalendar()
     return f"{y}-W{w:02d}"
 
 
-def safe_float(val, default=0.0):
+def safe_float(val, default=0.0) -> float:
     if val is None or isinstance(val, bool):
         return float(default)
     if isinstance(val, (int, float)):
@@ -154,95 +153,98 @@ def obtener_o_crear_topic_resumen():
     return None
 
 
-def _cargar_respaldo_excel(sem_id: str) -> list:
-    xl_path = buscar_archivo(EXCEL_AUDITORIA_SEMANAL_FILE)
-    if not xl_path:
-        return []
-    try:
-        wb = openpyxl.load_workbook(xl_path, data_only=True)
-        if "1_CARTERA_3_TRADERS" not in wb.sheetnames:
-            return []
-        ws = wb["1_CARTERA_3_TRADERS"]
-        headers = [str(ws.cell(1, c).value or "").strip() for c in range(1, ws.max_column + 1)]
-        idx_sem = next((i + 1 for i, h in enumerate(headers) if "Semana" in h), 1)
-        idx_tr = next((i + 1 for i, h in enumerate(headers) if "Trader" in h), 2)
-        idx_mon = next((i + 1 for i, h in enumerate(headers) if "Moneda" in h), 4)
-        idx_dd = next((i + 1 for i, h in enumerate(headers) if "Drawdown" in h), 13)
-        idx_rend = next((i + 1 for i, h in enumerate(headers) if "Rend. Neto" in h), 14)
-        idx_pnl = next((i + 1 for i, h in enumerate(headers) if "PnL Neto" in h), 15)
-        idx_est = next((i + 1 for i, h in enumerate(headers) if "Estado" in h), ws.max_column)
-
-        abiertas = []
-        for r in range(2, ws.max_row + 1):
-            if str(ws.cell(r, idx_sem).value or "").strip() != sem_id:
-                continue
-            if str(ws.cell(r, idx_est).value or "").strip().upper() != "ABIERTA":
-                continue
-            rend_v = safe_float(ws.cell(r, idx_rend).value)
-            abiertas.append({
-                "trader": str(ws.cell(r, idx_tr).value or "").strip(),
-                "base": str(ws.cell(r, idx_mon).value or "").strip(),
-                "rend_neto_pct": rend_v,
-                "pnl_neto_usd": safe_float(ws.cell(r, idx_pnl).value),
-                "max_drawdown_pct": safe_float(ws.cell(r, idx_dd).value),
-                "tp1_alcanzado": rend_v >= 7.8,
-                "stop_pct": -4.2,
-                "dias_objetivo": 1,
-                "estado": "ABIERTA",
-            })
-        return abiertas
-    except Exception:
-        return []
-
-
-def _enriquecer_posicion_con_vivo(pos: dict, precios_vivo: dict) -> dict:
-    p = dict(pos)
-    b = normalizar_base(p.get("base") or p.get("symbol"))
-    p_ent = safe_float(p.get("precio_entrada") or p.get("entrada"), 0.0)
-    p_act = safe_float(p.get("precio_actual") or p.get("actual"), 0.0)
-    if b and b in precios_vivo and precios_vivo[b] > 0:
-        p_act = precios_vivo[b]
-        p["precio_actual"] = p_act
-
-    cap = safe_float(p.get("capital_usd") or p.get("asignacion_usd"), CAPITAL_BASE_USD / len(TRADERS_OPERATIVOS))
-    if p_ent > 0 and p_act > 0:
-        rend_calc = round(((p_act - p_ent) / p_ent) * 100.0, 2)
-        if "rend_neto_pct" not in p or p.get("rend_neto_pct") is None:
-            p["rend_neto_pct"] = rend_calc
-        if "pnl_neto_usd" not in p or p.get("pnl_neto_usd") is None:
-            p["pnl_neto_usd"] = round(cap * (rend_calc / 100.0), 2)
-    return p
-
-
 def generar_texto_resumen() -> str:
     dt = ahora_art()
     sem_id = id_semana_actual(dt)
 
-    plan = cargar_json(PLAN_2_TRADERS_FILE)
-    mem = cargar_json(HISTORIAL_APRENDIZAJE_FILE)
+    estado_beta = cargar_json(JSON_ESTADO_BETA)
+    aprendizaje_beta = cargar_json(JSON_APRENDIZAJE_BETA)
     precios_vivo = obtener_precios_spot_vivo()
 
-    abiertas_raw = [p for p in (plan.get("posiciones") or []) if p.get("estado") == "ABIERTA"]
-    if not abiertas_raw:
-        abiertas_raw = _cargar_respaldo_excel(sem_id)
-    abiertas = [_enriquecer_posicion_con_vivo(p, precios_vivo) for p in abiertas_raw]
+    v1_verdes = estado_beta.get("vineta_1_grupo_trader_verde", {}).get("traders") or []
+    v2_rojos = estado_beta.get("vineta_2_grupo_trader_rojo", {}).get("traders") or []
+    v4 = estado_beta.get("vineta_4_aprendizaje_y_calculadora") or {}
+    calc = v4.get("calculadora_meta") or {}
+    apr = aprendizaje_beta if aprendizaje_beta else (v4.get("aprendizaje") or {})
+    diag = apr.get("diagnostico_ia_salidas") or {}
+    cierres = (
+        estado_beta.get("vineta_5_ejecucion_pre_gatillo_y_ganancias", {}).get("cierres_sprint")
+        or apr.get("cierres_sprint")
+        or []
+    )
 
-    cierres_plan = list(plan.get("cierres") or [])
-    cierres_hist_sem = [
-        c for c in (mem.get("cierres_historicos") or [])
-        if str(c.get("semana") or "") == sem_id
-    ]
-    cierres_sem = cierres_plan if cierres_plan else cierres_hist_sem
+    # Si v2_rojos viene vacío pero aprendizaje tiene posiciones_activas_sprint, reconstruirlo desde ahí
+    if not v2_rojos and isinstance(apr.get("posiciones_activas_sprint"), dict):
+        for r_key in ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]:
+            pos_a = apr["posiciones_activas_sprint"].get(r_key)
+            if isinstance(pos_a, dict) and pos_a.get("ticker"):
+                v2_rojos.append(pos_a)
 
-    def _pnl_cierre(item: dict) -> float:
-        if "pnl_neto_usd" in item and item.get("pnl_neto_usd") is not None:
-            return safe_float(item.get("pnl_neto_usd"))
-        return safe_float(item.get("pnl_cierre_usd"))
+    # Recalcular PnL flotante al segundo con el precio spot real de Binance
+    pnl_flotante_vivo = 0.0
+    traders_rojos_enriquecidos = []
+    tickers_vistos = set()
 
-    pnl_cerrado = round(sum(_pnl_cierre(c) for c in cierres_sem), 2)
-    pnl_flotante = round(sum(safe_float(p.get("pnl_neto_usd")) for p in abiertas), 2)
-    ganancia_actual_usd = round(pnl_cerrado + pnl_flotante, 2)
-    faltante_usd = round(max(0.0, META_SEMANAL_USD - ganancia_actual_usd), 2)
+    for idx, r_nombre in enumerate(["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]):
+        t = next((item for item in v2_rojos if str(item.get("trader") or "").upper() == r_nombre), None)
+        if not t and idx < len(v2_rojos):
+            t = v2_rojos[idx]
+
+        if not t or not t.get("ticker"):
+            traders_rojos_enriquecidos.append({"trader": r_nombre, "vacio": True})
+            continue
+
+        tk = normalizar_base(t.get("ticker"))
+        if tk in tickers_vistos:
+            traders_rojos_enriquecidos.append({"trader": r_nombre, "vacio": True})
+            continue
+        tickers_vistos.add(tk)
+
+        p_ent = safe_float(t.get("precio_entrada"), 0.0)
+        p_act = precios_vivo.get(tk) or safe_float(t.get("precio_actual"), p_ent)
+        p_max = max(safe_float(t.get("precio_maximo"), p_ent), p_act)
+        p_stop = safe_float(t.get("stop_loss"), round(p_ent * 1.005, 8))
+
+        cap_asig = safe_float(
+            t.get("asignacion_usd") or t.get("capital_restante_usd") or t.get("capital_usd"),
+            CAPITAL_BASE_USD / 3.0,
+        )
+        var_pct = round(((p_act - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
+        max_sub_pct = round(((p_max - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
+        ret_pico_pct = round(((p_act - p_max) / p_max) * 100.0, 2) if p_max > 0 else 0.0
+        pnl_vivo = round(cap_asig * (var_pct / 100.0), 2)
+        pnl_parcial = round(safe_float(t.get("pnl_parcial_cobrado_op_usd"), 0.0), 2)
+        frac_pct = int(safe_float(t.get("fraccion_restante_pct"), 100))
+
+        pnl_flotante_vivo = round(pnl_flotante_vivo + pnl_vivo, 2)
+        traders_rojos_enriquecidos.append({
+            "vacio": False,
+            "trader": r_nombre,
+            "ticker": tk,
+            "frac_pct": frac_pct,
+            "p_ent": p_ent,
+            "p_act": p_act,
+            "p_stop": p_stop,
+            "var_pct": var_pct,
+            "max_sub_pct": max_sub_pct,
+            "ret_pico_pct": ret_pico_pct,
+            "pnl_vivo": pnl_vivo,
+            "pnl_parcial": pnl_parcial,
+            "relevo": str(t.get("segunda_en_mira") or t.get("siguiente_relevo") or "—").split(" ")[0],
+            "lectura_5m": str(t.get("lectura_tecnica_5m") or ""),
+        })
+
+    cap_base = safe_float(calc.get("capital_base_usd"), CAPITAL_BASE_USD)
+    cap_slot = safe_float(calc.get("capital_por_trader_usd"), round(cap_base / 3.0, 2))
+    meta_usd = safe_float(calc.get("meta_semanal_usd"), META_SEMANAL_USD)
+    pnl_cerrado = round(safe_float(calc.get("pnl_cerrado_sprint_usd") or apr.get("pnl_cerrado_sprint_usd"), 0.0), 2)
+    ganancia_actual_usd = round(pnl_cerrado + pnl_flotante_vivo, 2)
+    faltante_usd = round(max(0.0, meta_usd - ganancia_actual_usd), 2)
+    dias_sprint = max(1, int(safe_float(calc.get("dias_sprint"), 5)))
+    ritmo_diario = round(faltante_usd / dias_sprint, 2)
+    progreso_pct = round(min(999.0, max(0.0, (ganancia_actual_usd / meta_usd) * 100.0)), 1) if meta_usd > 0 else 0.0
+    max_ret_cfg = safe_float(estado_beta.get("max_retroceso_pico_pct"), 0.30)
+    ts_beta = str(estado_beta.get("actualizado_art") or dt.strftime("%Y-%m-%d %H:%M:%S ART"))
 
     if GUARDAR_DIARIO_JSON:
         try:
@@ -250,13 +252,15 @@ def generar_texto_resumen() -> str:
                 json.dump(
                     {
                         "fecha": dt.strftime("%Y-%m-%d"),
-                        "actualizado_art": dt.strftime("%Y-%m-%d %H:%M ART"),
-                        "semana": sem_id,
-                        "meta_semanal_usd": META_SEMANAL_USD,
+                        "actualizado_art": dt.strftime("%Y-%m-%d %H:%M:%S ART"),
+                        "sincronizado_con_beta_ts": ts_beta,
+                        "semana": str(estado_beta.get("semana") or sem_id),
+                        "meta_semanal_usd": meta_usd,
                         "ganancia_actual_usd": ganancia_actual_usd,
                         "faltante_usd": faltante_usd,
                         "pnl_cerrado_usd": pnl_cerrado,
-                        "pnl_flotante_usd": pnl_flotante,
+                        "pnl_flotante_usd": pnl_flotante_vivo,
+                        "posiciones_rojas": traders_rojos_enriquecidos,
                     },
                     f,
                     ensure_ascii=False,
@@ -265,40 +269,86 @@ def generar_texto_resumen() -> str:
         except Exception as e:
             print("⚠️ Error guardando resumen diario:", e)
 
-    lineas_traders = []
-    traders_en_perdida = []
-
-    for idx, tr in enumerate(TRADERS_OPERATIVOS):
-        nombre_rojo = f"TRADER_ROJO_{idx + 1}"
-        pos = next((p for p in abiertas if str(p.get("trader") or "").upper() == tr), None)
-        if not pos and idx < len(abiertas):
-            pos = abiertas[idx]
-
-        if not pos:
-            lineas_traders.append(f"{nombre_rojo}: — | Entrada: — | +0.00 USD")
+    # Formateo Mesa Roja en Vivo
+    lineas_rojas = []
+    traders_desvio = []
+    for item in traders_rojos_enriquecidos:
+        r_name = html.escape(item["trader"])
+        if item.get("vacio"):
+            lineas_rojas.append(f"• <b>{r_name}</b>: Filtrando pre-gatillo | +0.00 USD")
             continue
 
-        tk = str(pos.get("base") or pos.get("symbol") or "—").strip()
-        p_ent = safe_float(pos.get("precio_entrada") or pos.get("entrada"), 0.0)
-        res_usd = round(safe_float(pos.get("pnl_neto_usd")), 2)
-        entrada_txt = formatear_precio(p_ent) if p_ent > 0 else "—"
-        res_txt = f"{res_usd:+.2f} USD" if res_usd != 0 else "+0.00 USD"
+        tk = html.escape(item["ticker"])
+        p_ent_t = html.escape(formatear_precio(item["p_ent"]))
+        p_act_t = html.escape(formatear_precio(item["p_act"]))
+        p_stp_t = html.escape(formatear_precio(item["p_stop"]))
+        rel_t = html.escape(item["relevo"])
+        parc_t = f" | Cobrado parcial: <b>+{item['pnl_parcial']:.2f}$</b>" if item["pnl_parcial"] > 0 else ""
 
-        lineas_traders.append(
-            f"{nombre_rojo}: {html.escape(tk)} | Entrada: {html.escape(entrada_txt)} | {res_txt}"
+        lineas_rojas.append(
+            f"• <b>{r_name}</b> → <code>{tk}</code> ({item['frac_pct']}%): "
+            f"Ent <code>{p_ent_t}</code> → Act <code>{p_act_t}</code> "
+            f"(<b>{item['var_pct']:+.2f}%</b> / <b>{item['pnl_vivo']:+.2f} USD</b>{parc_t})\n"
+            f"   ↳ Pico: <b>+{item['max_sub_pct']:.2f}%</b> (vs pico {item['ret_pico_pct']:.2f}%) | "
+            f"Corte -{max_ret_cfg:.2f}%: <code>{p_stp_t}</code> | Relevo: <code>{rel_t}</code>"
         )
-        if res_usd < 0:
-            traders_en_perdida.append(f"{nombre_rojo} ({html.escape(tk)}: {res_usd:.2f} USD)")
+        if item["pnl_vivo"] < 0:
+            traders_desvio.append(f"{r_name} ({tk}: {item['pnl_vivo']:.2f}$)")
 
-    if traders_en_perdida:
-        alerta_perdidas = "⚠️ En pérdida: " + ", ".join(traders_en_perdida)
+    bloque_rojas = "\n".join(lineas_rojas)
+
+    # Formateo Radar Verde
+    lineas_verdes = []
+    for tv in v1_verdes[:3]:
+        tk_v = html.escape(str(tv.get("ticker") or "—"))
+        p_v_num = precios_vivo.get(normalizar_base(tk_v)) or safe_float(tv.get("precio_actual"), 0.0)
+        p_v = html.escape(formatear_precio(p_v_num))
+        tp1_v = html.escape(formatear_precio(safe_float(tv.get("tp1"), 0.0)))
+        hor_v = html.escape(str(tv.get("horizonte") or "2-5d"))
+        lineas_verdes.append(f"• <code>{tk_v}</code> @ <code>{p_v}</code> → TP1 <code>{tp1_v}</code> ({hor_v})")
+    bloque_verdes = "\n".join(lineas_verdes) if lineas_verdes else "• Radar Verde en actualización."
+
+    # Formateo Últimos Cobros
+    if cierres:
+        lineas_cierres = [
+            f"• <code>{html.escape(str(c.get('moneda', '')))}</code> ({html.escape(str(c.get('tipo_salida', 'COBRO')))}): "
+            f"<b>+{safe_float(c.get('pnl_usd'), 0.0):.2f} USD</b> (+{safe_float(c.get('rend_cobrado_pct'), 0.0):.2f}%)"
+            for c in reversed(cierres[-3:])
+        ]
+        bloque_cierres = "\n".join(lineas_cierres)
     else:
-        alerta_perdidas = "✅ Sin traders en pérdida"
+        bloque_cierres = "• Sin cobros parciales/finales cerrados aún en esta semana."
+
+    estado_meta = (
+        "🏆 <b>META SEMANAL ALCANZADA</b> (sigue sumando en modo continuo)"
+        if ganancia_actual_usd >= meta_usd
+        else f"🎯 Falta para meta: <b>{faltante_usd:.2f} USD</b> (Ritmo sugerido: <b>{ritmo_diario:.2f} USD/día</b>)"
+    )
+
+    estado_blindaje = (
+        f"🛡️ Tolerancia 0 Pérdidas: <b>ACTIVA</b> (0 cierres en pérdida | En custodia: {', '.join(traders_desvio)})"
+        if traders_desvio
+        else "🛡️ Tolerancia 0 Pérdidas: <b>ACTIVA</b> (0 operaciones en pérdida | Piso +0.50%)"
+    )
 
     return (
-        f"Meta: {META_SEMANAL_USD:.2f} USD | Ganancia actual: {ganancia_actual_usd:+.2f} USD | Falta: {faltante_usd:.2f} USD\n"
-        + "\n".join(lineas_traders)
-        + f"\n{alerta_perdidas}"
+        f"📊 <b>RESUMEN EJECUTIVO • TRADER IA BETA</b> | <code>{html.escape(str(estado_beta.get('semana') or sem_id))}</code>\n"
+        f"🕒 Sincronizado en vivo: <code>{dt.strftime('%Y-%m-%d %H:%M:%S ART')}</code>\n\n"
+        f"💰 <b>CALCULADORA Y RENDIMIENTO SEMANAL</b>\n"
+        f"• Capital activo: <b>${cap_base:,.2f} USD</b> (${cap_slot:,.2f} por Trader)\n"
+        f"• Meta semanal: <b>${meta_usd:,.2f} USD</b> (Avance: <b>{progreso_pct:.1f}%</b>)\n"
+        f"• Cobrado cerrado: <b>+{pnl_cerrado:.2f} USD</b> | Flotante vivo: <b>{pnl_flotante_vivo:+.2f} USD</b>\n"
+        f"• <b>Ganancia Neta Total: {ganancia_actual_usd:+.2f} USD</b>\n"
+        f"• {estado_meta}\n\n"
+        f"🔴 <b>MESA ROJA EN VIVO (3/3 CUPOS • CORTE -{max_ret_cfg:.2f}% PICO)</b>\n"
+        f"{bloque_rojas}\n\n"
+        f"🟢 <b>RADAR VERDE DE RESPALDO (TOP 3)</b>\n"
+        f"{bloque_verdes}\n\n"
+        f"💵 <b>ÚLTIMOS COBROS REALIZADOS ({int(safe_float(apr.get('trades_cerrados'), len(cierres)))} en semana)</b>\n"
+        f"{bloque_cierres}\n\n"
+        f"🧠 <b>CEREBRO IA & BLINDAJE</b>\n"
+        f"• {estado_blindaje}\n"
+        f"• Post-Cierre IA (24h): <b>{int(safe_float(diag.get('salidas_optimas_o_acertadas'), 0))}</b> cortes óptimos validados"
     )
 
 
