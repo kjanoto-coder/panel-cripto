@@ -2132,11 +2132,9 @@ def ejecutar_ciclo_en_vivo(
             })
 
             eventos_instantaneos.append(
-                f"💵 <b>{r_nombre}</b> cobró <b>PARCIAL {eval_esc['tramo_num']}/3 ({eval_esc['porcentaje_tramo']}%)</b> de <b>{tk}</b>:
-"
+                f"💵 <b>{r_nombre}</b> cobró <b>PARCIAL {eval_esc['tramo_num']}/3 ({eval_esc['porcentaje_tramo']}%)</b> de <b>{tk}</b>:\n"
                 f"   Entrada <code>{formatear_precio(p_ent)}</code> → Cobro <code>{formatear_precio(p_act)}</code> "
-                f"(<b>+{pnl_p:.2f} USD / +{var_pct:.2f}%</b>)
-"
+                f"(<b>+{pnl_p:.2f} USD / +{var_pct:.2f}%</b>)\n"
                 f"   ↳ Sigue con el <b>{int(round(pos['fraccion_restante']*100))}%</b> restante"
             )
 
@@ -2224,8 +2222,7 @@ def ejecutar_ciclo_en_vivo(
             veto_txt = " | 🚫 <b>VETADA (2 cortes)</b>" if vetada_ahora else ""
             eventos_instantaneos.append(
                 f"🛑 <b>{r_nombre}</b> cortó <b>{tk}</b> en pérdida: ent <code>{formatear_precio(p_ent)}</code> → corte <code>{formatear_precio(p_act)}</code> "
-                f"({var_pct:+.2f}% / <b>{pnl_c:+.2f} USD</b>){veto_txt}
-"
+                f"({var_pct:+.2f}% / <b>{pnl_c:+.2f} USD</b>){veto_txt}\n"
                 f"   ↳ Entró al instante en candidata lista: <b>{html.escape(rotada_a)}</b> (recuperando +{deuda_acum_t:.2f} USD)"
             )
 
@@ -2312,11 +2309,9 @@ def ejecutar_ciclo_en_vivo(
             })
 
             eventos_instantaneos.append(
-                f"🏆 <b>{r_nombre}</b> vendió <b>{tk}</b> ({html.escape(eval_esc['motivo'])}):
-"
+                f"🏆 <b>{r_nombre}</b> vendió <b>{tk}</b> ({html.escape(eval_esc['motivo'])}):\n"
                 f"   Entrada <code>{formatear_precio(p_ent)}</code> → Pico <code>{formatear_precio(p_max)}</code> (+{max_subida_pct:.2f}%) → "
-                f"Salida <code>{formatear_precio(p_act)}</code> ({retroceso_pico_pct:.2f}% desde pico | Tramo: <b>{pnl_f:+.2f} USD</b> | Total Op: <b>{pnl_total_op:+.2f} USD</b>)
-"
+                f"Salida <code>{formatear_precio(p_act)}</code> ({retroceso_pico_pct:.2f}% desde pico | Tramo: <b>{pnl_f:+.2f} USD</b> | Total Op: <b>{pnl_total_op:+.2f} USD</b>)\n"
                 f"   ↳ Rotó al instante a <b>{html.escape(rotada_a)}</b> | <b>{tk}</b> pasó a 👁️ <b>Observación Post-Cierre IA</b>"
             )
 
