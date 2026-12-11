@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA V6.3 (100% OPERATIVO)
-- Basado en V6.2: Mesa ROJO Top 10 revisada, RSI 5m >= 35, corte máx -0.30%, relevo y salidas 40/30/30.
-- Mejoras aplicadas sin alterar el resto del flujo:
-  1) Confirmación técnica previa a la compra (1m/5m, MA7 > MA25 > MA99 alcistas y Bollinger) con rotación ágil
-     sobre las 10 candidatas rojas pre-explosión y espera activa (sin parar el ciclo) si ninguna confirma.
-  2) Freno estricto en -0.30% + blindaje a +0.20% (breakeven real) tras superar el umbral de activación (+0.35%).
-  3) Recuperación en ámbitos seguros (mismo filtro técnico sin forzar entradas) y veto real tras 2 cortes.
+TRADER IA AUTÓNOMO BETA V6.4 (100% OPERATIVO — REINICIO LIMPIO + MATRIZ CENTRAL PRE-EXPLOSIÓN)
+- Reinicio limpio forzado de sesión/aprendizaje/contadores para Trader, Asistente y Jefe.
+- Carga material limpio pre-explosión desde MATRIZ_CENTRAL_MAESTRA.xlsx, cerebro_matriz_central.json,
+  estado_matriz_central.json y AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx.
+- Flujo coordinado Jefe (valida universo limpio y cupo) -> Asistente (valida 1m/5m, MA7>MA25>MA99,
+  Bollinger, RSI 5m >= 35 y pre-explosión) -> Trader (ejecuta, corte duro -0.30%, blindaje +0.20%,
+  veto tras 2 cortes y salidas escalonadas 40/30/30).
 """
 
 import os
@@ -18,6 +18,7 @@ import glob
 import time
 import math
 import html
+import shutil
 import subprocess
 from datetime import datetime, timezone, timedelta
 
@@ -73,6 +74,10 @@ TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (_env_str("TELEGRAM_BOT_TOKEN") or _env_str("TELEGRAM_TOKEN")).strip()
 TELEGRAM_CHAT_ID = _env_str("TELEGRAM_CHAT_ID", "-1003937091631").strip()
 TELEGRAM_TOPIC_ID = _env_str("TELEGRAM_TOPIC_ID", "18574").strip()
+
+# Reinicio forzado limpio al arrancar para alinear Jefe, Asistente y Trader con material pre-explosión
+FORZAR_REINICIO_LIMPIO = _env_bool("FORZAR_REINICIO_LIMPIO", True)
+RESPALDAR_ESTADO_ANTERIOR = _env_bool("RESPALDAR_ESTADO_ANTERIOR", True)
 
 # Ciclos separados: ejecución en vivo vs reporte al usuario
 MODO_CONTINUO_VIVO = _env_bool("MODO_CONTINUO_VIVO", True)
@@ -264,6 +269,21 @@ def _escribir_json_atomico(ruta: str, payload: dict) -> None:
     with open(tmp_ruta, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
     os.replace(tmp_ruta, ruta)
+
+
+def respaldar_y_reiniciar_archivos_sesion(sello_ts: str) -> None:
+    if not FORZAR_REINICIO_LIMPIO:
+        return
+    if RESPALDAR_ESTADO_ANTERIOR:
+        carpeta_bak = f"respaldo_reinicio_{sello_ts}"
+        os.makedirs(carpeta_bak, exist_ok=True)
+        for fn in [JSON_ESTADO_BETA, JSON_APRENDIZAJE_BETA, EXCEL_SALIDA_BETA]:
+            ruta = buscar_archivo(fn)
+            if ruta and os.path.exists(ruta):
+                try:
+                    shutil.copy2(ruta, os.path.join(carpeta_bak, os.path.basename(ruta)))
+                except Exception:
+                    pass
 
 
 def extraer_dias_ventana(ventana_txt: str) -> float:
@@ -511,25 +531,85 @@ def obtener_indicadores_1m(ticker: str, precio_actual: float) -> dict:
 
 
 def verificar_entrada_confirmada(cand: dict, ind_5m: dict, ind_1m: dict) -> tuple[bool, str]:
+    # Paso Asistente: valida pre-explosión + impulso 5m + MA7>MA25>MA99 + Bollinger + timing 1m
+    v24 = float(cand.get("var_24h", 0.0) or 0.0)
+    if v24 >= 12.0:
+        return False, f"FUERA_PRE_EXPLOSION_24H ({v24:+.2f}%)"
     if not EXIGIR_CONFIRMACION_TECNICA_ENTRADA:
-        return True, "CONFIRMADO_DIRECTO"
+        return True, "ASISTENTE_APROBADO_DIRECTO"
     if BLOQUEAR_ENTRADA_SIN_IMPULSO_5M:
         if ind_5m.get("perdida_impulso_tecnica") or (not ind_5m.get("rsi_sano", True)):
-            return False, f"SIN_IMPULSO_5M ({ind_5m.get('lectura_tecnica', '')})"
+            return False, f"ASISTENTE_RECHAZA_SIN_IMPULSO_5M ({ind_5m.get('lectura_tecnica', '')})"
     if EXIGIR_MEDIAS_ALCISTAS_ENTRADA and (not ind_5m.get("medias_ordenadas_alcistas", True)):
-        return False, "MEDIAS_MA7_MA25_MA99_NO_ALCISTAS"
+        return False, "ASISTENTE_RECHAZA_MEDIAS_MA7_MA25_MA99"
     if EXIGIR_BOLLINGER_ENTRADA and (not ind_5m.get("bollinger_favorable", True)):
-        return False, "BOLLINGER_NO_FAVORABLE"
+        return False, "ASISTENTE_RECHAZA_BOLLINGER"
     if not ind_1m.get("confirmado_1m", True):
-        return False, "TIMING_1M_SIN_CONFIRMAR"
-    return True, f"CONFIRMADO_1M_5M_MA_BOLL ({ind_5m.get('lectura_tecnica', '')})"
+        return False, "ASISTENTE_RECHAZA_TIMING_1M"
+    return True, f"ASISTENTE_APROBADO_1M_5M_MA_BOLL ({ind_5m.get('lectura_tecnica', '')})"
+
+
+def cargar_matriz_central_maestra() -> list:
+    """Lee MATRIZ_CENTRAL_MAESTRA.xlsx (si existe) para extraer candidatas limpias pre-explosión."""
+    ruta = buscar_archivo(EXCEL_MATRIZ_MAESTRA)
+    if not ruta:
+        return []
+    resultados = []
+    try:
+        wb = openpyxl.load_workbook(ruta, data_only=True)
+        for sname in wb.sheetnames:
+            ws = wb[sname]
+            headers = []
+            for r in range(1, min(ws.max_row + 1, 8)):
+                row_vals = [str(ws.cell(r, c).value or "").strip() for c in range(1, ws.max_column + 1)]
+                if any(h.lower() in ("ticker", "moneda", "symbol", "par") for h in row_vals):
+                    headers = [(c, row_vals[c - 1].lower()) for c in range(1, len(row_vals) + 1) if row_vals[c - 1]]
+                    start_r = r + 1
+                    break
+            if not headers:
+                continue
+
+            def _find_col(keywords):
+                for col_i, h_txt in headers:
+                    if any(k in h_txt for k in keywords):
+                        return col_i
+                return None
+
+            c_tk = _find_col(["ticker", "moneda", "symbol", "par"])
+            c_score = _find_col(["score", "puntaje", "indice", "potencial", "rank"])
+            c_var = _find_col(["24h", "var", "cambio", "%"])
+            c_p = _find_col(["precio", "entrada", "gatillo", "ref"])
+            c_estado = _find_col(["estado", "fase", "etapa", "embudo", "color"])
+
+            for r in range(start_r, ws.max_row + 1):
+                tk = normalizar_ticker(ws.cell(r, c_tk).value if c_tk else None)
+                if not tk:
+                    continue
+                est_txt = str(ws.cell(r, c_estado).value or "").upper() if c_estado else "PRE_EXPLOSION"
+                if any(bad in est_txt for bad in ("EXPLOTADA", "AGOTADA", "VETADA", "DESCARTADA")):
+                    continue
+                var24 = normalizar_pct_decimal(ws.cell(r, c_var).value if c_var else 0.0)
+                if var24 >= 12.0:
+                    continue
+                sc = a_float(ws.cell(r, c_score).value if c_score else 80.0, 80.0)
+                p_ref = a_float(ws.cell(r, c_p).value if c_p else 0.0, 0.0)
+                resultados.append({
+                    "ticker": tk,
+                    "rank_orden": len(resultados) + 1,
+                    "score": sc,
+                    "var_24h": var24,
+                    "precio_entrada": p_ref,
+                    "tp1": 0.0,
+                    "tp2": 0.0,
+                    "detalle": f"MATRIZ_CENTRAL_MAESTRA [{sname}] {est_txt}".strip(),
+                    "prioridad_fuente": 14,
+                })
+    except Exception:
+        return []
+    return resultados
 
 
 def cargar_rojas_auditoria_pre_explosion() -> list:
-    ruta = buscar_archivo(EXCEL_AUDITORIA_PRE_EXP)
-    if not ruta:
-        return []
-
     items_map = {}
 
     def _upsert(tk_raw, rank_ord, score_v, var24_v, p_ent_v, tp1_v, tp2_v, detalle_v, prior_base):
@@ -563,78 +643,95 @@ def cargar_rojas_auditoria_pre_explosion() -> list:
             if not prev["tp2"] and tp2_v:
                 prev["tp2"] = float(tp2_v)
 
-    try:
-        wb = openpyxl.load_workbook(ruta, data_only=True)
+    # 1) Fuente principal limpia: MATRIZ_CENTRAL_MAESTRA.xlsx
+    for m_item in cargar_matriz_central_maestra():
+        _upsert(
+            tk_raw=m_item["ticker"],
+            rank_ord=m_item["rank_orden"],
+            score_v=m_item["score"],
+            var24_v=m_item["var_24h"],
+            p_ent_v=m_item["precio_entrada"],
+            tp1_v=m_item["tp1"],
+            tp2_v=m_item["tp2"],
+            detalle_v=m_item["detalle"],
+            prior_base=m_item["prioridad_fuente"],
+        )
 
-        if "0_TOP_OPERATIVO_MATRIZ" in wb.sheetnames:
-            ws0 = wb["0_TOP_OPERATIVO_MATRIZ"]
-            for r in range(5, ws0.max_row + 1):
-                tk = ws0.cell(r, 3).value
-                ruta_col = str(ws0.cell(r, 4).value or "").upper()
-                embudo = str(ws0.cell(r, 5).value or "").upper()
-                es_rojo = ("ROJO" in embudo) or (ruta_col.endswith("->🔴") and "AMARILLO" not in embudo)
-                if not es_rojo:
-                    continue
-                rk10 = a_float(ws0.cell(r, 1).value, 99)
-                rk5_raw = ws0.cell(r, 2).value
-                rk5 = int(a_float(rk5_raw, 99)) if str(rk5_raw).strip().isdigit() else 99
-                eff_rk = rk5 if rk5 < 99 else (5 + int(rk10))
-                _upsert(
-                    tk_raw=tk,
-                    rank_ord=eff_rk,
-                    score_v=ws0.cell(r, 7).value or ws0.cell(r, 8).value,
-                    var24_v=ws0.cell(r, 13).value,
-                    p_ent_v=ws0.cell(r, 10).value,
-                    tp1_v=ws0.cell(r, 12).value,
-                    tp2_v=None,
-                    detalle_v=f"0_TOP_MATRIZ {ws0.cell(r, 6).value or ''}".strip(),
-                    prior_base=12 if rk5 < 99 else 10,
-                )
+    # 2) Auditoría Pre-Explosión unificada
+    ruta = buscar_archivo(EXCEL_AUDITORIA_PRE_EXP)
+    if ruta:
+        try:
+            wb = openpyxl.load_workbook(ruta, data_only=True)
 
-        if "13_PRECISION_TRADER_ROJAS" in wb.sheetnames:
-            ws13 = wb["13_PRECISION_TRADER_ROJAS"]
-            for r in range(7, ws13.max_row + 1):
-                tk = ws13.cell(r, 2).value
-                rk = int(a_float(ws13.cell(r, 1).value, r - 5))
-                prec = a_float(ws13.cell(r, 11).value, 0.0) * 100.0
-                dec = str(ws13.cell(r, 12).value or "")
-                falta = str(ws13.cell(r, 13).value or "")
-                p_ent = a_float(ws13.cell(r, 14).value, 0.0)
-                tp1 = a_float(ws13.cell(r, 16).value, 0.0)
-                tp2 = a_float(ws13.cell(r, 17).value, 0.0)
-                _upsert(
-                    tk_raw=tk,
-                    rank_ord=rk,
-                    score_v=max(50.0, prec),
-                    var24_v=0.0,
-                    p_ent_v=p_ent,
-                    tp1_v=tp1,
-                    tp2_v=tp2,
-                    detalle_v=f"13_PRECISION_ROJAS #{rk} ({dec} | {falta})",
-                    prior_base=9,
-                )
+            if "0_TOP_OPERATIVO_MATRIZ" in wb.sheetnames:
+                ws0 = wb["0_TOP_OPERATIVO_MATRIZ"]
+                for r in range(5, ws0.max_row + 1):
+                    tk = ws0.cell(r, 3).value
+                    ruta_col = str(ws0.cell(r, 4).value or "").upper()
+                    embudo = str(ws0.cell(r, 5).value or "").upper()
+                    es_rojo = ("ROJO" in embudo) or (ruta_col.endswith("->🔴") and "AMARILLO" not in embudo)
+                    if not es_rojo:
+                        continue
+                    rk10 = a_float(ws0.cell(r, 1).value, 99)
+                    rk5_raw = ws0.cell(r, 2).value
+                    rk5 = int(a_float(rk5_raw, 99)) if str(rk5_raw).strip().isdigit() else 99
+                    eff_rk = rk5 if rk5 < 99 else (5 + int(rk10))
+                    _upsert(
+                        tk_raw=tk,
+                        rank_ord=eff_rk,
+                        score_v=ws0.cell(r, 7).value or ws0.cell(r, 8).value,
+                        var24_v=ws0.cell(r, 13).value,
+                        p_ent_v=ws0.cell(r, 10).value,
+                        tp1_v=ws0.cell(r, 12).value,
+                        tp2_v=None,
+                        detalle_v=f"0_TOP_MATRIZ {ws0.cell(r, 6).value or ''}".strip(),
+                        prior_base=12 if rk5 < 99 else 10,
+                    )
 
-        if "17_PREGATILLO_5M_FUTURO" in wb.sheetnames:
-            ws17 = wb["17_PREGATILLO_5M_FUTURO"]
-            for r in range(5, ws17.max_row + 1):
-                tk = ws17.cell(r, 2).value
-                rk = int(a_float(ws17.cell(r, 1).value, r - 3))
-                p_ref = a_float(ws17.cell(r, 5).value, 0.0)
-                idx_pot = a_float(ws17.cell(r, 6).value, 65.0)
-                alin5 = str(ws17.cell(r, 8).value or "")
-                _upsert(
-                    tk_raw=tk,
-                    rank_ord=rk + 10,
-                    score_v=idx_pot,
-                    var24_v=0.0,
-                    p_ent_v=p_ref,
-                    tp1_v=0.0,
-                    tp2_v=0.0,
-                    detalle_v=f"17_PREGATILLO_5M #{rk} (5m {alin5})",
-                    prior_base=8,
-                )
-    except Exception:
-        return []
+            if "13_PRECISION_TRADER_ROJAS" in wb.sheetnames:
+                ws13 = wb["13_PRECISION_TRADER_ROJAS"]
+                for r in range(7, ws13.max_row + 1):
+                    tk = ws13.cell(r, 2).value
+                    rk = int(a_float(ws13.cell(r, 1).value, r - 5))
+                    prec = a_float(ws13.cell(r, 11).value, 0.0) * 100.0
+                    dec = str(ws13.cell(r, 12).value or "")
+                    falta = str(ws13.cell(r, 13).value or "")
+                    p_ent = a_float(ws13.cell(r, 14).value, 0.0)
+                    tp1 = a_float(ws13.cell(r, 16).value, 0.0)
+                    tp2 = a_float(ws13.cell(r, 17).value, 0.0)
+                    _upsert(
+                        tk_raw=tk,
+                        rank_ord=rk,
+                        score_v=max(50.0, prec),
+                        var24_v=0.0,
+                        p_ent_v=p_ent,
+                        tp1_v=tp1,
+                        tp2_v=tp2,
+                        detalle_v=f"13_PRECISION_ROJAS #{rk} ({dec} | {falta})",
+                        prior_base=9,
+                    )
+
+            if "17_PREGATILLO_5M_FUTURO" in wb.sheetnames:
+                ws17 = wb["17_PREGATILLO_5M_FUTURO"]
+                for r in range(5, ws17.max_row + 1):
+                    tk = ws17.cell(r, 2).value
+                    rk = int(a_float(ws17.cell(r, 1).value, r - 3))
+                    p_ref = a_float(ws17.cell(r, 5).value, 0.0)
+                    idx_pot = a_float(ws17.cell(r, 6).value, 65.0)
+                    alin5 = str(ws17.cell(r, 8).value or "")
+                    _upsert(
+                        tk_raw=tk,
+                        rank_ord=rk + 10,
+                        score_v=idx_pot,
+                        var24_v=0.0,
+                        p_ent_v=p_ref,
+                        tp1_v=0.0,
+                        tp2_v=0.0,
+                        detalle_v=f"17_PREGATILLO_5M #{rk} (5m {alin5})",
+                        prior_base=8,
+                    )
+        except Exception:
+            pass
 
     lista = list(items_map.values())
     lista.sort(key=lambda x: (-int(x["prioridad_fuente"]), int(x["rank_orden"]), -float(x["score"])))
@@ -976,7 +1073,7 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
     if max_subida_pct < TRAILING_ACTIVACION_PCT:
         rec_txt = f" | A recuperar: +{deuda_slot_usd:.2f} USD" if deuda_slot_usd > 0 else ""
         stop_vigente_txt = (
-            f"Blindaje +0.20% ({formatear_precio(blindaje_be_p)})"
+            f"Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% ({formatear_precio(blindaje_be_p)})"
             if (not t1_hecho and max_subida_pct >= BLINDAJE_BREAKEVEN_ACT_PCT)
             else f"Corte máx -{limite_corte_contra_pct:.2f}% ({formatear_precio(stop_corte_contra_p)})"
         )
@@ -1054,6 +1151,9 @@ def cargar_respaldo_excel_maestro() -> tuple[list, set]:
     candidatas_excel = []
     monedas_vetadas_perdida = set()
 
+    if FORZAR_REINICIO_LIMPIO:
+        return candidatas_excel, monedas_vetadas_perdida
+
     ruta_aud = buscar_archivo(EXCEL_HISTORIAL_PREVIO)
     if ruta_aud:
         try:
@@ -1096,18 +1196,21 @@ def obtener_ganadoras_mercado(precios_vivo: dict, vetadas: set, top_n: int = 8) 
 def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
     ahora_dt = ahora_art()
     semana_iso = ahora_dt.strftime("%Y-W%V")
-    prev = dict(aprendizaje_previo or {})
-    misma_semana = (str(prev.get("semana_activa") or semana_iso) == semana_iso)
+    ts_reset = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
+    prev = {} if FORZAR_REINICIO_LIMPIO else dict(aprendizaje_previo or {})
+    misma_semana = (str(prev.get("semana_activa") or semana_iso) == semana_iso) and (not FORZAR_REINICIO_LIMPIO)
 
     posiciones_activas = dict(prev.get("posiciones_activas_sprint") or {}) if misma_semana else {}
     cierres_sprint = list(prev.get("cierres_sprint") or []) if misma_semana else []
     pnl_cerrado = round(float(prev.get("pnl_cerrado_sprint_usd", 0.0)), 2) if misma_semana else 0.0
-    obs_post_cierre = list(prev.get("monedas_en_observacion_post_cierre") or [])
-    deuda_trader = dict(prev.get("deuda_recuperacion_trader") or {}) if misma_semana else {}
+    obs_post_cierre = list(prev.get("monedas_en_observacion_post_cierre") or []) if misma_semana else []
+    deuda_trader = dict(prev.get("deuda_recuperacion_trader") or {}) if misma_semana else {"TRADER_ROJO_1": 0.0, "TRADER_ROJO_2": 0.0, "TRADER_ROJO_3": 0.0}
     atribucion_conteo = dict(prev.get("conteo_atribucion_errores") or {"PASE_ASISTENTE_JEFE": 0, "TRADER_EJECUCION": 0}) if misma_semana else {"PASE_ASISTENTE_JEFE": 0, "TRADER_EJECUCION": 0}
 
     return {
         "semana_activa": semana_iso,
+        "reinicio_limpio_aplicado": FORZAR_REINICIO_LIMPIO,
+        "ts_reinicio_limpio_art": ts_reset if FORZAR_REINICIO_LIMPIO else str(prev.get("ts_reinicio_limpio_art") or ""),
         "modo_continuo_vivo": MODO_CONTINUO_VIVO,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
@@ -1126,18 +1229,18 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
         "pnl_sprint_actual_usd": pnl_cerrado,
         "deuda_recuperacion_trader": deuda_trader,
         "conteo_atribucion_errores": atribucion_conteo,
-        "aprendizaje_pase_asistente_jefe": dict(prev.get("aprendizaje_pase_asistente_jefe") or {}),
+        "aprendizaje_pase_asistente_jefe": dict(prev.get("aprendizaje_pase_asistente_jefe") or {}) if misma_semana else {},
         "aprendizaje_por_moneda": dict(prev.get("aprendizaje_por_moneda") or {}) if misma_semana else {},
         "bitacora_perdidas_y_acciones": list(prev.get("bitacora_perdidas_y_acciones") or []) if misma_semana else [],
         "posiciones_activas_sprint": posiciones_activas,
         "cierres_sprint": cierres_sprint,
         "monedas_en_observacion_post_cierre": obs_post_cierre,
         "registro_perdidas_sprint": [c for c in cierres_sprint if float(c.get("pnl_usd", 0.0)) < 0],
-        "operaciones_aprendizaje": prev.get("operaciones_aprendizaje", {}),
-        "observaciones_ciclo": prev.get("observaciones_ciclo", []),
-        "stats_por_moneda": prev.get("stats_por_moneda", {}),
-        "diagnostico_ia_salidas": prev.get("diagnostico_ia_salidas", {}),
-        "sugerencias_mejora": prev.get("sugerencias_mejora", []),
+        "operaciones_aprendizaje": {} if FORZAR_REINICIO_LIMPIO else prev.get("operaciones_aprendizaje", {}),
+        "observaciones_ciclo": [] if FORZAR_REINICIO_LIMPIO else prev.get("observaciones_ciclo", []),
+        "stats_por_moneda": {} if FORZAR_REINICIO_LIMPIO else prev.get("stats_por_moneda", {}),
+        "diagnostico_ia_salidas": {} if FORZAR_REINICIO_LIMPIO else prev.get("diagnostico_ia_salidas", {}),
+        "sugerencias_mejora": [] if FORZAR_REINICIO_LIMPIO else prev.get("sugerencias_mejora", []),
     }
 
 
@@ -1249,7 +1352,7 @@ def ejecutar_ciclo_en_vivo(
     monedas_bloqueadas_por_error = {
         tk for tk, mp in perfiles_moneda.items()
         if int(mp.get("cortes_contra", 0)) >= MAX_CORTES_ANTES_BLOQUEO_SPRINT
-    }
+    } | set(monedas_vetadas)
 
     capital_activo = CAPITAL_BASE_USD + max(0.0, pnl_cerrado_sprint) if REINVERTIR_GANANCIA_SEMANAL else CAPITAL_BASE_USD
     slot_usd = round(capital_activo / 3.0, 2)
@@ -1462,7 +1565,7 @@ def ejecutar_ciclo_en_vivo(
         tk = normalizar_ticker(tk_raw)
         if not tk or tk in vistos_r or tk in tickers_asignados_verdes:
             return
-        # Veto duro tras 2 cortes negativos en la sesión (nunca se ignora en nuevas entradas/relevos)
+        # Jefe: veto duro tras 2 cortes negativos en la sesión (nunca se ignora en nuevas entradas/relevos)
         if tk in monedas_bloqueadas_por_error:
             return
         if (not ignorar_cooldown) and (tk in monedas_en_cooldown):
@@ -1560,11 +1663,11 @@ def ejecutar_ciclo_en_vivo(
             score_raw=ax.get("score", 78.0),
             fase_raw="ROJO",
             alin_raw="3/4",
-            bb_raw="Auditoria Pre-Exp",
+            bb_raw="Pre-Explosión",
             var_24h_raw=ax.get("var_24h", 0.0),
             vol_raw=0.0,
-            origen_txt="Pre-Explosión ROJO",
-            prioridad_fuente=10,
+            origen_txt=ax.get("detalle", "Pre-Explosión ROJO"),
+            prioridad_fuente=int(ax.get("prioridad_fuente", 10)),
             rank_orden=int(ax.get("rank_orden", idx_ax)),
             tp1_orden=float(ax.get("tp1") or 0.0),
             tp2_orden=float(ax.get("tp2") or 0.0),
@@ -1599,7 +1702,7 @@ def ejecutar_ciclo_en_vivo(
                 score_raw=ax.get("score", 75.0),
                 fase_raw="ROJO",
                 alin_raw="3/4",
-                bb_raw="Auditoria Pre-Exp",
+                bb_raw="Pre-Explosión",
                 var_24h_raw=ax.get("var_24h", 0.0),
                 vol_raw=0.0,
                 origen_txt="Pre-Explosión ROJO (Relevo)",
@@ -1646,13 +1749,14 @@ def ejecutar_ciclo_en_vivo(
                 continue
             if exigir_confirmacion:
                 p_c = float(c["precio_entrada"])
-                ok_c, _ = verificar_entrada_confirmada(
+                ok_c, motivo_asist = verificar_entrada_confirmada(
                     c,
                     obtener_indicadores_5m(c["ticker"], p_c),
                     obtener_indicadores_1m(c["ticker"], p_c),
                 )
                 if not ok_c:
                     continue
+                c["dictamen_asistente"] = motivo_asist
             return c
         if solo_tempranas:
             for c in candidatas_tardias_respaldo:
@@ -1660,13 +1764,14 @@ def ejecutar_ciclo_en_vivo(
                     continue
                 if exigir_confirmacion:
                     p_c = float(c["precio_entrada"])
-                    ok_c, _ = verificar_entrada_confirmada(
+                    ok_c, motivo_asist = verificar_entrada_confirmada(
                         c,
                         obtener_indicadores_5m(c["ticker"], p_c),
                         obtener_indicadores_1m(c["ticker"], p_c),
                     )
                     if not ok_c:
                         continue
+                    c["dictamen_asistente"] = motivo_asist
                 return c
         return None
 
@@ -1911,7 +2016,7 @@ def ejecutar_ciclo_en_vivo(
                 "rend_cobrado_pct": var_pct,
                 "pnl_usd": pnl_f,
                 "ticks_duracion": pos["ticks_vivo"],
-                "atribucion": "CIERRE_POSITIVO" if pnl_f >= 0 else "BLINDAJE_BREAKEVEN",
+                "atribucion": "CIERRE_POSITIVO" if pnl_f > 0 else ("BLINDAJE_BREAKEVEN" if pnl_f == 0 else "CORTE_CON_PERDIDA"),
                 "motivo": eval_esc["motivo"],
                 "rotada_a": rotada_a,
             })
@@ -1966,6 +2071,7 @@ def ejecutar_ciclo_en_vivo(
         tickers_en_uso.add(tk_new)
         ind_new = obtener_indicadores_5m(tk_new, p_new)
         deuda_relevo_ini = round(float(deuda_por_trader.get(r_nombre, 0.0)), 2)
+        dictamen_asist = cand.get("dictamen_asistente") or "ASISTENTE_APROBADO"
 
         pos_nueva = {
             "trader": r_nombre,
@@ -1979,7 +2085,7 @@ def ejecutar_ciclo_en_vivo(
             "distancia_pre_gatillo_pct": cand.get("distancia_pre_gatillo_pct", 0.0),
             "alineacion_5m": cand["alineacion_5m"],
             "bb_1h": cand["bb_1h"],
-            "criterio_decision": cand["criterio_decision"],
+            "criterio_decision": f"{cand['criterio_decision']} | {dictamen_asist}",
             "precio_entrada": p_new,
             "precio_actual": p_new,
             "precio_maximo": p_new,
@@ -2011,7 +2117,7 @@ def ejecutar_ciclo_en_vivo(
         posiciones_activas[r_nombre] = pos_nueva
         rec_msg = f" [Relevo seguro recuperando +{deuda_relevo_ini:.2f} USD]" if deuda_relevo_ini > 0 else ""
         eventos_instantaneos.append(
-            f"⚡ <b>{r_nombre}</b> entró en <b>{tk_new}</b> @ <code>{formatear_precio(p_new)}</code>{rec_msg} ({cand['criterio_decision']} | {ind_new['lectura_tecnica']})"
+            f"⚡ <b>{r_nombre}</b> entró en <b>{tk_new}</b> @ <code>{formatear_precio(p_new)}</code>{rec_msg} ({pos_nueva['criterio_decision']} | {ind_new['lectura_tecnica']})"
         )
 
     reservados_adelante = set(tickers_en_uso) | monedas_en_cooldown | monedas_bloqueadas_por_error
@@ -2267,7 +2373,7 @@ def ejecutar_ciclo_en_vivo(
     salida = {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-6.3-CONFIRMACION-BLINDAJE-VETO-2-CORTES",
+        "version": "BETA-6.4-REINICIO-LIMPIO-MATRIZ-CENTRAL-PRE-EXPLOSION",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
@@ -2303,7 +2409,7 @@ def ejecutar_ciclo_en_vivo(
             "calculadora_meta": calculadora,
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"Mesa ROJO Pura Top {MAX_MONEDAS_MESA_ROJA} + Confirmación 1m/5m/MA/BOLL + Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% + Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% + Veto {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes + 40/30/30",
+            "rol_trader": f"Reinicio Limpio + Matriz Central Pre-Explosión + Mesa ROJO Top {MAX_MONEDAS_MESA_ROJA} + Confirmación 1m/5m/MA/BOLL + Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% + Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% + Veto {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes + 40/30/30",
             "operaciones_rojas": [
                 {
                     "trader": t["trader"],
@@ -2466,7 +2572,7 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
         )
     else:
         sugerencias.append(
-            f"Regla blindada activa: Mesa ROJO pura (Top {MAX_MONEDAS_MESA_ROJA}) + Confirmación 1m/5m/MA/BOLL + Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% + Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% + Veto {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes + 40/30/30."
+            f"Sesión limpia con Matriz Central Pre-Explosión: Jefe, Asistente y Trader alineados (Top {MAX_MONEDAS_MESA_ROJA} • 1m/5m/MA/BOLL • Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% • Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% • Veto {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes • 40/30/30)."
         )
 
     sugerencias.append(
@@ -2589,7 +2695,8 @@ def generar_excel_beta(data: dict) -> str:
     _hdr(ws4, f"VIÑETA 4 • CALCULADORA CONTINUA Y DIAGNÓSTICO IA • {data['actualizado_art']}", c4)
     filas_calc = [
         ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min | Excel cada {INTERVALO_EXCEL_MIN} min)"),
-        ("Selección Activa", f"Mesa ROJO Pura Pre-Explosión (Top {MAX_MONEDAS_MESA_ROJA} | 1m/5m/MA/BOLL | RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} | Var 24h < +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
+        ("Reinicio Limpio", "ACTIVO" if FORZAR_REINICIO_LIMPIO else "CONTINUIDAD"),
+        ("Selección Activa", f"Matriz Central Pre-Explosión + Mesa ROJO Pura (Top {MAX_MONEDAS_MESA_ROJA} | 1m/5m/MA/BOLL | RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} | Var 24h < +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
         ("Corte Máximo / Blindaje", f"Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% | Blindaje breakeven +{BLINDAJE_PISO_REAL_PCT:.2f}% | Veto tras {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes"),
         ("Estrategia de Salida", "ESCALONADA 40/30/30 + trailing pico"),
         ("Capital Base Activo ($)", calc["capital_base_usd"]),
@@ -2633,7 +2740,7 @@ def generar_excel_beta(data: dict) -> str:
                 cell.fill, cell.border = r_fill, border
                 cell.font = font_bold if c_i in (2, 3, 4, 5, 10, 11) else font_body
     else:
-        ws5.cell(4, 1, "Operaciones activas en vivo; aún sin cobros parciales o finales en esta semana.")
+        ws5.cell(4, 1, "Sesión limpia iniciada; aún sin cobros parciales o finales en este ciclo.")
 
     ws6 = wb.create_sheet("6_OBSERVACION_POST_CIERRE")
     c6 = [
@@ -2659,7 +2766,7 @@ def generar_excel_beta(data: dict) -> str:
                 cell.fill, cell.border = row_fill, border
                 cell.font = font_bold if c_i in (2, 3, 12, 13) else font_body
     else:
-        ws6.cell(4, 1, "Aún no hay monedas cerradas al 100% en observación; al completarse la salida final comenzará su seguimiento aquí.")
+        ws6.cell(4, 1, "Sin monedas cerradas al 100% en observación en este ciclo limpio.")
 
     ws7 = wb.create_sheet("7_BITACORA_PERDIDAS_IA")
     c7 = ["Hora", "Trader", "Moneda", "Entrada ($)", "Pico ($)", "Corte ($)", "Var %", "PnL ($)", "Por qué Hubo Pérdida y Qué Aprendió el Trader IA"]
@@ -2678,7 +2785,7 @@ def generar_excel_beta(data: dict) -> str:
                 cell.fill, cell.border = fill_red, border
                 cell.font = font_bold if c_i in (2, 3, 8) else font_body
     else:
-        ws7.cell(4, 1, "Sin cortes con pérdida registrados hasta el momento.")
+        ws7.cell(4, 1, "Sin cortes con pérdida registrados en este ciclo limpio.")
 
     for ws in wb.worksheets:
         for col in ws.columns:
@@ -2741,7 +2848,6 @@ def enviar_telegram(texto: str) -> None:
             r = HTTP_SESSION.post(url, json=payload, timeout=15)
             res = r.json() if r.content else {}
             if not res.get("ok"):
-                # Reintento sin parse_mode HTML si hubo fallo de formato en el fragmento
                 payload_plain = {k: v for k, v in payload.items() if k != "parse_mode"}
                 payload_plain["text"] = re.sub(r"<[^>]+>", "", chunk)
                 r2 = HTTP_SESSION.post(url, json=payload_plain, timeout=15)
@@ -2826,10 +2932,10 @@ def construir_resumen_10m(data: dict) -> str:
             f"   ↳ Paso +1: <code>{paso1}</code> | Paso +2: <code>{paso2}</code>"
         )
 
-    cuerpo_traders = "\n".join(lineas_traders) if lineas_traders else "• Cargando monedas ROJO revisadas..."
+    cuerpo_traders = "\n".join(lineas_traders) if lineas_traders else "• Cargando monedas ROJO pre-explosión..."
 
     top10_txt = ", ".join(f"<code>{html.escape(str(m.get('ticker') or ''))}</code>" for m in mesa_rojas[:10])
-    bloque_mesa = f"\n\n🗂️ <b>Mesa ROJO Pura (Top {len(mesa_rojas[:10])}):</b> {top10_txt}" if top10_txt else ""
+    bloque_mesa = f"\n\n🗂️ <b>Mesa ROJO Pre-Explosión (Top {len(mesa_rojas[:10])}):</b> {top10_txt}" if top10_txt else ""
 
     bloque_bitacora = ""
     if bitacora:
@@ -2860,7 +2966,7 @@ def construir_resumen_10m(data: dict) -> str:
     )
 
     return (
-        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • BLINDADO -{STOP_PERDIDA_AUTO_PCT:.2f}% / +{BLINDAJE_PISO_REAL_PCT:.2f}% + RELEVO ROJO</b> • <code>{html.escape(ts)}</code>\n"
+        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • V6.4 LIMPIO PRE-EXPLOSIÓN</b> • <code>{html.escape(ts)}</code>\n"
         f"💰 Ganancia neta: <b>{ganancia_actual_usd:+.2f} USD</b> (Cobrado: <b>{cerrado_usd:+.2f}</b> | Vivo: <b>{flotante_usd:+.2f}</b> | A recuperar: <b>+{deuda_rec_usd:.2f}</b>)\n"
         f"{estado_meta}\n\n"
         f"🔴 <b>Traders en vivo (Mesa ROJO Top {MAX_MONEDAS_MESA_ROJA} • Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% • 40/30/30):</b>\n"
@@ -2926,13 +3032,17 @@ def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
 
 def main():
     inicio = ahora_art()
+    sello_ts = inicio.strftime("%Y%m%d_%H%M%S")
+    respaldar_y_reiniciar_archivos_sesion(sello_ts)
+
     print(
-        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V6.3 (CONFIRMACIÓN 1M/5M/MA/BOLL + BLINDAJE +{BLINDAJE_PISO_REAL_PCT:.2f}% + "
+        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V6.4 (REINICIO LIMPIO={'ON' if FORZAR_REINICIO_LIMPIO else 'OFF'} + "
+        f"MATRIZ CENTRAL PRE-EXPLOSIÓN + CONFIRMACIÓN 1M/5M/MA/BOLL + BLINDAJE +{BLINDAJE_PISO_REAL_PCT:.2f}% + "
         f"VETO {MAX_CORTES_ANTES_BLOQUEO_SPRINT} CORTES • MESA ROJO TOP {MAX_MONEDAS_MESA_ROJA} • "
         f"CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART"
     )
 
-    aprendizaje_previo = cargar_json(JSON_APRENDIZAJE_BETA)
+    aprendizaje_previo = {} if FORZAR_REINICIO_LIMPIO else cargar_json(JSON_APRENDIZAJE_BETA)
     aprendizaje = inicializar_estado_aprendizaje(aprendizaje_previo)
 
     cerebro = cargar_json(JSON_CEREBRO_CENTRAL)
