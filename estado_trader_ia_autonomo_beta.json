@@ -3,7 +3,7 @@
   "mercado": "BINANCE_SPOT",
   "version": "BETA-6.7-SINCRONIZADO-RELEVO-INMEDIATO",
   "descripcion_mejora_actual": "V6.7: Sincronización directa con lista revisada del Asistente/Jefe (sin frenos redundantes al arrancar), corte automático ante pérdida con relevo inmediato a candidata lista antes de subir, operación continua sin detenerse tras cumplir o superar la meta, y registro persistente de mejoras.",
-  "actualizado_art": "2026-12-11 13:53:35 ART",
+  "actualizado_art": "2026-12-11 14:04:02 ART",
   "semana": "2026-W50",
   "operacion_continua_sin_parar_en_meta": true,
   "poll_vivo_segundos": 5,
@@ -15,44 +15,36 @@
   "techo_cambio_24h_entrada_pct": 11.5,
   "monedas_ganadoras_vivo": [
     {
-      "ticker": "MARSCOIN",
-      "symbol": "MARSCOINUSDT",
-      "precio": 0.041,
-      "spread_pct": 0.244,
-      "cambio_24h": 11.72,
-      "vol_usdt": 5814914.71
+      "ticker": "HEMI",
+      "symbol": "HEMIUSDT",
+      "precio": 0.00252,
+      "spread_pct": 0.397,
+      "cambio_24h": 12.0,
+      "vol_usdt": 3097521.45
     },
     {
       "ticker": "JOE",
       "symbol": "JOEUSDT",
-      "precio": 0.0183,
-      "spread_pct": 0.546,
-      "cambio_24h": 10.24,
-      "vol_usdt": 878872.15
+      "precio": 0.0184,
+      "spread_pct": 0.543,
+      "cambio_24h": 10.84,
+      "vol_usdt": 879772.94
     },
     {
       "ticker": "DIA",
       "symbol": "DIAUSDT",
-      "precio": 0.1079,
+      "precio": 0.1082,
       "spread_pct": 0.185,
-      "cambio_24h": 9.99,
-      "vol_usdt": 844561.38
+      "cambio_24h": 10.3,
+      "vol_usdt": 845808.47
     },
     {
       "ticker": "1000CHEEMS",
       "symbol": "1000CHEEMSUSDT",
-      "precio": 0.000312,
-      "spread_pct": 0.321,
-      "cambio_24h": 9.09,
-      "vol_usdt": 2900867.04
-    },
-    {
-      "ticker": "ROBO",
-      "symbol": "ROBOUSDT",
-      "precio": 0.00259,
-      "spread_pct": 0.386,
-      "cambio_24h": 8.82,
-      "vol_usdt": 854034.89
+      "precio": 0.000316,
+      "spread_pct": 0.316,
+      "cambio_24h": 9.34,
+      "vol_usdt": 2874709.94
     },
     {
       "ticker": "ELF",
@@ -63,20 +55,28 @@
       "vol_usdt": 636799.68
     },
     {
-      "ticker": "OPN",
-      "symbol": "OPNUSDT",
-      "precio": 0.028,
-      "spread_pct": 0.357,
-      "cambio_24h": 8.11,
-      "vol_usdt": 1656274.04
+      "ticker": "ZKP",
+      "symbol": "ZKPUSDT",
+      "precio": 0.0239,
+      "spread_pct": 0.418,
+      "cambio_24h": 8.64,
+      "vol_usdt": 1740640.96
     },
     {
-      "ticker": "ALGO",
-      "symbol": "ALGOUSDT",
-      "precio": 0.1018,
-      "spread_pct": 0.098,
-      "cambio_24h": 7.95,
-      "vol_usdt": 16288595.19
+      "ticker": "OPN",
+      "symbol": "OPNUSDT",
+      "precio": 0.0281,
+      "spread_pct": 0.356,
+      "cambio_24h": 8.49,
+      "vol_usdt": 1665925.83
+    },
+    {
+      "ticker": "LTC",
+      "symbol": "LTCUSDT",
+      "precio": 38.9,
+      "spread_pct": 0.026,
+      "cambio_24h": 8.39,
+      "vol_usdt": 28969233.97
     }
   ],
   "vineta_1_grupo_trader_verde": {
@@ -91,14 +91,14 @@
         "horizonte": "Fib (0.08)",
         "dias_maduracion_est": 0.08,
         "dentro_7_dias": true,
-        "precio_actual": 0.1008,
-        "stop_loss": 0.101304,
+        "precio_actual": 0.1009,
+        "stop_loss": 0.1014045,
         "tp1": 0.112896,
         "tp2": 0.12096,
-        "var_24h": 3.81,
-        "vol_usdt": 1153704.81,
+        "var_24h": 4.02,
+        "vol_usdt": 1157450.64,
         "blindaje": 98.0,
-        "impulso_score": 119.43
+        "impulso_score": 119.73
       },
       {
         "rank_cazador": 2,
@@ -109,12 +109,12 @@
         "horizonte": "Fib (0.76)",
         "dias_maduracion_est": 0.76,
         "dentro_7_dias": true,
-        "precio_actual": 0.000344,
-        "stop_loss": 0.00034572,
+        "precio_actual": 0.000345,
+        "stop_loss": 0.00034672,
         "tp1": 0.00038528,
         "tp2": 0.0004128,
-        "var_24h": -3.37,
-        "vol_usdt": 2058490.44,
+        "var_24h": -3.36,
+        "vol_usdt": 2056051.67,
         "blindaje": 97.0,
         "impulso_score": 111.0
       },
@@ -127,14 +127,14 @@
         "horizonte": "Zona Dorada Fib (0.40)",
         "dias_maduracion_est": 0.4,
         "dentro_7_dias": true,
-        "precio_actual": 0.00823,
-        "stop_loss": 0.00827115,
+        "precio_actual": 0.00825,
+        "stop_loss": 0.00829125,
         "tp1": 0.0092288,
         "tp2": 0.009888,
-        "var_24h": -2.26,
-        "vol_usdt": 390878.9,
+        "var_24h": -1.9,
+        "vol_usdt": 392579.12,
         "blindaje": 97.0,
-        "impulso_score": 107.94
+        "impulso_score": 108.44
       },
       {
         "rank_cazador": 4,
@@ -145,14 +145,14 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.000341,
-        "stop_loss": 0.0003427,
-        "tp1": 0.00036828,
-        "tp2": 0.00039215,
-        "var_24h": -1.73,
-        "vol_usdt": 165976.85,
+        "precio_actual": 0.000343,
+        "stop_loss": 0.00034471,
+        "tp1": 0.00037044,
+        "tp2": 0.00039445,
+        "var_24h": -0.87,
+        "vol_usdt": 166090.04,
         "blindaje": 98.0,
-        "impulso_score": 97.68
+        "impulso_score": 98.88
       },
       {
         "rank_cazador": 5,
@@ -163,14 +163,14 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.0783,
-        "stop_loss": 0.0786915,
-        "tp1": 0.084564,
-        "tp2": 0.090045,
-        "var_24h": 2.49,
-        "vol_usdt": 207201.26,
+        "precio_actual": 0.0785,
+        "stop_loss": 0.0788925,
+        "tp1": 0.08478,
+        "tp2": 0.090275,
+        "var_24h": 2.75,
+        "vol_usdt": 206298.63,
         "blindaje": 98.0,
-        "impulso_score": 103.59
+        "impulso_score": 103.95
       },
       {
         "rank_cazador": 7,
@@ -181,14 +181,14 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.01232,
-        "stop_loss": 0.0123816,
-        "tp1": 0.0133056,
-        "tp2": 0.014168,
-        "var_24h": 0.33,
-        "vol_usdt": 386763.12,
+        "precio_actual": 0.01244,
+        "stop_loss": 0.0125022,
+        "tp1": 0.0134352,
+        "tp2": 0.014306,
+        "var_24h": 1.55,
+        "vol_usdt": 413080.54,
         "blindaje": 93.0,
-        "impulso_score": 95.56
+        "impulso_score": 97.27
       },
       {
         "rank_cazador": 8,
@@ -199,12 +199,12 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.1018,
-        "stop_loss": 0.102309,
-        "tp1": 0.109944,
-        "tp2": 0.11707,
-        "var_24h": 7.95,
-        "vol_usdt": 16288595.19,
+        "precio_actual": 0.1012,
+        "stop_loss": 0.101706,
+        "tp1": 0.109296,
+        "tp2": 0.11638,
+        "var_24h": 7.09,
+        "vol_usdt": 16187085.59,
         "blindaje": 85.0,
         "impulso_score": 99.0
       },
@@ -217,12 +217,12 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.08901,
-        "stop_loss": 0.08945505,
-        "tp1": 0.0961308,
-        "tp2": 0.1023615,
-        "var_24h": -7.95,
-        "vol_usdt": 1176761.04,
+        "precio_actual": 0.08908,
+        "stop_loss": 0.0895254,
+        "tp1": 0.0962064,
+        "tp2": 0.102442,
+        "var_24h": -7.34,
+        "vol_usdt": 1178720.22,
         "blindaje": 85.0,
         "impulso_score": 85.0
       },
@@ -235,14 +235,14 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.001489,
-        "stop_loss": 0.00149644,
-        "tp1": 0.00160812,
-        "tp2": 0.00171235,
-        "var_24h": -2.93,
-        "vol_usdt": 283407.34,
+        "precio_actual": 0.001492,
+        "stop_loss": 0.00149946,
+        "tp1": 0.00161136,
+        "tp2": 0.0017158,
+        "var_24h": -2.74,
+        "vol_usdt": 300693.24,
         "blindaje": 85.0,
-        "impulso_score": 83.0
+        "impulso_score": 83.26
       },
       {
         "rank_cazador": 11,
@@ -253,14 +253,14 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.0533,
-        "stop_loss": 0.0535665,
-        "tp1": 0.057564,
-        "tp2": 0.061295,
-        "var_24h": 0.19,
-        "vol_usdt": 251298.77,
+        "precio_actual": 0.0535,
+        "stop_loss": 0.0537675,
+        "tp1": 0.05778,
+        "tp2": 0.061525,
+        "var_24h": 0.56,
+        "vol_usdt": 251823.58,
         "blindaje": 85.0,
-        "impulso_score": 87.37
+        "impulso_score": 87.88
       }
     ],
     "traders": [
@@ -271,16 +271,16 @@
         "symbol": "NXPCUSDT",
         "horizonte": "Fib (0.08)",
         "dias_maduracion_est": 0.08,
-        "precio_entrada": 0.1008,
-        "precio_actual": 0.1008,
-        "stop_loss": 0.101304,
+        "precio_entrada": 0.1009,
+        "precio_actual": 0.1009,
+        "stop_loss": 0.1014045,
         "tp1": 0.112896,
         "tp2": 0.12096,
-        "var_24h": 3.81,
+        "var_24h": 4.02,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 93.33,
-        "siguiente_relevo": "BEL @ $0.07830",
+        "siguiente_relevo": "BEL @ $0.07850",
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.11290",
         "asignacion_usd": 1166.67
       },
@@ -291,16 +291,16 @@
         "symbol": "MEMEUSDT",
         "horizonte": "Fib (0.76)",
         "dias_maduracion_est": 0.76,
-        "precio_entrada": 0.000344,
-        "precio_actual": 0.000344,
-        "stop_loss": 0.00034572,
+        "precio_entrada": 0.000345,
+        "precio_actual": 0.000345,
+        "stop_loss": 0.00034672,
         "tp1": 0.00038528,
         "tp2": 0.0004128,
-        "var_24h": -3.37,
+        "var_24h": -3.36,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 93.33,
-        "siguiente_relevo": "ALGO @ $0.10180",
+        "siguiente_relevo": "ALGO @ $0.10120",
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.000385",
         "asignacion_usd": 1166.67
       },
@@ -311,16 +311,16 @@
         "symbol": "AUDIOUSDT",
         "horizonte": "Zona Dorada Fib (0.40)",
         "dias_maduracion_est": 0.4,
-        "precio_entrada": 0.00823,
-        "precio_actual": 0.00823,
-        "stop_loss": 0.00827115,
+        "precio_entrada": 0.00825,
+        "precio_actual": 0.00825,
+        "stop_loss": 0.00829125,
         "tp1": 0.0092288,
         "tp2": 0.009888,
-        "var_24h": -2.26,
+        "var_24h": -1.9,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 93.33,
-        "siguiente_relevo": "VTHO @ $0.000341",
+        "siguiente_relevo": "VTHO @ $0.000343",
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.009229",
         "asignacion_usd": 1166.67
       }
@@ -344,18 +344,18 @@
         "alineacion_5m": "3/4",
         "bb_1h": "Pre-Explosión",
         "precio_gatillo": 0.0891,
-        "precio_entrada": 0.08901,
-        "precio_actual": 0.08901,
-        "spread_pct": 0.079,
+        "precio_entrada": 0.08908,
+        "precio_actual": 0.08908,
+        "spread_pct": 0.056,
         "tp1_orden": 0.0,
         "tp2_orden": 0.0,
-        "distancia_pre_gatillo_pct": -0.1,
+        "distancia_pre_gatillo_pct": -0.02,
         "en_pre_gatillo": true,
         "entrada_temprana": true,
         "estado_pre_gatillo": "PRE_GATILLO_MATRIZ",
-        "var_24h": -7.95,
-        "vol_usdt": 1176761.04,
-        "criterio_decision": "MATRIZ_CENTRAL_MAESTRA [2_ETAPA2_POOL_VERDE_SEMAFORO] ROJO (#5 • Sc 80.0 • 24h -7.95%)"
+        "var_24h": -7.34,
+        "vol_usdt": 1178720.22,
+        "criterio_decision": "MATRIZ_CENTRAL_MAESTRA [2_ETAPA2_POOL_VERDE_SEMAFORO] ROJO (#5 • Sc 80.0 • 24h -7.34%)"
       }
     ],
     "proximas_vistas_rojas": [],
@@ -387,7 +387,7 @@
         "tp1": 0.0,
         "tp2": 0.0,
         "plan_salida": "Sin posición abierta; listo para rotación inmediata",
-        "siguiente_relevo": "ESP @ $0.08901 [Rec +11.31$] (Paso +1)",
+        "siguiente_relevo": "ESP @ $0.08908 [Rec +11.31$] (Paso +1)",
         "segunda_en_mira": "ESP",
         "proxima_vista": "Vigilando Pre-Explosión / Matriz",
         "var_vs_entrada_pct": 0.0,
@@ -562,10 +562,10 @@
         "dias_est": 0.08,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_MATRIZ",
-        "precio_ref": 0.1008,
-        "sl": 0.101304,
+        "precio_ref": 0.1009,
+        "sl": 0.1014045,
         "tp1": 0.112896,
-        "var_24h": 3.81,
+        "var_24h": 4.02,
         "blindaje": 98.0
       },
       {
@@ -575,10 +575,10 @@
         "dias_est": 0.76,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_MATRIZ",
-        "precio_ref": 0.000344,
-        "sl": 0.00034572,
+        "precio_ref": 0.000345,
+        "sl": 0.00034672,
         "tp1": 0.00038528,
-        "var_24h": -3.37,
+        "var_24h": -3.36,
         "blindaje": 97.0
       },
       {
@@ -588,10 +588,10 @@
         "dias_est": 0.4,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_MATRIZ",
-        "precio_ref": 0.00823,
-        "sl": 0.00827115,
+        "precio_ref": 0.00825,
+        "sl": 0.00829125,
         "tp1": 0.0092288,
-        "var_24h": -2.26,
+        "var_24h": -1.9,
         "blindaje": 97.0
       },
       {
@@ -601,10 +601,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.000341,
-        "sl": 0.0003427,
-        "tp1": 0.00036828,
-        "var_24h": -1.73,
+        "precio_ref": 0.000343,
+        "sl": 0.00034471,
+        "tp1": 0.00037044,
+        "var_24h": -0.87,
         "blindaje": 98.0
       },
       {
@@ -614,10 +614,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.0783,
-        "sl": 0.0786915,
-        "tp1": 0.084564,
-        "var_24h": 2.49,
+        "precio_ref": 0.0785,
+        "sl": 0.0788925,
+        "tp1": 0.08478,
+        "var_24h": 2.75,
         "blindaje": 98.0
       },
       {
@@ -627,10 +627,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.01232,
-        "sl": 0.0123816,
-        "tp1": 0.0133056,
-        "var_24h": 0.33,
+        "precio_ref": 0.01244,
+        "sl": 0.0125022,
+        "tp1": 0.0134352,
+        "var_24h": 1.55,
         "blindaje": 93.0
       },
       {
@@ -640,10 +640,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.1018,
-        "sl": 0.102309,
-        "tp1": 0.109944,
-        "var_24h": 7.95,
+        "precio_ref": 0.1012,
+        "sl": 0.101706,
+        "tp1": 0.109296,
+        "var_24h": 7.09,
         "blindaje": 85.0
       },
       {
@@ -653,10 +653,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.08901,
-        "sl": 0.08945505,
-        "tp1": 0.0961308,
-        "var_24h": -7.95,
+        "precio_ref": 0.08908,
+        "sl": 0.0895254,
+        "tp1": 0.0962064,
+        "var_24h": -7.34,
         "blindaje": 85.0
       },
       {
@@ -666,10 +666,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.001489,
-        "sl": 0.00149644,
-        "tp1": 0.00160812,
-        "var_24h": -2.93,
+        "precio_ref": 0.001492,
+        "sl": 0.00149946,
+        "tp1": 0.00161136,
+        "var_24h": -2.74,
         "blindaje": 85.0
       },
       {
@@ -679,10 +679,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.0533,
-        "sl": 0.0535665,
-        "tp1": 0.057564,
-        "var_24h": 0.19,
+        "precio_ref": 0.0535,
+        "sl": 0.0537675,
+        "tp1": 0.05778,
+        "var_24h": 0.56,
         "blindaje": 85.0
       }
     ],
@@ -694,9 +694,9 @@
         "score": 80.0,
         "alineacion_5m": "3/4",
         "aprobada_jefe": true,
-        "motivo_jefe": "[PRE_GATILLO_MATRIZ] MATRIZ_CENTRAL_MAESTRA [2_ETAPA2_POOL_VERDE_SEMAFORO] ROJO (#5 • Sc 80.0 • 24h -7.95%)",
-        "precio_ref": 0.08901,
-        "var_24h": -7.95
+        "motivo_jefe": "[PRE_GATILLO_MATRIZ] MATRIZ_CENTRAL_MAESTRA [2_ETAPA2_POOL_VERDE_SEMAFORO] ROJO (#5 • Sc 80.0 • 24h -7.34%)",
+        "precio_ref": 0.08908,
+        "var_24h": -7.34
       },
       {
         "rank": 2,
@@ -706,8 +706,8 @@
         "alineacion_5m": "3/4",
         "aprobada_jefe": true,
         "motivo_jefe": "[MESA_ROJO_COMPLETA] MATRIZ_CENTRAL_MAESTRA [2_ETAPA2_POOL_VERDE_SEMAFORO] ROJO",
-        "precio_ref": 0.000341,
-        "var_24h": -1.73
+        "precio_ref": 0.000343,
+        "var_24h": -0.87
       },
       {
         "rank": 3,
@@ -717,8 +717,8 @@
         "alineacion_5m": "3/4",
         "aprobada_jefe": true,
         "motivo_jefe": "[MESA_ROJO_COMPLETA] MATRIZ_CENTRAL_MAESTRA [2_ETAPA2_POOL_VERDE_SEMAFORO] ROJO",
-        "precio_ref": 0.001489,
-        "var_24h": -2.93
+        "precio_ref": 0.001492,
+        "var_24h": -2.74
       }
     ]
   },
@@ -955,7 +955,7 @@
         "Aprendizaje Asistente/Jefe en 'MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)': Corte en ALGO (#1, -6.78 USD) con RESPIRANDO_BAJO_EMA7 (RSI 64): exigir confirmación de impulso y evitar entrada tardía en 'MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)'.",
         "Cooldown anti-recompra (30 min), veto tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
       ],
-      "actualizado_art": "2026-12-11 13:53:35 ART",
+      "actualizado_art": "2026-12-11 14:04:02 ART",
       "fecha_ultimo_ciclo": "2026-12-11",
       "total_observaciones": 0
     },
@@ -994,7 +994,7 @@
         "precio_actual": 0.0,
         "lectura_tecnica_5m": "Escaneando 10 candidatas listas sin detener ciclo",
         "plan_salida": "Sin posición abierta; listo para rotación inmediata",
-        "siguiente_relevo": "ESP @ $0.08901 [Rec +11.31$] (Paso +1)",
+        "siguiente_relevo": "ESP @ $0.08908 [Rec +11.31$] (Paso +1)",
         "segunda_en_mira": "ESP",
         "proxima_vista": "Vigilando Pre-Explosión / Matriz",
         "estado_seguimiento": "BUSCANDO_CANDIDATA_LISTA_MATRIZ",
@@ -1050,10 +1050,10 @@
       {
         "trader": "TRADER_VERDE_1",
         "moneda": "NXPC",
-        "entrada_ref": 0.1008,
-        "precio_actual": 0.1008,
+        "entrada_ref": 0.1009,
+        "precio_actual": 0.1009,
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.11290",
-        "siguiente_relevo": "BEL @ $0.07830",
+        "siguiente_relevo": "BEL @ $0.07850",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 93.33,
         "pnl_actual_trader_usd": 0.0
@@ -1061,10 +1061,10 @@
       {
         "trader": "TRADER_VERDE_2",
         "moneda": "MEME",
-        "entrada_ref": 0.000344,
-        "precio_actual": 0.000344,
+        "entrada_ref": 0.000345,
+        "precio_actual": 0.000345,
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.000385",
-        "siguiente_relevo": "ALGO @ $0.10180",
+        "siguiente_relevo": "ALGO @ $0.10120",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 93.33,
         "pnl_actual_trader_usd": 0.0
@@ -1072,10 +1072,10 @@
       {
         "trader": "TRADER_VERDE_3",
         "moneda": "AUDIO",
-        "entrada_ref": 0.00823,
-        "precio_actual": 0.00823,
+        "entrada_ref": 0.00825,
+        "precio_actual": 0.00825,
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.009229",
-        "siguiente_relevo": "VTHO @ $0.000341",
+        "siguiente_relevo": "VTHO @ $0.000343",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 93.33,
         "pnl_actual_trader_usd": 0.0
