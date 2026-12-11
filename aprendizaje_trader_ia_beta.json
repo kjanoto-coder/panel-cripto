@@ -1,8 +1,10 @@
 {
+  "version_activa": "BETA-6.7-SINCRONIZADO-RELEVO-INMEDIATO",
   "semana_activa": "2026-W50",
   "reinicio_limpio_aplicado": false,
   "ts_reinicio_limpio_art": "2026-12-11 12:21:34 ART",
   "modo_continuo_vivo": true,
+  "operacion_continua_sin_parar_en_meta": true,
   "poll_vivo_segundos": 5,
   "intervalo_reporte_min": 10,
   "intervalo_excel_min": 15,
@@ -27,6 +29,21 @@
     "PASE_ASISTENTE_JEFE": 0,
     "TRADER_EJECUCION": 2
   },
+  "historial_mejoras_sistema": [
+    {
+      "ts_art": "2026-12-11 13:18:51 ART",
+      "version": "BETA-6.7-SINCRONIZADO-RELEVO-INMEDIATO",
+      "mejora_aplicada": "V6.7: Sincronización directa con lista revisada del Asistente/Jefe (sin frenos redundantes al arrancar), corte automático ante pérdida con relevo inmediato a candidata lista antes de subir, operación continua sin detenerse tras cumplir o superar la meta, y registro persistente de mejoras.",
+      "reglas_activas": {
+        "entrada_directa_lista_revisada": false,
+        "corte_maximo_perdida_pct": 0.3,
+        "rotacion_inmediata_a_relevo": true,
+        "operacion_continua_tras_meta": true,
+        "blindaje_breakeven_pct": 0.2,
+        "salidas_escalonadas": "40/30/30"
+      }
+    }
+  ],
   "aprendizaje_pase_asistente_jefe": {
     "MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)": {
       "contexto": "MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)",
@@ -213,7 +230,7 @@
     "Aprendizaje Asistente/Jefe en 'MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)': Corte en ALGO (#1, -6.78 USD) con RESPIRANDO_BAJO_EMA7 (RSI 64): exigir confirmación de impulso y evitar entrada tardía en 'MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)'.",
     "Cooldown anti-recompra (30 min), veto tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ],
-  "actualizado_art": "2026-12-11 13:04:20 ART",
+  "actualizado_art": "2026-12-11 13:20:53 ART",
   "fecha_ultimo_ciclo": "2026-12-11",
   "total_observaciones": 0
 }

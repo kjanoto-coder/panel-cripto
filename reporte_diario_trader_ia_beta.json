@@ -1,11 +1,12 @@
 {
   "fecha": "2026-12-11",
-  "actualizado_art": "2026-12-11 13:02:18 ART",
+  "actualizado_art": "2026-12-11 13:20:03 ART",
+  "version_activa": "BETA-6.7-SINCRONIZADO-RELEVO-INMEDIATO",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 0.0,
-  "pnl_vivo_actual_usd": 0.0,
-  "deuda_recuperacion_activa_usd": 0.0,
-  "cierres_hoy": 0,
+  "pnl_cerrado_usd": -11.31,
+  "pnl_vivo_actual_usd": -11.31,
+  "deuda_recuperacion_activa_usd": 11.31,
+  "cierres_hoy": 2,
   "diagnostico_ia_salidas": {
     "total_monedas_observadas": 0,
     "salidas_optimas_o_acertadas": 0,
@@ -13,12 +14,13 @@
     "promedio_subida_post_cierre_pct": 0.0,
     "promedio_bajada_post_cierre_pct": 0.0,
     "fallos_pase_asistente_jefe": 0,
-    "fallos_trader_ejecucion": 0,
-    "deuda_recuperacion_activa_usd": 0.0,
-    "monedas_penalizadas_o_bloqueadas": 0
+    "fallos_trader_ejecucion": 2,
+    "deuda_recuperacion_activa_usd": 11.31,
+    "monedas_penalizadas_o_bloqueadas": 1
   },
   "sugerencias_mejora": [
-    "Sesión blindada V6.6 con continuidad acumulada y rotación limpia de posiciones en pérdida (Top 10 • 1m/5m/MA/BOLL • Corte -0.30% • Blindaje +0.20% • Veto 2 cortes • 40/30/30).",
+    "Aprendizaje por moneda (ALGO, 2 corte(s), penalización -16.0 pts): VETADA tras 2 cortes (máx 2): bloqueada para nuevas entradas y relevos en esta sesión.",
+    "Aprendizaje Asistente/Jefe en 'MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)': Corte en ALGO (#1, -6.78 USD) con RESPIRANDO_BAJO_EMA7 (RSI 64): exigir confirmación de impulso y evitar entrada tardía en 'MATRIZ_PREGATILLO | 24H_TEMPRANA(<=11.5%)'.",
     "Cooldown anti-recompra (30 min), veto tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
