@@ -1,25 +1,24 @@
 {
   "fecha": "2026-12-11",
-  "actualizado_art": "2026-12-11 11:11:44 ART",
+  "actualizado_art": "2026-12-11 11:21:30 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 110.09,
-  "pnl_vivo_actual_usd": 110.09,
-  "deuda_recuperacion_activa_usd": 214.15,
-  "cierres_hoy": 42,
+  "pnl_cerrado_usd": 0.0,
+  "pnl_vivo_actual_usd": 0.0,
+  "deuda_recuperacion_activa_usd": 0.0,
+  "cierres_hoy": 0,
   "diagnostico_ia_salidas": {
-    "total_monedas_observadas": 36,
-    "salidas_optimas_o_acertadas": 27,
-    "rebotes_posteriores_al_corte": 4,
-    "promedio_subida_post_cierre_pct": 4.5,
-    "promedio_bajada_post_cierre_pct": -7.31,
-    "fallos_pase_asistente_jefe": 10,
-    "fallos_trader_ejecucion": 92,
-    "deuda_recuperacion_activa_usd": 214.15,
-    "monedas_penalizadas_o_bloqueadas": 17
+    "total_monedas_observadas": 0,
+    "salidas_optimas_o_acertadas": 0,
+    "rebotes_posteriores_al_corte": 0,
+    "promedio_subida_post_cierre_pct": 0.0,
+    "promedio_bajada_post_cierre_pct": 0.0,
+    "fallos_pase_asistente_jefe": 0,
+    "fallos_trader_ejecucion": 0,
+    "deuda_recuperacion_activa_usd": 0.0,
+    "monedas_penalizadas_o_bloqueadas": 0
   },
   "sugerencias_mejora": [
-    "Aprendizaje por moneda (FIDA, 9 corte(s), penalización -72.0 pts): Penalizada (-72.0 pts) tras 9 corte(s): solo reentrar si hay RSI 5m >= 35 y recuperación clara sobre EMA7.",
-    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en NXPC (#4, -4.68 USD) con IMPULSO_ACTIVO_EMA7 (RSI 58): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
+    "Sesión limpia con Matriz Central Pre-Explosión: Jefe, Asistente y Trader alineados (Top 10 • 1m/5m/MA/BOLL • Corte -0.30% • Blindaje +0.20% • Veto 2 cortes • 40/30/30).",
     "Cooldown anti-recompra (30 min), veto tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
