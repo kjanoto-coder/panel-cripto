@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bot_pre_explosion.py — ETAPA 2 (V9.6-BLINDAJE-TOTAL: BLINDAJE TOTAL + DOBLE CARRIL 5M + AUTOPSIA + ATR + CONSAGRACIÓN)
+bot_pre_explosion.py — ETAPA 2 (V9.7-RELOJ-TOTAL: SINCRONÍA RELOJ TOTAL + AUTOPSIA + DOBLE CARRIL 5M + AUDITORÍA INTEGRAL)
 - Mantiene intactas las 20 hojas (0..19), estructuras JSON y envío sincronizado a Telegram.
 - 1) Backfill de Precio Inicial = $0 con precio vivo de Binance + reset de ciclo por re-aprobación posterior.
 - 2) Seguimiento Obligatorio Post-Aprobación (APROBADA_A_PRE_EXPLOSION / VIA_RAPIDA_VERDE) sin corte de 4 días ni descarte prematuro, e inclusión en monitoreo/evaluación sin exigir etapa ROJO.
@@ -32,7 +32,7 @@ log = logging.getLogger("bot_pre_explosion")
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-VERSION_TAG = "V9.6-BLINDAJE-TOTAL"
+VERSION_TAG = "V9.7-RELOJ-TOTAL"
 TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -2121,11 +2121,18 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         if not c_rsi:
             faltantes.append(f"RSI 1h ({rsi_1h:.1f} -> 33-68)")
 
-        faltantes_txt = " + ".join(faltantes[:2]) if faltantes else "Listo / Gatillo"
-        if modo_descuento:
-            faltantes_txt = f"DESCUENTO {pct_24h:+.1f}% (Limit2 {formatear_precio(limit_tramo2)}) • {faltantes_txt}"
-        elif modo_rebote:
-            faltantes_txt = f"2DO IMPULSO • {faltantes_txt}"
+        if faltantes:
+            faltantes_txt = " + ".join(faltantes[:2])
+            if modo_descuento:
+                faltantes_txt = f"DESCUENTO {pct_24h:+.1f}% (Limit2 {formatear_precio(limit_tramo2)}) • {faltantes_txt}"
+            elif modo_rebote:
+                faltantes_txt = f"2DO IMPULSO • {faltantes_txt}"
+        else:
+            faltantes_txt = "🟢 6/6 DISPARO LISTO (Sin faltantes)"
+            if modo_descuento:
+                faltantes_txt = f"🟢 6/6 LISTO • DESCUENTO {pct_24h:+.1f}% (Limit2 {formatear_precio(limit_tramo2)})"
+            elif modo_rebote:
+                faltantes_txt = "🟢 6/6 LISTO • 2DO IMPULSO"
 
         es_radar_e1 = sym in radar_activos or bool(p_caz.get("en_radar_activo_e1")) or bool(p_caz.get("prioridad_etapa2_hoy")) or es_aprobada or es_centinela
         extendida_24h = pct_24h > MAX_VAR_24H_ANTES_EXPLOSION
@@ -2354,20 +2361,73 @@ def _actualizar_hoja_ganadoras_hoy(
     for col_idx, h in enumerate(headers, start=1):
         ws.cell(row=1, column=col_idx, value=h)
 
-    for r_idx, item in enumerate(ganadoras_hist or [], start=2):
+    ganadoras_consolidadas = []
+    vistos_hoy_3 = set()
+    for item in (ganadoras_hist or []):
+        row_it = dict(item)
+        m_it = str(row_it.get("Moneda") or "").strip().upper()
+        max_s = _a_float_seguro(row_it.get("Max Subida %"), 0.0)
+        p_ent = _a_float_seguro(row_it.get("Precio Entrada"), 0.0)
+        p_act = _a_float_seguro(row_it.get("Precio Actual"), 0.0)
+        ret_v = _a_float_seguro(row_it.get("Retorno %"), 0.0)
+        f_ver = str(row_it.get("Fecha Verde") or "").strip()
+        f_gan = str(row_it.get("Fecha Ganadora") or "").strip()
+
+        if p_ent > 0 and p_act > 0 and ret_v == 0.0:
+            row_it["Retorno %"] = round(((p_act - p_ent) / p_ent) * 100.0, 2)
+        if p_act <= 0.0:
+            f_src = str(row_it.get("Fuente") or "").strip()
+            if f_src and "SIN_COTIZACION_VIVA" not in f_src:
+                row_it["Fuente"] = f"{f_src} | SIN_COTIZACION_VIVA"
+        if (not f_gan or f_gan.lower().startswith("esperando")) and max_s >= UMBRAL_GANADORA_PCT:
+            f_gan = f_ver if f_ver else fecha_hoy
+            row_it["Fecha Ganadora"] = f_gan
+        if f_gan[:10] == fecha_hoy and m_it:
+            vistos_hoy_3.add(m_it)
+        ganadoras_consolidadas.append(row_it)
+
+    for g_hoy in (ganadoras_dia_unif or []):
+        m_h = str(g_hoy.get("Moneda") or "").strip().upper()
+        max_h = _a_float_seguro(g_hoy.get("Max_Subida_Hoy_Pct"), 0.0)
+        if not m_h or max_h < UMBRAL_GANADORA_PCT or m_h in vistos_hoy_3:
+            continue
+        vistos_hoy_3.add(m_h)
+        p_ini_h = _a_float_seguro(g_hoy.get("Precio_Inicio_00h"), 0.0)
+        p_act_h = _a_float_seguro(g_hoy.get("Precio_Actual"), 0.0)
+        ret_h = round(((p_act_h - p_ini_h) / p_ini_h) * 100.0, 2) if (p_ini_h > 0 and p_act_h > 0) else _a_float_seguro(g_hoy.get("Var_00h_Pct"), 0.0)
+        en_pre_h = str(g_hoy.get("En_Pre_Explosion") or "NO").strip()
+        ganadoras_consolidadas.append({
+            "Moneda": m_h,
+            "Precio Entrada": p_ini_h,
+            "Precio Actual": p_act_h,
+            "Retorno %": ret_h,
+            "Max Subida %": max_h,
+            "Win_8Pct": "SI" if max_h >= UMBRAL_GANADORA_PCT else "NO",
+            "Win_15_5Pct": "SI" if max_h >= UMBRAL_EXPLOSION_TP1_PCT else "NO",
+            "Fecha Verde": fecha_hoy,
+            "Fecha Ganadora": fecha_hoy,
+            "En_Pre_Explosion": en_pre_h,
+            "Color_Pre_Explosion": "ROJO" if en_pre_h == "SÍ" else "",
+            "Demora_Dias": 0,
+            "Fuente": str(g_hoy.get("Fuente") or "BINANCE_00H_ART"),
+            "Pico Hist / Mes %": max_h,
+        })
+
+    for r_idx, item in enumerate(ganadoras_consolidadas, start=2):
         for c_idx, h in enumerate(headers, start=1):
             ws.cell(row=r_idx, column=c_idx, value=_valor_celda_seguro(item.get(h, "")))
 
-    tot_gan = len(ganadoras_hist or [])
+    tot_gan = len(ganadoras_consolidadas)
     fechas_unicas = {
         str(x.get("Fecha Ganadora") or x.get("Fecha Verde") or "")[:10]
-        for x in (ganadoras_hist or [])
+        for x in ganadoras_consolidadas
         if str(x.get("Fecha Ganadora") or x.get("Fecha Verde") or "").strip()
+        and not str(x.get("Fecha Ganadora") or "").strip().lower().startswith("esperando")
     }
     dias_auditados = max(1, len(fechas_unicas))
     prom_gan_dia = round(tot_gan / dias_auditados, 1) if tot_gan > 0 else 0.0
-    gan_hoy = len(ganadoras_dia_unif or [])
-    en_pre_cnt = sum(1 for x in (ganadoras_hist or []) if x.get("En_Pre_Explosion") == "SÍ")
+    gan_hoy = max(len(ganadoras_dia_unif or []), len(vistos_hoy_3))
+    en_pre_cnt = sum(1 for x in ganadoras_consolidadas if x.get("En_Pre_Explosion") == "SÍ")
     cobertura_pre_pct = round((en_pre_cnt / tot_gan) * 100.0, 1) if tot_gan > 0 else 0.0
 
     rojas_compresion = [
@@ -2376,7 +2436,7 @@ def _actualizar_hoja_ganadoras_hoy(
     ]
     tot_pre_auditadas = max(1, len(reg or {}))
     gan_unicas_pre = len({
-        x["Moneda"] for x in (ganadoras_hist or []) if x.get("En_Pre_Explosion") == "SÍ"
+        x["Moneda"] for x in ganadoras_consolidadas if x.get("En_Pre_Explosion") == "SÍ"
     })
     efectividad_pre_pct = round((gan_unicas_pre / tot_pre_auditadas) * 100.0, 1) if tot_pre_auditadas > 0 else 0.0
 
@@ -3048,6 +3108,37 @@ def _actualizar_hoja_patrones_ganadoras_vs_rojas(
         "monedas_en_registro_verdes": len(reg or {}),
     }
 
+def _actualizar_hoja_diagnostico_integridad(wb: openpyxl.Workbook, ts_now: str, integ: dict) -> None:
+    hoja_diag = "AUDIT_DIAGNOSTICO"
+    if hoja_diag in wb.sheetnames:
+        del wb[hoja_diag]
+    ws_d = wb.create_sheet(title=hoja_diag)
+    ws_d["A1"] = f"AUDITORÍA DE INTEGRIDAD DEL LIBRO ({VERSION_TAG} • {ts_now} ART)"
+    ws_d["A2"] = "Hoja"
+    ws_d["B2"] = "Filas"
+    ws_d["C2"] = "Columnas"
+    ws_d["D2"] = "Estado / Control Reloj"
+
+    r_ptr = 3
+    for sname in wb.sheetnames:
+        if sname == hoja_diag:
+            continue
+        s_ws = wb[sname]
+        estado_s = "OK — Sincronizada"
+        if sname == HOJA_GANADORAS_HIST:
+            estado_s = f"OK — {integ.get('ganadoras_3_hoy', 0)} hist | {integ.get('ganadoras_dia_00h', 0)} hoy (00h ART)"
+        elif sname == "2_CANDIDATAS_PRE_EXPLOSION":
+            estado_s = f"OK — {integ.get('candidatas_2', 0)} candidatas únicas deduplicadas"
+        elif sname == HOJA_ORDEN_AMARILLAS:
+            estado_s = f"OK — {integ.get('amarillas_14', 0)} amarillas auditadas"
+        elif sname == HOJA_ORDEN_ROJAS:
+            estado_s = f"OK — {integ.get('rojas_15', 0)} rojas únicas ({integ.get('rojas_con_snapshot_16', 0)} con snapshot)"
+        ws_d.cell(r_ptr, 1, sname)
+        ws_d.cell(r_ptr, 2, s_ws.max_row)
+        ws_d.cell(r_ptr, 3, s_ws.max_column)
+        ws_d.cell(r_ptr, 4, estado_s)
+        r_ptr += 1
+
 def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
     excel_path = _asegurar_excel_pre_file()
     if not os.path.exists(excel_path):
@@ -3132,6 +3223,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
             "aviso_ganadoras_vacio": stats_gan["vacia_en_corte"],
         }
 
+        _actualizar_hoja_diagnostico_integridad(wb, ts_now, ctx["integridad"])
         _guardar_workbook_atomico(wb, excel_path)
         log.info(
             f"Excel '{excel_path}' sincronizado ({ts_now} ART) | "
@@ -3287,8 +3379,13 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
             lineas.append(
                 f"   • RSI1h <code>{c['rsi_1h']:.1f}</code> | V1h/15m <code>{c['vol_surge']:.2f}x</code>/<code>{c['vol_ratio_15m']:.2f}x</code> | OB <code>{c['ob_ratio']:.2f}x</code> | ({c['checks_ok']}/6)"
             )
+            estado_falta_lbl = (
+                f"Estado: <b>{html.escape(c['faltantes_txt'])}</b>"
+                if c.get("checks_ok", 0) >= 6 or "6/6 DISPARO LISTO" in str(c.get("faltantes_txt", ""))
+                else f"Falta: <i>{html.escape(c['faltantes_txt'])}</i>"
+            )
             lineas.append(
-                f"   • Falta: <i>{html.escape(c['faltantes_txt'])}</i> | SL <code>{formatear_precio(c['sl_prec'])}</code> (<code>{c.get('sl_dinamico_pct', -3.5):.1f}%</code>) | TP1 <code>{formatear_precio(c['tp1_prec'])}</code>"
+                f"   • {estado_falta_lbl} | SL <code>{formatear_precio(c['sl_prec'])}</code> (<code>{c.get('sl_dinamico_pct', -3.5):.1f}%</code>) | TP1 <code>{formatear_precio(c['tp1_prec'])}</code>"
             )
 
     if dc5:
