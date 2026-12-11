@@ -1,4 +1,4 @@
-name: Trader IA Autónomo Beta V5.8 (En Vivo 5s + Corte -0.30% + Relevo)
+name: Trader IA Autónomo Beta V6.6 (Blindado + Rotación Limpia + Matriz Pre-Explosión)
 
 on:
   schedule:
@@ -20,6 +20,18 @@ on:
         default: "true"
       enviar_reporte_diario:
         description: "Enviar Reporte Diario IA ahora (true/false)"
+        required: false
+        default: "false"
+      rotar_posiciones_en_perdida:
+        description: "true = libera al iniciar solo posiciones abiertas en pérdida y rota a la siguiente (sin borrar ganancias)"
+        required: false
+        default: "true"
+      saldo_recuperado_manual_usd:
+        description: "Opcional: monto en USD ganado anteriormente si necesitás reinyectar saldo (ej. 125.40; 0.0 = usar historial guardado)"
+        required: false
+        default: "0.0"
+      borrar_todo_historial_manual:
+        description: "PRECAUCIÓN: true = borra todo el historial y ganancias desde cero (default: false)"
         required: false
         default: "false"
 
@@ -52,12 +64,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests openpyxl
 
-      - name: Ejecutar Trader IA Autónomo Beta V5.8
+      - name: Ejecutar Trader IA Autónomo Beta V6.6
         env:
           # Credenciales Telegram
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID || '18574' }}
+
+          # Gestión de continuidad, rotación limpia sin borrar ganancias y recuperación de saldo
+          BORRAR_TODO_HISTORIAL_MANUAL: ${{ github.event.inputs.borrar_todo_historial_manual || 'false' }}
+          ROTAR_POSICIONES_EN_PERDIDA_AL_INICIAR: ${{ github.event.inputs.rotar_posiciones_en_perdida || (github.event_name == 'workflow_dispatch' && 'true' || 'false') }}
+          RESTAURAR_DESDE_RESPALDO_SI_VACIO: "true"
+          SALDO_RECUPERADO_MANUAL_USD: ${{ github.event.inputs.saldo_recuperado_manual_usd || vars.SALDO_RECUPERADO_MANUAL_USD || '0.0' }}
+          RESPALDAR_ESTADO_ANTERIOR: "true"
 
           # Ciclos en vivo y reportes (schedule usa 55 min; manual usa input, default 2 min)
           MODO_CONTINUO_VIVO: ${{ github.event.inputs.modo_continuo_vivo || 'true' }}
@@ -71,6 +90,17 @@ jobs:
           ENVIAR_EXCEL_AHORA: ${{ github.event.inputs.enviar_excel_ahora || 'false' }}
           ENVIAR_REPORTE_DIARIO: ${{ github.event.inputs.enviar_reporte_diario || 'false' }}
 
+          # Selección Mesa ROJO Pura + Filtros Técnicos (1m/5m, MA7/MA25/MA99, Bollinger, RSI 5m)
+          SOLO_LISTA_REVISADA_MATRIZ: "true"
+          MAX_MONEDAS_MESA_ROJA: "10"
+          VOLUMEN_MINIMO_USDT_24H: "350000.0"
+          BLOQUEAR_ENTRADA_SIN_IMPULSO_5M: "true"
+          RSI_5M_MINIMO_IMPULSO: "35.0"
+          RSI_5M_MAXIMO_SOBRECOMPRA: "78.0"
+          EXIGIR_CONFIRMACION_TECNICA_ENTRADA: "true"
+          EXIGIR_MEDIAS_ALCISTAS_ENTRADA: "true"
+          EXIGIR_BOLLINGER_ENTRADA: "true"
+
           # Capital y Meta
           CAPITAL_BASE_USD: "3500.0"
           META_SEMANAL_USD: "600.0"
@@ -78,17 +108,26 @@ jobs:
           DIAS_SPRINT_META: "5"
           REINVERTIR_GANANCIA_SEMANAL: "true"
 
-          # Reglas V5.8: Corte máx -0.30% + Relevo Recuperador + Escalonadas 40/30/30 + Trailing Pico
+          # Filtros Pre-Explosión, Blindaje Breakeven +0.20%, Corte -0.30%, Veto 2 cortes y 40/30/30
+          TECHO_CAMBIO_24H_ENTRADA_PCT: "11.5"
+          PISO_CAMBIO_24H_ENTRADA_PCT: "-12.0"
+          MAX_DIST_PRE_GATILLO_PCT: "2.50"
+          BLINDAJE_BREAKEVEN_ACT_PCT: "0.35"
+          BLINDAJE_PISO_REAL_PCT: "0.20"
           STOP_PERDIDA_AUTO_PCT: "0.30"
           CORTAR_SIN_IMPULSO_5M: "true"
+          PENALIZACION_POR_CORTE_MONEDA: "8.0"
+          MAX_CORTES_ANTES_BLOQUEO_SPRINT: "2"
           PISO_MINIMO_GANANCIA_NETA_PCT: "0.50"
-          MAX_DIST_PRE_GATILLO_PCT: "0.80"
           ESCALON_1_PCT: "2.5"
           ESCALON_1_FRACCION: "0.40"
           ESCALON_2_PCT: "5.5"
           ESCALON_2_FRACCION: "0.30"
           TRAILING_ACTIVACION_PCT: "0.80"
           MAX_RETROCESO_PICO_PCT: "0.30"
+          CORREDOR_SUBIDA_ACTIVA_PCT: "8.0"
+          CORREDOR_TRAIL_PCT: "1.20"
+          CORREDOR_PISO_GARANTIZADO_PCT: "4.50"
           COOLDOWN_REENTRADA_MIN: "30"
           HORAS_OBSERVACION_POST_CIERRE: "24"
           TP1_VERDES_PCT: "8.0"
@@ -103,10 +142,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           ARCHIVOS="estado_trader_ia_autonomo_beta.json aprendizaje_trader_ia_beta.json reporte_diario_trader_ia_beta.json TRADER_IA_AUTONOMO_BETA.xlsx"
-          git add -f $ARCHIVOS || true
+          git add -f $ARCHIVOS respaldo_reinicio_* 2>/dev/null || git add -f $ARCHIVOS || true
 
           if ! git diff --cached --quiet; then
-            git commit -m "chore(beta-v5.8): actualiza estado vivo, aprendizaje IA y Excel [skip ci]"
+            git commit -m "chore(beta-v6.6): actualiza estado vivo, aprendizaje IA y Excel [skip ci]"
           fi
 
           git pull --rebase origin "${GITHUB_REF_NAME}" || git rebase --abort || true
