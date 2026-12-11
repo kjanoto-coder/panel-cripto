@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MATRIZ CENTRAL V5.6 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
+BOT MATRIZ CENTRAL V5.7 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
 Arquitectura de 5 Etapas Limpias para Ejecución Directa del Bot Trader / Gestor:
 1. ETAPA 1 • CAZADOR TÁCTICO: Top 10 filtradas (desempate por fase E2 + volumen 24h), marcando Top 5 a E2.
 2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde puro + Amarillas + Rojas (sin mezclar fases).
@@ -63,6 +63,7 @@ JSON_POOL_VERDE = "historial_pool_verde.json"
 
 MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"]
 PESO_FASE = {"ROJO": 3, "AMARILLO": 2, "VERDE": 1}
+UMBRAL_BB_COMPRIMIDA_PCT = 6.5
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -109,6 +110,18 @@ def a_float(val, default=0.0) -> float:
         except Exception:
             return default
     return default
+
+
+def extraer_bb_pct(bb_str: str):
+    if not bb_str:
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%", str(bb_str))
+    if m:
+        try:
+            return float(m.group(1))
+        except Exception:
+            return None
+    return None
 
 
 def obtener_campo(row: dict, *claves, default=None):
@@ -412,7 +425,11 @@ def cargar_etapa_2() -> dict:
         bb_str = str(bb_raw).strip()
         if bb_str.replace(".", "", 1).isdigit():
             bb_val = float(bb_str)
-            bb_str = f"Comprimida ({bb_val:.2f}%)" if bb_val <= 6.0 else f"Ancho ({bb_val:.2f}%)"
+            bb_str = (
+                f"Comprimida ({bb_val:.2f}%)"
+                if bb_val <= UMBRAL_BB_COMPRIMIDA_PCT
+                else f"Ancho ({bb_val:.2f}%)"
+            )
         mapa_5m[tk] = {
             "alineacion_5m": str(obtener_campo(row, "Alineación 5m", "Alineacion_5m", "Score 5m", default="0/4")).strip(),
             "bb_1h": bb_str,
@@ -674,7 +691,6 @@ def actualizar_pool_verde_persistente(
         info["var_24h"] = float(vivo.get("cambio_24h", 0.0))
         info["vol_usdt"] = float(vivo.get("vol_usdt", 0.0))
 
-        # Solo monedas que permanecen en fase VERDE forman el Pool Verde activo
         if fase == "VERDE":
             pool_verde_puro.append(info)
 
@@ -696,7 +712,7 @@ def actualizar_pool_verde_persistente(
 
 
 # ==============================================================================
-# 4. MOTOR DE LAS 5 ETAPAS LIMPIAS
+# 4. MOTOR DE LAS 5 ETAPAS LIMPIAS (V5.7)
 # ==============================================================================
 def construir_matriz_5_etapas(
     e1: dict, e2: dict, e3: dict, en_custodia: set, mapa_vivo: dict, ganadoras_hoy: list
@@ -764,7 +780,7 @@ def construir_matriz_5_etapas(
 
     etapa1_top5_set = {x["ticker"] for x in etapa1_top10 if x["elegida_top5"]}
 
-    # ETAPA 2 • PRE-EXPLOSIÓN (Pool Verde puro + Amarillas + Rojas)
+    # ETAPA 2 • PRE-EXPLOSIÓN
     pool_verde_puro = actualizar_pool_verde_persistente(
         etapa1_top10, etapa1_top5_set, e2_rojas_set, e2_amarillas_set, mapa_vivo, fecha_hoy
     )
@@ -840,31 +856,33 @@ def construir_matriz_5_etapas(
             "motivo": f"Verde madurando ({v.get('dias_seguimiento', 0)}d en radar) • {v.get('estructura_1d', 'Base 1d')} • Horizonte {horiz}",
         })
 
-    # ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS / 1 DÍA ANTES)
+    tickers_verdes_asignados = {o["ticker"] for o in ordenes_trader_verdes}
+
+    # ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (SIN DUPLICAR ETAPA 3 Y CON FILTRO BB 1H)
     pool_10_embudo = []
     vistos_pg = set()
 
     for r in rojas_detalle:
         tk = r["ticker"]
-        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg and tk not in tickers_verdes_asignados:
             vistos_pg.add(tk)
             pool_10_embudo.append(tk)
 
     for a in amarillas_detalle:
         tk = a["ticker"]
-        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg and tk not in tickers_verdes_asignados:
             vistos_pg.add(tk)
             pool_10_embudo.append(tk)
 
     for m in etapa1_top10:
         tk = m["ticker"]
-        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg and tk not in tickers_verdes_asignados:
             vistos_pg.add(tk)
             pool_10_embudo.append(tk)
 
     for p in pool_verde_puro:
         tk = p["ticker"]
-        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg and tk not in tickers_verdes_asignados:
             vistos_pg.add(tk)
             pool_10_embudo.append(tk)
 
@@ -895,13 +913,17 @@ def construir_matriz_5_etapas(
             bonus_fase = 6.0 if fase_actual == "ROJO" else (3.0 if fase_actual == "AMARILLO" else 0.0)
             score_raw = (blind_e1 * 0.85) + bonus_fase
 
-        score_total = round(min(99.9, score_raw + b3.get("bonus_matriz", 0) * 0.15), 1)
         alin_5m = str(det_e2.get("alineacion_5m") or det_5m.get("alineacion_5m") or "0/4")
         bb_1h = str(
             det_e2.get("bb_1h")
             or det_5m.get("bb_1h")
             or ("Comprimida" if fase_actual in ("ROJO", "AMARILLO") else "Base 1H")
         )
+        bb_val = extraer_bb_pct(bb_1h)
+        bb_comprimida_ok = (bb_val is None) or (bb_val <= UMBRAL_BB_COMPRIMIDA_PCT)
+
+        ajuste_bb = 0.0 if bb_comprimida_ok else -4.0
+        score_total = round(min(99.9, max(0.0, score_raw + b3.get("bonus_matriz", 0) * 0.15 + ajuste_bb)), 1)
         ya_en_cartera = tk in en_custodia
 
         evaluadas_pregatillo.append({
@@ -912,6 +934,7 @@ def construir_matriz_5_etapas(
             "score_final": score_total,
             "alineacion_5m": alin_5m,
             "bb_1h": bb_1h,
+            "bb_comprimida_ok": bb_comprimida_ok,
             "precio_entrada": p_ent,
             "var_24h": var_24h,
             "vol_usdt": vol_usdt,
@@ -921,13 +944,13 @@ def construir_matriz_5_etapas(
 
     evaluadas_pregatillo.sort(
         key=lambda x: (
+            not x.get("bb_comprimida_ok", True),
             -float(x["score_final"]),
             -PESO_FASE.get(str(x.get("color", "")).upper(), 1),
             -float(x["vol_usdt"]),
         )
     )
 
-    tickers_verdes_asignados = {o["ticker"] for o in ordenes_trader_verdes}
     ordenes_trader_rojas = []
     tabla_10_pregatillo = []
 
@@ -936,20 +959,20 @@ def construir_matriz_5_etapas(
         p_ent = it["precio_entrada"]
         alin_5m = it["alineacion_5m"]
         ya_en_cartera = it["en_custodia"]
-        ya_asignada_verde = tk in tickers_verdes_asignados
         es_rojo = it["color"] == "ROJO"
         es_amarillo = it["color"] == "AMARILLO"
         gatillo_5m_ok = any(k in alin_5m for k in ("2/4", "3/4", "4/4"))
+        bb_ok = it.get("bb_comprimida_ok", True)
 
         if ya_en_cartera:
             prioridad = "🔒 EN CUSTODIA"
             modo_entrada = "NO_DUPLICAR"
             limit2 = p_ent
-        elif es_rojo and gatillo_5m_ok and idx <= 5:
+        elif es_rojo and gatillo_5m_ok and bb_ok and idx <= 5:
             prioridad = "P1 • GATILLO INMEDIATO"
             modo_entrada = "50% MARKET + 50% LIMIT (-1.2%)"
             limit2 = round(p_ent * 0.988, 8)
-        elif (es_rojo or es_amarillo) and idx <= 7 and p_ent > 0:
+        elif (es_rojo or es_amarillo) and bb_ok and idx <= 7 and p_ent > 0:
             prioridad = "P2 • LIMIT COMPRESIÓN"
             modo_entrada = "100% LIMIT (-2.0%)"
             limit2 = round(p_ent * 0.980, 8)
@@ -982,7 +1005,6 @@ def construir_matriz_5_etapas(
         if (
             prioridad.startswith(("P1", "P2"))
             and not ya_en_cartera
-            and not ya_asignada_verde
             and p_ent > 0
             and len(ordenes_trader_rojas) < 5
         ):
@@ -1031,7 +1053,7 @@ def construir_matriz_5_etapas(
     ordenes_ejecutables_gestor = ordenes_trader_rojas + ordenes_trader_verdes
     resumen_jefe = (
         f"Corte {ts_art}: Pool Verde puro con {len(pool_verde_puro)} monedas. "
-        f"Órdenes ejecutables: {len(ordenes_ejecutables_gestor)} ({len(ordenes_trader_rojas)} Rojas + {len(ordenes_trader_verdes)} Verdes). "
+        f"Órdenes ejecutables: {len(ordenes_ejecutables_gestor)} ({len(ordenes_trader_rojas)} Rojas P1/P2 + {len(ordenes_trader_verdes)} Verdes). "
         f"Cobertura ganadoras Binance >=+8%: {hits_totales}/{len(autopsia_comparativa)}."
     )
 
@@ -1057,7 +1079,7 @@ def construir_matriz_5_etapas(
             pass
 
     return {
-        "version": "V5.6-SINGLE-SOURCE-OF-TRUTH",
+        "version": "V5.7-SINGLE-SOURCE-OF-TRUTH",
         "actualizado_art": ts_art,
         "fecha": fecha_hoy,
         "resumen_jefe": resumen_jefe,
@@ -1352,7 +1374,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     msg = (
         f"🧠 <b>MATRIZ CENTRAL • TABLERO EJECUTIVO (5 ETAPAS)</b>\n"
         f"📅 <code>{ts}</code> | 🎯 Órdenes listas Traders: <b>{decision['ordenes_listas_count']}</b> "
-        f"(Rojas: {decision['ordenes_rojas_count']} + Verdes: {decision['ordenes_verdes_count']})\n\n"
+        f"(Rojas P1/P2: {decision['ordenes_rojas_count']} + Verdes: {decision['ordenes_verdes_count']})\n\n"
         f"1️⃣ <b>ETAPA 1 • CAZADOR TÁCTICO (Top 10 → ⭐ Top 5 a E2):</b>\n"
         f"{txt_v1}\n\n"
         f"2️⃣ <b>ETAPA 2 • PRE-EXPLOSIÓN (Seguimiento Continuo):</b>\n"
@@ -1381,7 +1403,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
 # ==============================================================================
 def main():
     inicio = ahora_art()
-    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.6 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.7 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     estado_previo = cargar_json(JSON_ESTADO_CENTRAL)
     ordenes_previas = [
@@ -1399,7 +1421,7 @@ def main():
     print(
         f"✅ Corte completado -> Pool Verde: {len(decision['etapa_2_preexplosion']['pool_verde_continuo'])} | "
         f"Órdenes Verdes (Días): {len(decision['etapa_3_mesa_trader_verdes'])} | "
-        f"Órdenes Rojas (Horas): {len(decision['etapa_4_mesa_trader_rojas']['ordenes_listas_p1_p2'])}"
+        f"Órdenes Rojas P1/P2 (Horas): {len(decision['etapa_4_mesa_trader_rojas']['ordenes_listas_p1_p2'])}"
     )
 
     try:
@@ -1433,7 +1455,7 @@ def main():
     else:
         print("🔕 Sin cambios nuevos en órdenes y corte intermedio: JSONs y Excel actualizados silenciosamente.")
 
-    print("🏁 Matriz Central V5.6 finalizada con éxito.")
+    print("🏁 Matriz Central V5.7 finalizada con éxito.")
 
 
 if __name__ == "__main__":
