@@ -1,17 +1,17 @@
 {
   "fecha": "2026-12-11",
-  "actualizado_art": "2026-12-11 08:21:26 ART",
+  "actualizado_art": "2026-12-11 08:24:52 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 147.48,
-  "pnl_vivo_actual_usd": 126.77,
+  "pnl_cerrado_usd": 112.4,
+  "pnl_vivo_actual_usd": 130.02,
   "deuda_recuperacion_activa_usd": 211.84,
-  "cierres_hoy": 38,
+  "cierres_hoy": 39,
   "diagnostico_ia_salidas": {
-    "total_monedas_observadas": 33,
+    "total_monedas_observadas": 34,
     "salidas_optimas_o_acertadas": 25,
     "rebotes_posteriores_al_corte": 4,
-    "promedio_subida_post_cierre_pct": 4.71,
-    "promedio_bajada_post_cierre_pct": -6.8,
+    "promedio_subida_post_cierre_pct": 4.59,
+    "promedio_bajada_post_cierre_pct": -7.34,
     "fallos_pase_asistente_jefe": 10,
     "fallos_trader_ejecucion": 91,
     "deuda_recuperacion_activa_usd": 211.84,
@@ -19,7 +19,7 @@
   },
   "sugerencias_mejora": [
     "Aprendizaje por moneda (FIDA, 9 corte(s), penalización -72.0 pts): Penalizada (-72.0 pts) tras 9 corte(s): solo reentrar si hay RSI 5m >= 35 y recuperación clara sobre EMA7.",
-    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en XVG (#1, -3.98 USD) con PERDIDA_IMPULSO_5M (EMA7/BB/RSI 33): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
-    "Cooldown anti-recompra (30 min), bloqueo tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
+    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en MUBARAK (#6, -35.08 USD) con IMPULSO_ACTIVO_EMA7 (RSI 40): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
+    "Cooldown anti-recompra (30 min), veto tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
