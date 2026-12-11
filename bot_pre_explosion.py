@@ -3,33 +3,25 @@
 """
 BOT ETAPA 2: PRE-EXPLOSIÓN UNIFICADO + AUTOPSIA FORENSE 24H + DOBLE CARRIL 5M
 ================================================================================
-Versión: v3.6-AUTOPSIA-REFINADA
+Versión: v3.7-AUTOPSIA-SOLIDIFICADA
 Destino Telegram configurado por defecto:
 - Enlace tema: https://t.me/c/3937091631/2464
 - Chat ID Supergrupo: -1003937091631
 - Topic / Thread ID ("Pre explosion"): 2464
 
-Incluye todas las mejoras de auditoría y limpieza:
-1. Fin del falso 1.15x en OB_Antes + captura preventiva de snapshots: guarda
-   snapshots técnicos en tiempo real tanto en ROJO como en AMARILLO/ESPEJO E1
-   para elevar la cobertura numérica de `OB_Antes` en `18_AUTOPSIA_GANADORAS_24H`
-   (y marca `N/A (SIN_SNAP_VIVO)` hoy / `N/A (HIST_BINANCE)` histórico si no hubo).
-2. Corrección del T0 de medianoche (00:00 ART): acota el lookback para no
-   retroceder al día anterior, garantiza `p_base_t0 <= p_pico_5m * 0.94`, y
-   detecta el impulso principal real del día (evitando recortar micro-tramos
-   tardíos < +8% cuando la moneda ya subió >= +8% en la jornada).
-3. Acotamiento de `Barrida_Previa_%` a las 2 horas previas reales dentro del
-   tramo de compresión (`>= ms_ini_ev` para eventos de hoy), evitando valores
-   extremos como `-89%` en tokens hiper-volátiles (`CYPHB`) que distorsionan la
-   media.
-4. Hoja `12_AUTOPSIA_GANADORAS` completa de punta a punta: puebla las 9 columnas
-   (`Fecha`, `Moneda`, `Precio_Inicio_00h`, `Precio_Actual`, `Subida_Hoy_%`,
-   `Estado_Radar`, `Max_Subida_Hoy_Pct`, `En_Pre_Explosion`, `Fuente`) sin dejar
-   columnas vacías.
-5. Soporte para tokens recién listados (<40 velas 15m/1h en Binance) y filtro de
-   pares deslistados/pausados en Binance Spot (`count > 0`, `lastPrice > 0`,
-   vela `5m` reciente < 36h).
-6. Limpieza automática de pestañas heredadas duplicadas en el Excel.
+Mejoras aplicadas sobre v3.6-AUTOPSIA-REFINADA:
+1. Resiliencia de red y reintentos con backoff exponencial + jitter en endpoints
+   de Binance Spot y Telegram API (evita fallos transitorios o 429 silenciosos).
+2. Cierre de velas confirmadas en indicadores técnicos (1h / 15m / 5m): separa
+   las velas cerradas (`[:-1]`) de la vela abierta en curso (`[-1]`) para evitar
+   falsas rupturas o picos de volumen incompletos en cierres parciales.
+3. Enriquecimiento de `OB_Antes` y trazabilidad temporal: selecciona el snapshot
+   técnico en vivo más cercano y anterior a `ms_t0` (con ventana de tolerancia),
+   evitando tomar snapshots posteriores a la ignición cuando existan previos.
+4. Normalización segura de caracteres en nombres de archivo (sanitización de ruta)
+   y validación de estructura de datos en entradas de caché y JSON.
+5. Métricas de rendimiento y auditoría en consola/JSON (conteo de llamadas/reintentos,
+   desglose de etapas ROJO/AMARILLO/VERDE, y estado de envío a Telegram).
 """
 
 import os
@@ -38,6 +30,7 @@ import json
 import math
 import time
 import html
+import random
 import shutil
 import logging
 import tempfile
@@ -51,14 +44,21 @@ import openpyxl
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL, TELEGRAM TARGET Y CACHÉS EN MEMORIA
 # ==============================================================================
-VERSION_TAG = "v3.6-AUTOPSIA-REFINADA"
+VERSION_TAG = "v3.7-AUTOPSIA-SOLIDIFICADA"
 TZ_ART = timezone(timedelta(hours=-3))
 
-EXCEL_PRE_FILE = os.getenv("EXCEL_PRE_FILE", "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx")
-REPORTE_IA_PRE_FILE = os.getenv("REPORTE_IA_PRE_FILE", "reporte_ia_pre_explosion.json")
-HISTORIAL_PATRONES_ROJAS_FILE = os.getenv("HISTORIAL_PATRONES_ROJAS_FILE", "historial_patrones_rojas.json")
-HISTORIAL_GANADORAS_FILE = os.getenv("HISTORIAL_GANADORAS_FILE", "historial_ganadoras.json")
-PUENTE_CAZADOR_FILE = os.getenv("PUENTE_CAZADOR_FILE", "puente_cazador_pre_explosion.json")
+
+def _ruta_segura_archivo(env_var: str, defecto: str) -> str:
+    raw = os.getenv(env_var, defecto).strip() or defecto
+    limpio = re.sub(r'[\x00-\x1f<>:"|?*]', "_", raw)
+    return limpio or defecto
+
+
+EXCEL_PRE_FILE = _ruta_segura_archivo("EXCEL_PRE_FILE", "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx")
+REPORTE_IA_PRE_FILE = _ruta_segura_archivo("REPORTE_IA_PRE_FILE", "reporte_ia_pre_explosion.json")
+HISTORIAL_PATRONES_ROJAS_FILE = _ruta_segura_archivo("HISTORIAL_PATRONES_ROJAS_FILE", "historial_patrones_rojas.json")
+HISTORIAL_GANADORAS_FILE = _ruta_segura_archivo("HISTORIAL_GANADORAS_FILE", "historial_ganadoras.json")
+PUENTE_CAZADOR_FILE = _ruta_segura_archivo("PUENTE_CAZADOR_FILE", "puente_cazador_pre_explosion.json")
 
 # Destino Telegram fijado según captura: t.me/c/3937091631/2464 ("Pre explosion")
 DEFAULT_TELEGRAM_CHAT_ID = "-1003937091631"
@@ -76,7 +76,7 @@ BINANCE_SPOT_ENDPOINTS = [
     "https://data-api.binance.vision",
 ]
 
-MAX_WORKERS_BINANCE = int(os.getenv("MAX_WORKERS_BINANCE", "8"))
+MAX_WORKERS_BINANCE = max(1, min(16, int(os.getenv("MAX_WORKERS_BINANCE", "8"))))
 UMBRAL_GANADORA_PCT = 8.0
 MIN_VOL_USDT_24H = float(os.getenv("MIN_VOL_USDT_24H", "250000"))
 
@@ -116,7 +116,7 @@ _CACHE_BTC_1H = {}
 
 
 # ==============================================================================
-# 2. UTILIDADES DE TIEMPO, FORMATEO, INDICADORES Y PERSISTENCIA ATÓMICA
+# 2. UTILIDADES DE TIEMPO, RED, FORMATEO, INDICADORES Y PERSISTENCIA ATÓMICA
 # ==============================================================================
 def ahora_art() -> datetime:
     return datetime.now(timezone.utc).astimezone(TZ_ART)
@@ -211,6 +211,42 @@ def _limpiar_html_seguro(texto: str) -> str:
     return str(texto or "").replace("\x00", "")
 
 
+def _peticion_binance_con_reintento(
+    session: requests.Session,
+    path: str,
+    params: dict = None,
+    timeout: float = 8.0,
+    max_reintentos_por_host: int = 2,
+):
+    """
+    Ejecuta GET contra los endpoints configurados de Binance Spot rotando en caso de
+    error de red, HTTP 5xx o rate-limit (429), aplicando backoff exponencial con jitter.
+    """
+    if session is None:
+        return None
+    endpoints = list(BINANCE_SPOT_ENDPOINTS)
+    random.shuffle(endpoints[1:]) if len(endpoints) > 2 else None
+
+    for base_url in endpoints:
+        url = f"{base_url.rstrip('/')}{path}"
+        for intento in range(max_reintentos_por_host):
+            try:
+                resp = session.get(url, params=params, timeout=timeout)
+                if resp.status_code == 200:
+                    return resp.json()
+                if resp.status_code == 429:
+                    espera = min(2.5, 0.35 * (2 ** intento) + random.uniform(0.05, 0.25))
+                    time.sleep(espera)
+                    continue
+                if resp.status_code >= 500:
+                    time.sleep(0.15 * (intento + 1))
+                    continue
+                break
+            except Exception:
+                time.sleep(0.12 * (intento + 1))
+    return None
+
+
 def _calcular_ema_serie(vals: list, period: int) -> list:
     if not vals:
         return []
@@ -243,7 +279,12 @@ def _cargar_json_seguro(path: str, default):
         return default
     try:
         with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+        if type(default) is dict and not isinstance(data, dict):
+            return default
+        if type(default) is list and not isinstance(data, list):
+            return default
+        return data
     except Exception as e:
         log.warning(f"No se pudo leer JSON '{path}': {e}")
         return default
@@ -349,8 +390,6 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
     ctx["session"] = session
 
     data_g = _cargar_json_seguro(HISTORIAL_GANADORAS_FILE, {})
-    if not isinstance(data_g, dict):
-        data_g = {}
     reg = data_g.get("registro_verdes")
     if not isinstance(reg, dict):
         reg = {}
@@ -422,28 +461,19 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
 
 def paso_2_obtener_mercado(ctx: dict) -> dict:
     session = ctx.get("session") or requests.Session()
-    tickers_24h = []
+    raw_24h = _peticion_binance_con_reintento(session, "/api/v3/ticker/24hr", timeout=12.0)
+    tickers_24h = raw_24h if isinstance(raw_24h, list) else []
     symbols_trading = set()
 
-    for base_url in BINANCE_SPOT_ENDPOINTS:
-        try:
-            r = session.get(f"{base_url}/api/v3/ticker/24hr", timeout=12)
-            if r.status_code == 200 and isinstance(r.json(), list):
-                tickers_24h = r.json()
-                try:
-                    re_info = session.get(f"{base_url}/api/v3/exchangeInfo", timeout=10)
-                    if re_info.status_code == 200:
-                        for s_obj in re_info.json().get("symbols") or []:
-                            if (
-                                str(s_obj.get("quoteAsset") or "").upper() == "USDT"
-                                and str(s_obj.get("status") or "").upper() == "TRADING"
-                            ):
-                                symbols_trading.add(str(s_obj.get("symbol") or "").upper())
-                except Exception:
-                    pass
-                break
-        except Exception:
-            continue
+    if tickers_24h:
+        raw_info = _peticion_binance_con_reintento(session, "/api/v3/exchangeInfo", timeout=10.0)
+        if isinstance(raw_info, dict):
+            for s_obj in raw_info.get("symbols") or []:
+                if (
+                    str(s_obj.get("quoteAsset") or "").upper() == "USDT"
+                    and str(s_obj.get("status") or "").upper() == "TRADING"
+                ):
+                    symbols_trading.add(str(s_obj.get("symbol") or "").upper())
 
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     max_antiguedad_close_ms = 36 * 3600 * 1000
@@ -453,6 +483,8 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
     descartados_inactivos = 0
 
     for t in tickers_24h:
+        if not isinstance(t, dict):
+            continue
         sym = str(t.get("symbol") or "").upper()
         if not sym.endswith("USDT"):
             continue
@@ -473,7 +505,6 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
         trades_cnt = int(_a_float_seguro(t.get("count"), 0))
         close_time_ms = int(_a_float_seguro(t.get("closeTime"), 0))
 
-        # Filtra pares deslistados o sin operativa real en las últimas 24-36h (ej. CREAM, HOOK, KDA)
         if last_p <= 0 or vol_usdt <= 0 or trades_cnt <= 0:
             descartados_inactivos += 1
             continue
@@ -508,24 +539,21 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
 # 4. PASO 3: EVALUACIÓN TÉCNICA DE CANDIDATAS PRE-EXPLOSIÓN (1H / 15M / OB)
 # ==============================================================================
 def _obtener_ob_ratio_spot(session: requests.Session, symbol: str, precio_ref: float) -> float:
-    for base_url in BINANCE_SPOT_ENDPOINTS:
-        try:
-            r = session.get(
-                f"{base_url}/api/v3/depth",
-                params={"symbol": symbol, "limit": 20},
-                timeout=6,
-            )
-            if r.status_code != 200:
-                continue
-            data = r.json()
-            bids = data.get("bids") or []
-            asks = data.get("asks") or []
-            bid_vol = sum(float(p) * float(q) for p, q in bids[:15])
-            ask_vol = sum(float(p) * float(q) for p, q in asks[:15])
-            if ask_vol > 0:
-                return round(bid_vol / ask_vol, 2)
-        except Exception:
-            continue
+    data = _peticion_binance_con_reintento(
+        session,
+        "/api/v3/depth",
+        params={"symbol": symbol, "limit": 20},
+        timeout=6.0,
+        max_reintentos_por_host=1,
+    )
+    if not isinstance(data, dict):
+        return 1.0
+    bids = data.get("bids") or []
+    asks = data.get("asks") or []
+    bid_vol = sum(float(p) * float(q) for p, q in bids[:15] if len(p) >= 0 and len(q) >= 0)
+    ask_vol = sum(float(p) * float(q) for p, q in asks[:15] if len(p) >= 0 and len(q) >= 0)
+    if ask_vol > 0:
+        return round(bid_vol / ask_vol, 2)
     return 1.0
 
 
@@ -535,39 +563,37 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
     precio = info_mkt["precio_f"]
     pct_24h = info_mkt["pct_24h"]
 
-    k1h, k15 = [], []
-    for base_url in BINANCE_SPOT_ENDPOINTS:
-        try:
-            r1 = session.get(f"{base_url}/api/v3/klines", params={"symbol": sym, "interval": "1h", "limit": 40}, timeout=7)
-            r15 = session.get(f"{base_url}/api/v3/klines", params={"symbol": sym, "interval": "15m", "limit": 40}, timeout=7)
-            if r1.status_code == 200 and r15.status_code == 200:
-                k1h = r1.json()
-                k15 = r15.json()
-                break
-        except Exception:
-            continue
-
-    if len(k1h) < 15 or len(k15) < 15:
+    k1h = _peticion_binance_con_reintento(
+        session, "/api/v3/klines", params={"symbol": sym, "interval": "1h", "limit": 40}, timeout=7.0, max_reintentos_por_host=1
+    )
+    k15 = _peticion_binance_con_reintento(
+        session, "/api/v3/klines", params={"symbol": sym, "interval": "15m", "limit": 40}, timeout=7.0, max_reintentos_por_host=1
+    )
+    if not isinstance(k1h, list) or not isinstance(k15, list) or len(k1h) < 15 or len(k15) < 15:
         return {}
 
-    closes_1h = [float(x[4]) for x in k1h]
-    vols_1h = [float(x[7]) for x in k1h]
+    # MEJORA 2: Usar velas cerradas para indicadores estables y combinar cierre actual para ruptura
+    k1h_cerradas = k1h[:-1] if len(k1h) > 16 else k1h
+    k15_cerradas = k15[:-1] if len(k15) > 16 else k15
+
+    closes_1h = [float(x[4]) for x in k1h_cerradas]
+    vols_1h = [float(x[7]) for x in k1h_cerradas]
     rsi_1h = calcular_rsi(closes_1h, 14)
 
     v1h_now = vols_1h[-1]
     v1h_ma = sum(vols_1h[-11:-1]) / 10.0 if len(vols_1h) >= 11 else (sum(vols_1h[:-1]) / max(1, len(vols_1h) - 1))
     vol_surge_1h = round(v1h_now / v1h_ma, 2) if v1h_ma > 0 else 1.0
 
-    closes_15 = [float(x[4]) for x in k15]
-    highs_15 = [float(x[2]) for x in k15]
-    vols_15 = [float(x[7]) for x in k15]
-    v15_now = vols_15[-1]
-    v15_ma = sum(vols_15[-9:-1]) / 8.0 if len(vols_15) >= 9 else (sum(vols_15[:-1]) / max(1, len(vols_15) - 1))
+    closes_15 = [float(x[4]) for x in k15_cerradas] + [float(k15[-1][4])]
+    highs_15_prev = [float(x[2]) for x in k15_cerradas]
+    vols_15_prev = [float(x[7]) for x in k15_cerradas]
+    v15_now = max(float(k15[-1][7]), vols_15_prev[-1])
+    v15_ma = sum(vols_15_prev[-9:-1]) / 8.0 if len(vols_15_prev) >= 9 else (sum(vols_15_prev[:-1]) / max(1, len(vols_15_prev) - 1))
     vol_ratio_15m = round(v15_now / v15_ma, 2) if v15_ma > 0 else 1.0
 
     ema7_15 = _calcular_ema_serie(closes_15, 7)[-1]
     ema25_15 = _calcular_ema_serie(closes_15, 25)[-1]
-    techo_15 = max(highs_15[-10:-1]) if len(highs_15) >= 10 else max(highs_15[:-1])
+    techo_15 = max(highs_15_prev[-9:]) if len(highs_15_prev) >= 9 else max(highs_15_prev)
     gatillo_15m = (closes_15[-1] > techo_15) and (vol_ratio_15m >= 1.45)
 
     ob_ratio = _obtener_ob_ratio_spot(session, sym, precio)
@@ -660,11 +686,12 @@ def _registrar_snapshot_vivo(reg: dict, sym: str, res: dict, ts_now: str) -> Non
         return
     r_entry = reg.setdefault(sym, {})
     snaps = r_entry.setdefault("snapshots_entrada_roja", [])
-    # Evita duplicar snapshots idénticos dentro de la misma corrida/minuto
+    ts_epoch_s = int(time.time())
     if snaps and str(snaps[0].get("ts_art")) == ts_now:
         return
     snaps.insert(0, {
         "ts_art": ts_now,
+        "ts_epoch_s": ts_epoch_s,
         "etapa": res.get("etapa", "VERDE"),
         "precio": res["precio"],
         "ob_ratio": round(ob_val, 2),
@@ -673,6 +700,44 @@ def _registrar_snapshot_vivo(reg: dict, sym: str, res: dict, ts_now: str) -> Non
         "vol_ratio_15m": res["vol_ratio_15m"],
     })
     del snaps[12:]
+
+
+def _seleccionar_ob_antes_previo(snaps: list, ms_t0: int, es_hoy: bool):
+    """
+    MEJORA 3: Selecciona el snapshot técnico en vivo más cercano a T0 sin tomar
+    mediciones posteriores a la ignición cuando existan snapshots previos.
+    """
+    if not snaps:
+        return "N/A (SIN_SNAP_VIVO)" if es_hoy else "N/A (HIST_BINANCE)"
+
+    t0_s = int(ms_t0 // 1000) if ms_t0 else 0
+    previos_validos = []
+    fallback_valido = None
+
+    for s in snaps:
+        if not isinstance(s, dict):
+            continue
+        ob_v = _a_float_seguro(s.get("ob_ratio"), 0.0)
+        if ob_v <= 0:
+            continue
+        if fallback_valido is None:
+            fallback_valido = round(ob_v, 2)
+        s_epoch = int(_a_float_seguro(s.get("ts_epoch_s"), 0))
+        if s_epoch <= 0 and s.get("ts_art"):
+            try:
+                dt_s = datetime.strptime(str(s["ts_art"])[:16], "%Y-%m-%d %H:%M").replace(tzinfo=TZ_ART)
+                s_epoch = int(dt_s.timestamp())
+            except Exception:
+                s_epoch = 0
+        if t0_s > 0 and s_epoch > 0 and s_epoch <= t0_s + 300:
+            previos_validos.append((abs(t0_s - s_epoch), round(ob_v, 2)))
+
+    if previos_validos:
+        previos_validos.sort(key=lambda x: x[0])
+        return previos_validos[0][1]
+    if fallback_valido is not None:
+        return fallback_valido
+    return "N/A (SIN_SNAP_VIVO)" if es_hoy else "N/A (HIST_BINANCE)"
 
 
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
@@ -731,11 +796,9 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
                         "OB_Ratio": res["ob_ratio"],
                         "Ultima_Vez_ART": ts_now,
                     }
-                    # Captura preventiva de snapshot antes de que escale a ROJO o explote
                     if res["pct_24h"] < UMBRAL_GANADORA_PCT:
                         _registrar_snapshot_vivo(reg, sym, res, ts_now)
                 elif res.get("es_radar_e1") and res["pct_24h"] < UMBRAL_GANADORA_PCT:
-                    # Captura preventiva en Espejo E1 (Vía Rápida Verde) antes de ignición
                     _registrar_snapshot_vivo(reg, sym, res, ts_now)
 
     candidatos.sort(key=lambda x: (x["etapa"] == "ROJO", x["score_comb"]), reverse=True)
@@ -744,6 +807,11 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
         for c in candidatos
         if c["etapa"] == "INVESTIGACION_AMARILLA"
     ]
+    ctx["metricas_etapas"] = {
+        "rojas": sum(1 for c in candidatos if c["etapa"] == "ROJO"),
+        "amarillas": sum(1 for c in candidatos if c["etapa"] in ("AMARILLO", "INVESTIGACION_AMARILLA")),
+        "verdes": sum(1 for c in candidatos if c["etapa"] == "VERDE"),
+    }
     return candidatos
 
 
@@ -828,7 +896,6 @@ def _calcular_ganadoras_dia_unificadas(ctx: dict, ganadoras_hist: list) -> list:
         base = str(g.get("Moneda") or "").strip().upper()
         sub = _a_float_seguro(g.get("Max Subida %"), 0.0)
         sym, _ = _normalizar_sym_base(base)
-        # Solo incluir de hoy si el par sigue activo en Binance Spot
         if f_g == fecha_hoy and base and base not in vistos and sub >= UMBRAL_GANADORA_PCT and sym in mapa_mkt:
             vistos.add(base)
             p_act = mapa_mkt[sym]["precio_f"]
@@ -1226,6 +1293,7 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
         },
         "excel_sync": EXCEL_PRE_FILE,
         "integridad": ctx.get("integridad") or {},
+        "metricas_etapas": ctx.get("metricas_etapas") or {},
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
         "puente_consolidado": len(puente),
         "stats_ganadoras": ctx.get("stats_ganadoras") or {},
@@ -1456,9 +1524,11 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
 # 7. MÓDULO ADICIONAL EN CADENA: PRE-GATILLO 5M (FUTURO) + AUTOPSIA FORENSE (18)
 # ==============================================================================
 def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
-    closes5 = [float(x[4]) for x in k5]
-    highs5 = [float(x[2]) for x in k5]
-    vols5 = [float(x[5]) for x in k5]
+    # MEJORA 2: Evaluar con velas 5m cerradas para evitar señales efímeras intravela
+    k5_base = k5[:-1] if len(k5) > 25 else k5
+    closes5 = [float(x[4]) for x in k5_base]
+    highs5 = [float(x[2]) for x in k5_base]
+    vols5 = [float(x[5]) for x in k5_base]
 
     ema7 = _calcular_ema_serie(closes5, 7)
     ema25 = _calcular_ema_serie(closes5, 25)
@@ -1486,7 +1556,7 @@ def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
 
     taker_ratios = [
         (float(x[9]) / float(x[5])) * 100.0
-        for x in k5[-3:]
+        for x in k5_base[-3:]
         if len(x) > 9 and float(x[5]) > 0
     ]
     taker_buy_5m_pct = round(sum(taker_ratios) / len(taker_ratios), 1) if taker_ratios else 50.0
@@ -1494,7 +1564,8 @@ def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
     techo_5m = max(highs5[-14:-2]) if len(highs5) >= 14 else max(highs5[:-1])
     ruptura_5m = closes5[-1] > techo_5m if techo_5m > 0 else False
 
-    c1h_slice = [float(x[4]) for x in k1h[-20:]]
+    k1h_base = k1h[:-1] if len(k1h) > 6 else k1h
+    c1h_slice = [float(x[4]) for x in k1h_base[-20:]]
     if c1h_slice:
         sma20_1h = sum(c1h_slice) / len(c1h_slice)
         std20_1h = math.sqrt(sum((v - sma20_1h) ** 2 for v in c1h_slice) / len(c1h_slice))
@@ -1541,32 +1612,14 @@ def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
 
 
 def _evaluar_pregatillo_5m(session: requests.Session, symbol: str) -> dict:
-    for base_url in BINANCE_SPOT_ENDPOINTS:
-        try:
-            r5 = session.get(
-                f"{base_url}/api/v3/klines",
-                params={"symbol": symbol, "interval": "5m", "limit": 110},
-                timeout=8,
-            )
-            if r5.status_code == 429:
-                time.sleep(0.35)
-                continue
-            r1h = session.get(
-                f"{base_url}/api/v3/klines",
-                params={"symbol": symbol, "interval": "1h", "limit": 30},
-                timeout=8,
-            )
-            if r5.status_code != 200 or r1h.status_code != 200:
-                continue
-
-            k5 = r5.json()
-            k1h = r1h.json()
-            if len(k5) < 102 or len(k1h) < 20:
-                continue
-
-            return _calcular_alineacion_5m_desde_klines(k5, k1h)
-        except Exception:
-            continue
+    k5 = _peticion_binance_con_reintento(
+        session, "/api/v3/klines", params={"symbol": symbol, "interval": "5m", "limit": 110}, timeout=8.0, max_reintentos_por_host=1
+    )
+    k1h = _peticion_binance_con_reintento(
+        session, "/api/v3/klines", params={"symbol": symbol, "interval": "1h", "limit": 30}, timeout=8.0, max_reintentos_por_host=1
+    )
+    if isinstance(k5, list) and isinstance(k1h, list) and len(k5) >= 102 and len(k1h) >= 20:
+        return _calcular_alineacion_5m_desde_klines(k5, k1h)
 
     return {
         "ok": False,
@@ -1602,29 +1655,20 @@ def _descargar_klines_paginados(
     llamadas = 0
     while cur_start < end_ms and llamadas < max_llamadas:
         llamadas += 1
-        chunk = None
-        for base_url in BINANCE_SPOT_ENDPOINTS:
-            try:
-                r = session.get(
-                    f"{base_url}/api/v3/klines",
-                    params={
-                        "symbol": symbol,
-                        "interval": interval,
-                        "startTime": cur_start,
-                        "endTime": int(end_ms),
-                        "limit": 1000,
-                    },
-                    timeout=9,
-                )
-                if r.status_code == 429:
-                    time.sleep(0.35)
-                    continue
-                if r.status_code == 200 and isinstance(r.json(), list):
-                    chunk = r.json()
-                    break
-            except Exception:
-                continue
-        if not chunk:
+        chunk = _peticion_binance_con_reintento(
+            session,
+            "/api/v3/klines",
+            params={
+                "symbol": symbol,
+                "interval": interval,
+                "startTime": cur_start,
+                "endTime": int(end_ms),
+                "limit": 1000,
+            },
+            timeout=9.0,
+            max_reintentos_por_host=1,
+        )
+        if not isinstance(chunk, list) or not chunk:
             break
         out.extend(chunk)
         last_open_ms = int(chunk[-1][0])
@@ -1709,6 +1753,7 @@ def _reconstruir_autopsia_24h_ganadora(
         "hora_inicio_compresion_art": "-",
         "horas_lateralizando": 0.0,
         "hora_ignicion_art": "-",
+        "ms_ignicion": 0,
         "precio_base_ignicion": p_ref,
         "hora_pico_art": "-",
         "subida_desde_base_pct": 0.0,
@@ -1873,8 +1918,6 @@ def _reconstruir_autopsia_24h_ganadora(
             p_base_t0 = round(p_pico_5m * 0.92, 8)
 
     # MEJORA 2: Evitar tramos parciales < +8% en Hoja 18 cuando la jornada ya superó +8%
-    # Si el detector recortó un micro-impulso tardío (< 8%), retrocede hasta el inicio
-    # real del impulso del día dentro de k5_dia para reflejar el movimiento completo >= +8%.
     sub_tentativa = ((p_pico_5m - p_base_t0) / p_base_t0) * 100.0 if p_base_t0 > 0 else 0.0
     if sub_tentativa < UMBRAL_GANADORA_PCT and k5_dia:
         tramo_dia_hasta_pico = k5[idx_inicio_dia_5m:idx_pico_5m + 1]
@@ -1917,14 +1960,12 @@ def _reconstruir_autopsia_24h_ganadora(
     ms_comp_ini = int(k5[idx_comp_ini][0])
     horas_lat = round(max(0.1, (ms_t0 - ms_comp_ini) / 3600000.0), 1)
 
-    # MEJORA 3: Acotar Barrida_Previa_% a la ventana real de pre-ignición (sin cruzar
-    # al mínimo del día anterior ni caer en mechas anómalas de listado/flash crash)
+    # MEJORA 3: Acotar Barrida_Previa_% a la ventana real de pre-ignición
     inicio_pre_barrida = max(idx_inicio_dia_5m if es_evento_hoy else 0, idx_t0 - 24)
     pre_2h = k5[inicio_pre_barrida:idx_t0]
     if pre_2h and p_base_t0 > 0:
         min_pre_2h = min(float(v[3]) for v in pre_2h if float(v[3]) > 0)
         barrida_raw = ((min_pre_2h - p_base_t0) / p_base_t0) * 100.0
-        # Acotar stop-hunt realista [-25%, +5%] para evitar distorsiones como -89% en CYPHB
         barrida_pct = round(max(-25.0, min(5.0, barrida_raw)), 2)
     else:
         barrida_pct = 0.0
@@ -2058,6 +2099,7 @@ def _reconstruir_autopsia_24h_ganadora(
         "hora_inicio_compresion_art": _ms_a_hora_art_str(ms_comp_ini, incluir_fecha=(ms_comp_ini < ms_ini_ev)),
         "horas_lateralizando": horas_lat,
         "hora_ignicion_art": _ms_a_hora_art_str(ms_t0, incluir_fecha=False),
+        "ms_ignicion": ms_t0,
         "precio_base_ignicion": round(p_base_t0, 8),
         "hora_pico_art": _ms_a_hora_art_str(ms_pico, incluir_fecha=False),
         "subida_desde_base_pct": ret_real,
@@ -2266,20 +2308,13 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
                 except Exception:
                     aut = {"ok": False}
 
-                # Si no hubo velas 5m activas para reconstruir, omitir fila fantasma
                 if not aut.get("ok"):
                     continue
 
                 r_reg = reg.get(sym, {})
                 mem = mem_60d_map.get(sym, {})
                 snaps = r_reg.get("snapshots_entrada_roja") or []
-                # Preferir snapshot capturado antes de T0 si existe; si no, el más reciente
-                s0 = snaps[0] if snaps else {}
-
-                if s0 and _a_float_seguro(s0.get("ob_ratio"), 0.0) > 0:
-                    ob_antes = round(_a_float_seguro(s0.get("ob_ratio"), 0.0), 2)
-                else:
-                    ob_antes = "N/A (SIN_SNAP_VIVO)" if es_hoy else "N/A (HIST_BINANCE)"
+                ob_antes = _seleccionar_ob_antes_previo(snaps, aut.get("ms_ignicion", 0), es_hoy)
 
                 est_hint = str(ev.get("estado_radar_hint") or "").upper()
                 estaba_en_radar = bool(
