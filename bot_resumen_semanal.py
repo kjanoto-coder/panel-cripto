@@ -5,6 +5,7 @@ BOT RESUMEN SEMANAL V4.3 (GANANCIA ACUMULADA + AUDITORÍA DE PÉRDIDAS 0% + MESA
 - Sincronizado 100% con `estado_trader_ia_autonomo_beta.json` y `aprendizaje_trader_ia_beta.json`.
 - Mantiene intacto el bloque superior hasta `Ritmo sugerido` y el bloque inferior desde `Radar verde` hasta `Cerebro IA`.
 - En `Mesa roja en vivo`: muestra bola verde/roja según ganancia o pérdida en USD por trader y la moneda/paso de relevo.
+- Incluye truncado HTML seguro para evitar errores `can't find end tag corresponding to start tag "b"`.
 """
 
 import os
@@ -23,11 +24,8 @@ GUARDAR_DIARIO_JSON = (os.getenv("GUARDAR_DIARIO_JSON") or "true").strip().lower
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 
-# Archivos principales de Trader IA Autónomo Beta (Fuente de verdad en vivo)
 JSON_ESTADO_BETA = "estado_trader_ia_autonomo_beta.json"
 JSON_APRENDIZAJE_BETA = "aprendizaje_trader_ia_beta.json"
-
-# Archivos auxiliares / configuración
 CONFIG_TOPIC_FILE = "resumen_topic_config.json"
 REPORTE_DIARIO_EVOLUCION_FILE = "resumen_diario_evolucion.json"
 
@@ -36,18 +34,14 @@ META_SEMANAL_USD = float(os.getenv("META_SEMANAL_USD", "600.0"))
 
 
 def a_negrita_grande(texto: str) -> str:
-    """
-    Convierte letras y números ASCII a Unicode Mathematical Bold para que en Telegram
-    se vean más grandes, gruesos y oscuros que la negrita estándar.
-    """
     res = []
     for ch in str(texto):
         code = ord(ch)
-        if 65 <= code <= 90:        # A-Z -> 𝐀-𝐙
+        if 65 <= code <= 90:
             res.append(chr(0x1D400 + (code - 65)))
-        elif 97 <= code <= 122:     # a-z -> 𝐚-𝐳
+        elif 97 <= code <= 122:
             res.append(chr(0x1D41A + (code - 97)))
-        elif 48 <= code <= 57:      # 0-9 -> 𝟎-𝟗
+        elif 48 <= code <= 57:
             res.append(chr(0x1D7CE + (code - 48)))
         else:
             res.append(ch)
@@ -179,6 +173,27 @@ def extraer_relevo_texto(t: dict) -> str:
     return "—"
 
 
+def truncar_html_seguro(texto: str, limite: int = 3950) -> str:
+    if len(texto) <= limite:
+        parte = texto
+    else:
+        corte = texto.rfind("\n", 0, limite)
+        parte = texto[:corte] if corte > 0 else texto[:limite]
+        # Evitar cortar dentro de una etiqueta HTML abierta
+        ultimo_lt = parte.rfind("<")
+        ultimo_gt = parte.rfind(">")
+        if ultimo_lt > ultimo_gt:
+            parte = parte[:ultimo_lt]
+
+    tags_soportados = ["b", "i", "code", "blockquote"]
+    for tag in tags_soportados:
+        abiertos = len(re.findall(rf"<{tag}(?:\s[^>]*)?>", parte, flags=re.IGNORECASE))
+        cerrados = len(re.findall(rf"</{tag}>", parte, flags=re.IGNORECASE))
+        if abiertos > cerrados:
+            parte += f"</{tag}>" * (abiertos - cerrados)
+    return parte
+
+
 def generar_texto_resumen() -> str:
     dt = ahora_art()
     sem_id = id_semana_actual(dt)
@@ -205,7 +220,6 @@ def generar_texto_resumen() -> str:
     max_ret_cfg = safe_float(estado_beta.get("max_retroceso_pico_pct"), 0.30)
     piso_pct_cfg = safe_float(estado_beta.get("piso_minimo_ganancia_neta_pct"), 0.50)
 
-    # 1) Calcular cobrado acumulado y auditar si existe alguna pérdida cerrada (no debería existir)
     cobrado_por_trader = {
         "TRADER_ROJO_1": 0.0,
         "TRADER_ROJO_2": 0.0,
@@ -240,7 +254,6 @@ def generar_texto_resumen() -> str:
                     total_perdidas_cerradas_usd = round(total_perdidas_cerradas_usd + pnl_rp, 2)
                     perdidas_cerradas_detectadas.append(etiq)
 
-    # 2) Recalcular PnL flotante al segundo y stop dinámico -0.30% desde pico
     pnl_flotante_vivo = 0.0
     vivo_por_trader = {
         "TRADER_ROJO_1": 0.0,
@@ -358,7 +371,6 @@ def generar_texto_resumen() -> str:
         except Exception as e:
             print("⚠️ Error guardando resumen diario:", e)
 
-    # Bloque destacado en letra negra, gruesa y más grande
     lineas_totales_trader = []
     for tr_key in ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]:
         tot_t = total_por_trader[tr_key]
@@ -402,7 +414,6 @@ def generar_texto_resumen() -> str:
         + f"</blockquote>"
     )
 
-    # Formateo Mesa Roja en Vivo (con bola verde/roja por ganancia/pérdida en USD y moneda de relevo)
     lineas_rojas = []
     for item in traders_rojos_enriquecidos:
         r_name = html.escape(item["trader"])
@@ -429,7 +440,6 @@ def generar_texto_resumen() -> str:
 
     bloque_rojas = "\n".join(lineas_rojas)
 
-    # Formateo Radar Verde (sin cambios)
     lineas_verdes = []
     for tv in v1_verdes[:3]:
         tk_v = html.escape(str(tv.get("ticker") or "—"))
@@ -440,7 +450,6 @@ def generar_texto_resumen() -> str:
         lineas_verdes.append(f"• <code>{tk_v}</code> @ <code>{p_v}</code> → TP1 <code>{tp1_v}</code> ({hor_v})")
     bloque_verdes = "\n".join(lineas_verdes) if lineas_verdes else "• Radar Verde en actualización."
 
-    # Formateo Últimos Cobros (sin cambios)
     if cierres:
         lineas_cierres = [
             f"• <code>{html.escape(str(c.get('moneda', '')))}</code> ({html.escape(str(c.get('tipo_salida', 'COBRO')))}): "
@@ -491,10 +500,11 @@ def enviar_telegram(texto: str, topic_id=None):
         print("⚠️ Texto de resumen vacío.")
         return
 
+    texto_seguro = truncar_html_seguro(texto, limite=3950)
     url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
-        "text": texto[:4000],
+        "text": texto_seguro,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
@@ -509,6 +519,21 @@ def enviar_telegram(texto: str, topic_id=None):
 
         print("⚠️ Telegram rechazó el envío:", r)
         desc = str(r.get("description", "")).lower()
+
+        if "parse entities" in desc or "start tag" in desc or "end tag" in desc:
+            texto_plano = re.sub(r"<[^>]+>", "", texto_seguro)
+            payload_fallback = {
+                "chat_id": TELEGRAM_CHAT_ID,
+                "text": texto_plano[:4000],
+                "disable_web_page_preview": True,
+            }
+            if "message_thread_id" in payload:
+                payload_fallback["message_thread_id"] = payload["message_thread_id"]
+            r_fb = requests.post(url, json=payload_fallback, timeout=15).json()
+            if r_fb.get("ok"):
+                print("✅ Reenviado en texto plano como respaldo sin pérdida de reporte.")
+                return
+
         if "thread" in desc or "topic" in desc or "message thread not found" in desc:
             payload.pop("message_thread_id", None)
             r2 = requests.post(url, json=payload, timeout=15).json()
