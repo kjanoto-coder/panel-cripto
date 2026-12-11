@@ -2553,28 +2553,234 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
 
 
 # ==============================================================================
-# 8. ORQUESTADOR PRINCIPAL (EJECUCIÓN EN CADENA)
+# 8. ORQUESTADOR PRINCIPAL (EJECUCIÓN EN VIVO DESACOPLADA + REPORTE INFORMATIVO)
 # ==============================================================================
+def _a_float(val, defecto: float = 0.0) -> float:
+    try:
+        if val is None or isinstance(val, bool):
+            return float(defecto)
+        f = float(str(val).strip().replace(",", "."))
+        return f if math.isfinite(f) else float(defecto)
+    except Exception:
+        return float(defecto)
+
+
+PRE_EXPLOSION_TICK_SEC = max(2.0, _a_float(os.getenv("PRE_EXPLOSION_TICK_SEC"), 15.0))
+PRE_EXPLOSION_REPORT_SEC = max(10.0, _a_float(os.getenv("PRE_EXPLOSION_REPORT_SEC"), 900.0))
+PRE_EXPLOSION_EXCEL_EVERY_TICKS = max(1, int(_a_float(os.getenv("PRE_EXPLOSION_EXCEL_EVERY_TICKS"), 4.0)))
+PRE_EXPLOSION_AUTOPSIA_EVERY_TICKS = max(1, int(_a_float(os.getenv("PRE_EXPLOSION_AUTOPSIA_EVERY_TICKS"), 4.0)))
+
+_PRE_LOCK = threading.Lock()
+_PRE_ULTIMO_ESTADO = {"ctx": None, "candidatos": []}
+
+
+def _evaluar_carril2_5m_rapido(ctx: dict, candidatos: list) -> dict:
+    """Evalúa en vivo el Carril 2 (5m) en rojas comprimidas sin reescribir el Excel completo."""
+    session = ctx.get("session")
+    if not session:
+        return ctx.get("resumen_doble_carril") or {}
+
+    rojas_comprimidas = [
+        c for c in (candidatos or [])
+        if c.get("etapa") == "ROJO"
+        and not c.get("extendida_24h")
+        and not c.get("caida_fuerte_24h")
+    ][:18]
+
+    carril2_rows = []
+    if rojas_comprimidas:
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
+            futs = {ex.submit(_evaluar_pregatillo_5m, session, c["symbol"]): c for c in rojas_comprimidas}
+            for fut in as_completed(futs):
+                c = futs[fut]
+                try:
+                    st5 = fut.result()
+                except Exception:
+                    st5 = {"ok": False}
+
+                alin = int(st5.get("alineacion_5m", 0))
+                vol5 = float(st5.get("vol_surge_5m", 0.0))
+                bb1h = float(st5.get("bb_width_1h_pct", 10.0))
+                ob_v = float(c.get("ob_ratio", 1.0))
+
+                if alin >= 3 and vol5 >= 1.50 and ob_v >= 1.43:
+                    estado_5m = "🚀 IGNICIÓN 5M ACTIVA (ALINEADA)"
+                elif alin >= 2 or (bb1h <= 8.0 and ob_v >= 1.43):
+                    estado_5m = "🟡 PRE-GATILLO 5M (VIGILAR CRUCE)"
+                else:
+                    estado_5m = "🔴 EN CAJA 5M (ESPERAR VOLUMEN)"
+
+                carril2_rows.append({
+                    "base": c["base"],
+                    "symbol": c["symbol"],
+                    "precio": c["precio"],
+                    "checks_15m": f"{c['checks_ok']}/6",
+                    "ob_ratio": ob_v,
+                    "bb_1h": bb1h,
+                    "alin_num": alin,
+                    "alin_txt": f"{alin}/4",
+                    "ema_lbl": st5.get("ema_lbl_5m", "SIN_DATO"),
+                    "macd_lbl": st5.get("macd_lbl_5m", "SIN_DATO"),
+                    "vol_5m": vol5,
+                    "taker_5m": st5.get("taker_buy_5m_pct", 50.0),
+                    "rsi_5m": st5.get("rsi_5m", 50.0),
+                    "estado_5m": estado_5m,
+                    "sl": round(c["sl_prec"], 8),
+                    "tp1": round(c["tp1_prec"], 8),
+                })
+
+        carril2_rows.sort(
+            key=lambda x: (x["alin_num"], x["vol_5m"], x["ob_ratio"]),
+            reverse=True,
+        )
+
+    prev = dict(ctx.get("resumen_doble_carril") or {})
+    prev.update({
+        "carril2_total": len(carril2_rows),
+        "carril2_ignicion": sum(1 for x in carril2_rows if x["alin_num"] >= 3),
+        "carril2_top": carril2_rows[:5],
+    })
+    ctx["resumen_doble_carril"] = prev
+    return prev
+
+
+def ejecutar_ciclo_pre_explosion_vivo(
+    actualizar_excel: bool = True,
+    ejecutar_autopsia_pesada: bool = True,
+    ctx_base: dict = None,
+) -> tuple:
+    """
+    Publica snapshot rápido en cada vuelta (candidatos, pregatillo 5m y JSONs)
+    sin esperar a reescribir el Excel completo ni la autopsia pesada en cada tick.
+    """
+    with _PRE_LOCK:
+        dt_inicio = ahora_art()
+        ctx = dict(ctx_base) if isinstance(ctx_base, dict) else {}
+        ctx["dt_art"] = dt_inicio
+        ctx["ts_now"] = dt_inicio.strftime("%Y-%m-%d %H:%M:%S")
+        ctx["fecha_hoy"] = dt_inicio.strftime("%Y-%m-%d")
+
+        ctx = paso_1_hidratar_registro(ctx)
+        ctx = paso_2_obtener_mercado(ctx)
+
+        candidatos = _evaluar_candidatos_tecnicos(ctx)
+        log.info(f"[VIVO] Candidatos técnicos evaluados: {len(candidatos)} (Top: {[c['base'] for c in candidatos[:5]]}).")
+
+        if ejecutar_autopsia_pesada:
+            if actualizar_excel:
+                _actualizar_excel_sincronizado(ctx, candidatos)
+            ejecutar_doble_carril_5m_y_autopsia(ctx, candidatos)
+        else:
+            if actualizar_excel:
+                _actualizar_excel_sincronizado(ctx, candidatos)
+            _evaluar_carril2_5m_rapido(ctx, candidatos)
+
+        _guardar_reporte_json(ctx, candidatos)
+
+        _PRE_ULTIMO_ESTADO["ctx"] = ctx
+        _PRE_ULTIMO_ESTADO["candidatos"] = candidatos
+        return ctx, candidatos
+
+
+def generar_reporte_informativo_pre_explosion(enviar_telegram: bool = True) -> dict:
+    """Solo lee y muestra el último estado en vivo de Pre-Explosión (no opera)."""
+    with _PRE_LOCK:
+        ctx = _PRE_ULTIMO_ESTADO.get("ctx")
+        candidatos = list(_PRE_ULTIMO_ESTADO.get("candidatos") or [])
+
+    if not isinstance(ctx, dict):
+        ctx = _cargar_json_seguro(REPORTE_IA_PRE_FILE, {})
+    if not candidatos and isinstance(ctx, dict):
+        candidatos = list(ctx.get("top_candidatos") or [])
+
+    if not isinstance(ctx, dict) or not ctx:
+        return {"rol": "REPORTE_SOLO_LECTURA", "disponible": False}
+
+    if enviar_telegram:
+        enviar_reporte_telegram(ctx, candidatos)
+
+    return {
+        "rol": "REPORTE_SOLO_LECTURA",
+        "disponible": True,
+        "version": VERSION_TAG,
+        "timestamp_art": ctx.get("ts_now", ""),
+        "candidatos_count": len(candidatos),
+        "doble_carril_5m": ctx.get("resumen_doble_carril") or {},
+    }
+
+
+def iniciar_pre_explosion_en_vivo(
+    tick_sec: float = PRE_EXPLOSION_TICK_SEC,
+    report_sec: float = PRE_EXPLOSION_REPORT_SEC,
+    duracion_sec: float = 0.0,
+    enviar_telegram_reporte: bool = False,
+) -> None:
+    """Ejecuta bucle en vivo de Pre-Explosión e hilo de reporte informativo desacoplado."""
+    stop_event = threading.Event()
+    ciclo_idx = 0
+
+    def _bucle_vivo():
+        nonlocal ciclo_idx
+        while not stop_event.is_set():
+            t0 = time.monotonic()
+            ciclo_idx += 1
+            toca_excel = (ciclo_idx == 1) or (ciclo_idx % PRE_EXPLOSION_EXCEL_EVERY_TICKS == 0)
+            toca_autopsia = (ciclo_idx == 1) or (ciclo_idx % PRE_EXPLOSION_AUTOPSIA_EVERY_TICKS == 0)
+            try:
+                ejecutar_ciclo_pre_explosion_vivo(
+                    actualizar_excel=toca_excel,
+                    ejecutar_autopsia_pesada=toca_autopsia,
+                )
+            except Exception as exc:
+                log.warning(f"Error no fatal en bucle vivo Pre-Explosión: {exc}")
+            restante = max(0.5, tick_sec - (time.monotonic() - t0))
+            stop_event.wait(restante)
+
+    def _bucle_reporte():
+        while not stop_event.is_set():
+            stop_event.wait(max(5.0, report_sec))
+            if stop_event.is_set():
+                break
+            try:
+                generar_reporte_informativo_pre_explosion(enviar_telegram=enviar_telegram_reporte)
+            except Exception as exc:
+                log.warning(f"Error no fatal en reporte informativo Pre-Explosión: {exc}")
+
+    h_vivo = threading.Thread(target=_bucle_vivo, name="PreExplosionVivoLoop", daemon=True)
+    h_rep = threading.Thread(target=_bucle_reporte, name="PreExplosionReporteInfoLoop", daemon=True)
+    h_vivo.start()
+    h_rep.start()
+    log.info(f"Pre-Explosión en vivo iniciado (tick={tick_sec}s | reporte_info={report_sec}s).")
+    try:
+        if duracion_sec > 0:
+            time.sleep(duracion_sec)
+        else:
+            while not stop_event.is_set():
+                time.sleep(1.0)
+    finally:
+        stop_event.set()
+        h_vivo.join(timeout=5.0)
+        h_rep.join(timeout=5.0)
+
+
 def ejecutar_etapa2_pre_explosion() -> dict:
     dt_inicio = ahora_art()
     log.info(f"=== INICIANDO BOT PRE-EXPLOSIÓN {VERSION_TAG} ({dt_inicio.strftime('%Y-%m-%d %H:%M:%S')} ART) ===")
-    ctx = {"dt_art": dt_inicio}
 
-    ctx = paso_1_hidratar_registro(ctx)
-    ctx = paso_2_obtener_mercado(ctx)
+    notificar = (os.getenv("NOTIFICAR_TELEGRAM") or "1").strip() in {"1", "true", "TRUE", "yes"}
+    modo_continuo = (os.getenv("PRE_EXPLOSION_CONTINUO") or "0").strip() in {"1", "true", "TRUE", "yes"}
+    duracion_seg = _a_float(os.getenv("PRE_EXPLOSION_RUN_SECONDS"), 0.0)
 
-    candidatos = _evaluar_candidatos_tecnicos(ctx)
-    log.info(f"[PASO 3/6] Candidatos técnicos evaluados: {len(candidatos)} (Top: {[c['base'] for c in candidatos[:5]]}).")
+    ctx, _ = ejecutar_ciclo_pre_explosion_vivo(actualizar_excel=True, ejecutar_autopsia_pesada=True)
+    generar_reporte_informativo_pre_explosion(enviar_telegram=notificar)
 
-    log.info("[PASO 4/6] Sincronizando Excel unificado y contador global de ganadoras desde 00:00 ART...")
-    _actualizar_excel_sincronizado(ctx, candidatos)
-
-    log.info("[PASO 5/6] Ejecutando Doble Carril 5m (Carril 2 Rojas + Carril 1 Autopsia Forense)...")
-    ejecutar_doble_carril_5m_y_autopsia(ctx, candidatos)
-
-    log.info("[PASO 6/6] Persistiendo JSONs y enviando reporte sincronizado a Telegram...")
-    _guardar_reporte_json(ctx, candidatos)
-    enviar_reporte_telegram(ctx, candidatos)
+    if modo_continuo:
+        iniciar_pre_explosion_en_vivo(
+            tick_sec=PRE_EXPLOSION_TICK_SEC,
+            report_sec=PRE_EXPLOSION_REPORT_SEC,
+            duracion_sec=duracion_seg,
+            enviar_telegram_reporte=notificar,
+        )
 
     dt_fin = ahora_art()
     dur_s = round((dt_fin - dt_inicio).total_seconds(), 1)
