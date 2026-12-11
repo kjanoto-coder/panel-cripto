@@ -1,25 +1,25 @@
 {
   "fecha": "2026-12-11",
-  "actualizado_art": "2026-12-11 05:50:01 ART",
+  "actualizado_art": "2026-12-11 06:01:48 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 103.4,
-  "pnl_vivo_actual_usd": 74.71,
-  "deuda_recuperacion_activa_usd": 255.92,
-  "cierres_hoy": 30,
+  "pnl_cerrado_usd": 96.26,
+  "pnl_vivo_actual_usd": 66.84,
+  "deuda_recuperacion_activa_usd": 263.06,
+  "cierres_hoy": 32,
   "diagnostico_ia_salidas": {
     "total_monedas_observadas": 30,
-    "salidas_optimas_o_acertadas": 24,
-    "rebotes_posteriores_al_corte": 5,
+    "salidas_optimas_o_acertadas": 25,
+    "rebotes_posteriores_al_corte": 4,
     "promedio_subida_post_cierre_pct": 4.98,
-    "promedio_bajada_post_cierre_pct": -5.18,
+    "promedio_bajada_post_cierre_pct": -5.3,
     "fallos_pase_asistente_jefe": 10,
-    "fallos_trader_ejecucion": 86,
-    "deuda_recuperacion_activa_usd": 255.92,
+    "fallos_trader_ejecucion": 88,
+    "deuda_recuperacion_activa_usd": 263.06,
     "monedas_penalizadas_o_bloqueadas": 16
   },
   "sugerencias_mejora": [
-    "Aprendizaje por moneda (A, 9 corte(s), penalización -70.0 pts): Penalizada (-70.0 pts) tras 9 corte(s): solo reentrar si hay RSI 5m >= 35 y recuperación clara sobre EMA7.",
-    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en XVG (#3, -0.80 USD) con PERDIDA_IMPULSO_5M (EMA7/BB/RSI 43): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
+    "Aprendizaje por moneda (FIDA, 9 corte(s), penalización -72.0 pts): Penalizada (-72.0 pts) tras 9 corte(s): solo reentrar si hay RSI 5m >= 35 y recuperación clara sobre EMA7.",
+    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en FIDA (#4, -4.28 USD) con PERDIDA_IMPULSO_5M (EMA7/BB/RSI 44): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
     "Cooldown anti-recompra (30 min), bloqueo tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
