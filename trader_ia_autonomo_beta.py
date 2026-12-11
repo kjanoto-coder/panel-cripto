@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA V6.3
+TRADER IA AUTÓNOMO BETA V6.3 (100% OPERATIVO)
 - Basado en V6.2: Mesa ROJO Top 10 revisada, RSI 5m >= 35, corte máx -0.30%, relevo y salidas 40/30/30.
 - Mejoras aplicadas sin alterar el resto del flujo:
   1) Confirmación técnica previa a la compra (1m/5m, MA7 > MA25 > MA99 alcistas y Bollinger) con rotación ágil
@@ -35,37 +35,70 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
+
+def _env_str(name: str, default: str = "") -> str:
+    val = os.getenv(name)
+    return val.strip() if val is not None else default
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    return str(raw).strip().lower() in ("1", "true", "si", "sí", "yes", "on")
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return int(float(str(raw).strip()))
+    except Exception:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return float(str(raw).strip().replace(",", "."))
+    except Exception:
+        return default
+
+
 TZ_ART = timezone(timedelta(hours=-3))
 
-TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "-1003937091631").strip()
-TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "18574").strip()
+TELEGRAM_BOT_TOKEN = (_env_str("TELEGRAM_BOT_TOKEN") or _env_str("TELEGRAM_TOKEN")).strip()
+TELEGRAM_CHAT_ID = _env_str("TELEGRAM_CHAT_ID", "-1003937091631").strip()
+TELEGRAM_TOPIC_ID = _env_str("TELEGRAM_TOPIC_ID", "18574").strip()
 
 # Ciclos separados: ejecución en vivo vs reporte al usuario
-MODO_CONTINUO_VIVO = os.getenv("MODO_CONTINUO_VIVO", "true").strip().lower() in ("1", "true", "si", "yes")
-SEGUNDOS_POLL_VIVO = int(os.getenv("SEGUNDOS_POLL_VIVO", "5"))
-DURACION_SESION_MIN = int(os.getenv("DURACION_SESION_MIN", "55"))
-INTERVALO_REPORTE_MIN = int(os.getenv("INTERVALO_REPORTE_MIN", "10"))
-INTERVALO_EXCEL_MIN = int(os.getenv("INTERVALO_EXCEL_MIN", "15"))
+MODO_CONTINUO_VIVO = _env_bool("MODO_CONTINUO_VIVO", True)
+SEGUNDOS_POLL_VIVO = max(1, _env_int("SEGUNDOS_POLL_VIVO", 5))
+DURACION_SESION_MIN = max(1, _env_int("DURACION_SESION_MIN", 55))
+INTERVALO_REPORTE_MIN = max(1, _env_int("INTERVALO_REPORTE_MIN", 10))
+INTERVALO_EXCEL_MIN = max(1, _env_int("INTERVALO_EXCEL_MIN", 15))
 
-ENVIAR_EXCEL_CADA_CORRIDA = os.getenv("ENVIAR_EXCEL_CADA_CORRIDA", "false").strip().lower() in ("1", "true", "si", "yes")
-ENVIAR_EXCEL_AHORA = os.getenv("ENVIAR_EXCEL_AHORA", "false").strip().lower() in ("1", "true", "si", "yes")
-ENVIAR_REPORTE_DIARIO = os.getenv("ENVIAR_REPORTE_DIARIO", "false").strip().lower() in ("1", "true", "si", "yes")
+ENVIAR_EXCEL_CADA_CORRIDA = _env_bool("ENVIAR_EXCEL_CADA_CORRIDA", False)
+ENVIAR_EXCEL_AHORA = _env_bool("ENVIAR_EXCEL_AHORA", False)
+ENVIAR_REPORTE_DIARIO = _env_bool("ENVIAR_REPORTE_DIARIO", False)
 
 # Blindaje de selección: operar solo monedas ROJO revisadas de Pre-Explosión (sin fugas ni rellenos genéricos)
-SOLO_LISTA_REVISADA_MATRIZ = os.getenv("SOLO_LISTA_REVISADA_MATRIZ", "true").strip().lower() in ("1", "true", "si", "yes")
-MAX_MONEDAS_MESA_ROJA = max(3, int(os.getenv("MAX_MONEDAS_MESA_ROJA", "10")))
-BLOQUEAR_ENTRADA_SIN_IMPULSO_5M = os.getenv("BLOQUEAR_ENTRADA_SIN_IMPULSO_5M", "true").strip().lower() in ("1", "true", "si", "yes")
-RSI_5M_MINIMO_IMPULSO = float(os.getenv("RSI_5M_MINIMO_IMPULSO", "35.0"))
+SOLO_LISTA_REVISADA_MATRIZ = _env_bool("SOLO_LISTA_REVISADA_MATRIZ", True)
+MAX_MONEDAS_MESA_ROJA = max(3, _env_int("MAX_MONEDAS_MESA_ROJA", 10))
+BLOQUEAR_ENTRADA_SIN_IMPULSO_5M = _env_bool("BLOQUEAR_ENTRADA_SIN_IMPULSO_5M", True)
+RSI_5M_MINIMO_IMPULSO = _env_float("RSI_5M_MINIMO_IMPULSO", 35.0)
 
 # Confirmación técnica de entrada (1m/5m, MA7/MA25/MA99 y Bollinger)
-EXIGIR_CONFIRMACION_TECNICA_ENTRADA = os.getenv("EXIGIR_CONFIRMACION_TECNICA_ENTRADA", "true").strip().lower() in ("1", "true", "si", "yes")
-EXIGIR_MEDIAS_ALCISTAS_ENTRADA = os.getenv("EXIGIR_MEDIAS_ALCISTAS_ENTRADA", "true").strip().lower() in ("1", "true", "si", "yes")
-EXIGIR_BOLLINGER_ENTRADA = os.getenv("EXIGIR_BOLLINGER_ENTRADA", "true").strip().lower() in ("1", "true", "si", "yes")
+EXIGIR_CONFIRMACION_TECNICA_ENTRADA = _env_bool("EXIGIR_CONFIRMACION_TECNICA_ENTRADA", True)
+EXIGIR_MEDIAS_ALCISTAS_ENTRADA = _env_bool("EXIGIR_MEDIAS_ALCISTAS_ENTRADA", True)
+EXIGIR_BOLLINGER_ENTRADA = _env_bool("EXIGIR_BOLLINGER_ENTRADA", True)
 
 # Blindaje a +0.20% (breakeven real con comisiones) al superar umbral de avance
-BLINDAJE_BREAKEVEN_ACT_PCT = float(os.getenv("BLINDAJE_BREAKEVEN_ACT_PCT", "0.35"))
-BLINDAJE_PISO_REAL_PCT = float(os.getenv("BLINDAJE_PISO_REAL_PCT", "0.20"))
+BLINDAJE_BREAKEVEN_ACT_PCT = _env_float("BLINDAJE_BREAKEVEN_ACT_PCT", 0.35)
+BLINDAJE_PISO_REAL_PCT = _env_float("BLINDAJE_PISO_REAL_PCT", 0.20)
 
 # Archivos de respaldo e historial
 JSON_CEREBRO_CENTRAL = "cerebro_matriz_central.json"
@@ -82,47 +115,47 @@ JSON_DIARIO_BETA = "reporte_diario_trader_ia_beta.json"
 EXCEL_SALIDA_BETA = "TRADER_IA_AUTONOMO_BETA.xlsx"
 
 # Capital y reglas operativas
-CAPITAL_BASE_USD = float(os.getenv("CAPITAL_BASE_USD", "3500.0"))
-META_SEMANAL_USD = float(os.getenv("META_SEMANAL_USD", "600.0"))
-OPERACIONES_SEMANALES_META = int(os.getenv("OPERACIONES_SEMANALES_META", "5"))
-DIAS_SPRINT_META = int(os.getenv("DIAS_SPRINT_META", "5"))
+CAPITAL_BASE_USD = _env_float("CAPITAL_BASE_USD", 3500.0)
+META_SEMANAL_USD = _env_float("META_SEMANAL_USD", 600.0)
+OPERACIONES_SEMANALES_META = max(1, _env_int("OPERACIONES_SEMANALES_META", 5))
+DIAS_SPRINT_META = max(1, _env_int("DIAS_SPRINT_META", 5))
 MAX_DIAS_MADURACION_VERDE = 7
-REINVERTIR_GANANCIA_SEMANAL = os.getenv("REINVERTIR_GANANCIA_SEMANAL", "true").strip().lower() in ("1", "true", "si", "yes")
+REINVERTIR_GANANCIA_SEMANAL = _env_bool("REINVERTIR_GANANCIA_SEMANAL", True)
 
 # Filtro anti-llegada-tarde (coherente con Var 24h < +12% de Pre-Explosión)
-TECHO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT", "11.5"))
-PISO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("PISO_CAMBIO_24H_ENTRADA_PCT", "-12.0"))
-MAX_DIST_PRE_GATILLO_PCT = float(os.getenv("MAX_DIST_PRE_GATILLO_PCT", "2.50"))
+TECHO_CAMBIO_24H_ENTRADA_PCT = _env_float("TECHO_CAMBIO_24H_ENTRADA_PCT", 11.5)
+PISO_CAMBIO_24H_ENTRADA_PCT = _env_float("PISO_CAMBIO_24H_ENTRADA_PCT", -12.0)
+MAX_DIST_PRE_GATILLO_PCT = _env_float("MAX_DIST_PRE_GATILLO_PCT", 2.50)
 
 # Regla de corte en contra blindada: máximo -0.30% desde entrada + recuperación vía relevo
 TOPE_MAXIMO_CORTE_PERDIDA_PCT = 0.30
-STOP_PERDIDA_AUTO_PCT = min(TOPE_MAXIMO_CORTE_PERDIDA_PCT, abs(float(os.getenv("STOP_PERDIDA_AUTO_PCT", "0.30"))))
-CORTAR_SIN_IMPULSO_5M = os.getenv("CORTAR_SIN_IMPULSO_5M", "true").strip().lower() in ("1", "true", "si", "yes")
+STOP_PERDIDA_AUTO_PCT = min(TOPE_MAXIMO_CORTE_PERDIDA_PCT, abs(_env_float("STOP_PERDIDA_AUTO_PCT", 0.30)))
+CORTAR_SIN_IMPULSO_5M = _env_bool("CORTAR_SIN_IMPULSO_5M", True)
 
 # Aprendizaje de errores para no repetir entradas con cortes seguidos (veto real tras 2 cortes)
-PENALIZACION_POR_CORTE_MONEDA = float(os.getenv("PENALIZACION_POR_CORTE_MONEDA", "8.0"))
-MAX_CORTES_ANTES_BLOQUEO_SPRINT = int(os.getenv("MAX_CORTES_ANTES_BLOQUEO_SPRINT", "2"))
+PENALIZACION_POR_CORTE_MONEDA = _env_float("PENALIZACION_POR_CORTE_MONEDA", 8.0)
+MAX_CORTES_ANTES_BLOQUEO_SPRINT = max(1, _env_int("MAX_CORTES_ANTES_BLOQUEO_SPRINT", 2))
 
 # Parámetros de Salidas Escalonadas + Retroceso desde Pico
-PISO_MINIMO_GANANCIA_NETA_PCT = float(os.getenv("PISO_MINIMO_GANANCIA_NETA_PCT", "0.50"))
+PISO_MINIMO_GANANCIA_NETA_PCT = _env_float("PISO_MINIMO_GANANCIA_NETA_PCT", 0.50)
 
-ESCALON_1_PCT = float(os.getenv("ESCALON_1_PCT", "2.5"))      # Cobra 40% al +2.5%
-ESCALON_1_FRACCION = float(os.getenv("ESCALON_1_FRACCION", "0.40"))
+ESCALON_1_PCT = _env_float("ESCALON_1_PCT", 2.5)
+ESCALON_1_FRACCION = _env_float("ESCALON_1_FRACCION", 0.40)
 
-ESCALON_2_PCT = float(os.getenv("ESCALON_2_PCT", "5.5"))      # Cobra 30% al +5.5%
-ESCALON_2_FRACCION = float(os.getenv("ESCALON_2_FRACCION", "0.30"))
+ESCALON_2_PCT = _env_float("ESCALON_2_PCT", 5.5)
+ESCALON_2_FRACCION = _env_float("ESCALON_2_FRACCION", 0.30)
 
-TRAILING_ACTIVACION_PCT = float(os.getenv("TRAILING_ACTIVACION_PCT", "0.80"))   # Activa trailing al +0.80%
-MAX_RETROCESO_PICO_PCT = min(0.30, abs(float(os.getenv("MAX_RETROCESO_PICO_PCT", "0.30"))))
-CORREDOR_SUBIDA_ACTIVA_PCT = float(os.getenv("CORREDOR_SUBIDA_ACTIVA_PCT", "8.0"))
-CORREDOR_TRAIL_PCT = float(os.getenv("CORREDOR_TRAIL_PCT", "1.20"))
-CORREDOR_PISO_GARANTIZADO_PCT = float(os.getenv("CORREDOR_PISO_GARANTIZADO_PCT", "4.50"))
+TRAILING_ACTIVACION_PCT = _env_float("TRAILING_ACTIVACION_PCT", 0.80)
+MAX_RETROCESO_PICO_PCT = min(0.30, abs(_env_float("MAX_RETROCESO_PICO_PCT", 0.30)))
+CORREDOR_SUBIDA_ACTIVA_PCT = _env_float("CORREDOR_SUBIDA_ACTIVA_PCT", 8.0)
+CORREDOR_TRAIL_PCT = _env_float("CORREDOR_TRAIL_PCT", 1.20)
+CORREDOR_PISO_GARANTIZADO_PCT = _env_float("CORREDOR_PISO_GARANTIZADO_PCT", 4.50)
 
-COOLDOWN_REENTRADA_MIN = int(os.getenv("COOLDOWN_REENTRADA_MIN", "30"))
-HORAS_OBSERVACION_POST_CIERRE = int(os.getenv("HORAS_OBSERVACION_POST_CIERRE", "24"))
+COOLDOWN_REENTRADA_MIN = max(0, _env_int("COOLDOWN_REENTRADA_MIN", 30))
+HORAS_OBSERVACION_POST_CIERRE = max(1, _env_int("HORAS_OBSERVACION_POST_CIERRE", 24))
 
-TP1_VERDES_PCT = float(os.getenv("TP1_VERDES_PCT", "8.0"))
-TP2_VERDES_PCT = float(os.getenv("TP2_VERDES_PCT", "15.0"))
+TP1_VERDES_PCT = _env_float("TP1_VERDES_PCT", 8.0)
+TP2_VERDES_PCT = _env_float("TP2_VERDES_PCT", 15.0)
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -165,12 +198,14 @@ def a_float(val, default=0.0) -> float:
     if val is None or isinstance(val, bool):
         return default
     if isinstance(val, (int, float)):
-        return float(val)
+        f = float(val)
+        return f if math.isfinite(f) else default
     s = str(val).replace("%", "").replace("+", "").replace("$", "").replace(",", ".").strip()
     m = re.search(r"-?\d+(?:\.\d+)?", s)
     if m:
         try:
-            return float(m.group(0))
+            f = float(m.group(0))
+            return f if math.isfinite(f) else default
         except Exception:
             return default
     return default
@@ -184,7 +219,7 @@ def normalizar_pct_decimal(val) -> float:
 
 
 def formatear_precio(p: float) -> str:
-    if p is None or p <= 0:
+    if p is None or not math.isfinite(float(p)) or p <= 0:
         return "$0.00"
     if p >= 100:
         return f"${p:,.2f}"
@@ -224,6 +259,13 @@ def cargar_json(nombre: str) -> dict:
         return {}
 
 
+def _escribir_json_atomico(ruta: str, payload: dict) -> None:
+    tmp_ruta = f"{ruta}.tmp"
+    with open(tmp_ruta, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_ruta, ruta)
+
+
 def extraer_dias_ventana(ventana_txt: str) -> float:
     if not ventana_txt:
         return 3.0
@@ -255,14 +297,14 @@ def obtener_precios_spot() -> dict:
             continue
         try:
             precio = float(t.get("lastPrice", 0))
-            if precio <= 0:
+            if not math.isfinite(precio) or precio <= 0:
                 continue
             mapa[tk] = {
                 "ticker": tk,
                 "symbol": f"{tk}USDT",
                 "precio": precio,
-                "cambio_24h": round(float(t.get("priceChangePercent", 0)), 2),
-                "vol_usdt": round(float(t.get("quoteVolume", 0)), 2),
+                "cambio_24h": round(a_float(t.get("priceChangePercent"), 0.0), 2),
+                "vol_usdt": round(a_float(t.get("quoteVolume"), 0.0), 2),
             }
         except Exception:
             continue
@@ -301,7 +343,7 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
             try:
                 r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "5m", "limit": 105}, timeout=4)
                 if r.status_code == 200 and isinstance(r.json(), list):
-                    closes = [float(k[4]) for k in r.json() if len(k) >= 5]
+                    closes = [float(k[4]) for k in r.json() if len(k) >= 5 and float(k[4]) > 0]
                     if len(closes) >= 20:
                         break
             except Exception:
@@ -436,7 +478,7 @@ def obtener_indicadores_1m(ticker: str, precio_actual: float) -> dict:
             try:
                 r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "1m", "limit": 30}, timeout=4)
                 if r.status_code == 200 and isinstance(r.json(), list):
-                    closes = [float(k[4]) for k in r.json() if len(k) >= 5]
+                    closes = [float(k[4]) for k in r.json() if len(k) >= 5 and float(k[4]) > 0]
                     if len(closes) >= 10:
                         break
             except Exception:
@@ -827,9 +869,10 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
     if esc2_pct <= esc1_pct:
         esc2_pct = round(max(ESCALON_2_PCT, esc1_pct + 2.5), 2)
 
-    var_pct = ((p_act - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
-    max_subida_pct = ((p_max - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
-    retroceso_pico_pct = ((p_act - p_max) / p_max) * 100.0 if p_max > 0 else 0.0
+    var_exacta_pct = ((p_act - p_ent) / p_ent) * 100.0 if p_ent > 0 else 0.0
+    var_pct = round(var_exacta_pct, 2)
+    max_subida_pct = round(((p_max - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
+    retroceso_pico_pct = round(((p_act - p_max) / p_max) * 100.0, 2) if p_max > 0 else 0.0
 
     limite_corte_contra_pct = min(TOPE_MAXIMO_CORTE_PERDIDA_PCT, abs(float(STOP_PERDIDA_AUTO_PCT)))
     stop_corte_contra_p = round(p_ent * (1.0 - (limite_corte_contra_pct / 100.0)), 8)
@@ -837,7 +880,7 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
 
     # Blindaje a +0.20% (breakeven real con comisiones) tras superar umbral de avance
     if (not t1_hecho) and max_subida_pct >= BLINDAJE_BREAKEVEN_ACT_PCT and p_act <= blindaje_be_p and cap_restante > 0:
-        pnl_be = round(cap_restante * (var_pct / 100.0), 2)
+        pnl_be = round(cap_restante * (var_exacta_pct / 100.0), 2)
         return {
             "accion": "CIERRE_TOTAL_RESTANTE",
             "tramo_num": 3,
@@ -853,14 +896,14 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
         }
 
     if (not t1_hecho) and max_subida_pct < TRAILING_ACTIVACION_PCT:
-        cayo_limite_corte = var_pct <= -limite_corte_contra_pct
+        cayo_limite_corte = var_exacta_pct <= -limite_corte_contra_pct
         cayo_impulso_5m = (
             CORTAR_SIN_IMPULSO_5M
-            and var_pct < 0.0
+            and var_exacta_pct < 0.0
             and bool(ind_5m.get("perdida_impulso_tecnica"))
         )
         if (cayo_limite_corte or cayo_impulso_5m) and cap_restante > 0:
-            pnl_corte = round(cap_restante * (var_pct / 100.0), 2)
+            pnl_corte = round(cap_restante * (var_exacta_pct / 100.0), 2)
             motivo_corte = (
                 f"CORTE_AUTO_MAX_-{limite_corte_contra_pct:.2f}% ({var_pct:+.2f}% | Sin esperar rebote)"
                 if cayo_limite_corte
@@ -894,10 +937,10 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
 
     piso_garantizado_p = round(p_ent * (1.0 + piso_pct_garantizado / 100.0), 8)
 
-    if (not t1_hecho) and var_pct >= esc1_pct:
+    if (not t1_hecho) and var_exacta_pct >= esc1_pct:
         cap_cobrar = min(round(cap_inicial * ESCALON_1_FRACCION, 2), cap_restante)
-        pnl_parcial = round(cap_cobrar * (var_pct / 100.0), 2)
-        if pnl_parcial > 0:
+        pnl_parcial = round(cap_cobrar * (var_exacta_pct / 100.0), 2)
+        if cap_cobrar > 0 and var_exacta_pct > 0:
             return {
                 "accion": "COBRO_PARCIAL_1",
                 "tramo_num": 1,
@@ -912,10 +955,10 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
                 "plan_salida_txt": "",
             }
 
-    if t1_hecho and (not t2_hecho) and var_pct >= esc2_pct:
+    if t1_hecho and (not t2_hecho) and var_exacta_pct >= esc2_pct:
         cap_cobrar = min(round(cap_inicial * ESCALON_2_FRACCION, 2), cap_restante)
-        pnl_parcial = round(cap_cobrar * (var_pct / 100.0), 2)
-        if pnl_parcial > 0:
+        pnl_parcial = round(cap_cobrar * (var_exacta_pct / 100.0), 2)
+        if cap_cobrar > 0 and var_exacta_pct > 0:
             return {
                 "accion": "COBRO_PARCIAL_2",
                 "tramo_num": 2,
@@ -953,38 +996,37 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
     stop_retroceso_p = round(p_max * (1.0 - (trail_pct_activo / 100.0)), 8)
     stop_efectivo_p = max(piso_garantizado_p, stop_retroceso_p)
 
-    cayo_desde_pico = (retroceso_pico_pct <= -trail_pct_activo) and (var_pct >= piso_pct_garantizado)
+    cayo_desde_pico = (retroceso_pico_pct <= -trail_pct_activo) and (var_exacta_pct >= piso_pct_garantizado)
     quiebre_impulso_5m = (
         bool(ind_5m.get("perdida_impulso_tecnica"))
         and retroceso_pico_pct <= -min(0.30, trail_pct_activo)
-        and var_pct >= piso_pct_garantizado
+        and var_exacta_pct >= piso_pct_garantizado
     )
-    toco_piso_blindado = t1_hecho and (p_act <= piso_garantizado_p) and (var_pct >= piso_pct_garantizado)
+    toco_piso_blindado = t1_hecho and (p_act <= piso_garantizado_p) and (var_exacta_pct >= piso_pct_garantizado)
 
-    if (cayo_desde_pico or quiebre_impulso_5m or toco_piso_blindado) and cap_restante > 0:
-        pnl_final = round(cap_restante * (var_pct / 100.0), 2)
-        if pnl_final > 0:
-            pct_rest_int = int(round(frac_restante * 100))
-            if cayo_desde_pico:
-                razon = f"RETROCESO_MAX_-{trail_pct_activo:.2f}%_DESDE_PICO ({retroceso_pico_pct:.2f}%)"
-            elif quiebre_impulso_5m:
-                razon = f"PERDIDA_IMPULSO_5M ({ind_5m['lectura_tecnica']} | {retroceso_pico_pct:.2f}% desde pico)"
-            else:
-                razon = f"PISO_BLINDADO_ASEGURADO (+{piso_pct_garantizado:.2f}%)"
+    if (cayo_desde_pico or quiebre_impulso_5m or toco_piso_blindado) and cap_restante > 0 and var_exacta_pct >= piso_pct_garantizado:
+        pnl_final = round(cap_restante * (var_exacta_pct / 100.0), 2)
+        pct_rest_int = int(round(frac_restante * 100))
+        if cayo_desde_pico:
+            razon = f"RETROCESO_MAX_-{trail_pct_activo:.2f}%_DESDE_PICO ({retroceso_pico_pct:.2f}%)"
+        elif quiebre_impulso_5m:
+            razon = f"PERDIDA_IMPULSO_5M ({ind_5m['lectura_tecnica']} | {retroceso_pico_pct:.2f}% desde pico)"
+        else:
+            razon = f"PISO_BLINDADO_ASEGURADO (+{piso_pct_garantizado:.2f}%)"
 
-            return {
-                "accion": "CIERRE_TOTAL_RESTANTE",
-                "tramo_num": 3,
-                "porcentaje_tramo": pct_rest_int,
-                "capital_a_cerrar": cap_restante,
-                "pnl_a_cerrar": pnl_final,
-                "fraccion_vendida": frac_restante,
-                "motivo": f"CIERRE FINAL ({pct_rest_int}% en +{var_pct:.2f}% | Pico +{max_subida_pct:.2f}% | {razon})",
-                "precio_stop_dinamico": stop_efectivo_p,
-                "retroceso_actual_pico_pct": retroceso_pico_pct,
-                "fase_tramo": "COMPLETADA_100%",
-                "plan_salida_txt": "",
-            }
+        return {
+            "accion": "CIERRE_TOTAL_RESTANTE",
+            "tramo_num": 3,
+            "porcentaje_tramo": pct_rest_int,
+            "capital_a_cerrar": cap_restante,
+            "pnl_a_cerrar": pnl_final,
+            "fraccion_vendida": frac_restante,
+            "motivo": f"CIERRE FINAL ({pct_rest_int}% en +{var_pct:.2f}% | Pico +{max_subida_pct:.2f}% | {razon})",
+            "precio_stop_dinamico": stop_efectivo_p,
+            "retroceso_actual_pico_pct": retroceso_pico_pct,
+            "fase_tramo": "COMPLETADA_100%",
+            "plan_salida_txt": "",
+        }
 
     sig_objetivo = (
         f"1er cobro 40% @ {formatear_precio(p_ent * (1.0 + esc1_pct / 100.0))}"
@@ -1463,7 +1505,7 @@ def ejecutar_ciclo_en_vivo(
             - min(25.0, max(0.0, (rank_orden - 1) * 2.0)),
             2,
         )
-        candidatas_rojas.append({
+        item_r = {
             "ticker": tk,
             "symbol": f"{tk}USDT",
             "fase": "ROJO",
@@ -1486,9 +1528,10 @@ def ejecutar_ciclo_en_vivo(
             "var_24h": var_24h,
             "vol_usdt": vol_usdt,
             "criterio_decision": criterio_base,
-        })
+        }
+        candidatas_rojas.append(item_r)
         if not es_entrada_temprana:
-            candidatas_tardias_respaldo.append(candidatas_rojas[-1])
+            candidatas_tardias_respaldo.append(item_r)
 
     for idx_o, o in enumerate(ordenes_rojas_mc[:MAX_MONEDAS_MESA_ROJA], 1):
         _agregar_filtrada(
@@ -1660,7 +1703,7 @@ def ejecutar_ciclo_en_vivo(
         max_subida_pct = round(((p_max - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
         max_retroceso_pct = round(((p_min - p_ent) / p_ent) * 100.0, 2) if p_ent > 0 else 0.0
         retroceso_pico_pct = round(((p_act - p_max) / p_max) * 100.0, 2) if p_max > 0 else 0.0
-        pnl_flotante_restante = round(cap_restante * (var_pct / 100.0), 2)
+        pnl_flotante_restante = round(cap_restante * (((p_act - p_ent) / p_ent) if p_ent > 0 else 0.0), 2)
 
         ind_5m = obtener_indicadores_5m(tk, p_act)
         eval_esc = evaluar_salidas_escalonadas(pos, p_act, p_max, ind_5m)
@@ -1692,10 +1735,10 @@ def ejecutar_ciclo_en_vivo(
             pos["capital_restante_usd"] = round(max(0.0, cap_restante - cap_p), 2)
             pos["fraccion_restante"] = round(max(0.0, float(pos["fraccion_restante"]) - frac_v), 2)
             pos["pnl_parcial_cobrado_op_usd"] = round(float(pos["pnl_parcial_cobrado_op_usd"]) + pnl_p, 2)
-            pos["pnl_op_actual_usd"] = round(pos["capital_restante_usd"] * (var_pct / 100.0), 2)
+            pos["pnl_op_actual_usd"] = round(pos["capital_restante_usd"] * (((p_act - p_ent) / p_ent) if p_ent > 0 else 0.0), 2)
 
             deuda_actual_t = round(float(deuda_por_trader.get(r_nombre, 0.0)), 2)
-            if deuda_actual_t > 0:
+            if deuda_actual_t > 0 and pnl_p > 0:
                 deuda_cubierta = min(deuda_actual_t, pnl_p)
                 deuda_rest = round(max(0.0, deuda_actual_t - deuda_cubierta), 2)
                 deuda_por_trader[r_nombre] = deuda_rest
@@ -2109,6 +2152,7 @@ def ejecutar_ciclo_en_vivo(
                 "precio_entrada": 0.0,
                 "precio_actual": 0.0,
                 "precio_maximo": 0.0,
+                "precio_minimo": 0.0,
                 "max_subida_pct": 0.0,
                 "retroceso_pico_pct": 0.0,
                 "fraccion_restante_pct": 0,
@@ -2641,42 +2685,89 @@ def generar_excel_beta(data: dict) -> str:
             max_len = max((len(str(cell.value or "")) for cell in col), default=12)
             ws.column_dimensions[get_column_letter(col[0].column)].width = min(68, max(13, max_len + 3))
 
-    wb.save(EXCEL_SALIDA_BETA)
+    tmp_xlsx = f"{EXCEL_SALIDA_BETA}.tmp"
+    wb.save(tmp_xlsx)
+    os.replace(tmp_xlsx, EXCEL_SALIDA_BETA)
     return EXCEL_SALIDA_BETA
 
 
+def _topic_id_valido() -> int | None:
+    if not TELEGRAM_TOPIC_ID:
+        return None
+    try:
+        tid = int(TELEGRAM_TOPIC_ID)
+        return tid if tid > 0 else None
+    except Exception:
+        return None
+
+
+def _trocear_mensaje_telegram(texto: str, limite: int = 3900) -> list[str]:
+    if len(texto) <= limite:
+        return [texto]
+    partes = []
+    actual = ""
+    for linea in texto.split("\n"):
+        candidata = f"{actual}\n{linea}" if actual else linea
+        if len(candidata) <= limite:
+            actual = candidata
+        else:
+            if actual:
+                partes.append(actual)
+            while len(linea) > limite:
+                partes.append(linea[:limite])
+                linea = linea[limite:]
+            actual = linea
+    if actual:
+        partes.append(actual)
+    return partes
+
+
 def enviar_telegram(texto: str) -> None:
-    if not TELEGRAM_BOT_TOKEN or not texto:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not texto:
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "message_thread_id": int(TELEGRAM_TOPIC_ID),
-        "text": texto[:4000],
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    try:
-        res = HTTP_SESSION.post(url, json=payload, timeout=15).json()
-        if not res.get("ok"):
-            print(f"⚠️ Error Telegram: {res.get('description')}")
-    except Exception as e:
-        print(f"⚠️ Error enviando mensaje a Telegram: {e}")
+    tid = _topic_id_valido()
+
+    for chunk in _trocear_mensaje_telegram(texto, limite=3900):
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": chunk,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if tid is not None:
+            payload["message_thread_id"] = tid
+        try:
+            r = HTTP_SESSION.post(url, json=payload, timeout=15)
+            res = r.json() if r.content else {}
+            if not res.get("ok"):
+                # Reintento sin parse_mode HTML si hubo fallo de formato en el fragmento
+                payload_plain = {k: v for k, v in payload.items() if k != "parse_mode"}
+                payload_plain["text"] = re.sub(r"<[^>]+>", "", chunk)
+                r2 = HTTP_SESSION.post(url, json=payload_plain, timeout=15)
+                res2 = r2.json() if r2.content else {}
+                if not res2.get("ok"):
+                    print(f"⚠️ Error Telegram: {res2.get('description') or res.get('description')}")
+        except Exception as e:
+            print(f"⚠️ Error enviando mensaje a Telegram: {e}")
 
 
 def enviar_telegram_documento(ruta: str, caption: str) -> None:
-    if not TELEGRAM_BOT_TOKEN or not os.path.exists(ruta):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(ruta):
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
     data = {
         "chat_id": TELEGRAM_CHAT_ID,
-        "message_thread_id": int(TELEGRAM_TOPIC_ID),
         "caption": caption[:1020],
         "parse_mode": "HTML",
     }
+    tid = _topic_id_valido()
+    if tid is not None:
+        data["message_thread_id"] = str(tid)
     try:
         with open(ruta, "rb") as doc:
-            res = HTTP_SESSION.post(url, data=data, files={"document": doc}, timeout=25).json()
+            r = HTTP_SESSION.post(url, data=data, files={"document": doc}, timeout=25)
+            res = r.json() if r.content else {}
             if not res.get("ok"):
                 print(f"⚠️ Error enviando Excel a Telegram: {res.get('description')}")
     except Exception as e:
@@ -2803,8 +2894,7 @@ def generar_y_enviar_reporte_diario(data: dict, aprendizaje: dict, enviar_tg: bo
     }
 
     try:
-        with open(JSON_DIARIO_BETA, "w", encoding="utf-8") as f:
-            json.dump(reporte_diario, f, ensure_ascii=False, indent=2)
+        _escribir_json_atomico(JSON_DIARIO_BETA, reporte_diario)
     except Exception as e:
         print(f"⚠️ Error guardando reporte diario: {e}")
 
@@ -2827,10 +2917,8 @@ def generar_y_enviar_reporte_diario(data: dict, aprendizaje: dict, enviar_tg: bo
 
 def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
     try:
-        with open(JSON_ESTADO_BETA, "w", encoding="utf-8") as f:
-            json.dump(salida, f, ensure_ascii=False, indent=2)
-        with open(JSON_APRENDIZAJE_BETA, "w", encoding="utf-8") as f:
-            json.dump(aprendizaje, f, ensure_ascii=False, indent=2)
+        _escribir_json_atomico(JSON_ESTADO_BETA, salida)
+        _escribir_json_atomico(JSON_APRENDIZAJE_BETA, aprendizaje)
     except Exception as e:
         print(f"⚠️ Error guardando JSONs: {e}")
     return generar_excel_beta(salida)
@@ -2854,7 +2942,7 @@ def main():
     rojas_auditoria_xlsx = cargar_rojas_auditoria_pre_explosion()
 
     fin_sesion = time.time() + (DURACION_SESION_MIN * 60 if MODO_CONTINUO_VIVO else 0)
-    ultimo_bloque_10m = -1
+    ultimo_bloque_reporte = -1
     ultimo_bloque_excel = -1
     ultimo_dia_diario = ""
     primera_vuelta = True
@@ -2876,24 +2964,24 @@ def main():
                 aprendizaje=aprendizaje,
             )
 
-            bloque_10m_actual = (ahora.hour * 6) + (ahora.minute // max(1, INTERVALO_REPORTE_MIN))
-            toca_reporte_10m = (bloque_10m_actual != ultimo_bloque_10m)
-
             min_del_dia = (ahora.hour * 60) + ahora.minute
+            bloque_reporte_actual = min_del_dia // max(1, INTERVALO_REPORTE_MIN)
+            toca_reporte = (bloque_reporte_actual != ultimo_bloque_reporte)
+
             bloque_excel_actual = min_del_dia // max(1, INTERVALO_EXCEL_MIN)
             toca_excel_intervalo = (bloque_excel_actual != ultimo_bloque_excel) and (not primera_vuelta)
             toca_excel = toca_excel_intervalo or ENVIAR_EXCEL_CADA_CORRIDA or (primera_vuelta and ENVIAR_EXCEL_AHORA)
 
-            aprendizaje = registrar_aprendizaje_tick(aprendizaje, salida, registrar_obs=toca_reporte_10m)
+            aprendizaje = registrar_aprendizaje_tick(aprendizaje, salida, registrar_obs=toca_reporte)
             salida["vineta_4_aprendizaje_y_calculadora"]["aprendizaje"] = aprendizaje
 
             if eventos_vivo:
-                ruta_xl = guardar_archivos_estado(salida, aprendizaje)
+                guardar_archivos_estado(salida, aprendizaje)
                 enviar_telegram("⚡ <b>EJECUCIÓN EN VIVO • TRADER IA BETA</b>\n" + "\n".join(eventos_vivo))
 
-            if toca_reporte_10m:
-                ultimo_bloque_10m = bloque_10m_actual
-                ruta_xl = guardar_archivos_estado(salida, aprendizaje)
+            if toca_reporte:
+                ultimo_bloque_reporte = bloque_reporte_actual
+                guardar_archivos_estado(salida, aprendizaje)
                 enviar_telegram(construir_resumen_10m(salida))
 
                 hoy_str = ahora.strftime("%Y-%m-%d")
