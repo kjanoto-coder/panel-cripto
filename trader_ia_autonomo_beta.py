@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA V6.2
-- Basado en V6.1: Mesa ROJO Top 10 revisada, RSI 5m >= 35, corte máx -0.30%, relevo y salidas 40/30/30.
-- Agrega registro detallado de entrada, pico, corte, motivo de pérdida y acción de cada trader.
-- Agrega aprendizaje de errores por moneda/contexto para penalizar reentradas defectuosas y evitar repetir fallos.
+TRADER IA AUTÓNOMO BETA V6.3
+- Basado en V6.2: Mesa ROJO Top 10 revisada, RSI 5m >= 35, corte máx -0.30%, relevo y salidas 40/30/30.
+- Mejoras aplicadas sin alterar el resto del flujo:
+  1) Confirmación técnica previa a la compra (1m/5m, MA7 > MA25 > MA99 alcistas y Bollinger) con rotación ágil
+     sobre las 10 candidatas rojas pre-explosión y espera activa (sin parar el ciclo) si ninguna confirma.
+  2) Freno estricto en -0.30% + blindaje a +0.20% (breakeven real) tras superar el umbral de activación (+0.35%).
+  3) Recuperación en ámbitos seguros (mismo filtro técnico sin forzar entradas) y veto real tras 2 cortes.
 """
 
 import os
@@ -55,6 +58,15 @@ MAX_MONEDAS_MESA_ROJA = max(3, int(os.getenv("MAX_MONEDAS_MESA_ROJA", "10")))
 BLOQUEAR_ENTRADA_SIN_IMPULSO_5M = os.getenv("BLOQUEAR_ENTRADA_SIN_IMPULSO_5M", "true").strip().lower() in ("1", "true", "si", "yes")
 RSI_5M_MINIMO_IMPULSO = float(os.getenv("RSI_5M_MINIMO_IMPULSO", "35.0"))
 
+# Confirmación técnica de entrada (1m/5m, MA7/MA25/MA99 y Bollinger)
+EXIGIR_CONFIRMACION_TECNICA_ENTRADA = os.getenv("EXIGIR_CONFIRMACION_TECNICA_ENTRADA", "true").strip().lower() in ("1", "true", "si", "yes")
+EXIGIR_MEDIAS_ALCISTAS_ENTRADA = os.getenv("EXIGIR_MEDIAS_ALCISTAS_ENTRADA", "true").strip().lower() in ("1", "true", "si", "yes")
+EXIGIR_BOLLINGER_ENTRADA = os.getenv("EXIGIR_BOLLINGER_ENTRADA", "true").strip().lower() in ("1", "true", "si", "yes")
+
+# Blindaje a +0.20% (breakeven real con comisiones) al superar umbral de avance
+BLINDAJE_BREAKEVEN_ACT_PCT = float(os.getenv("BLINDAJE_BREAKEVEN_ACT_PCT", "0.35"))
+BLINDAJE_PISO_REAL_PCT = float(os.getenv("BLINDAJE_PISO_REAL_PCT", "0.20"))
+
 # Archivos de respaldo e historial
 JSON_CEREBRO_CENTRAL = "cerebro_matriz_central.json"
 JSON_ESTADO_CENTRAL = "estado_matriz_central.json"
@@ -87,7 +99,7 @@ TOPE_MAXIMO_CORTE_PERDIDA_PCT = 0.30
 STOP_PERDIDA_AUTO_PCT = min(TOPE_MAXIMO_CORTE_PERDIDA_PCT, abs(float(os.getenv("STOP_PERDIDA_AUTO_PCT", "0.30"))))
 CORTAR_SIN_IMPULSO_5M = os.getenv("CORTAR_SIN_IMPULSO_5M", "true").strip().lower() in ("1", "true", "si", "yes")
 
-# Aprendizaje de errores para no repetir entradas con cortes seguidos
+# Aprendizaje de errores para no repetir entradas con cortes seguidos (veto real tras 2 cortes)
 PENALIZACION_POR_CORTE_MONEDA = float(os.getenv("PENALIZACION_POR_CORTE_MONEDA", "8.0"))
 MAX_CORTES_ANTES_BLOQUEO_SPRINT = int(os.getenv("MAX_CORTES_ANTES_BLOQUEO_SPRINT", "2"))
 
@@ -121,6 +133,7 @@ EXCL_BASE = {
 HTTP_SESSION = requests.Session()
 HTTP_SESSION.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
 CACHE_TECNICO_5M = {}
+CACHE_TECNICO_1M = {}
 
 
 def ahora_art() -> datetime:
@@ -256,6 +269,23 @@ def obtener_precios_spot() -> dict:
     return mapa
 
 
+def _calcular_sma(valores: list, periodo: int) -> float:
+    if not valores:
+        return 0.0
+    sub = valores[-periodo:] if len(valores) >= periodo else valores
+    return sum(sub) / float(len(sub))
+
+
+def _calcular_ema(valores: list, periodo: int) -> float:
+    if not valores:
+        return 0.0
+    k = 2.0 / (float(periodo) + 1.0)
+    ema = valores[0]
+    for v in valores[1:]:
+        ema = (v * k) + (ema * (1.0 - k))
+    return ema
+
+
 def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
     ahora_ts = time.time()
     cached = CACHE_TECNICO_5M.get(ticker)
@@ -269,7 +299,7 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
             "https://data-api.binance.vision/api/v3/klines",
         ]:
             try:
-                r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "5m", "limit": 30}, timeout=4)
+                r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "5m", "limit": 105}, timeout=4)
                 if r.status_code == 200 and isinstance(r.json(), list):
                     closes = [float(k[4]) for k in r.json() if len(k) >= 5]
                     if len(closes) >= 20:
@@ -284,11 +314,16 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
             std20 = math.sqrt(var)
             bb_upper = sma20 + (2.0 * std20)
             bb_lower = sma20 - (2.0 * std20)
+            bb_ancho_pct = ((bb_upper - bb_lower) / sma20 * 100.0) if sma20 > 0 else 0.0
 
-            k_ema = 2.0 / (7.0 + 1.0)
-            ema7 = closes[0]
-            for c in closes[1:]:
-                ema7 = (c * k_ema) + (ema7 * (1.0 - k_ema))
+            ema7 = _calcular_ema(closes, 7)
+            ma7 = _calcular_sma(closes, 7)
+            ma25 = _calcular_sma(closes, 25)
+            ma99 = _calcular_sma(closes, 99)
+
+            ma7_prev = _calcular_sma(closes[:-2], 7) if len(closes) > 3 else ma7
+            ma25_prev = _calcular_sma(closes[:-2], 25) if len(closes) > 3 else ma25
+            ma99_prev = _calcular_sma(closes[:-2], 99) if len(closes) > 3 else ma99
 
             deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
             ult_14 = deltas[-14:]
@@ -301,7 +336,14 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
                 "bb_upper": bb_upper,
                 "bb_mid": sma20,
                 "bb_lower": bb_lower,
+                "bb_ancho_pct": bb_ancho_pct,
                 "ema7": ema7,
+                "ma7": ma7,
+                "ma25": ma25,
+                "ma99": ma99,
+                "ma7_subiendo": ma7 >= ma7_prev,
+                "ma25_subiendo": ma25 >= ma25_prev,
+                "ma99_subiendo": ma99 >= ma99_prev,
                 "rsi14": rsi14,
             }
             CACHE_TECNICO_5M[ticker] = {"ts": ahora_ts, "data": res}
@@ -311,7 +353,14 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
                 "bb_upper": precio_actual * 1.03,
                 "bb_mid": precio_actual,
                 "bb_lower": precio_actual * 0.97,
+                "bb_ancho_pct": 6.0,
                 "ema7": precio_actual,
+                "ma7": precio_actual,
+                "ma25": precio_actual,
+                "ma99": precio_actual,
+                "ma7_subiendo": True,
+                "ma25_subiendo": True,
+                "ma99_subiendo": True,
                 "rsi14": 50.0,
             }
 
@@ -319,8 +368,27 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
     sobre_bb_sup = res["disponible"] and (p >= res["bb_upper"])
     sobre_ema7 = (not res["disponible"]) or (p >= res["ema7"])
     sobre_bb_mid = (not res["disponible"]) or (p >= res["bb_mid"])
+    bajo_bb_mid = res["disponible"] and (p < res["bb_mid"])
     rsi = float(res["rsi14"])
     rsi_sano = rsi >= RSI_5M_MINIMO_IMPULSO
+
+    ma7_v = float(res.get("ma7", p))
+    ma25_v = float(res.get("ma25", p))
+    ma99_v = float(res.get("ma99", p))
+    medias_ordenadas_alcistas = (
+        (not res["disponible"])
+        or (
+            ma7_v >= ma25_v
+            and ma25_v >= ma99_v
+            and bool(res.get("ma7_subiendo", True))
+            and bool(res.get("ma25_subiendo", True))
+            and bool(res.get("ma99_subiendo", True))
+        )
+    )
+    bollinger_favorable = (
+        (not res["disponible"])
+        or ((not bajo_bb_mid) and rsi < 82.0)
+    )
 
     perdida_impulso_tecnica = res["disponible"] and (
         ((not sobre_ema7) and (not sobre_bb_mid) and (rsi < 52.0))
@@ -345,10 +413,74 @@ def obtener_indicadores_5m(ticker: str, precio_actual: float) -> dict:
         "sobre_ema7": sobre_ema7,
         "sobre_bb_mid": sobre_bb_mid,
         "rsi_sano": rsi_sano,
+        "medias_ordenadas_alcistas": medias_ordenadas_alcistas,
+        "bollinger_favorable": bollinger_favorable,
         "perdida_impulso_tecnica": perdida_impulso_tecnica,
         "lectura_tecnica": lectura,
     })
     return res
+
+
+def obtener_indicadores_1m(ticker: str, precio_actual: float) -> dict:
+    ahora_ts = time.time()
+    cached = CACHE_TECNICO_1M.get(ticker)
+    if cached and (ahora_ts - cached["ts"] < 10.0):
+        res = dict(cached["data"])
+    else:
+        closes = []
+        sym = f"{ticker}USDT"
+        for base_url in [
+            "https://api.binance.com/api/v3/klines",
+            "https://data-api.binance.vision/api/v3/klines",
+        ]:
+            try:
+                r = HTTP_SESSION.get(base_url, params={"symbol": sym, "interval": "1m", "limit": 30}, timeout=4)
+                if r.status_code == 200 and isinstance(r.json(), list):
+                    closes = [float(k[4]) for k in r.json() if len(k) >= 5]
+                    if len(closes) >= 10:
+                        break
+            except Exception:
+                continue
+
+        if len(closes) >= 10:
+            ema7_1m = _calcular_ema(closes, 7)
+            ult_vela_subio = closes[-1] >= closes[-2]
+            res = {
+                "disponible": True,
+                "ema7_1m": ema7_1m,
+                "ult_vela_subio": ult_vela_subio,
+            }
+            CACHE_TECNICO_1M[ticker] = {"ts": ahora_ts, "data": res}
+        else:
+            res = {
+                "disponible": False,
+                "ema7_1m": precio_actual,
+                "ult_vela_subio": True,
+            }
+
+    p = precio_actual if precio_actual > 0 else float(res.get("ema7_1m", 0.0))
+    sobre_ema7_1m = (not res["disponible"]) or (p >= float(res.get("ema7_1m", p)))
+    confirmado_1m = sobre_ema7_1m and bool(res.get("ult_vela_subio", True))
+    res.update({
+        "sobre_ema7_1m": sobre_ema7_1m,
+        "confirmado_1m": confirmado_1m,
+    })
+    return res
+
+
+def verificar_entrada_confirmada(cand: dict, ind_5m: dict, ind_1m: dict) -> tuple[bool, str]:
+    if not EXIGIR_CONFIRMACION_TECNICA_ENTRADA:
+        return True, "CONFIRMADO_DIRECTO"
+    if BLOQUEAR_ENTRADA_SIN_IMPULSO_5M:
+        if ind_5m.get("perdida_impulso_tecnica") or (not ind_5m.get("rsi_sano", True)):
+            return False, f"SIN_IMPULSO_5M ({ind_5m.get('lectura_tecnica', '')})"
+    if EXIGIR_MEDIAS_ALCISTAS_ENTRADA and (not ind_5m.get("medias_ordenadas_alcistas", True)):
+        return False, "MEDIAS_MA7_MA25_MA99_NO_ALCISTAS"
+    if EXIGIR_BOLLINGER_ENTRADA and (not ind_5m.get("bollinger_favorable", True)):
+        return False, "BOLLINGER_NO_FAVORABLE"
+    if not ind_1m.get("confirmado_1m", True):
+        return False, "TIMING_1M_SIN_CONFIRMAR"
+    return True, f"CONFIRMADO_1M_5M_MA_BOLL ({ind_5m.get('lectura_tecnica', '')})"
 
 
 def cargar_rojas_auditoria_pre_explosion() -> list:
@@ -526,10 +658,6 @@ def _registrar_aprendizaje_error_y_moneda(
     ts_art: str,
     var_24h_actual: float = 0.0,
 ) -> dict:
-    """
-    Aprende de cada corte o cierre para evitar repetir entradas en monedas o contextos
-    que ya fallaron, dejando registro de qué pasó y qué regla aplicar.
-    """
     perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
     perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
     bitacora = list(aprendizaje.get("bitacora_perdidas_y_acciones") or [])
@@ -601,10 +729,16 @@ def _registrar_aprendizaje_error_y_moneda(
             2,
         )
         m_perf["ultimo_error"] = causa_txt
-        m_perf["regla_aprendida"] = (
-            f"Penalizada ({m_perf['penalizacion_score']:.1f} pts) tras {m_perf['cortes_contra']} corte(s): "
-            f"solo reentrar si hay RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} y recuperación clara sobre EMA7."
-        )
+        if int(m_perf["cortes_contra"]) >= MAX_CORTES_ANTES_BLOQUEO_SPRINT:
+            m_perf["regla_aprendida"] = (
+                f"VETADA tras {m_perf['cortes_contra']} cortes (máx {MAX_CORTES_ANTES_BLOQUEO_SPRINT}): "
+                f"bloqueada para nuevas entradas y relevos en esta sesión."
+            )
+        else:
+            m_perf["regla_aprendida"] = (
+                f"Penalizada ({m_perf['penalizacion_score']:.1f} pts) tras {m_perf['cortes_contra']} corte(s): "
+                f"solo reentrar si hay RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} y recuperación clara sobre EMA7."
+            )
 
         bitacora.append({
             "ts_art": ts_art,
@@ -699,6 +833,24 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
 
     limite_corte_contra_pct = min(TOPE_MAXIMO_CORTE_PERDIDA_PCT, abs(float(STOP_PERDIDA_AUTO_PCT)))
     stop_corte_contra_p = round(p_ent * (1.0 - (limite_corte_contra_pct / 100.0)), 8)
+    blindaje_be_p = round(p_ent * (1.0 + (BLINDAJE_PISO_REAL_PCT / 100.0)), 8)
+
+    # Blindaje a +0.20% (breakeven real con comisiones) tras superar umbral de avance
+    if (not t1_hecho) and max_subida_pct >= BLINDAJE_BREAKEVEN_ACT_PCT and p_act <= blindaje_be_p and cap_restante > 0:
+        pnl_be = round(cap_restante * (var_pct / 100.0), 2)
+        return {
+            "accion": "CIERRE_TOTAL_RESTANTE",
+            "tramo_num": 3,
+            "porcentaje_tramo": int(round(frac_restante * 100)),
+            "capital_a_cerrar": cap_restante,
+            "pnl_a_cerrar": pnl_be,
+            "fraccion_vendida": frac_restante,
+            "motivo": f"BLINDAJE_BREAKEVEN_+{BLINDAJE_PISO_REAL_PCT:.2f}% ({var_pct:+.2f}% | Pico +{max_subida_pct:.2f}%)",
+            "precio_stop_dinamico": blindaje_be_p,
+            "retroceso_actual_pico_pct": retroceso_pico_pct,
+            "fase_tramo": "BLINDAJE_PERDIDA_0",
+            "plan_salida_txt": "",
+        }
 
     if (not t1_hecho) and max_subida_pct < TRAILING_ACTIVACION_PCT:
         cayo_limite_corte = var_pct <= -limite_corte_contra_pct
@@ -780,14 +932,19 @@ def evaluar_salidas_escalonadas(pos: dict, p_act: float, p_max: float, ind_5m: d
 
     if max_subida_pct < TRAILING_ACTIVACION_PCT:
         rec_txt = f" | A recuperar: +{deuda_slot_usd:.2f} USD" if deuda_slot_usd > 0 else ""
+        stop_vigente_txt = (
+            f"Blindaje +0.20% ({formatear_precio(blindaje_be_p)})"
+            if (not t1_hecho and max_subida_pct >= BLINDAJE_BREAKEVEN_ACT_PCT)
+            else f"Corte máx -{limite_corte_contra_pct:.2f}% ({formatear_precio(stop_corte_contra_p)})"
+        )
         plan_txt = (
-            f"Corte máx -{limite_corte_contra_pct:.2f}% ({formatear_precio(stop_corte_contra_p)}) | "
+            f"{stop_vigente_txt} | "
             f"1er cobro 40% en +{esc1_pct:.2f}% ({formatear_precio(p_ent * (1.0 + esc1_pct / 100.0))}) | "
             f"{ind_5m['lectura_tecnica']}{rec_txt}"
         )
         return {
             "accion": "MANTENER",
-            "precio_stop_dinamico": stop_corte_contra_p,
+            "precio_stop_dinamico": blindaje_be_p if (not t1_hecho and max_subida_pct >= BLINDAJE_BREAKEVEN_ACT_PCT) else stop_corte_contra_p,
             "retroceso_actual_pico_pct": retroceso_pico_pct,
             "fase_tramo": fase_tramo,
             "plan_salida_txt": plan_txt,
@@ -918,6 +1075,7 @@ def inicializar_estado_aprendizaje(aprendizaje_previo: dict) -> dict:
         "rsi_5m_minimo_impulso": RSI_5M_MINIMO_IMPULSO,
         "tope_maximo_corte_perdida_pct": TOPE_MAXIMO_CORTE_PERDIDA_PCT,
         "stop_perdida_auto_pct": STOP_PERDIDA_AUTO_PCT,
+        "blindaje_piso_real_pct": BLINDAJE_PISO_REAL_PCT,
         "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "trades_cerrados": len(cierres_sprint),
         "ganadoras": len([c for c in cierres_sprint if float(c.get("pnl_usd", 0.0)) >= 0]),
@@ -1262,7 +1420,10 @@ def ejecutar_ciclo_en_vivo(
         tk = normalizar_ticker(tk_raw)
         if not tk or tk in vistos_r or tk in tickers_asignados_verdes:
             return
-        if (not ignorar_cooldown) and (tk in monedas_en_cooldown or tk in monedas_bloqueadas_por_error):
+        # Veto duro tras 2 cortes negativos en la sesión (nunca se ignora en nuevas entradas/relevos)
+        if tk in monedas_bloqueadas_por_error:
+            return
+        if (not ignorar_cooldown) and (tk in monedas_en_cooldown):
             return
         vivo = precios_vivo.get(tk, {})
         p_vivo = float(vivo.get("precio") or p_gatillo_raw or 0.0)
@@ -1435,23 +1596,33 @@ def ejecutar_ciclo_en_vivo(
         if isinstance(pos, dict) and pos.get("ticker")
     }
 
-    def _tomar_siguiente_filtrada(excluir: set, solo_tempranas: bool = True, exigir_impulso_5m: bool = False):
+    def _tomar_siguiente_filtrada(excluir: set, solo_tempranas: bool = True, exigir_confirmacion: bool = False):
         origen = candidatas_tempranas if solo_tempranas else pool_combinado_rojas
         for c in origen:
-            if c["ticker"] in excluir:
+            if c["ticker"] in excluir or c["ticker"] in monedas_bloqueadas_por_error:
                 continue
-            if exigir_impulso_5m and BLOQUEAR_ENTRADA_SIN_IMPULSO_5M:
-                ind_c = obtener_indicadores_5m(c["ticker"], float(c["precio_entrada"]))
-                if ind_c.get("perdida_impulso_tecnica") or (not ind_c.get("rsi_sano", True)):
+            if exigir_confirmacion:
+                p_c = float(c["precio_entrada"])
+                ok_c, _ = verificar_entrada_confirmada(
+                    c,
+                    obtener_indicadores_5m(c["ticker"], p_c),
+                    obtener_indicadores_1m(c["ticker"], p_c),
+                )
+                if not ok_c:
                     continue
             return c
         if solo_tempranas:
             for c in candidatas_tardias_respaldo:
-                if c["ticker"] in excluir:
+                if c["ticker"] in excluir or c["ticker"] in monedas_bloqueadas_por_error:
                     continue
-                if exigir_impulso_5m and BLOQUEAR_ENTRADA_SIN_IMPULSO_5M:
-                    ind_c = obtener_indicadores_5m(c["ticker"], float(c["precio_entrada"]))
-                    if ind_c.get("perdida_impulso_tecnica") or (not ind_c.get("rsi_sano", True)):
+                if exigir_confirmacion:
+                    p_c = float(c["precio_entrada"])
+                    ok_c, _ = verificar_entrada_confirmada(
+                        c,
+                        obtener_indicadores_5m(c["ticker"], p_c),
+                        obtener_indicadores_1m(c["ticker"], p_c),
+                    )
+                    if not ok_c:
                         continue
                 return c
         return None
@@ -1584,8 +1755,10 @@ def ejecutar_ciclo_en_vivo(
             m_ap = _registrar_aprendizaje_error_y_moneda(aprendizaje, pos, "CORTE", pnl_c, eval_esc["motivo"], ts_art, v24_vivo)
             perfiles_pase = dict(aprendizaje.get("aprendizaje_pase_asistente_jefe") or {})
             perfiles_moneda = dict(aprendizaje.get("aprendizaje_por_moneda") or {})
+            vetada_ahora = False
             if int(m_ap.get("cortes_contra", 0)) >= MAX_CORTES_ANTES_BLOQUEO_SPRINT:
                 monedas_bloqueadas_por_error.add(tk)
+                vetada_ahora = True
 
             deuda_acum_t = round(float(deuda_por_trader.get(r_nombre, 0.0)) + faltante_a_recuperar, 2)
             deuda_por_trader[r_nombre] = deuda_acum_t
@@ -1597,17 +1770,13 @@ def ejecutar_ciclo_en_vivo(
             siguiente = _tomar_siguiente_filtrada(
                 tickers_en_uso | monedas_en_cooldown,
                 solo_tempranas=True,
-                exigir_impulso_5m=True,
-            ) or _tomar_siguiente_filtrada(
-                tickers_en_uso | monedas_en_cooldown,
-                solo_tempranas=True,
-                exigir_impulso_5m=False,
+                exigir_confirmacion=True,
             ) or _tomar_siguiente_filtrada(
                 tickers_en_uso,
                 solo_tempranas=True,
-                exigir_impulso_5m=False,
+                exigir_confirmacion=True,
             )
-            rotada_a = siguiente["ticker"] if siguiente else "ESPERANDO_MESA_REVISADA"
+            rotada_a = siguiente["ticker"] if siguiente else "ESPERANDO_CONFIRMACION_PRE_EXPLOSION"
             id_corte = f"{r_nombre}_{tk}_CORTE_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
 
             causa_det = _construir_causa_perdida(
@@ -1644,9 +1813,10 @@ def ejecutar_ciclo_en_vivo(
                 "rotada_a": f"{rotada_a} (debe recuperar +{deuda_acum_t:.2f} USD)",
             })
 
+            veto_txt = " | 🚫 <b>VETADA (2 cortes)</b>" if vetada_ahora else ""
             eventos_instantaneos.append(
                 f"🛑 <b>{r_nombre}</b> cortó <b>{tk}</b>: ent <code>{formatear_precio(p_ent)}</code> → corte <code>{formatear_precio(p_act)}</code> "
-                f"({var_pct:+.2f}% / <b>{pnl_c:+.2f} USD</b>) | {html.escape(eval_esc['motivo'])}\n"
+                f"({var_pct:+.2f}% / <b>{pnl_c:+.2f} USD</b>) | {html.escape(eval_esc['motivo'])}{veto_txt}\n"
                 f"   ↳ Atribución: <b>{culpable_corte}</b> | Aprendizaje: <code>{m_ap.get('penalizacion_score', 0.0):.1f} pts</code> | "
                 f"Relevo <b>{rotada_a}</b> (+{deuda_acum_t:.2f} USD)"
             )
@@ -1658,7 +1828,7 @@ def ejecutar_ciclo_en_vivo(
 
             pnl_cerrado_sprint = round(pnl_cerrado_sprint + pnl_f, 2)
             deuda_actual_t = round(float(deuda_por_trader.get(r_nombre, 0.0)), 2)
-            if deuda_actual_t > 0:
+            if deuda_actual_t > 0 and pnl_f > 0:
                 deuda_cubierta = min(deuda_actual_t, pnl_f)
                 deuda_por_trader[r_nombre] = round(max(0.0, deuda_actual_t - deuda_cubierta), 2)
 
@@ -1673,17 +1843,13 @@ def ejecutar_ciclo_en_vivo(
             siguiente = _tomar_siguiente_filtrada(
                 tickers_en_uso | monedas_en_cooldown,
                 solo_tempranas=True,
-                exigir_impulso_5m=True,
-            ) or _tomar_siguiente_filtrada(
-                tickers_en_uso | monedas_en_cooldown,
-                solo_tempranas=True,
-                exigir_impulso_5m=False,
+                exigir_confirmacion=True,
             ) or _tomar_siguiente_filtrada(
                 tickers_en_uso,
                 solo_tempranas=True,
-                exigir_impulso_5m=False,
+                exigir_confirmacion=True,
             )
-            rotada_a = siguiente["ticker"] if siguiente else "ESPERANDO_MESA_REVISADA"
+            rotada_a = siguiente["ticker"] if siguiente else "ESPERANDO_CONFIRMACION_PRE_EXPLOSION"
             id_final = f"{r_nombre}_{tk}_FINAL_{ahora_dt.strftime('%Y%m%d%H%M%S')}"
 
             cierres_sprint.append({
@@ -1702,7 +1868,7 @@ def ejecutar_ciclo_en_vivo(
                 "rend_cobrado_pct": var_pct,
                 "pnl_usd": pnl_f,
                 "ticks_duracion": pos["ticks_vivo"],
-                "atribucion": "CIERRE_POSITIVO",
+                "atribucion": "CIERRE_POSITIVO" if pnl_f >= 0 else "BLINDAJE_BREAKEVEN",
                 "motivo": eval_esc["motivo"],
                 "rotada_a": rotada_a,
             })
@@ -1731,9 +1897,9 @@ def ejecutar_ciclo_en_vivo(
             })
 
             eventos_instantaneos.append(
-                f"🏆 <b>{r_nombre}</b> vendió <b>{tk}</b> (trailing desde pico):\n"
+                f"🏆 <b>{r_nombre}</b> vendió <b>{tk}</b> ({html.escape(eval_esc['motivo'])}):\n"
                 f"   Entrada <code>{formatear_precio(p_ent)}</code> → Pico <code>{formatear_precio(p_max)}</code> (+{max_subida_pct:.2f}%) → "
-                f"Salida <code>{formatear_precio(p_act)}</code> ({retroceso_pico_pct:.2f}% desde pico | Tramo: <b>+{pnl_f:.2f} USD</b> | Total Op: <b>+{pnl_total_op:.2f} USD</b>)\n"
+                f"Salida <code>{formatear_precio(p_act)}</code> ({retroceso_pico_pct:.2f}% desde pico | Tramo: <b>{pnl_f:+.2f} USD</b> | Total Op: <b>{pnl_total_op:+.2f} USD</b>)\n"
                 f"   ↳ Rotó al instante a <b>{rotada_a}</b> | <b>{tk}</b> pasó a 👁️ <b>Observación Post-Cierre IA</b>"
             )
 
@@ -1744,15 +1910,11 @@ def ejecutar_ciclo_en_vivo(
         cand = _tomar_siguiente_filtrada(
             tickers_en_uso | monedas_en_cooldown,
             solo_tempranas=True,
-            exigir_impulso_5m=True,
-        ) or _tomar_siguiente_filtrada(
-            tickers_en_uso | monedas_en_cooldown,
-            solo_tempranas=True,
-            exigir_impulso_5m=False,
+            exigir_confirmacion=True,
         ) or _tomar_siguiente_filtrada(
             tickers_en_uso,
             solo_tempranas=True,
-            exigir_impulso_5m=False,
+            exigir_confirmacion=True,
         )
         if not cand:
             continue
@@ -1804,24 +1966,28 @@ def ejecutar_ciclo_en_vivo(
 
         planes_salida_vivos[r_nombre] = evaluar_salidas_escalonadas(pos_nueva, p_new, p_new, ind_new)
         posiciones_activas[r_nombre] = pos_nueva
-        rec_msg = f" [Relevo recuperando +{deuda_relevo_ini:.2f} USD]" if deuda_relevo_ini > 0 else ""
+        rec_msg = f" [Relevo seguro recuperando +{deuda_relevo_ini:.2f} USD]" if deuda_relevo_ini > 0 else ""
         eventos_instantaneos.append(
             f"⚡ <b>{r_nombre}</b> entró en <b>{tk_new}</b> @ <code>{formatear_precio(p_new)}</code>{rec_msg} ({cand['criterio_decision']} | {ind_new['lectura_tecnica']})"
         )
 
-    reservados_adelante = set(tickers_en_uso) | monedas_en_cooldown
+    reservados_adelante = set(tickers_en_uso) | monedas_en_cooldown | monedas_bloqueadas_por_error
     grupo_trader_rojo = []
     top_3_rojas_out = []
     segunda_en_mira_out = []
     proximas_vistas_out = []
 
     def _tomar_relevo_limpio() -> dict | None:
-        c_libre = _tomar_siguiente_filtrada(reservados_adelante, solo_tempranas=True, exigir_impulso_5m=False)
+        c_libre = _tomar_siguiente_filtrada(reservados_adelante, solo_tempranas=True, exigir_confirmacion=False)
         if c_libre:
             reservados_adelante.add(c_libre["ticker"])
             return c_libre
         for c_fb in pool_combinado_rojas:
-            if c_fb["ticker"] not in tickers_en_uso and c_fb["ticker"] not in reservados_adelante:
+            if (
+                c_fb["ticker"] not in tickers_en_uso
+                and c_fb["ticker"] not in reservados_adelante
+                and c_fb["ticker"] not in monedas_bloqueadas_por_error
+            ):
                 reservados_adelante.add(c_fb["ticker"])
                 return c_fb
         return None
@@ -1835,14 +2001,14 @@ def ejecutar_ciclo_en_vivo(
             segunda_en_mira_out.append(paso1_mon)
             relevo_txt = f"{paso1_mon['ticker']} @ {formatear_precio(paso1_mon['precio_entrada'])}{tag_rec} (Paso +1)"
         else:
-            relevo_txt = f"Mesa ROJO completada{tag_rec}"
+            relevo_txt = f"Vigilando Pre-Explosión / Matriz{tag_rec}"
 
         paso2_mon = _tomar_relevo_limpio()
         if paso2_mon:
             proximas_vistas_out.append(paso2_mon)
             proxima_vista_txt = f"{paso2_mon['ticker']} @ {formatear_precio(paso2_mon['precio_entrada'])} (Paso +2)"
         else:
-            proxima_vista_txt = "Mesa ROJO completada"
+            proxima_vista_txt = "Vigilando Pre-Explosión / Matriz"
 
         pos = posiciones_activas.get(r_nombre)
         if isinstance(pos, dict) and pos.get("ticker"):
@@ -1872,6 +2038,8 @@ def ejecutar_ciclo_en_vivo(
                 estado_op = "CORREDOR_LIBRE_30%"
             elif pos.get("tramo_1_cobrado"):
                 estado_op = "ESCALON_1_COBRADO (60%)"
+            elif (not pos.get("tramo_1_cobrado")) and max_sub_pct >= BLINDAJE_BREAKEVEN_ACT_PCT:
+                estado_op = f"BLINDADO_+{BLINDAJE_PISO_REAL_PCT:.2f}%"
             elif pnl_op_actual_usd > 0:
                 estado_op = "EN_SUBIDA_100%"
             elif pnl_op_actual_usd < 0:
@@ -1922,6 +2090,46 @@ def ejecutar_ciclo_en_vivo(
             }
             grupo_trader_rojo.append(item_rojo)
             top_3_rojas_out.append(item_rojo)
+        else:
+            item_espera = {
+                "trader": r_nombre,
+                "ranking_opcion": idx_r + 1,
+                "estado": "ESPERANDO_CONFIRMACION_PRE_EXPLOSION",
+                "ticker": "—",
+                "symbol": "—",
+                "fase": "ROJO",
+                "score": 0.0,
+                "alineacion_5m": "—",
+                "bb_1h": "—",
+                "lectura_tecnica_5m": "Escaneando 10 candidatas sin detener ciclo",
+                "criterio_decision": "Esperando confirmación 1m/5m + MA7/MA25/MA99 + Bollinger",
+                "culpable_probable": "EN_REGLA",
+                "diagnostico_atribucion": "En espera activa de señal limpia",
+                "deuda_recuperacion_usd": deuda_t,
+                "precio_entrada": 0.0,
+                "precio_actual": 0.0,
+                "precio_maximo": 0.0,
+                "max_subida_pct": 0.0,
+                "retroceso_pico_pct": 0.0,
+                "fraccion_restante_pct": 0,
+                "pnl_parcial_cobrado_op_usd": 0.0,
+                "stop_loss": 0.0,
+                "tp1": 0.0,
+                "tp2": 0.0,
+                "plan_salida": "Sin posición abierta; rotando entre candidatas rojas",
+                "siguiente_relevo": relevo_txt,
+                "segunda_en_mira": paso1_mon["ticker"] if paso1_mon else "—",
+                "proxima_vista": proxima_vista_txt,
+                "var_vs_entrada_pct": 0.0,
+                "alcance_ganadora_txt": "En espera activa de gatillo confirmado",
+                "asignacion_usd": cap_nuevo_slot,
+                "ganancia_op_tp1_usd": 0.0,
+                "ganancia_op_tp2_usd": 0.0,
+                "pnl_op_actual_usd": 0.0,
+                "var_24h": 0.0,
+                "ciclos_abierta": 0,
+            }
+            grupo_trader_rojo.append(item_espera)
 
     pnl_vivo_rojas = round(sum(float(t.get("pnl_op_actual_usd", 0.0)) for t in grupo_trader_rojo), 2)
     pnl_neto_semana = round(pnl_cerrado_sprint + pnl_vivo_rojas, 2)
@@ -1980,7 +2188,7 @@ def ejecutar_ciclo_en_vivo(
             if len(mesa_rojas_completa) >= MAX_MONEDAS_MESA_ROJA:
                 break
             tk_ax = normalizar_ticker(ax.get("ticker"))
-            if not tk_ax or tk_ax in vistos_mesa_10:
+            if not tk_ax or tk_ax in vistos_mesa_10 or tk_ax in monedas_bloqueadas_por_error:
                 continue
             vivo_ax = precios_vivo.get(tk_ax, {})
             p_ax = float(vivo_ax.get("precio") or ax.get("precio_entrada") or 0.0)
@@ -2015,13 +2223,14 @@ def ejecutar_ciclo_en_vivo(
     salida = {
         "bot": "TRADER IA AUTÓNOMO BETA",
         "mercado": "BINANCE_SPOT",
-        "version": "BETA-6.2-BITACORA-PERDIDAS-Y-APRENDIZAJE-ERRORES",
+        "version": "BETA-6.3-CONFIRMACION-BLINDAJE-VETO-2-CORTES",
         "actualizado_art": ts_art,
         "semana": semana_iso,
         "poll_vivo_segundos": SEGUNDOS_POLL_VIVO,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
         "intervalo_excel_min": INTERVALO_EXCEL_MIN,
         "stop_perdida_auto_pct": STOP_PERDIDA_AUTO_PCT,
+        "blindaje_piso_real_pct": BLINDAJE_PISO_REAL_PCT,
         "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "techo_cambio_24h_entrada_pct": TECHO_CAMBIO_24H_ENTRADA_PCT,
         "monedas_ganadoras_vivo": ganadoras_mercado,
@@ -2050,7 +2259,7 @@ def ejecutar_ciclo_en_vivo(
             "calculadora_meta": calculadora,
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"Mesa ROJO Pura Top {MAX_MONEDAS_MESA_ROJA} + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo + Aprendizaje + 40/30/30",
+            "rol_trader": f"Mesa ROJO Pura Top {MAX_MONEDAS_MESA_ROJA} + Confirmación 1m/5m/MA/BOLL + Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% + Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% + Veto {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes + 40/30/30",
             "operaciones_rojas": [
                 {
                     "trader": t["trader"],
@@ -2213,11 +2422,11 @@ def registrar_aprendizaje_tick(aprendizaje: dict, salida: dict, registrar_obs: b
         )
     else:
         sugerencias.append(
-            f"Regla blindada activa: Mesa ROJO pura (Top {MAX_MONEDAS_MESA_ROJA}) + RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} + Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% + Relevo + Aprendizaje + 40/30/30."
+            f"Regla blindada activa: Mesa ROJO pura (Top {MAX_MONEDAS_MESA_ROJA}) + Confirmación 1m/5m/MA/BOLL + Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% + Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% + Veto {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes + 40/30/30."
         )
 
     sugerencias.append(
-        f"Cooldown anti-recompra ({COOLDOWN_REENTRADA_MIN} min), bloqueo tras {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes y Vigilancia Post-Cierre IA (24h) activos."
+        f"Cooldown anti-recompra ({COOLDOWN_REENTRADA_MIN} min), veto tras {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes y Vigilancia Post-Cierre IA (24h) activos."
     )
 
     aprendizaje.update({
@@ -2301,7 +2510,7 @@ def generar_excel_beta(data: dict) -> str:
 
     ws2 = wb.create_sheet("2_GRUPO_TRADER_ROJO")
     c2 = ["Trader", "Tramo / Estado", "Moneda", "% Vivo", "Entrada ($)", "Pico Subida ($)", "Max Subida %", "Retroceso Pico %", "Actual ($)", "Stop / Corte ($)", "A Recuperar ($)", "PnL Vivo ($)", "Atribución", "Paso +1 (Relevo)", "Plan Escalonado Dinámico"]
-    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO (CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO + ESCALONADA 40/30/30) • {data['actualizado_art']}", c2)
+    _hdr(ws2, f"VIÑETA 2 • GRUPO TRADER ROJO (CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + BLINDAJE +{BLINDAJE_PISO_REAL_PCT:.2f}% + ESCALONADA 40/30/30) • {data['actualizado_art']}", c2)
     for r_i, t in enumerate(data["vineta_2_grupo_trader_rojo"]["traders"], 4):
         vals = [
             t["trader"], t["estado"], t["ticker"], f"{t.get('fraccion_restante_pct', 100)}%",
@@ -2336,8 +2545,8 @@ def generar_excel_beta(data: dict) -> str:
     _hdr(ws4, f"VIÑETA 4 • CALCULADORA CONTINUA Y DIAGNÓSTICO IA • {data['actualizado_art']}", c4)
     filas_calc = [
         ("Modo Operación", f"EN VIVO CADA {SEGUNDOS_POLL_VIVO}s (Reporte cada {INTERVALO_REPORTE_MIN} min | Excel cada {INTERVALO_EXCEL_MIN} min)"),
-        ("Selección Activa", f"Mesa ROJO Pura Pre-Explosión (Top {MAX_MONEDAS_MESA_ROJA} | RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} | Var 24h < +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
-        ("Corte Máximo en Contra", f"-{STOP_PERDIDA_AUTO_PCT:.2f}% desde entrada (Relevo toma la posta para recuperar)"),
+        ("Selección Activa", f"Mesa ROJO Pura Pre-Explosión (Top {MAX_MONEDAS_MESA_ROJA} | 1m/5m/MA/BOLL | RSI 5m >= {RSI_5M_MINIMO_IMPULSO:.0f} | Var 24h < +{TECHO_CAMBIO_24H_ENTRADA_PCT:.1f}%)"),
+        ("Corte Máximo / Blindaje", f"Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% | Blindaje breakeven +{BLINDAJE_PISO_REAL_PCT:.2f}% | Veto tras {MAX_CORTES_ANTES_BLOQUEO_SPRINT} cortes"),
         ("Estrategia de Salida", "ESCALONADA 40/30/30 + trailing pico"),
         ("Capital Base Activo ($)", calc["capital_base_usd"]),
         ("Capital por Trader ($)", calc["capital_por_trader_usd"]),
@@ -2495,6 +2704,12 @@ def construir_resumen_10m(data: dict) -> str:
     for t in v2[:3]:
         nombre = html.escape(str(t.get("trader") or "TRADER_ROJO"))
         tk = str(t.get("ticker") or "—")
+        if not tk or tk == "—":
+            lineas_traders.append(
+                f"• <b>{nombre}</b>: <code>{html.escape(str(t.get('estado') or 'ESPERANDO'))}</code> | "
+                f"Paso +1: <code>{html.escape(str(t.get('siguiente_relevo') or '—'))}</code>"
+            )
+            continue
         frac_pct = int(t.get("fraccion_restante_pct", 100))
         ya_cob = round(float(t.get("pnl_parcial_cobrado_op_usd", 0.0)), 2)
         deuda_op = round(float(t.get("deuda_recuperacion_usd", 0.0)), 2)
@@ -2554,7 +2769,7 @@ def construir_resumen_10m(data: dict) -> str:
     )
 
     return (
-        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • BLINDADO -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO ROJO</b> • <code>{html.escape(ts)}</code>\n"
+        f"📡 <b>REPORTE CADA {INTERVALO_REPORTE_MIN} MIN • BLINDADO -{STOP_PERDIDA_AUTO_PCT:.2f}% / +{BLINDAJE_PISO_REAL_PCT:.2f}% + RELEVO ROJO</b> • <code>{html.escape(ts)}</code>\n"
         f"💰 Ganancia neta: <b>{ganancia_actual_usd:+.2f} USD</b> (Cobrado: <b>{cerrado_usd:+.2f}</b> | Vivo: <b>{flotante_usd:+.2f}</b> | A recuperar: <b>+{deuda_rec_usd:.2f}</b>)\n"
         f"{estado_meta}\n\n"
         f"🔴 <b>Traders en vivo (Mesa ROJO Top {MAX_MONEDAS_MESA_ROJA} • Corte máx -{STOP_PERDIDA_AUTO_PCT:.2f}% • 40/30/30):</b>\n"
@@ -2624,8 +2839,9 @@ def guardar_archivos_estado(salida: dict, aprendizaje: dict) -> str:
 def main():
     inicio = ahora_art()
     print(
-        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V6.2 (BITÁCORA PÉRDIDAS + APRENDIZAJE ERRORES • MESA ROJO TOP {MAX_MONEDAS_MESA_ROJA} • "
-        f"RSI 5M >= {RSI_5M_MINIMO_IMPULSO:.0f} • CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART"
+        f"🚀 INICIANDO TRADER IA AUTÓNOMO BETA V6.3 (CONFIRMACIÓN 1M/5M/MA/BOLL + BLINDAJE +{BLINDAJE_PISO_REAL_PCT:.2f}% + "
+        f"VETO {MAX_CORTES_ANTES_BLOQUEO_SPRINT} CORTES • MESA ROJO TOP {MAX_MONEDAS_MESA_ROJA} • "
+        f"CORTE MÁX -{STOP_PERDIDA_AUTO_PCT:.2f}% + RELEVO) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART"
     )
 
     aprendizaje_previo = cargar_json(JSON_APRENDIZAJE_BETA)
