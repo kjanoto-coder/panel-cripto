@@ -1,10 +1,10 @@
 {
   "fecha": "2026-12-11",
-  "actualizado_art": "2026-12-11 02:21:36 ART",
+  "actualizado_art": "2026-12-11 02:31:43 ART",
   "semana": "2026-W50",
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": 133.01,
-  "perdidas_cerradas_usd": -417.21,
+  "ganancia_acumulada_usd": 135.24,
+  "perdidas_cerradas_usd": -435.07,
   "perdidas_cerradas_detalle": [
     "TRADER_ROJO_1 (VTHO: -7.35$)",
     "TRADER_ROJO_3 (APE: -87.13$)",
@@ -86,54 +86,56 @@
     "TRADER_ROJO_2 (FIDA: -7.51$)",
     "TRADER_ROJO_3 (A: -4.59$)",
     "TRADER_ROJO_3 (STRK: -2.51$)",
-    "TRADER_ROJO_1 (FIDA: -4.31$)"
+    "TRADER_ROJO_1 (FIDA: -4.31$)",
+    "TRADER_ROJO_1 (A: -6.93$)",
+    "TRADER_ROJO_2 (VTHO: -7.21$)",
+    "TRADER_ROJO_2 (BANANAS31: -3.72$)"
   ],
   "en_custodia_sin_cerrar": [
-    "TRADER_ROJO_1 (A: -6.91$)",
-    "TRADER_ROJO_2 (VTHO: -7.16$)"
+    "TRADER_ROJO_1 (XVG: -0.85$)"
   ],
-  "progreso_meta_pct": 22.2,
-  "faltante_meta_pct": 77.8,
-  "faltante_usd": 466.99,
-  "pnl_cerrado_usd": 138.14,
-  "pnl_flotante_usd": -5.13,
+  "progreso_meta_pct": 22.5,
+  "faltante_meta_pct": 77.5,
+  "faltante_usd": 464.76,
+  "pnl_cerrado_usd": 120.28,
+  "pnl_flotante_usd": 14.96,
   "ganancia_total_por_trader": {
-    "TRADER_ROJO_1": 141.13,
-    "TRADER_ROJO_2": 123.04,
-    "TRADER_ROJO_3": -131.16
+    "TRADER_ROJO_1": 140.26,
+    "TRADER_ROJO_2": 125.3,
+    "TRADER_ROJO_3": -130.32
   },
   "posiciones_rojas": [
     {
       "vacio": false,
       "trader": "TRADER_ROJO_1",
-      "ticker": "A",
+      "ticker": "XVG",
       "frac_pct": 100,
-      "p_ent": 0.0525,
-      "p_act": 0.0522,
-      "p_stop": 0.0527625,
-      "var_pct": -0.57,
-      "max_sub_pct": 0.19,
-      "ret_pico_pct": -0.76,
-      "pnl_vivo": -6.91,
+      "p_ent": 0.001525,
+      "p_act": 0.001524,
+      "p_stop": 0.00153262,
+      "var_pct": -0.07,
+      "max_sub_pct": 0.0,
+      "ret_pico_pct": -0.07,
+      "pnl_vivo": -0.85,
       "pnl_parcial": 0.0,
-      "relevo": "AUDIO @ $0.008420 [Rec +25.14$] (Paso +1)",
-      "lectura_5m": "RESPIRANDO_BAJO_EMA7 (RSI 54)"
+      "relevo": "AUDIO @ $0.008430 [Rec +32.07$] (Paso +1)",
+      "lectura_5m": "RESPIRANDO_BAJO_EMA7 (RSI 38)"
     },
     {
       "vacio": false,
       "trader": "TRADER_ROJO_2",
-      "ticker": "VTHO",
+      "ticker": "ALGO",
       "frac_pct": 100,
-      "p_ent": 0.000337,
-      "p_act": 0.000335,
-      "p_stop": 0.00033868,
-      "var_pct": -0.59,
-      "max_sub_pct": 0.0,
-      "ret_pico_pct": -0.59,
-      "pnl_vivo": -7.16,
+      "p_ent": 0.1001,
+      "p_act": 0.1006,
+      "p_stop": 0.1006005,
+      "var_pct": 0.5,
+      "max_sub_pct": 0.5,
+      "ret_pico_pct": 0.0,
+      "pnl_vivo": 6.03,
       "pnl_parcial": 0.0,
-      "relevo": "API3 @ $0.15130 [Rec +55.94$] (Paso +1)",
-      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 100)"
+      "relevo": "API3 @ $0.15070 [Rec +66.87$] (Paso +1)",
+      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 58)"
     },
     {
       "vacio": false,
@@ -141,15 +143,15 @@
       "ticker": "MUBARAK",
       "frac_pct": 100,
       "p_ent": 0.02582,
-      "p_act": 0.02601,
-      "p_stop": 0.0259491,
-      "var_pct": 0.74,
-      "max_sub_pct": 0.74,
+      "p_act": 0.02603,
+      "p_stop": 0.02595191,
+      "var_pct": 0.81,
+      "max_sub_pct": 0.81,
       "ret_pico_pct": 0.0,
-      "pnl_vivo": 8.94,
+      "pnl_vivo": 9.78,
       "pnl_parcial": 0.0,
-      "relevo": "STRK @ $0.04285 [Rec +140.10$] (Paso +1)",
-      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 79)"
+      "relevo": "A @ $0.05220 [Rec +140.10$] (Paso +1)",
+      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 75)"
     }
   ]
 }
