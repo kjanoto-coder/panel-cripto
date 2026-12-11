@@ -3,7 +3,13 @@
 """
 BOT ETAPA 2: PRE-EXPLOSIÓN UNIFICADO + AUTOPSIA FORENSE 24H + DOBLE CARRIL 5M
 ================================================================================
-Incluye las 6 mejoras quirúrgicas de auditoría en 18_AUTOPSIA_GANADORAS_24H:
+Versión: v3.5-AUTOPSIA-LIMPIA
+Destino Telegram configurado por defecto:
+  - Enlace tema: https://t.me/c/3937091631/2464
+  - Chat ID Supergrupo: -1003937091631
+  - Topic / Thread ID ("Pre explosion"): 2464
+
+Incluye todas las mejoras de auditoría y limpieza:
   1. Fin del falso 1.15x en OB_Antes: solo muestra valor numérico si existe un
      snapshot vivo real en `snapshots_entrada_roja`; si no, marca
      `N/A (SIN_SNAP_VIVO)` (hoy) o `N/A (HIST_BINANCE)` (histórico).
@@ -12,7 +18,14 @@ Incluye las 6 mejoras quirúrgicas de auditoría en 18_AUTOPSIA_GANADORAS_24H:
   3. Soporte para tokens recién listados (<40 velas 15m/1h en Binance):
      reconstruye la línea de tiempo 5m completa y etiqueta
      `P0: LISTADO_RECIENTE_BINANCE`.
-  4. Tres métricas operativas de alta precisión:
+  4. Filtro de pares deslistados/pausados en Binance Spot (CREAM, HOOK, KDA, etc.):
+     verifica actividad real (`count > 0`, `lastPrice > 0`, vela `5m` reciente < 36h)
+     para que no entren fantasmas con `Hora_Ignicion_ART = -` en ganadoras/autopsia.
+  5. Limpieza automática de pestañas heredadas duplicadas en el Excel
+     (`14_HISTORIAL_ORDEN_AMARILLAS`, `15_HISTORIAL_ORDEN_ROJAS`,
+     `17_PREGATILLO_5M_FUTURO`, `19_CALIBRACION_PATRON_5M`, `AUDIT_DIAGNOSTICO`)
+     para conservar un libro limpio y sin conflictos.
+  6. Métricas operativas de alta precisión en 18_AUTOPSIA_GANADORAS_24H:
      - `Ventana_Entrada_Ideal_Min` y `Riesgo_FOMO_Entry_Pct`
      - `Taker_Buy_Ratio_T0_%` (`takerBuyBaseAssetVolume / volume` en T0)
      - `Falso_Positivo_Radar` (`CAPTURADA_PERO_NO_ALERTADA` para calibrar E1 -> E2)
@@ -33,12 +46,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 import openpyxl
-from openpyxl.styles import Font, PatternFill, Alignment
 
 # ==============================================================================
-# 1. CONFIGURACIÓN GLOBAL, CONSTANTES Y CACHÉS EN MEMORIA
+# 1. CONFIGURACIÓN GLOBAL, TELEGRAM TARGET Y CACHÉS EN MEMORIA
 # ==============================================================================
-VERSION_TAG = "v3.4-AUTOPSIA-FORENSE"
+VERSION_TAG = "v3.5-AUTOPSIA-LIMPIA"
 TZ_ART = timezone(timedelta(hours=-3))
 
 EXCEL_PRE_FILE = os.getenv("EXCEL_PRE_FILE", "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx")
@@ -47,9 +59,13 @@ HISTORIAL_PATRONES_ROJAS_FILE = os.getenv("HISTORIAL_PATRONES_ROJAS_FILE", "hist
 HISTORIAL_GANADORAS_FILE = os.getenv("HISTORIAL_GANADORAS_FILE", "historial_ganadoras.json")
 PUENTE_CAZADOR_FILE = os.getenv("PUENTE_CAZADOR_FILE", "puente_cazador_pre_explosion.json")
 
+# Destino Telegram fijado según captura: t.me/c/3937091631/2464 ("Pre explosion")
+DEFAULT_TELEGRAM_CHAT_ID = "-1003937091631"
+DEFAULT_TELEGRAM_TOPIC_ID = "2464"
+
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-TELEGRAM_TOPIC_ID = os.getenv("TELEGRAM_TOPIC_ID", "").strip()
+TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID", "").strip() or DEFAULT_TELEGRAM_CHAT_ID)
+TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID", "").strip() or DEFAULT_TELEGRAM_TOPIC_ID)
 
 BINANCE_SPOT_ENDPOINTS = [
     "https://api.binance.com",
@@ -71,6 +87,15 @@ HOJA_PATRONES_16 = "16_PATRONES_GANADORAS_VS_ROJAS"
 HOJA_CARRIL2_5M = "17_PRE_GATILLO_5M_ROJAS"
 HOJA_CARRIL1_AUTOPSIA = "18_AUTOPSIA_GANADORAS_24H"
 HOJA_CALIBRACION_5M = "19_CALIBRACION_5M"
+
+# Pestañas legadas de versiones previas que se purgan automáticamente al guardar
+HOJAS_LEGADAS_DUPLICADAS = {
+    "14_HISTORIAL_ORDEN_AMARILLAS",
+    "15_HISTORIAL_ORDEN_ROJAS",
+    "17_PREGATILLO_5M_FUTURO",
+    "19_CALIBRACION_PATRON_5M",
+    "AUDIT_DIAGNOSTICO",
+}
 
 STABLE_BASES = {
     "USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI", "EUR", "AEUR",
@@ -127,7 +152,6 @@ def _valor_celda_seguro(val):
         return val
     s = str(val)
     if s.startswith(("=", "+", "-", "@")) and not isinstance(val, (int, float)):
-        # Evita inyección de fórmulas si es texto libre no numérico
         try:
             float(s)
         except Exception:
@@ -143,6 +167,30 @@ def _normalizar_sym_base(ticker_or_sym: str) -> tuple:
     if raw.endswith("USDT") and len(raw) > 4:
         return raw, raw[:-4]
     return f"{raw}USDT", raw
+
+
+def _normalizar_telegram_target(chat_id_raw: str, topic_id_raw: str) -> tuple:
+    """
+    Acepta tanto ID numérico (-1003937091631) como enlace directo t.me/c/3937091631/2464
+    y garantiza el prefijo -100 requerido por la Bot API de Telegram para supergrupos.
+    """
+    cid = str(chat_id_raw or "").strip()
+    tid = str(topic_id_raw or "").strip()
+
+    m_link = re.search(r"t\.me/c/(\d+)(?:/(\d+))?", cid)
+    if m_link:
+        cid = f"-100{m_link.group(1)}"
+        if m_link.group(2) and not tid:
+            tid = m_link.group(2)
+    elif cid.isdigit() and not cid.startswith("-100"):
+        cid = f"-100{cid}"
+
+    if not cid:
+        cid = DEFAULT_TELEGRAM_CHAT_ID
+    if not tid:
+        tid = DEFAULT_TELEGRAM_TOPIC_ID
+
+    return cid, tid
 
 
 def formatear_precio(precio: float) -> str:
@@ -198,6 +246,15 @@ def _cargar_json_seguro(path: str, default):
     except Exception as e:
         log.warning(f"No se pudo leer JSON '{path}': {e}")
         return default
+
+
+def _purgar_hojas_legadas(wb: openpyxl.Workbook) -> list:
+    eliminadas = []
+    for sh in list(wb.sheetnames):
+        if sh in HOJAS_LEGADAS_DUPLICADAS and len(wb.sheetnames) > 1:
+            del wb[sh]
+            eliminadas.append(sh)
+    return eliminadas
 
 
 def _guardar_workbook_atomico(wb: openpyxl.Workbook, excel_path: str) -> None:
@@ -279,7 +336,7 @@ def _asegurar_excel_pre_file() -> str:
 
 
 # ==============================================================================
-# 3. PASO 1 Y PASO 2: HIDRATACIÓN DE REGISTRO E1 Y UNIVERSO SPOT BINANCE
+# 3. PASO 1 Y PASO 2: HIDRATACIÓN DE REGISTRO E1 Y UNIVERSO SPOT BINANCE ACTIVO
 # ==============================================================================
 def paso_1_hidratar_registro(ctx: dict) -> dict:
     dt_art = _extraer_dt_art(ctx)
@@ -365,32 +422,64 @@ def paso_1_hidratar_registro(ctx: dict) -> dict:
 def paso_2_obtener_mercado(ctx: dict) -> dict:
     session = ctx.get("session") or requests.Session()
     tickers_24h = []
+    symbols_trading = set()
+
     for base_url in BINANCE_SPOT_ENDPOINTS:
         try:
             r = session.get(f"{base_url}/api/v3/ticker/24hr", timeout=12)
             if r.status_code == 200 and isinstance(r.json(), list):
                 tickers_24h = r.json()
+                try:
+                    re_info = session.get(f"{base_url}/api/v3/exchangeInfo", timeout=10)
+                    if re_info.status_code == 200:
+                        for s_obj in re_info.json().get("symbols") or []:
+                            if (
+                                str(s_obj.get("quoteAsset") or "").upper() == "USDT"
+                                and str(s_obj.get("status") or "").upper() == "TRADING"
+                            ):
+                                symbols_trading.add(str(s_obj.get("symbol") or "").upper())
+                except Exception:
+                    pass
                 break
         except Exception:
             continue
 
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    max_antiguedad_close_ms = 36 * 3600 * 1000
+
     mapa_mkt = {}
     activos = set()
+    descartados_inactivos = 0
+
     for t in tickers_24h:
         sym = str(t.get("symbol") or "").upper()
         if not sym.endswith("USDT"):
             continue
+        if symbols_trading and sym not in symbols_trading:
+            descartados_inactivos += 1
+            continue
+
         base = sym[:-4]
         if not base or base in STABLE_BASES or base.endswith(("UP", "DOWN", "BULL", "BEAR")):
             continue
+
         last_p = _a_float_seguro(t.get("lastPrice"), 0.0)
         open_p = _a_float_seguro(t.get("openPrice"), 0.0)
         high_p = _a_float_seguro(t.get("highPrice"), last_p)
         low_p = _a_float_seguro(t.get("lowPrice"), last_p)
         pct_24h = _a_float_seguro(t.get("priceChangePercent"), 0.0)
         vol_usdt = _a_float_seguro(t.get("quoteVolume"), 0.0)
-        if last_p <= 0 or vol_usdt <= 0:
+        trades_cnt = int(_a_float_seguro(t.get("count"), 0))
+        close_time_ms = int(_a_float_seguro(t.get("closeTime"), 0))
+
+        # Filtra pares deslistados o sin operativa real en las últimas 24-36h (ej. CREAM, HOOK, KDA)
+        if last_p <= 0 or vol_usdt <= 0 or trades_cnt <= 0:
+            descartados_inactivos += 1
             continue
+        if close_time_ms > 0 and (now_ms - close_time_ms) > max_antiguedad_close_ms:
+            descartados_inactivos += 1
+            continue
+
         mapa_mkt[sym] = {
             "symbol": sym,
             "base": base,
@@ -400,12 +489,17 @@ def paso_2_obtener_mercado(ctx: dict) -> dict:
             "low_f": low_p,
             "pct_24h": pct_24h,
             "vol_usdt": vol_usdt,
+            "trades_24h": trades_cnt,
+            "close_time_ms": close_time_ms,
         }
         activos.add(sym)
 
     ctx["mapa_mkt"] = mapa_mkt
     ctx["activos"] = activos
-    log.info(f"[PASO 2/6] Universo Spot Binance USDT cargado: {len(mapa_mkt)} pares.")
+    log.info(
+        f"[PASO 2/6] Universo Spot Binance USDT activo: {len(mapa_mkt)} pares "
+        f"(deslistados/pausados filtrados: {descartados_inactivos})."
+    )
     return ctx
 
 
@@ -563,7 +657,6 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     aud_roj = ctx.setdefault("auditoria_rojas", {})
     ts_now = ctx.get("ts_now") or ahora_art().strftime("%Y-%m-%d %H:%M")
 
-    # Priorizar monedas en puente E1 + top movimiento/volumen del universo Spot
     syms_eval = set(puente.keys())
     top_spot = sorted(
         [v for v in mapa_mkt.values() if v["vol_usdt"] >= MIN_VOL_USDT_24H and -7.0 <= v["pct_24h"] <= 18.0],
@@ -601,7 +694,6 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
                         "Ultima_Vez_ART": ts_now,
                         "prio_ord": 1,
                     }
-                    # Guardar snapshot vivo real para evitar falsos 1.15x en autopsia
                     r_entry = reg.setdefault(sym, {})
                     snaps = r_entry.setdefault("snapshots_entrada_roja", [])
                     snaps.insert(0, {
@@ -684,9 +776,8 @@ def _calcular_ganadoras_dia_unificadas(ctx: dict, ganadoras_hist: list) -> list:
     unif = []
     vistos = set()
 
-    # 1) Ganadoras detectadas en tiempo real en Spot (>= +8% intradía / 24h)
     for sym, m in mapa_mkt.items():
-        if m["vol_usdt"] < MIN_VOL_USDT_24H:
+        if m["vol_usdt"] < MIN_VOL_USDT_24H or int(m.get("trades_24h", 0)) <= 0:
             continue
         open_p = m["open_f"] if m["open_f"] > 0 else m["precio_f"]
         high_p = max(m["high_f"], m["precio_f"])
@@ -706,15 +797,15 @@ def _calcular_ganadoras_dia_unificadas(ctx: dict, ganadoras_hist: list) -> list:
                 "Estado_Radar": est_rad,
             })
 
-    # 2) Ganadoras de hoy ya persistidas en historial
     for g in ganadoras_hist:
         f_g = str(g.get("Fecha Ganadora") or "")[:10]
         base = str(g.get("Moneda") or "").strip().upper()
         sub = _a_float_seguro(g.get("Max Subida %"), 0.0)
-        if f_g == fecha_hoy and base and base not in vistos and sub >= UMBRAL_GANADORA_PCT:
+        sym, _ = _normalizar_sym_base(base)
+        # Solo incluir de hoy si el par sigue activo en Binance Spot
+        if f_g == fecha_hoy and base and base not in vistos and sub >= UMBRAL_GANADORA_PCT and sym in mapa_mkt:
             vistos.add(base)
-            sym, _ = _normalizar_sym_base(base)
-            p_act = mapa_mkt.get(sym, {}).get("precio_f", _a_float_seguro(g.get("Precio Entrada"), 0.0))
+            p_act = mapa_mkt[sym]["precio_f"]
             unif.append({
                 "Fecha": fecha_hoy,
                 "Moneda": base,
@@ -985,6 +1076,10 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
 
     try:
         wb = openpyxl.load_workbook(excel_path)
+        purgadas = _purgar_hojas_legadas(wb)
+        if purgadas:
+            log.info(f"Pestañas legadas duplicadas purgadas del libro: {purgadas}")
+
         for sh_name in wb.sheetnames:
             ws = wb[sh_name]
             val_a1 = ws["A1"].value
@@ -1064,10 +1159,17 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
         if base not in radar_activos_bases:
             radar_activos_bases.append(base)
 
+    chat_id_norm, topic_id_norm = _normalizar_telegram_target(TELEGRAM_CHAT_ID, TELEGRAM_TOPIC_ID)
+
     payload = {
         "version": VERSION_TAG,
         "fecha_art": ctx.get("fecha_hoy"),
         "timestamp_art": ctx.get("ts_now"),
+        "telegram_target": {
+            "chat_id": chat_id_norm,
+            "topic_id": topic_id_norm,
+            "link_ref": "https://t.me/c/3937091631/2464",
+        },
         "excel_sync": EXCEL_PRE_FILE,
         "integridad": ctx.get("integridad") or {},
         "universo_spot": len(ctx.get("mapa_mkt") or {}),
@@ -1236,28 +1338,30 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
 
     lineas.append("")
     lineas.append(
-        f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> (Hojas 0..20 unificadas)"
+        f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> (Tema Pre explosion • ID 2464)"
     )
     return "\n".join(lineas)
 
 
 def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        log.warning("Telegram no configurado (falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID). Se omite envío.")
+    if not TELEGRAM_BOT_TOKEN:
+        log.warning("TELEGRAM_BOT_TOKEN vacío en variables de entorno. Se omite envío a Telegram.")
         return
 
+    chat_id_norm, topic_id_norm = _normalizar_telegram_target(TELEGRAM_CHAT_ID, TELEGRAM_TOPIC_ID)
     texto = _limpiar_html_seguro(_construir_mensaje_telegram(ctx, candidatos))
     base_api = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
     payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
+        "chat_id": chat_id_norm,
         "text": texto,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
-    usar_topic = bool(TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit() and str(TELEGRAM_TOPIC_ID) != "1")
+    usar_topic = bool(topic_id_norm and str(topic_id_norm).isdigit() and str(topic_id_norm) != "1")
     if usar_topic:
-        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+        payload["message_thread_id"] = int(topic_id_norm)
 
+    log.info(f"Enviando reporte Telegram a chat_id={chat_id_norm} | topic_id={topic_id_norm} (t.me/c/3937091631/2464)...")
     try:
         r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code != 200 and "message_thread_id" in payload and "thread not found" in r.text.lower():
@@ -1265,7 +1369,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
             usar_topic = False
             r = requests.post(f"{base_api}/sendMessage", data=payload, timeout=12)
         if r.status_code == 200:
-            log.info(f"Mensaje sincronizado de Pre-Explosión {VERSION_TAG} enviado a Telegram.")
+            log.info(f"Mensaje sincronizado de Pre-Explosión {VERSION_TAG} enviado a Telegram (Topic {topic_id_norm}).")
         else:
             log.warning(f"Fallo al enviar mensaje a Telegram ({r.status_code}): {r.text[:250]}")
     except Exception as e:
@@ -1274,11 +1378,11 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
     if os.path.exists(EXCEL_PRE_FILE):
         try:
             doc_payload = {
-                "chat_id": TELEGRAM_CHAT_ID,
+                "chat_id": chat_id_norm,
                 "caption": f"📊 {EXCEL_PRE_FILE} — {ctx.get('ts_now', '')} ART ({VERSION_TAG})",
             }
             if usar_topic:
-                doc_payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+                doc_payload["message_thread_id"] = int(topic_id_norm)
             with open(EXCEL_PRE_FILE, "rb") as f_doc:
                 rd = requests.post(
                     f"{base_api}/sendDocument",
@@ -1287,7 +1391,7 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
                     timeout=25,
                 )
             if rd.status_code == 200:
-                log.info("Archivo Excel sincronizado enviado a Telegram.")
+                log.info(f"Archivo Excel sincronizado enviado a Telegram (Topic {topic_id_norm}).")
             else:
                 log.warning(f"Fallo al enviar Excel a Telegram ({rd.status_code}): {rd.text[:250]}")
         except Exception as e:
@@ -1541,14 +1645,6 @@ def _reconstruir_autopsia_24h_ganadora(
     historial_eventos_moneda: list = None,
     es_evento_hoy: bool = False,
 ) -> dict:
-    """
-    Motor forense completo para cada moneda >= +8% (hoy e histórico):
-    - Corrección T0 de medianoche (evita retroceder al día anterior cerca de 00:00 ART
-      y asegura p_base_t0 <= p_pico_5m * 0.94).
-    - Soporte tokens recién listados (<40 velas 15m/1h -> reconstruye 5m y etiqueta
-      P0: LISTADO_RECIENTE_BINANCE).
-    - Agrega Ventana_Entrada_Ideal_Min, Riesgo_FOMO_Entry_Pct y Taker_Buy_Ratio_T0_%.
-    """
     dt_now_art = dt_art_actual or ahora_art()
     fecha_ev = (fecha_evento or dt_now_art.strftime("%Y-%m-%d"))[:10]
     mem = mem_60d or {}
@@ -1623,7 +1719,6 @@ def _reconstruir_autopsia_24h_ganadora(
 
     es_listado_reciente = (len(k15) < 40) or (len(k1h) < 40) or (len(k1d) <= 2)
 
-    # --- A. Memoria 30-60d desde velas 1d + historial de eventos ---
     techo_60d = max([float(x[2]) for x in k1d] + [p_pico, 0.0]) if k1d else p_pico
     piso_60d = min([float(x[3]) for x in k1d if float(x[3]) > 0] + ([p_ref] if p_ref > 0 else [1e9])) if k1d else p_ref
     dias_en_piso = 0
@@ -1657,7 +1752,6 @@ def _reconstruir_autopsia_24h_ganadora(
         except Exception:
             pass
 
-    # --- B. Reconstrucción intradía 5m con acotación estricta de medianoche (00:00 ART) ---
     k5_dia = [x for x in k5 if int(x[0]) >= ms_ini_ev]
     if len(k5_dia) < 4:
         k5_dia = k5[-min(len(k5), 72):]
@@ -2092,6 +2186,10 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
                 except Exception:
                     aut = {"ok": False}
 
+                # Si no hubo velas 5m activas para reconstruir, omitir fila fantasma
+                if not aut.get("ok"):
+                    continue
+
                 r_reg = reg.get(sym, {})
                 mem = mem_60d_map.get(sym, {})
                 snaps = r_reg.get("snapshots_entrada_roja") or []
@@ -2147,7 +2245,7 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
                     ruta = "EXPLOSION_SIN_ALERTA_E1"
 
                 ret_calc = _a_float_seguro(aut.get("subida_desde_base_pct"), ev["ret_hint"])
-                ret_final = round(max(ret_calc, ev["ret_hint"]) if not aut.get("ok") else ret_calc, 2)
+                ret_final = round(ret_calc, 2)
 
                 carril1_rows.append({
                     "fecha_evento": f_ev,
@@ -2215,6 +2313,7 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
 
     try:
         wb = openpyxl.load_workbook(excel_path)
+        _purgar_hojas_legadas(wb)
 
         if HOJA_CARRIL2_5M in wb.sheetnames:
             del wb[HOJA_CARRIL2_5M]
