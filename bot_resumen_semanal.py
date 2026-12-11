@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT RESUMEN SEMANAL V4.3 (GANANCIA ACUMULADA + AUDITORÍA DE PÉRDIDAS 0% + MESA ROJA CON RELEVO)
+BOT RESUMEN SEMANAL V4.5
 - Sincronizado 100% con `estado_trader_ia_autonomo_beta.json` y `aprendizaje_trader_ia_beta.json`.
 - Mantiene intacto el bloque superior hasta `Ritmo sugerido` y el bloque inferior desde `Radar verde` hasta `Cerebro IA`.
+- En auditoría de pérdidas: resume total, cantidad de cortes y mayor impacto sin listar todas las monedas.
 - En `Mesa roja en vivo`: muestra bola verde/roja según ganancia o pérdida en USD por trader y la moneda/paso de relevo.
-- Incluye truncado HTML seguro para evitar errores `can't find end tag corresponding to start tag "b"`.
+- Truncado HTML seguro + respaldo automático en texto plano para evitar error 400 de etiquetas.
 """
 
 import os
@@ -45,7 +46,7 @@ def a_negrita_grande(texto: str) -> str:
             res.append(chr(0x1D7CE + (code - 48)))
         else:
             res.append(ch)
-    return f"<b>{''.join(res)}</b>"
+    return f"<b>{html.escape(''.join(res))}</b>"
 
 
 def ahora_art() -> datetime:
@@ -173,24 +174,29 @@ def extraer_relevo_texto(t: dict) -> str:
     return "—"
 
 
-def truncar_html_seguro(texto: str, limite: int = 3950) -> str:
+def truncar_html_seguro(texto: str, limite: int = 3900) -> str:
     if len(texto) <= limite:
         parte = texto
     else:
         corte = texto.rfind("\n", 0, limite)
         parte = texto[:corte] if corte > 0 else texto[:limite]
-        # Evitar cortar dentro de una etiqueta HTML abierta
         ultimo_lt = parte.rfind("<")
         ultimo_gt = parte.rfind(">")
         if ultimo_lt > ultimo_gt:
             parte = parte[:ultimo_lt]
 
-    tags_soportados = ["b", "i", "code", "blockquote"]
-    for tag in tags_soportados:
-        abiertos = len(re.findall(rf"<{tag}(?:\s[^>]*)?>", parte, flags=re.IGNORECASE))
-        cerrados = len(re.findall(rf"</{tag}>", parte, flags=re.IGNORECASE))
-        if abiertos > cerrados:
-            parte += f"</{tag}>" * (abiertos - cerrados)
+    pila = []
+    for m in re.finditer(r"<(/?)(b|i|code|blockquote)(?:\s[^>]*)?>", parte, flags=re.IGNORECASE):
+        es_cierre = m.group(1) == "/"
+        tag = m.group(2).lower()
+        if not es_cierre:
+            pila.append(tag)
+        elif pila and pila[-1] == tag:
+            pila.pop()
+
+    while pila:
+        parte += f"</{pila.pop()}>"
+
     return parte
 
 
@@ -379,7 +385,7 @@ def generar_texto_resumen() -> str:
         estado_icon = "🔴" if tot_t < 0 else "🟢"
         lineas_totales_trader.append(
             f"{estado_icon} {a_negrita_grande(tr_key)}: {a_negrita_grande(f'{tot_t:+.2f} USD')} "
-            f"(Cobrado: <b>+{cob_t:.2f}$</b> | Vivo: <b>{viv_t:+.2f}$</b>)"
+            f"(Cobrado: <b>{cob_t:+.2f}$</b> | Vivo: <b>{viv_t:+.2f}$</b>)"
         )
 
     texto_meta_destacado = (
@@ -390,9 +396,13 @@ def generar_texto_resumen() -> str:
     )
 
     if perdidas_cerradas_detectadas:
+        mayor_corte = min(
+            perdidas_cerradas_detectadas,
+            key=lambda s: safe_float(s.split(":")[-1], 0.0),
+        )
         linea_auditoria_perdida = (
-            f"🚨 {a_negrita_grande(f'ALERTA PERDIDA CERRADA: {total_perdidas_cerradas_usd:+.2f} USD')}\n"
-            f"   ↳ Detalle: <b>{html.escape(', '.join(perdidas_cerradas_detectadas))}</b>"
+            f"🚨 {a_negrita_grande(f'ALERTA PERDIDA CERRADA: {total_perdidas_cerradas_usd:+.2f} USD')} "
+            f"(<b>{len(perdidas_cerradas_detectadas)}</b> cortes • Mayor: <b>{html.escape(mayor_corte)}</b>)"
         )
     elif traders_custodia:
         linea_auditoria_perdida = (
@@ -477,7 +487,7 @@ def generar_texto_resumen() -> str:
         f"💼 <b>DETALLE CALCULADORA SEMANAL</b>\n"
         f"• Capital activo: <b>${cap_base:,.2f} USD</b> (${cap_slot:,.2f} por Trader)\n"
         f"• Meta semanal: <b>${meta_usd:,.2f} USD</b> (Avance: <b>{progreso_pct:.1f}%</b> | Falta: <b>{faltante_pct:.1f}%</b>)\n"
-        f"• Cobrado cerrado: <b>+{pnl_cerrado:.2f} USD</b> | Flotante vivo: <b>{pnl_flotante_vivo:+.2f} USD</b>\n"
+        f"• Cobrado cerrado: <b>{pnl_cerrado:+.2f} USD</b> | Flotante vivo: <b>{pnl_flotante_vivo:+.2f} USD</b>\n"
         f"• Ritmo sugerido: <b>{ritmo_diario:.2f} USD/día</b>\n\n"
         f"🔴 <b>MESA ROJA EN VIVO (3/3 CUPOS • CORTE -{max_ret_cfg:.2f}% PICO)</b>\n"
         f"{bloque_rojas}\n\n"
@@ -500,7 +510,7 @@ def enviar_telegram(texto: str, topic_id=None):
         print("⚠️ Texto de resumen vacío.")
         return
 
-    texto_seguro = truncar_html_seguro(texto, limite=3950)
+    texto_seguro = truncar_html_seguro(texto, limite=3900)
     url = f"{TELEGRAM_API_BASE}{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -521,7 +531,7 @@ def enviar_telegram(texto: str, topic_id=None):
         desc = str(r.get("description", "")).lower()
 
         if "parse entities" in desc or "start tag" in desc or "end tag" in desc:
-            texto_plano = re.sub(r"<[^>]+>", "", texto_seguro)
+            texto_plano = html.unescape(re.sub(r"<[^>]+>", "", texto_seguro))
             payload_fallback = {
                 "chat_id": TELEGRAM_CHAT_ID,
                 "text": texto_plano[:4000],
