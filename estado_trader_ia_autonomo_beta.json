@@ -2,7 +2,7 @@
   "bot": "TRADER IA AUTÓNOMO BETA",
   "mercado": "BINANCE_SPOT",
   "version": "BETA-6.3-CONFIRMACION-BLINDAJE-VETO-2-CORTES",
-  "actualizado_art": "2026-12-11 09:41:27 ART",
+  "actualizado_art": "2026-12-11 09:51:34 ART",
   "semana": "2026-W50",
   "poll_vivo_segundos": 5,
   "intervalo_reporte_min": 10,
@@ -13,11 +13,32 @@
   "techo_cambio_24h_entrada_pct": 11.5,
   "monedas_ganadoras_vivo": [
     {
+      "ticker": "WOO",
+      "symbol": "WOOUSDT",
+      "precio": 0.01229,
+      "cambio_24h": 11.32,
+      "vol_usdt": 11819507.8
+    },
+    {
+      "ticker": "DIA",
+      "symbol": "DIAUSDT",
+      "precio": 0.109,
+      "cambio_24h": 10.44,
+      "vol_usdt": 841984.31
+    },
+    {
       "ticker": "JOE",
       "symbol": "JOEUSDT",
-      "precio": 0.018,
-      "cambio_24h": 10.43,
-      "vol_usdt": 785597.36
+      "precio": 0.0179,
+      "cambio_24h": 9.82,
+      "vol_usdt": 791164.19
+    },
+    {
+      "ticker": "MARSCOIN",
+      "symbol": "MARSCOINUSDT",
+      "precio": 0.0417,
+      "cambio_24h": 8.88,
+      "vol_usdt": 4894548.01
     },
     {
       "ticker": "ELF",
@@ -29,44 +50,23 @@
     {
       "ticker": "NMR",
       "symbol": "NMRUSDT",
-      "precio": 7.99,
-      "cambio_24h": 8.41,
-      "vol_usdt": 2870326.29
+      "precio": 8.03,
+      "cambio_24h": 8.07,
+      "vol_usdt": 2873669.55
     },
     {
       "ticker": "ROBO",
       "symbol": "ROBOUSDT",
-      "precio": 0.00264,
-      "cambio_24h": 8.2,
-      "vol_usdt": 687388.98
-    },
-    {
-      "ticker": "INIT",
-      "symbol": "INITUSDT",
-      "precio": 0.13292,
-      "cambio_24h": 8.11,
-      "vol_usdt": 7142306.22
+      "precio": 0.00262,
+      "cambio_24h": 7.82,
+      "vol_usdt": 712570.52
     },
     {
       "ticker": "SOXSB",
       "symbol": "SOXSBUSDT",
-      "precio": 53.46,
-      "cambio_24h": 7.85,
-      "vol_usdt": 10592861.66
-    },
-    {
-      "ticker": "HEMI",
-      "symbol": "HEMIUSDT",
-      "precio": 0.00245,
-      "cambio_24h": 7.46,
-      "vol_usdt": 2861021.12
-    },
-    {
-      "ticker": "MARSCOIN",
-      "symbol": "MARSCOINUSDT",
-      "precio": 0.0415,
-      "cambio_24h": 7.24,
-      "vol_usdt": 4874798.87
+      "precio": 53.73,
+      "cambio_24h": 7.78,
+      "vol_usdt": 10642892.83
     }
   ],
   "vineta_1_grupo_trader_verde": {
@@ -74,24 +74,6 @@
     "radar_10_cazador_tactico": [
       {
         "rank_cazador": 1,
-        "ticker": "NXPC",
-        "symbol": "NXPCUSDT",
-        "estado_seguimiento": "RESPALDO_VERDE_MATRIZ",
-        "aprobada_jefe": true,
-        "horizonte": "Fib (0.08)",
-        "dias_maduracion_est": 0.08,
-        "dentro_7_dias": true,
-        "precio_actual": 0.1038,
-        "stop_loss": 0.104319,
-        "tp1": 0.115472,
-        "tp2": 0.12372,
-        "var_24h": 4.85,
-        "vol_usdt": 1102877.02,
-        "blindaje": 98.0,
-        "impulso_score": 120.89
-      },
-      {
-        "rank_cazador": 2,
         "ticker": "MEME",
         "symbol": "MEMEUSDT",
         "estado_seguimiento": "RESPALDO_VERDE_MATRIZ",
@@ -99,17 +81,17 @@
         "horizonte": "Fib (0.76)",
         "dias_maduracion_est": 0.76,
         "dentro_7_dias": true,
-        "precio_actual": 0.000346,
-        "stop_loss": 0.00034773,
+        "precio_actual": 0.000344,
+        "stop_loss": 0.00034572,
         "tp1": 0.00038528,
         "tp2": 0.0004128,
-        "var_24h": -3.62,
-        "vol_usdt": 2166127.84,
+        "var_24h": -3.91,
+        "vol_usdt": 2164093.07,
         "blindaje": 97.0,
         "impulso_score": 111.0
       },
       {
-        "rank_cazador": 3,
+        "rank_cazador": 2,
         "ticker": "AUDIO",
         "symbol": "AUDIOUSDT",
         "estado_seguimiento": "RESPALDO_VERDE_MATRIZ",
@@ -117,17 +99,53 @@
         "horizonte": "Zona Dorada Fib (0.40)",
         "dias_maduracion_est": 0.4,
         "dentro_7_dias": true,
-        "precio_actual": 0.00832,
-        "stop_loss": 0.0083616,
+        "precio_actual": 0.0083,
+        "stop_loss": 0.0083415,
         "tp1": 0.0093296,
         "tp2": 0.009996,
-        "var_24h": -2.23,
-        "vol_usdt": 459329.56,
+        "var_24h": -2.24,
+        "vol_usdt": 457543.33,
         "blindaje": 97.0,
-        "impulso_score": 107.98
+        "impulso_score": 107.96
+      },
+      {
+        "rank_cazador": 3,
+        "ticker": "RLC",
+        "symbol": "RLCUSDT",
+        "estado_seguimiento": "RESPALDO_VERDE_MATRIZ",
+        "aprobada_jefe": true,
+        "horizonte": "Zona Dorada Fib (0.40)",
+        "dias_maduracion_est": 0.4,
+        "dentro_7_dias": true,
+        "precio_actual": 0.2954,
+        "stop_loss": 0.296877,
+        "tp1": 0.331296,
+        "tp2": 0.35496,
+        "var_24h": 1.72,
+        "vol_usdt": 377203.41,
+        "blindaje": 97.0,
+        "impulso_score": 113.51
       },
       {
         "rank_cazador": 4,
+        "ticker": "NXPC",
+        "symbol": "NXPCUSDT",
+        "estado_seguimiento": "RESPALDO_VERDE_ACTIVO",
+        "aprobada_jefe": true,
+        "horizonte": "Fib (0.08)",
+        "dias_maduracion_est": 0.08,
+        "dentro_7_dias": true,
+        "precio_actual": 0.1027,
+        "stop_loss": 0.1032135,
+        "tp1": 0.110916,
+        "tp2": 0.118105,
+        "var_24h": 4.16,
+        "vol_usdt": 1104552.24,
+        "blindaje": 98.0,
+        "impulso_score": 107.92
+      },
+      {
+        "rank_cazador": 5,
         "ticker": "BEL",
         "symbol": "BELUSDT",
         "estado_seguimiento": "RESPALDO_VERDE_ACTIVO",
@@ -139,13 +157,13 @@
         "stop_loss": 0.0780885,
         "tp1": 0.083916,
         "tp2": 0.089355,
-        "var_24h": 0.39,
-        "vol_usdt": 227782.58,
+        "var_24h": 0.78,
+        "vol_usdt": 227507.14,
         "blindaje": 98.0,
-        "impulso_score": 100.65
+        "impulso_score": 101.19
       },
       {
-        "rank_cazador": 5,
+        "rank_cazador": 6,
         "ticker": "VTHO",
         "symbol": "VTHOUSDT",
         "estado_seguimiento": "RESPALDO_VERDE_ACTIVO",
@@ -158,7 +176,7 @@
         "tp1": 0.00037152,
         "tp2": 0.0003956,
         "var_24h": -1.99,
-        "vol_usdt": 154194.08,
+        "vol_usdt": 154106.82,
         "blindaje": 98.0,
         "impulso_score": 97.31
       },
@@ -171,12 +189,12 @@
         "horizonte": "2-4 días",
         "dias_maduracion_est": 4.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.0978,
-        "stop_loss": 0.098289,
-        "tp1": 0.105624,
-        "tp2": 0.11247,
-        "var_24h": 6.07,
-        "vol_usdt": 14556778.13,
+        "precio_actual": 0.0981,
+        "stop_loss": 0.0985905,
+        "tp1": 0.105948,
+        "tp2": 0.112815,
+        "var_24h": 6.28,
+        "vol_usdt": 14526671.77,
         "blindaje": 85.0,
         "impulso_score": 99.0
       },
@@ -193,8 +211,8 @@
         "stop_loss": 0.02539635,
         "tp1": 0.0272916,
         "tp2": 0.0290605,
-        "var_24h": -3.44,
-        "vol_usdt": 850501.81,
+        "var_24h": -3.29,
+        "vol_usdt": 852890.18,
         "blindaje": 85.0,
         "impulso_score": 85.0
       },
@@ -207,14 +225,14 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.001507,
-        "stop_loss": 0.00151454,
-        "tp1": 0.00162756,
-        "tp2": 0.00173305,
-        "var_24h": -3.21,
-        "vol_usdt": 305162.29,
+        "precio_actual": 0.001511,
+        "stop_loss": 0.00151855,
+        "tp1": 0.00163188,
+        "tp2": 0.00173765,
+        "var_24h": -2.83,
+        "vol_usdt": 305713.01,
         "blindaje": 85.0,
-        "impulso_score": 83.0
+        "impulso_score": 83.14
       },
       {
         "rank_cazador": 10,
@@ -225,53 +243,35 @@
         "horizonte": "2-5 días",
         "dias_maduracion_est": 5.0,
         "dentro_7_dias": true,
-        "precio_actual": 0.0537,
-        "stop_loss": 0.0539685,
-        "tp1": 0.057996,
-        "tp2": 0.061755,
-        "var_24h": -1.65,
-        "vol_usdt": 262835.34,
+        "precio_actual": 0.0536,
+        "stop_loss": 0.053868,
+        "tp1": 0.057888,
+        "tp2": 0.06164,
+        "var_24h": -2.01,
+        "vol_usdt": 260761.28,
         "blindaje": 85.0,
-        "impulso_score": 84.79
-      },
-      {
-        "rank_cazador": 11,
-        "ticker": "XRP",
-        "symbol": "XRPUSDT",
-        "estado_seguimiento": "RESPALDO_VERDE_ACTIVO",
-        "aprobada_jefe": true,
-        "horizonte": "2-4 días",
-        "dias_maduracion_est": 4.0,
-        "dentro_7_dias": true,
-        "precio_actual": 0.7769,
-        "stop_loss": 0.7807845,
-        "tp1": 0.839052,
-        "tp2": 0.893435,
-        "var_24h": -3.17,
-        "vol_usdt": 78784608.74,
-        "blindaje": 85.0,
-        "impulso_score": 87.0
+        "impulso_score": 84.29
       }
     ],
     "traders": [
       {
         "trader": "TRADER_VERDE_1",
         "estado": "OPERANDO_ALZA_EN_VIVO",
-        "ticker": "NXPC",
-        "symbol": "NXPCUSDT",
-        "horizonte": "Fib (0.08)",
-        "dias_maduracion_est": 0.08,
-        "precio_entrada": 0.1038,
-        "precio_actual": 0.1038,
-        "stop_loss": 0.104319,
-        "tp1": 0.115472,
-        "tp2": 0.12372,
-        "var_24h": 4.85,
+        "ticker": "RLC",
+        "symbol": "RLCUSDT",
+        "horizonte": "Zona Dorada Fib (0.40)",
+        "dias_maduracion_est": 0.4,
+        "precio_entrada": 0.2954,
+        "precio_actual": 0.2954,
+        "stop_loss": 0.296877,
+        "tp1": 0.331296,
+        "tp2": 0.35496,
+        "var_24h": 1.72,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 96.27,
-        "siguiente_relevo": "BEL @ $0.07770",
-        "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.11547",
+        "siguiente_relevo": "NXPC @ $0.10270",
+        "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.33130",
         "asignacion_usd": 1203.36
       },
       {
@@ -281,16 +281,16 @@
         "symbol": "MEMEUSDT",
         "horizonte": "Fib (0.76)",
         "dias_maduracion_est": 0.76,
-        "precio_entrada": 0.000346,
-        "precio_actual": 0.000346,
-        "stop_loss": 0.00034773,
+        "precio_entrada": 0.000344,
+        "precio_actual": 0.000344,
+        "stop_loss": 0.00034572,
         "tp1": 0.00038528,
         "tp2": 0.0004128,
-        "var_24h": -3.62,
+        "var_24h": -3.91,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 96.27,
-        "siguiente_relevo": "ALGO @ $0.09780",
+        "siguiente_relevo": "BEL @ $0.07770",
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.000385",
         "asignacion_usd": 1203.36
       },
@@ -301,16 +301,16 @@
         "symbol": "AUDIOUSDT",
         "horizonte": "Zona Dorada Fib (0.40)",
         "dias_maduracion_est": 0.4,
-        "precio_entrada": 0.00832,
-        "precio_actual": 0.00832,
-        "stop_loss": 0.0083616,
+        "precio_entrada": 0.0083,
+        "precio_actual": 0.0083,
+        "stop_loss": 0.0083415,
         "tp1": 0.0093296,
         "tp2": 0.009996,
-        "var_24h": -2.23,
+        "var_24h": -2.24,
         "var_vs_entrada_pct": 0.0,
         "pnl_op_actual_usd": 0.0,
         "ganancia_op_tp1_usd": 96.27,
-        "siguiente_relevo": "VTHO @ $0.000344",
+        "siguiente_relevo": "ALGO @ $0.09810",
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.009330",
         "asignacion_usd": 1203.36
       }
@@ -357,10 +357,35 @@
         "ganancia_op_tp2_usd": 20.05,
         "pnl_op_actual_usd": 3.52,
         "var_24h": -1.99,
-        "ciclos_abierta": 29
+        "ciclos_abierta": 30
       }
     ],
-    "segunda_en_mira_rojas": [],
+    "segunda_en_mira_rojas": [
+      {
+        "ticker": "HEMI",
+        "symbol": "HEMIUSDT",
+        "fase": "ROJO",
+        "score_base": 65.8,
+        "rank_score": 251.8,
+        "ajuste_aprendido_pase": -15.0,
+        "rank_orden": 10,
+        "prioridad_fuente": 10,
+        "alineacion_5m": "3/4",
+        "bb_1h": "Auditoria Pre-Exp",
+        "precio_gatillo": 0.00244,
+        "precio_entrada": 0.00242,
+        "precio_actual": 0.00242,
+        "tp1_orden": 0.0,
+        "tp2_orden": 0.0,
+        "distancia_pre_gatillo_pct": -0.82,
+        "en_pre_gatillo": false,
+        "entrada_temprana": true,
+        "estado_pre_gatillo": "SEGUIMIENTO_GATILLO",
+        "var_24h": 7.08,
+        "vol_usdt": 2863251.75,
+        "criterio_decision": "Pre-Explosión ROJO (#10 • Sc 65.8 • 24h +7.08%)"
+      }
+    ],
     "proximas_vistas_rojas": [],
     "traders": [
       {
@@ -389,8 +414,8 @@
         "tp1": 0.0,
         "tp2": 0.0,
         "plan_salida": "Sin posición abierta; rotando entre candidatas rojas",
-        "siguiente_relevo": "Vigilando Pre-Explosión / Matriz [Rec +26.50$]",
-        "segunda_en_mira": "—",
+        "siguiente_relevo": "HEMI @ $0.002420 [Rec +26.50$] (Paso +1)",
+        "segunda_en_mira": "HEMI",
         "proxima_vista": "Vigilando Pre-Explosión / Matriz",
         "var_vs_entrada_pct": 0.0,
         "alcance_ganadora_txt": "En espera activa de gatillo confirmado",
@@ -437,7 +462,7 @@
         "ganancia_op_tp2_usd": 20.05,
         "pnl_op_actual_usd": 3.52,
         "var_24h": -1.99,
-        "ciclos_abierta": 29
+        "ciclos_abierta": 30
       },
       {
         "trader": "TRADER_ROJO_3",
@@ -3837,45 +3862,58 @@
     "verdes": [
       {
         "rank": 1,
-        "ticker": "NXPC",
-        "horizonte": "Fib (0.08)",
-        "dias_est": 0.08,
-        "aprobada_jefe": true,
-        "motivo_jefe": "RESPALDO_VERDE_MATRIZ",
-        "precio_ref": 0.1038,
-        "sl": 0.104319,
-        "tp1": 0.115472,
-        "var_24h": 4.85,
-        "blindaje": 98.0
-      },
-      {
-        "rank": 2,
         "ticker": "MEME",
         "horizonte": "Fib (0.76)",
         "dias_est": 0.76,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_MATRIZ",
-        "precio_ref": 0.000346,
-        "sl": 0.00034773,
+        "precio_ref": 0.000344,
+        "sl": 0.00034572,
         "tp1": 0.00038528,
-        "var_24h": -3.62,
+        "var_24h": -3.91,
         "blindaje": 97.0
       },
       {
-        "rank": 3,
+        "rank": 2,
         "ticker": "AUDIO",
         "horizonte": "Zona Dorada Fib (0.40)",
         "dias_est": 0.4,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_MATRIZ",
-        "precio_ref": 0.00832,
-        "sl": 0.0083616,
+        "precio_ref": 0.0083,
+        "sl": 0.0083415,
         "tp1": 0.0093296,
-        "var_24h": -2.23,
+        "var_24h": -2.24,
+        "blindaje": 97.0
+      },
+      {
+        "rank": 3,
+        "ticker": "RLC",
+        "horizonte": "Zona Dorada Fib (0.40)",
+        "dias_est": 0.4,
+        "aprobada_jefe": true,
+        "motivo_jefe": "RESPALDO_VERDE_MATRIZ",
+        "precio_ref": 0.2954,
+        "sl": 0.296877,
+        "tp1": 0.331296,
+        "var_24h": 1.72,
         "blindaje": 97.0
       },
       {
         "rank": 4,
+        "ticker": "NXPC",
+        "horizonte": "Fib (0.08)",
+        "dias_est": 0.08,
+        "aprobada_jefe": true,
+        "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
+        "precio_ref": 0.1027,
+        "sl": 0.1032135,
+        "tp1": 0.110916,
+        "var_24h": 4.16,
+        "blindaje": 98.0
+      },
+      {
+        "rank": 5,
         "ticker": "BEL",
         "horizonte": "Zona Dorada Fib (0.50)",
         "dias_est": 0.5,
@@ -3884,11 +3922,11 @@
         "precio_ref": 0.0777,
         "sl": 0.0780885,
         "tp1": 0.083916,
-        "var_24h": 0.39,
+        "var_24h": 0.78,
         "blindaje": 98.0
       },
       {
-        "rank": 5,
+        "rank": 6,
         "ticker": "VTHO",
         "horizonte": "Zona Dorada Fib (0.53)",
         "dias_est": 0.53,
@@ -3907,10 +3945,10 @@
         "dias_est": 4.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.0978,
-        "sl": 0.098289,
-        "tp1": 0.105624,
-        "var_24h": 6.07,
+        "precio_ref": 0.0981,
+        "sl": 0.0985905,
+        "tp1": 0.105948,
+        "var_24h": 6.28,
         "blindaje": 85.0
       },
       {
@@ -3923,7 +3961,7 @@
         "precio_ref": 0.02527,
         "sl": 0.02539635,
         "tp1": 0.0272916,
-        "var_24h": -3.44,
+        "var_24h": -3.29,
         "blindaje": 85.0
       },
       {
@@ -3933,10 +3971,10 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.001507,
-        "sl": 0.00151454,
-        "tp1": 0.00162756,
-        "var_24h": -3.21,
+        "precio_ref": 0.001511,
+        "sl": 0.00151855,
+        "tp1": 0.00163188,
+        "var_24h": -2.83,
         "blindaje": 85.0
       },
       {
@@ -3946,27 +3984,26 @@
         "dias_est": 5.0,
         "aprobada_jefe": true,
         "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.0537,
-        "sl": 0.0539685,
-        "tp1": 0.057996,
-        "var_24h": -1.65,
-        "blindaje": 85.0
-      },
-      {
-        "rank": 11,
-        "ticker": "XRP",
-        "horizonte": "2-4 días",
-        "dias_est": 4.0,
-        "aprobada_jefe": true,
-        "motivo_jefe": "RESPALDO_VERDE_ACTIVO",
-        "precio_ref": 0.7769,
-        "sl": 0.7807845,
-        "tp1": 0.839052,
-        "var_24h": -3.17,
+        "precio_ref": 0.0536,
+        "sl": 0.053868,
+        "tp1": 0.057888,
+        "var_24h": -2.01,
         "blindaje": 85.0
       }
     ],
-    "rojas": []
+    "rojas": [
+      {
+        "rank": 1,
+        "ticker": "HEMI",
+        "fase": "ROJO",
+        "score": 65.8,
+        "alineacion_5m": "3/4",
+        "aprobada_jefe": true,
+        "motivo_jefe": "[SEGUIMIENTO_GATILLO] Pre-Explosión ROJO (#10 • Sc 65.8 • 24h +7.08%)",
+        "precio_ref": 0.00242,
+        "var_24h": 7.08
+      }
+    ]
   },
   "vineta_4_aprendizaje_y_calculadora": {
     "aprendizaje": {
@@ -5588,7 +5625,7 @@
           "var_vs_entrada_pct": 0.29,
           "pnl_op_actual_usd": 3.52,
           "lectura_tecnica_5m": "PERDIDA_IMPULSO_5M (EMA7/BB/RSI 0)",
-          "ticks_vivo": 29,
+          "ticks_vivo": 30,
           "abierta_en": "2026-12-11 07:32:08 ART",
           "culpable_probable": "EN_REGLA",
           "diagnostico_atribucion": "Operación alineada con parámetros de entrada y salida"
@@ -8370,17 +8407,17 @@
           "precio_salida": 0.03328,
           "rend_cobrado_pct": 7.7,
           "pnl_cobrado_usd": 89.83,
-          "precio_actual_post": 0.02649,
+          "precio_actual_post": 0.02597,
           "precio_maximo_post": 0.04092,
-          "precio_minimo_post": 0.02649,
-          "var_actual_post_pct": -20.4,
+          "precio_minimo_post": 0.02597,
+          "var_actual_post_pct": -21.97,
           "max_subida_post_pct": 22.96,
-          "max_bajada_post_pct": -20.4,
+          "max_bajada_post_pct": -21.97,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
-          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-20.40% extra)",
+          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-21.97% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 21.01,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 21.18,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_SHELL_20261210124939",
@@ -8392,17 +8429,17 @@
           "precio_salida": 0.03399,
           "rend_cobrado_pct": 2.13,
           "pnl_cobrado_usd": 25.49,
-          "precio_actual_post": 0.02649,
+          "precio_actual_post": 0.02597,
           "precio_maximo_post": 0.04092,
-          "precio_minimo_post": 0.02649,
-          "var_actual_post_pct": -22.07,
+          "precio_minimo_post": 0.02597,
+          "var_actual_post_pct": -23.6,
           "max_subida_post_pct": 20.39,
-          "max_bajada_post_pct": -22.07,
+          "max_bajada_post_pct": -23.6,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
-          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-22.07% extra)",
+          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-23.60% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 20.86,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 21.03,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_UMA_20261210125544",
@@ -8414,17 +8451,17 @@
           "precio_salida": 0.253,
           "rend_cobrado_pct": 1.2,
           "pnl_cobrado_usd": 14.0,
-          "precio_actual_post": 0.223,
+          "precio_actual_post": 0.225,
           "precio_maximo_post": 0.281,
           "precio_minimo_post": 0.219,
-          "var_actual_post_pct": -11.86,
+          "var_actual_post_pct": -11.07,
           "max_subida_post_pct": 11.07,
           "max_bajada_post_pct": -13.44,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-13.44% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 20.76,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 20.93,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_UMA_20261210132229",
@@ -8436,17 +8473,17 @@
           "precio_salida": 0.261,
           "rend_cobrado_pct": 3.16,
           "pnl_cobrado_usd": 38.23,
-          "precio_actual_post": 0.223,
+          "precio_actual_post": 0.225,
           "precio_maximo_post": 0.281,
           "precio_minimo_post": 0.219,
-          "var_actual_post_pct": -14.56,
+          "var_actual_post_pct": -13.79,
           "max_subida_post_pct": 7.66,
           "max_bajada_post_pct": -16.09,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-16.09% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 20.32,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 20.48,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_SHELL_20261210132419",
@@ -8458,17 +8495,17 @@
           "precio_salida": 0.03454,
           "rend_cobrado_pct": 1.62,
           "pnl_cobrado_usd": 19.52,
-          "precio_actual_post": 0.02649,
+          "precio_actual_post": 0.02597,
           "precio_maximo_post": 0.04092,
-          "precio_minimo_post": 0.02649,
-          "var_actual_post_pct": -23.31,
+          "precio_minimo_post": 0.02597,
+          "var_actual_post_pct": -24.81,
           "max_subida_post_pct": 18.47,
-          "max_bajada_post_pct": -23.31,
+          "max_bajada_post_pct": -24.81,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
-          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-23.31% extra)",
+          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-24.81% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 20.29,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 20.45,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_SHELL_20261210133049",
@@ -8480,17 +8517,17 @@
           "precio_salida": 0.03565,
           "rend_cobrado_pct": 3.21,
           "pnl_cobrado_usd": 39.45,
-          "precio_actual_post": 0.02649,
+          "precio_actual_post": 0.02597,
           "precio_maximo_post": 0.04092,
-          "precio_minimo_post": 0.02649,
-          "var_actual_post_pct": -25.69,
+          "precio_minimo_post": 0.02597,
+          "var_actual_post_pct": -27.15,
           "max_subida_post_pct": 14.78,
-          "max_bajada_post_pct": -25.69,
+          "max_bajada_post_pct": -27.15,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
-          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-25.69% extra)",
+          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-27.15% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 20.18,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 20.35,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_UMA_FINAL_20261210135416",
@@ -8502,17 +8539,17 @@
           "precio_salida": 0.279,
           "rend_cobrado_pct": 6.9,
           "pnl_cobrado_usd": 82.9,
-          "precio_actual_post": 0.223,
+          "precio_actual_post": 0.225,
           "precio_maximo_post": 0.281,
           "precio_minimo_post": 0.219,
-          "var_actual_post_pct": -20.07,
+          "var_actual_post_pct": -19.35,
           "max_subida_post_pct": 0.72,
           "max_bajada_post_pct": -21.51,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-21.51% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 19.79,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 19.95,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_SHELL_FINAL_20261210135721",
@@ -8524,17 +8561,17 @@
           "precio_salida": 0.03599,
           "rend_cobrado_pct": 0.95,
           "pnl_cobrado_usd": 11.85,
-          "precio_actual_post": 0.02649,
+          "precio_actual_post": 0.02597,
           "precio_maximo_post": 0.04092,
-          "precio_minimo_post": 0.02649,
-          "var_actual_post_pct": -26.4,
+          "precio_minimo_post": 0.02597,
+          "var_actual_post_pct": -27.84,
           "max_subida_post_pct": 13.7,
-          "max_bajada_post_pct": -26.4,
+          "max_bajada_post_pct": -27.84,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
-          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-26.40% extra)",
+          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-27.84% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 19.73,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 19.9,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_STRK_FINAL_20261210140036",
@@ -8546,17 +8583,17 @@
           "precio_salida": 0.04407,
           "rend_cobrado_pct": 0.52,
           "pnl_cobrado_usd": 6.66,
-          "precio_actual_post": 0.04016,
+          "precio_actual_post": 0.04047,
           "precio_maximo_post": 0.04588,
           "precio_minimo_post": 0.03983,
-          "var_actual_post_pct": -8.87,
+          "var_actual_post_pct": -8.17,
           "max_subida_post_pct": 4.11,
           "max_bajada_post_pct": -9.62,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-9.62% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 19.68,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 19.85,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_3_ALGO_FINAL_20261210152627",
@@ -8568,17 +8605,17 @@
           "precio_salida": 0.0967,
           "rend_cobrado_pct": 0.62,
           "pnl_cobrado_usd": 7.77,
-          "precio_actual_post": 0.0978,
+          "precio_actual_post": 0.0981,
           "precio_maximo_post": 0.1022,
           "precio_minimo_post": 0.0952,
-          "var_actual_post_pct": 1.14,
+          "var_actual_post_pct": 1.45,
           "max_subida_post_pct": 5.69,
           "max_bajada_post_pct": -1.55,
           "tendencia_post_cierre": "SIGUIO_SUBIENDO",
           "veredicto_ia_salida": "REBOTE_POSTERIOR (+5.69% tras corte -0.30%)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 18.25,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 18.42,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_MUBARAK_FINAL_20261210170155",
@@ -8599,8 +8636,8 @@
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.55% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 16.66,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 16.83,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261210183142",
@@ -8612,17 +8649,17 @@
           "precio_salida": 0.1011,
           "rend_cobrado_pct": 2.95,
           "pnl_cobrado_usd": 36.3,
-          "precio_actual_post": 0.0978,
+          "precio_actual_post": 0.0981,
           "precio_maximo_post": 0.1016,
           "precio_minimo_post": 0.0952,
-          "var_actual_post_pct": -3.26,
+          "var_actual_post_pct": -2.97,
           "max_subida_post_pct": 0.49,
           "max_bajada_post_pct": -5.84,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-5.84% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 15.16,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 15.33,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_3_G_FINAL_20261210202205",
@@ -8643,8 +8680,8 @@
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-2.18% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 13.32,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 13.49,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_KMNO_FINAL_20261210211132",
@@ -8656,17 +8693,17 @@
           "precio_salida": 0.01832,
           "rend_cobrado_pct": 0.6,
           "pnl_cobrado_usd": 7.29,
-          "precio_actual_post": 0.01784,
+          "precio_actual_post": 0.0179,
           "precio_maximo_post": 0.0185,
           "precio_minimo_post": 0.01778,
-          "var_actual_post_pct": -2.62,
+          "var_actual_post_pct": -2.29,
           "max_subida_post_pct": 0.98,
           "max_bajada_post_pct": -2.95,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-2.95% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 12.5,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 12.67,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_MUBARAK_FINAL_20261210213141",
@@ -8687,8 +8724,8 @@
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.59% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 12.16,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 12.33,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261210215138",
@@ -8700,17 +8737,17 @@
           "precio_salida": 0.0979,
           "rend_cobrado_pct": 1.03,
           "pnl_cobrado_usd": 12.47,
-          "precio_actual_post": 0.0978,
+          "precio_actual_post": 0.0981,
           "precio_maximo_post": 0.1016,
           "precio_minimo_post": 0.0965,
-          "var_actual_post_pct": -0.1,
+          "var_actual_post_pct": 0.2,
           "max_subida_post_pct": 3.78,
           "max_bajada_post_pct": -1.43,
-          "tendencia_post_cierre": "SIGUIO_CAYENDO",
-          "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-1.43% extra)",
+          "tendencia_post_cierre": "RETROCESO_O_LATERAL",
+          "veredicto_ia_salida": "SALIDA_ACERTADA (+0.20% post-cierre)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 11.83,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 12.0,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_3_BANANAS31_FINAL_20261210220347",
@@ -8722,17 +8759,17 @@
           "precio_salida": 0.005098,
           "rend_cobrado_pct": 0.67,
           "pnl_cobrado_usd": 8.11,
-          "precio_actual_post": 0.005118,
+          "precio_actual_post": 0.005121,
           "precio_maximo_post": 0.005197,
           "precio_minimo_post": 0.004961,
-          "var_actual_post_pct": 0.39,
+          "var_actual_post_pct": 0.45,
           "max_subida_post_pct": 1.94,
           "max_bajada_post_pct": -2.69,
           "tendencia_post_cierre": "LEVE_ALZA",
-          "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.39% más)",
+          "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.45% más)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 11.63,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 11.8,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_ESP_FINAL_20261210221127",
@@ -8744,17 +8781,17 @@
           "precio_salida": 0.09367,
           "rend_cobrado_pct": 1.37,
           "pnl_cobrado_usd": 16.58,
-          "precio_actual_post": 0.0961,
+          "precio_actual_post": 0.09609,
           "precio_maximo_post": 0.09818,
           "precio_minimo_post": 0.09163,
-          "var_actual_post_pct": 2.59,
+          "var_actual_post_pct": 2.58,
           "max_subida_post_pct": 4.81,
           "max_bajada_post_pct": -2.18,
           "tendencia_post_cierre": "SIGUIO_SUBIENDO",
           "veredicto_ia_salida": "REBOTE_POSTERIOR (+4.81% tras corte -0.30%)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 11.5,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 11.67,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_APE_FINAL_20261210230328",
@@ -8766,17 +8803,17 @@
           "precio_salida": 0.0525,
           "rend_cobrado_pct": 0.96,
           "pnl_cobrado_usd": 11.64,
-          "precio_actual_post": 0.0507,
+          "precio_actual_post": 0.0503,
           "precio_maximo_post": 0.053,
           "precio_minimo_post": 0.0485,
-          "var_actual_post_pct": -3.43,
+          "var_actual_post_pct": -4.19,
           "max_subida_post_pct": 0.95,
           "max_bajada_post_pct": -7.62,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-7.62% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 10.63,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 10.8,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_3_STRK_FINAL_20261210231312",
@@ -8788,17 +8825,17 @@
           "precio_salida": 0.04432,
           "rend_cobrado_pct": 2.0,
           "pnl_cobrado_usd": 24.2,
-          "precio_actual_post": 0.04016,
+          "precio_actual_post": 0.04047,
           "precio_maximo_post": 0.04469,
           "precio_minimo_post": 0.03983,
-          "var_actual_post_pct": -9.39,
+          "var_actual_post_pct": -8.69,
           "max_subida_post_pct": 0.83,
           "max_bajada_post_pct": -10.13,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-10.13% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 10.47,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 10.64,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261210233230",
@@ -8810,17 +8847,17 @@
           "precio_salida": 0.099,
           "rend_cobrado_pct": 0.51,
           "pnl_cobrado_usd": 6.13,
-          "precio_actual_post": 0.0978,
+          "precio_actual_post": 0.0981,
           "precio_maximo_post": 0.1016,
           "precio_minimo_post": 0.0965,
-          "var_actual_post_pct": -1.21,
+          "var_actual_post_pct": -0.91,
           "max_subida_post_pct": 2.63,
           "max_bajada_post_pct": -2.53,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-2.53% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 10.15,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 10.32,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_BANANAS31_FINAL_20261211005121",
@@ -8832,17 +8869,17 @@
           "precio_salida": 0.004989,
           "rend_cobrado_pct": 0.56,
           "pnl_cobrado_usd": 6.78,
-          "precio_actual_post": 0.005118,
+          "precio_actual_post": 0.005121,
           "precio_maximo_post": 0.005197,
           "precio_minimo_post": 0.004985,
-          "var_actual_post_pct": 2.59,
+          "var_actual_post_pct": 2.65,
           "max_subida_post_pct": 4.17,
           "max_bajada_post_pct": -0.08,
           "tendencia_post_cierre": "SIGUIO_SUBIENDO",
           "veredicto_ia_salida": "REBOTE_POSTERIOR (+4.17% tras corte -0.30%)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 8.84,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 9.0,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_3_A_FINAL_20261211005121",
@@ -8854,17 +8891,17 @@
           "precio_salida": 0.0523,
           "rend_cobrado_pct": 0.58,
           "pnl_cobrado_usd": 6.96,
-          "precio_actual_post": 0.0537,
+          "precio_actual_post": 0.0536,
           "precio_maximo_post": 0.0539,
           "precio_minimo_post": 0.0516,
-          "var_actual_post_pct": 2.68,
+          "var_actual_post_pct": 2.49,
           "max_subida_post_pct": 3.06,
           "max_bajada_post_pct": -1.34,
           "tendencia_post_cierre": "SIGUIO_SUBIENDO",
           "veredicto_ia_salida": "REBOTE_POSTERIOR (+3.06% tras corte -0.30%)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 8.84,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 9.0,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_MUBARAK_FINAL_20261211010147",
@@ -8885,8 +8922,8 @@
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.02% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 8.66,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 8.83,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_3_ALGO_FINAL_20261211012307",
@@ -8898,17 +8935,17 @@
           "precio_salida": 0.1004,
           "rend_cobrado_pct": 1.93,
           "pnl_cobrado_usd": 23.22,
-          "precio_actual_post": 0.0978,
+          "precio_actual_post": 0.0981,
           "precio_maximo_post": 0.1016,
           "precio_minimo_post": 0.0965,
-          "var_actual_post_pct": -2.59,
+          "var_actual_post_pct": -2.29,
           "max_subida_post_pct": 1.2,
           "max_bajada_post_pct": -3.88,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.88% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 8.31,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 8.47,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_XVG_FINAL_20261211013333",
@@ -8920,17 +8957,17 @@
           "precio_salida": 0.001523,
           "rend_cobrado_pct": 0.86,
           "pnl_cobrado_usd": 10.35,
-          "precio_actual_post": 0.001507,
+          "precio_actual_post": 0.001511,
           "precio_maximo_post": 0.001534,
           "precio_minimo_post": 0.001499,
-          "var_actual_post_pct": -1.05,
+          "var_actual_post_pct": -0.79,
           "max_subida_post_pct": 0.72,
           "max_bajada_post_pct": -1.58,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-1.58% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 8.13,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 8.3,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_API3_FINAL_20261211014120",
@@ -8942,17 +8979,17 @@
           "precio_salida": 0.1527,
           "rend_cobrado_pct": 0.73,
           "pnl_cobrado_usd": 8.72,
-          "precio_actual_post": 0.1521,
+          "precio_actual_post": 0.1522,
           "precio_maximo_post": 0.1527,
           "precio_minimo_post": 0.1478,
-          "var_actual_post_pct": -0.39,
+          "var_actual_post_pct": -0.33,
           "max_subida_post_pct": 0.0,
           "max_bajada_post_pct": -3.21,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.21% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 8.0,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 8.17,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_ALGO_FINAL_20261211023333",
@@ -8964,17 +9001,17 @@
           "precio_salida": 0.101,
           "rend_cobrado_pct": 0.9,
           "pnl_cobrado_usd": 10.85,
-          "precio_actual_post": 0.0978,
+          "precio_actual_post": 0.0981,
           "precio_maximo_post": 0.1015,
           "precio_minimo_post": 0.0965,
-          "var_actual_post_pct": -3.17,
+          "var_actual_post_pct": -2.87,
           "max_subida_post_pct": 0.5,
           "max_bajada_post_pct": -4.46,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-4.46% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 7.13,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 7.3,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_AUDIO_FINAL_20261211034121",
@@ -8986,17 +9023,17 @@
           "precio_salida": 0.00848,
           "rend_cobrado_pct": 0.59,
           "pnl_cobrado_usd": 7.17,
-          "precio_actual_post": 0.00832,
+          "precio_actual_post": 0.0083,
           "precio_maximo_post": 0.0086,
           "precio_minimo_post": 0.00813,
-          "var_actual_post_pct": -1.89,
+          "var_actual_post_pct": -2.12,
           "max_subida_post_pct": 1.42,
           "max_bajada_post_pct": -4.13,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-4.13% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 6.0,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 6.17,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261211043144",
@@ -9008,17 +9045,17 @@
           "precio_salida": 0.1006,
           "rend_cobrado_pct": 1.11,
           "pnl_cobrado_usd": 13.32,
-          "precio_actual_post": 0.0978,
+          "precio_actual_post": 0.0981,
           "precio_maximo_post": 0.1015,
           "precio_minimo_post": 0.0965,
-          "var_actual_post_pct": -2.78,
+          "var_actual_post_pct": -2.49,
           "max_subida_post_pct": 0.89,
           "max_bajada_post_pct": -4.08,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-4.08% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 5.16,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 5.33,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_BEL_FINAL_20261211063137",
@@ -9039,8 +9076,8 @@
           "tendencia_post_cierre": "RETROCESO_O_LATERAL",
           "veredicto_ia_salida": "SALIDA_ACERTADA (-0.13% post-cierre)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 3.16,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 3.33,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_2_RLC_FINAL_20261211072259",
@@ -9052,17 +9089,17 @@
           "precio_salida": 0.299,
           "rend_cobrado_pct": 2.36,
           "pnl_cobrado_usd": 28.32,
-          "precio_actual_post": 0.295,
+          "precio_actual_post": 0.2954,
           "precio_maximo_post": 0.302,
           "precio_minimo_post": 0.295,
-          "var_actual_post_pct": -1.34,
+          "var_actual_post_pct": -1.2,
           "max_subida_post_pct": 1.0,
           "max_bajada_post_pct": -1.34,
           "tendencia_post_cierre": "SIGUIO_CAYENDO",
           "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-1.34% extra)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 2.31,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 2.48,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_A_FINAL_20261211074117",
@@ -9074,17 +9111,17 @@
           "precio_salida": 0.0533,
           "rend_cobrado_pct": 0.57,
           "pnl_cobrado_usd": 6.85,
-          "precio_actual_post": 0.0537,
+          "precio_actual_post": 0.0536,
           "precio_maximo_post": 0.0539,
           "precio_minimo_post": 0.0532,
-          "var_actual_post_pct": 0.75,
+          "var_actual_post_pct": 0.56,
           "max_subida_post_pct": 1.13,
           "max_bajada_post_pct": -0.19,
           "tendencia_post_cierre": "LEVE_ALZA",
-          "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.75% más)",
+          "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.56% más)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 2.0,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 2.17,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_3_MUBARAK_FINAL_20261211082452",
@@ -9105,8 +9142,8 @@
           "tendencia_post_cierre": "LEVE_ALZA",
           "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.80% más)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 1.28,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 1.45,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         },
         {
           "id_operacion": "TRADER_ROJO_1_NXPC_FINAL_20261211082505",
@@ -9118,17 +9155,17 @@
           "precio_salida": 0.1029,
           "rend_cobrado_pct": 0.19,
           "pnl_cobrado_usd": 2.37,
-          "precio_actual_post": 0.1038,
+          "precio_actual_post": 0.1027,
           "precio_maximo_post": 0.1038,
           "precio_minimo_post": 0.1025,
-          "var_actual_post_pct": 0.87,
+          "var_actual_post_pct": -0.19,
           "max_subida_post_pct": 0.87,
           "max_bajada_post_pct": -0.39,
-          "tendencia_post_cierre": "LEVE_ALZA",
-          "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.87% más)",
+          "tendencia_post_cierre": "RETROCESO_O_LATERAL",
+          "veredicto_ia_salida": "SALIDA_ACERTADA (-0.19% post-cierre)",
           "estado_observacion": "EN_OBSERVACION_ACTIVA",
-          "horas_observada": 1.27,
-          "ultima_revision_art": "2026-12-11 09:41:27 ART"
+          "horas_observada": 1.44,
+          "ultima_revision_art": "2026-12-11 09:51:34 ART"
         }
       ],
       "registro_perdidas_sprint": [
@@ -11234,7 +11271,7 @@
           "estado_op": "BLINDADO_+0.20%",
           "paso_1_mira": "Vigilando Pre-Explosión / Matriz [Rec +47.55$]",
           "paso_2_recamara": "Vigilando Pre-Explosión / Matriz",
-          "actualizada_en": "2026-12-11 09:41:27 ART"
+          "actualizada_en": "2026-12-11 09:51:34 ART"
         },
         "TRADER_ROJO_3": {
           "fecha": "2026-12-11",
@@ -11259,18 +11296,6 @@
         }
       },
       "observaciones_ciclo": [
-        {
-          "fecha": "2026-12-10",
-          "ts_art": "2026-12-10 04:10:49 ART",
-          "trader": "TRADER_ROJO_3",
-          "moneda": "IOTX",
-          "estado": "PRE_GATILLO_ACTIVO",
-          "dist_pre_gatillo_pct": 0.0,
-          "var_vs_entrada_pct": 0.0,
-          "pnl_usd": 0.0,
-          "relevo": "MUBARAK @ $0.02658 (PRE-GATILLO LISTO)",
-          "proxima_vista": "XVG @ $0.001591"
-        },
         {
           "fecha": "2026-12-10",
           "ts_art": "2026-12-10 04:20:54 ART",
@@ -17890,6 +17915,20 @@
           "var_vs_entrada_pct": 0.29,
           "pnl_usd": 3.52,
           "relevo": "Vigilando Pre-Explosión / Matriz [Rec +47.55$]"
+        },
+        {
+          "fecha": "2026-12-11",
+          "ts_art": "2026-12-11 09:51:34 ART",
+          "trader": "TRADER_ROJO_2",
+          "moneda": "VTHO",
+          "estado": "BLINDADO_+0.20%",
+          "atribucion": "EN_REGLA",
+          "entrada": 0.000343,
+          "max_subida_pct": 0.87,
+          "retroceso_pico_pct": -0.58,
+          "var_vs_entrada_pct": 0.29,
+          "pnl_usd": 3.52,
+          "relevo": "Vigilando Pre-Explosión / Matriz [Rec +47.55$]"
         }
       ],
       "stats_por_moneda": {
@@ -18032,10 +18071,10 @@
           "pnl_acum_usd": 87.76
         },
         "VTHO": {
-          "muestras": 40,
-          "ciclos_positivos": 24,
+          "muestras": 41,
+          "ciclos_positivos": 25,
           "ciclos_desvio": 4,
-          "pnl_acum_usd": 123.4
+          "pnl_acum_usd": 126.92
         },
         "ESP": {
           "muestras": 13,
@@ -18118,10 +18157,10 @@
       },
       "diagnostico_ia_salidas": {
         "total_monedas_observadas": 35,
-        "salidas_optimas_o_acertadas": 27,
+        "salidas_optimas_o_acertadas": 28,
         "rebotes_posteriores_al_corte": 4,
         "promedio_subida_post_cierre_pct": 4.52,
-        "promedio_bajada_post_cierre_pct": -7.22,
+        "promedio_bajada_post_cierre_pct": -7.44,
         "fallos_pase_asistente_jefe": 10,
         "fallos_trader_ejecucion": 92,
         "deuda_recuperacion_activa_usd": 214.15,
@@ -18132,7 +18171,7 @@
         "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Corte en NXPC (#4, -4.68 USD) con IMPULSO_ACTIVO_EMA7 (RSI 58): exigir confirmación de impulso y evitar entrada tardía en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)'.",
         "Cooldown anti-recompra (30 min), veto tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
       ],
-      "actualizado_art": "2026-12-11 09:41:27 ART",
+      "actualizado_art": "2026-12-11 09:51:34 ART",
       "fecha_ultimo_ciclo": "2026-12-11",
       "total_observaciones": 500
     },
@@ -18170,8 +18209,8 @@
         "precio_actual": 0.0,
         "lectura_tecnica_5m": "Escaneando 10 candidatas sin detener ciclo",
         "plan_salida": "Sin posición abierta; rotando entre candidatas rojas",
-        "siguiente_relevo": "Vigilando Pre-Explosión / Matriz [Rec +26.50$]",
-        "segunda_en_mira": "—",
+        "siguiente_relevo": "HEMI @ $0.002420 [Rec +26.50$] (Paso +1)",
+        "segunda_en_mira": "HEMI",
         "proxima_vista": "Vigilando Pre-Explosión / Matriz",
         "estado_seguimiento": "ESPERANDO_CONFIRMACION_PRE_EXPLOSION",
         "alcance_ganadora": "En espera activa de gatillo confirmado",
@@ -18225,11 +18264,11 @@
     "operaciones_verdes": [
       {
         "trader": "TRADER_VERDE_1",
-        "moneda": "NXPC",
-        "entrada_ref": 0.1038,
-        "precio_actual": 0.1038,
-        "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.11547",
-        "siguiente_relevo": "BEL @ $0.07770",
+        "moneda": "RLC",
+        "entrada_ref": 0.2954,
+        "precio_actual": 0.2954,
+        "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.33130",
+        "siguiente_relevo": "NXPC @ $0.10270",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 96.27,
         "pnl_actual_trader_usd": 0.0
@@ -18237,10 +18276,10 @@
       {
         "trader": "TRADER_VERDE_2",
         "moneda": "MEME",
-        "entrada_ref": 0.000346,
-        "precio_actual": 0.000346,
+        "entrada_ref": 0.000344,
+        "precio_actual": 0.000344,
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.000385",
-        "siguiente_relevo": "ALGO @ $0.09780",
+        "siguiente_relevo": "BEL @ $0.07770",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 96.27,
         "pnl_actual_trader_usd": 0.0
@@ -18248,10 +18287,10 @@
       {
         "trader": "TRADER_VERDE_3",
         "moneda": "AUDIO",
-        "entrada_ref": 0.00832,
-        "precio_actual": 0.00832,
+        "entrada_ref": 0.0083,
+        "precio_actual": 0.0083,
         "plan_salida": "Salidas escalonadas + corte -0.30% pico -> TP1 $0.009330",
-        "siguiente_relevo": "VTHO @ $0.000344",
+        "siguiente_relevo": "ALGO @ $0.09810",
         "estado_seguimiento": "OPERANDO_ALZA_EN_VIVO",
         "ganancia_trader_tp1_usd": 96.27,
         "pnl_actual_trader_usd": 0.0
@@ -21033,17 +21072,17 @@
         "precio_salida": 0.03328,
         "rend_cobrado_pct": 7.7,
         "pnl_cobrado_usd": 89.83,
-        "precio_actual_post": 0.02649,
+        "precio_actual_post": 0.02597,
         "precio_maximo_post": 0.04092,
-        "precio_minimo_post": 0.02649,
-        "var_actual_post_pct": -20.4,
+        "precio_minimo_post": 0.02597,
+        "var_actual_post_pct": -21.97,
         "max_subida_post_pct": 22.96,
-        "max_bajada_post_pct": -20.4,
+        "max_bajada_post_pct": -21.97,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
-        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-20.40% extra)",
+        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-21.97% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 21.01,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 21.18,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_SHELL_20261210124939",
@@ -21055,17 +21094,17 @@
         "precio_salida": 0.03399,
         "rend_cobrado_pct": 2.13,
         "pnl_cobrado_usd": 25.49,
-        "precio_actual_post": 0.02649,
+        "precio_actual_post": 0.02597,
         "precio_maximo_post": 0.04092,
-        "precio_minimo_post": 0.02649,
-        "var_actual_post_pct": -22.07,
+        "precio_minimo_post": 0.02597,
+        "var_actual_post_pct": -23.6,
         "max_subida_post_pct": 20.39,
-        "max_bajada_post_pct": -22.07,
+        "max_bajada_post_pct": -23.6,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
-        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-22.07% extra)",
+        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-23.60% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 20.86,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 21.03,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_UMA_20261210125544",
@@ -21077,17 +21116,17 @@
         "precio_salida": 0.253,
         "rend_cobrado_pct": 1.2,
         "pnl_cobrado_usd": 14.0,
-        "precio_actual_post": 0.223,
+        "precio_actual_post": 0.225,
         "precio_maximo_post": 0.281,
         "precio_minimo_post": 0.219,
-        "var_actual_post_pct": -11.86,
+        "var_actual_post_pct": -11.07,
         "max_subida_post_pct": 11.07,
         "max_bajada_post_pct": -13.44,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-13.44% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 20.76,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 20.93,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_UMA_20261210132229",
@@ -21099,17 +21138,17 @@
         "precio_salida": 0.261,
         "rend_cobrado_pct": 3.16,
         "pnl_cobrado_usd": 38.23,
-        "precio_actual_post": 0.223,
+        "precio_actual_post": 0.225,
         "precio_maximo_post": 0.281,
         "precio_minimo_post": 0.219,
-        "var_actual_post_pct": -14.56,
+        "var_actual_post_pct": -13.79,
         "max_subida_post_pct": 7.66,
         "max_bajada_post_pct": -16.09,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-16.09% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 20.32,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 20.48,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_SHELL_20261210132419",
@@ -21121,17 +21160,17 @@
         "precio_salida": 0.03454,
         "rend_cobrado_pct": 1.62,
         "pnl_cobrado_usd": 19.52,
-        "precio_actual_post": 0.02649,
+        "precio_actual_post": 0.02597,
         "precio_maximo_post": 0.04092,
-        "precio_minimo_post": 0.02649,
-        "var_actual_post_pct": -23.31,
+        "precio_minimo_post": 0.02597,
+        "var_actual_post_pct": -24.81,
         "max_subida_post_pct": 18.47,
-        "max_bajada_post_pct": -23.31,
+        "max_bajada_post_pct": -24.81,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
-        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-23.31% extra)",
+        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-24.81% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 20.29,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 20.45,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_SHELL_20261210133049",
@@ -21143,17 +21182,17 @@
         "precio_salida": 0.03565,
         "rend_cobrado_pct": 3.21,
         "pnl_cobrado_usd": 39.45,
-        "precio_actual_post": 0.02649,
+        "precio_actual_post": 0.02597,
         "precio_maximo_post": 0.04092,
-        "precio_minimo_post": 0.02649,
-        "var_actual_post_pct": -25.69,
+        "precio_minimo_post": 0.02597,
+        "var_actual_post_pct": -27.15,
         "max_subida_post_pct": 14.78,
-        "max_bajada_post_pct": -25.69,
+        "max_bajada_post_pct": -27.15,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
-        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-25.69% extra)",
+        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-27.15% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 20.18,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 20.35,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_UMA_FINAL_20261210135416",
@@ -21165,17 +21204,17 @@
         "precio_salida": 0.279,
         "rend_cobrado_pct": 6.9,
         "pnl_cobrado_usd": 82.9,
-        "precio_actual_post": 0.223,
+        "precio_actual_post": 0.225,
         "precio_maximo_post": 0.281,
         "precio_minimo_post": 0.219,
-        "var_actual_post_pct": -20.07,
+        "var_actual_post_pct": -19.35,
         "max_subida_post_pct": 0.72,
         "max_bajada_post_pct": -21.51,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-21.51% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 19.79,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 19.95,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_SHELL_FINAL_20261210135721",
@@ -21187,17 +21226,17 @@
         "precio_salida": 0.03599,
         "rend_cobrado_pct": 0.95,
         "pnl_cobrado_usd": 11.85,
-        "precio_actual_post": 0.02649,
+        "precio_actual_post": 0.02597,
         "precio_maximo_post": 0.04092,
-        "precio_minimo_post": 0.02649,
-        "var_actual_post_pct": -26.4,
+        "precio_minimo_post": 0.02597,
+        "var_actual_post_pct": -27.84,
         "max_subida_post_pct": 13.7,
-        "max_bajada_post_pct": -26.4,
+        "max_bajada_post_pct": -27.84,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
-        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-26.40% extra)",
+        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-27.84% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 19.73,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 19.9,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_STRK_FINAL_20261210140036",
@@ -21209,17 +21248,17 @@
         "precio_salida": 0.04407,
         "rend_cobrado_pct": 0.52,
         "pnl_cobrado_usd": 6.66,
-        "precio_actual_post": 0.04016,
+        "precio_actual_post": 0.04047,
         "precio_maximo_post": 0.04588,
         "precio_minimo_post": 0.03983,
-        "var_actual_post_pct": -8.87,
+        "var_actual_post_pct": -8.17,
         "max_subida_post_pct": 4.11,
         "max_bajada_post_pct": -9.62,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-9.62% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 19.68,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 19.85,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_3_ALGO_FINAL_20261210152627",
@@ -21231,17 +21270,17 @@
         "precio_salida": 0.0967,
         "rend_cobrado_pct": 0.62,
         "pnl_cobrado_usd": 7.77,
-        "precio_actual_post": 0.0978,
+        "precio_actual_post": 0.0981,
         "precio_maximo_post": 0.1022,
         "precio_minimo_post": 0.0952,
-        "var_actual_post_pct": 1.14,
+        "var_actual_post_pct": 1.45,
         "max_subida_post_pct": 5.69,
         "max_bajada_post_pct": -1.55,
         "tendencia_post_cierre": "SIGUIO_SUBIENDO",
         "veredicto_ia_salida": "REBOTE_POSTERIOR (+5.69% tras corte -0.30%)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 18.25,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 18.42,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_MUBARAK_FINAL_20261210170155",
@@ -21262,8 +21301,8 @@
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.55% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 16.66,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 16.83,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261210183142",
@@ -21275,17 +21314,17 @@
         "precio_salida": 0.1011,
         "rend_cobrado_pct": 2.95,
         "pnl_cobrado_usd": 36.3,
-        "precio_actual_post": 0.0978,
+        "precio_actual_post": 0.0981,
         "precio_maximo_post": 0.1016,
         "precio_minimo_post": 0.0952,
-        "var_actual_post_pct": -3.26,
+        "var_actual_post_pct": -2.97,
         "max_subida_post_pct": 0.49,
         "max_bajada_post_pct": -5.84,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-5.84% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 15.16,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 15.33,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_3_G_FINAL_20261210202205",
@@ -21306,8 +21345,8 @@
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-2.18% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 13.32,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 13.49,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_KMNO_FINAL_20261210211132",
@@ -21319,17 +21358,17 @@
         "precio_salida": 0.01832,
         "rend_cobrado_pct": 0.6,
         "pnl_cobrado_usd": 7.29,
-        "precio_actual_post": 0.01784,
+        "precio_actual_post": 0.0179,
         "precio_maximo_post": 0.0185,
         "precio_minimo_post": 0.01778,
-        "var_actual_post_pct": -2.62,
+        "var_actual_post_pct": -2.29,
         "max_subida_post_pct": 0.98,
         "max_bajada_post_pct": -2.95,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-2.95% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 12.5,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 12.67,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_MUBARAK_FINAL_20261210213141",
@@ -21350,8 +21389,8 @@
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.59% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 12.16,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 12.33,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261210215138",
@@ -21363,17 +21402,17 @@
         "precio_salida": 0.0979,
         "rend_cobrado_pct": 1.03,
         "pnl_cobrado_usd": 12.47,
-        "precio_actual_post": 0.0978,
+        "precio_actual_post": 0.0981,
         "precio_maximo_post": 0.1016,
         "precio_minimo_post": 0.0965,
-        "var_actual_post_pct": -0.1,
+        "var_actual_post_pct": 0.2,
         "max_subida_post_pct": 3.78,
         "max_bajada_post_pct": -1.43,
-        "tendencia_post_cierre": "SIGUIO_CAYENDO",
-        "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-1.43% extra)",
+        "tendencia_post_cierre": "RETROCESO_O_LATERAL",
+        "veredicto_ia_salida": "SALIDA_ACERTADA (+0.20% post-cierre)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 11.83,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 12.0,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_3_BANANAS31_FINAL_20261210220347",
@@ -21385,17 +21424,17 @@
         "precio_salida": 0.005098,
         "rend_cobrado_pct": 0.67,
         "pnl_cobrado_usd": 8.11,
-        "precio_actual_post": 0.005118,
+        "precio_actual_post": 0.005121,
         "precio_maximo_post": 0.005197,
         "precio_minimo_post": 0.004961,
-        "var_actual_post_pct": 0.39,
+        "var_actual_post_pct": 0.45,
         "max_subida_post_pct": 1.94,
         "max_bajada_post_pct": -2.69,
         "tendencia_post_cierre": "LEVE_ALZA",
-        "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.39% más)",
+        "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.45% más)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 11.63,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 11.8,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_ESP_FINAL_20261210221127",
@@ -21407,17 +21446,17 @@
         "precio_salida": 0.09367,
         "rend_cobrado_pct": 1.37,
         "pnl_cobrado_usd": 16.58,
-        "precio_actual_post": 0.0961,
+        "precio_actual_post": 0.09609,
         "precio_maximo_post": 0.09818,
         "precio_minimo_post": 0.09163,
-        "var_actual_post_pct": 2.59,
+        "var_actual_post_pct": 2.58,
         "max_subida_post_pct": 4.81,
         "max_bajada_post_pct": -2.18,
         "tendencia_post_cierre": "SIGUIO_SUBIENDO",
         "veredicto_ia_salida": "REBOTE_POSTERIOR (+4.81% tras corte -0.30%)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 11.5,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 11.67,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_APE_FINAL_20261210230328",
@@ -21429,17 +21468,17 @@
         "precio_salida": 0.0525,
         "rend_cobrado_pct": 0.96,
         "pnl_cobrado_usd": 11.64,
-        "precio_actual_post": 0.0507,
+        "precio_actual_post": 0.0503,
         "precio_maximo_post": 0.053,
         "precio_minimo_post": 0.0485,
-        "var_actual_post_pct": -3.43,
+        "var_actual_post_pct": -4.19,
         "max_subida_post_pct": 0.95,
         "max_bajada_post_pct": -7.62,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-7.62% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 10.63,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 10.8,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_3_STRK_FINAL_20261210231312",
@@ -21451,17 +21490,17 @@
         "precio_salida": 0.04432,
         "rend_cobrado_pct": 2.0,
         "pnl_cobrado_usd": 24.2,
-        "precio_actual_post": 0.04016,
+        "precio_actual_post": 0.04047,
         "precio_maximo_post": 0.04469,
         "precio_minimo_post": 0.03983,
-        "var_actual_post_pct": -9.39,
+        "var_actual_post_pct": -8.69,
         "max_subida_post_pct": 0.83,
         "max_bajada_post_pct": -10.13,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-10.13% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 10.47,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 10.64,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261210233230",
@@ -21473,17 +21512,17 @@
         "precio_salida": 0.099,
         "rend_cobrado_pct": 0.51,
         "pnl_cobrado_usd": 6.13,
-        "precio_actual_post": 0.0978,
+        "precio_actual_post": 0.0981,
         "precio_maximo_post": 0.1016,
         "precio_minimo_post": 0.0965,
-        "var_actual_post_pct": -1.21,
+        "var_actual_post_pct": -0.91,
         "max_subida_post_pct": 2.63,
         "max_bajada_post_pct": -2.53,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-2.53% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 10.15,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 10.32,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_BANANAS31_FINAL_20261211005121",
@@ -21495,17 +21534,17 @@
         "precio_salida": 0.004989,
         "rend_cobrado_pct": 0.56,
         "pnl_cobrado_usd": 6.78,
-        "precio_actual_post": 0.005118,
+        "precio_actual_post": 0.005121,
         "precio_maximo_post": 0.005197,
         "precio_minimo_post": 0.004985,
-        "var_actual_post_pct": 2.59,
+        "var_actual_post_pct": 2.65,
         "max_subida_post_pct": 4.17,
         "max_bajada_post_pct": -0.08,
         "tendencia_post_cierre": "SIGUIO_SUBIENDO",
         "veredicto_ia_salida": "REBOTE_POSTERIOR (+4.17% tras corte -0.30%)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 8.84,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 9.0,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_3_A_FINAL_20261211005121",
@@ -21517,17 +21556,17 @@
         "precio_salida": 0.0523,
         "rend_cobrado_pct": 0.58,
         "pnl_cobrado_usd": 6.96,
-        "precio_actual_post": 0.0537,
+        "precio_actual_post": 0.0536,
         "precio_maximo_post": 0.0539,
         "precio_minimo_post": 0.0516,
-        "var_actual_post_pct": 2.68,
+        "var_actual_post_pct": 2.49,
         "max_subida_post_pct": 3.06,
         "max_bajada_post_pct": -1.34,
         "tendencia_post_cierre": "SIGUIO_SUBIENDO",
         "veredicto_ia_salida": "REBOTE_POSTERIOR (+3.06% tras corte -0.30%)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 8.84,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 9.0,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_MUBARAK_FINAL_20261211010147",
@@ -21548,8 +21587,8 @@
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.02% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 8.66,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 8.83,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_3_ALGO_FINAL_20261211012307",
@@ -21561,17 +21600,17 @@
         "precio_salida": 0.1004,
         "rend_cobrado_pct": 1.93,
         "pnl_cobrado_usd": 23.22,
-        "precio_actual_post": 0.0978,
+        "precio_actual_post": 0.0981,
         "precio_maximo_post": 0.1016,
         "precio_minimo_post": 0.0965,
-        "var_actual_post_pct": -2.59,
+        "var_actual_post_pct": -2.29,
         "max_subida_post_pct": 1.2,
         "max_bajada_post_pct": -3.88,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.88% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 8.31,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 8.47,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_XVG_FINAL_20261211013333",
@@ -21583,17 +21622,17 @@
         "precio_salida": 0.001523,
         "rend_cobrado_pct": 0.86,
         "pnl_cobrado_usd": 10.35,
-        "precio_actual_post": 0.001507,
+        "precio_actual_post": 0.001511,
         "precio_maximo_post": 0.001534,
         "precio_minimo_post": 0.001499,
-        "var_actual_post_pct": -1.05,
+        "var_actual_post_pct": -0.79,
         "max_subida_post_pct": 0.72,
         "max_bajada_post_pct": -1.58,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-1.58% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 8.13,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 8.3,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_API3_FINAL_20261211014120",
@@ -21605,17 +21644,17 @@
         "precio_salida": 0.1527,
         "rend_cobrado_pct": 0.73,
         "pnl_cobrado_usd": 8.72,
-        "precio_actual_post": 0.1521,
+        "precio_actual_post": 0.1522,
         "precio_maximo_post": 0.1527,
         "precio_minimo_post": 0.1478,
-        "var_actual_post_pct": -0.39,
+        "var_actual_post_pct": -0.33,
         "max_subida_post_pct": 0.0,
         "max_bajada_post_pct": -3.21,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-3.21% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 8.0,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 8.17,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_ALGO_FINAL_20261211023333",
@@ -21627,17 +21666,17 @@
         "precio_salida": 0.101,
         "rend_cobrado_pct": 0.9,
         "pnl_cobrado_usd": 10.85,
-        "precio_actual_post": 0.0978,
+        "precio_actual_post": 0.0981,
         "precio_maximo_post": 0.1015,
         "precio_minimo_post": 0.0965,
-        "var_actual_post_pct": -3.17,
+        "var_actual_post_pct": -2.87,
         "max_subida_post_pct": 0.5,
         "max_bajada_post_pct": -4.46,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-4.46% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 7.13,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 7.3,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_AUDIO_FINAL_20261211034121",
@@ -21649,17 +21688,17 @@
         "precio_salida": 0.00848,
         "rend_cobrado_pct": 0.59,
         "pnl_cobrado_usd": 7.17,
-        "precio_actual_post": 0.00832,
+        "precio_actual_post": 0.0083,
         "precio_maximo_post": 0.0086,
         "precio_minimo_post": 0.00813,
-        "var_actual_post_pct": -1.89,
+        "var_actual_post_pct": -2.12,
         "max_subida_post_pct": 1.42,
         "max_bajada_post_pct": -4.13,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-4.13% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 6.0,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 6.17,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_ALGO_FINAL_20261211043144",
@@ -21671,17 +21710,17 @@
         "precio_salida": 0.1006,
         "rend_cobrado_pct": 1.11,
         "pnl_cobrado_usd": 13.32,
-        "precio_actual_post": 0.0978,
+        "precio_actual_post": 0.0981,
         "precio_maximo_post": 0.1015,
         "precio_minimo_post": 0.0965,
-        "var_actual_post_pct": -2.78,
+        "var_actual_post_pct": -2.49,
         "max_subida_post_pct": 0.89,
         "max_bajada_post_pct": -4.08,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-4.08% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 5.16,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 5.33,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_BEL_FINAL_20261211063137",
@@ -21702,8 +21741,8 @@
         "tendencia_post_cierre": "RETROCESO_O_LATERAL",
         "veredicto_ia_salida": "SALIDA_ACERTADA (-0.13% post-cierre)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 3.16,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 3.33,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_2_RLC_FINAL_20261211072259",
@@ -21715,17 +21754,17 @@
         "precio_salida": 0.299,
         "rend_cobrado_pct": 2.36,
         "pnl_cobrado_usd": 28.32,
-        "precio_actual_post": 0.295,
+        "precio_actual_post": 0.2954,
         "precio_maximo_post": 0.302,
         "precio_minimo_post": 0.295,
-        "var_actual_post_pct": -1.34,
+        "var_actual_post_pct": -1.2,
         "max_subida_post_pct": 1.0,
         "max_bajada_post_pct": -1.34,
         "tendencia_post_cierre": "SIGUIO_CAYENDO",
         "veredicto_ia_salida": "CORTE_OPTIMO_EVITO_CAIDA (-1.34% extra)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 2.31,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 2.48,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_A_FINAL_20261211074117",
@@ -21737,17 +21776,17 @@
         "precio_salida": 0.0533,
         "rend_cobrado_pct": 0.57,
         "pnl_cobrado_usd": 6.85,
-        "precio_actual_post": 0.0537,
+        "precio_actual_post": 0.0536,
         "precio_maximo_post": 0.0539,
         "precio_minimo_post": 0.0532,
-        "var_actual_post_pct": 0.75,
+        "var_actual_post_pct": 0.56,
         "max_subida_post_pct": 1.13,
         "max_bajada_post_pct": -0.19,
         "tendencia_post_cierre": "LEVE_ALZA",
-        "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.75% más)",
+        "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.56% más)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 2.0,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 2.17,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_3_MUBARAK_FINAL_20261211082452",
@@ -21768,8 +21807,8 @@
         "tendencia_post_cierre": "LEVE_ALZA",
         "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.80% más)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 1.28,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 1.45,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       },
       {
         "id_operacion": "TRADER_ROJO_1_NXPC_FINAL_20261211082505",
@@ -21781,17 +21820,17 @@
         "precio_salida": 0.1029,
         "rend_cobrado_pct": 0.19,
         "pnl_cobrado_usd": 2.37,
-        "precio_actual_post": 0.1038,
+        "precio_actual_post": 0.1027,
         "precio_maximo_post": 0.1038,
         "precio_minimo_post": 0.1025,
-        "var_actual_post_pct": 0.87,
+        "var_actual_post_pct": -0.19,
         "max_subida_post_pct": 0.87,
         "max_bajada_post_pct": -0.39,
-        "tendencia_post_cierre": "LEVE_ALZA",
-        "veredicto_ia_salida": "SALIDA_BUENA (varió solo +0.87% más)",
+        "tendencia_post_cierre": "RETROCESO_O_LATERAL",
+        "veredicto_ia_salida": "SALIDA_ACERTADA (-0.19% post-cierre)",
         "estado_observacion": "EN_OBSERVACION_ACTIVA",
-        "horas_observada": 1.27,
-        "ultima_revision_art": "2026-12-11 09:41:27 ART"
+        "horas_observada": 1.44,
+        "ultima_revision_art": "2026-12-11 09:51:34 ART"
       }
     ],
     "total_perdidas_registradas": 103,
