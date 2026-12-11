@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MATRIZ CENTRAL V5.5 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
+BOT MATRIZ CENTRAL V5.6 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
 Arquitectura de 5 Etapas Limpias para Ejecución Directa del Bot Trader / Gestor:
 1. ETAPA 1 • CAZADOR TÁCTICO: Top 10 filtradas (desempate por fase E2 + volumen 24h), marcando Top 5 a E2.
-2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde (nunca se dejan de seguir) + Amarillas + Rojas.
-3. ETAPA 3 • MESA TRADER VERDES (DÍAS): Selección puntual para compra tranquila en soporte (horizonte días).
-4. ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS): Las 10 del embudo ordenadas por score con prioridad P1/P2/P3.
-5. ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO: Comparativa Ganadoras Binance vs. Radar completo (E1+E2+E3+E4).
-
-Salidas contractuales para Traders/Gestor (sin re-análisis):
-- cerebro_matriz_central.json (contrato completo)
-- estado_matriz_central.json (órdenes ejecutables directas para Traders)
-- historial_pool_verde.json (memoria continua de monedas en seguimiento)
-- MATRIZ_CENTRAL_MAESTRA.xlsx (5 pestañas limpias)
+2. ETAPA 2 • PRE-EXPLOSIÓN: Memoria persistente del Pool Verde puro + Amarillas + Rojas (sin mezclar fases).
+3. ETAPA 3 • MESA TRADER VERDES (DÍAS): Selección puntual en fase VERDE para compra tranquila en soporte.
+4. ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS): Las 10 del embudo con lectura real de 5m/BB1H y prioridad P1/P2/P3.
+5. ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO: Comparativa Ganadoras Binance >=+8% vs. Radar completo.
 """
 
 import os
@@ -28,7 +22,7 @@ from datetime import datetime, timezone, timedelta
 for mod, pkg in [
     ("requests", "requests"),
     ("openpyxl", "openpyxl"),
-    ("google.genai", "google-genai")
+    ("google.genai", "google-genai"),
 ]:
     try:
         __import__(mod)
@@ -44,7 +38,7 @@ from google import genai
 TZ_ART = timezone(timedelta(hours=-3))
 
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = "-1003937091631"
+TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "-1003937091631").strip()
 TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "33812").strip()
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 
@@ -68,13 +62,12 @@ JSON_ESTADO_CENTRAL = "estado_matriz_central.json"
 JSON_POOL_VERDE = "historial_pool_verde.json"
 
 MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"]
-
 PESO_FASE = {"ROJO": 3, "AMARILLO": 2, "VERDE": 1}
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
     "USD1", "AEUR", "EURI", "USDE", "RLUSD", "RWUSD", "XUSD", "BFUSD", "U", "USDG", "USDS", "PYUSD",
-    "PAXG", "XAUT", "GUSD", "SUSD", "FRAX"
+    "PAXG", "XAUT", "GUSD", "SUSD", "FRAX",
 }
 
 
@@ -115,6 +108,25 @@ def a_float(val, default=0.0) -> float:
             return float(m.group(0))
         except Exception:
             return default
+    return default
+
+
+def obtener_campo(row: dict, *claves, default=None):
+    """Busca una clave en `row` de forma tolerante a mayúsculas, acentos y guiones bajos."""
+    if not row:
+        return default
+    for k in claves:
+        if k in row and row[k] is not None and str(row[k]).strip() != "":
+            return row[k]
+    norm_map = {
+        re.sub(r"[^A-Z0-9]", "", str(k).upper()): v
+        for k, v in row.items()
+        if v is not None and str(v).strip() != ""
+    }
+    for k in claves:
+        nk = re.sub(r"[^A-Z0-9]", "", str(k).upper())
+        if nk in norm_map:
+            return norm_map[nk]
     return default
 
 
@@ -167,9 +179,9 @@ def leer_hoja_excel(wb: openpyxl.Workbook, nombre_hoja: str) -> list:
     headers = []
     claves_clave = {
         "MONEDA", "TICKER", "RANK", "RANK TOP 10", "BLOQUE", "SETUP",
-        "PARÁMETRO EVALUADO", "MÉTRICA", "KPI", "ESTADO"
+        "PARÁMETRO EVALUADO", "MÉTRICA", "KPI", "ESTADO", "FECHA"
     }
-    for r in range(1, min(12, ws.max_row + 1)):
+    for r in range(1, min(15, ws.max_row + 1)):
         vals = [str(ws.cell(r, c).value or "").strip() for c in range(1, ws.max_column + 1)]
         if any(v.upper() in claves_clave for v in vals):
             hdr_row = r
@@ -202,10 +214,10 @@ def obtener_mercado_vivo() -> tuple:
     activos = set()
     for url in [
         "https://api.binance.com/api/v3/exchangeInfo",
-        "https://data-api.binance.vision/api/v3/exchangeInfo"
+        "https://data-api.binance.vision/api/v3/exchangeInfo",
     ]:
         try:
-            r = session.get(url, timeout=10)
+            r = session.get(url, timeout=12)
             if r.status_code == 200:
                 activos = {
                     s["symbol"]
@@ -220,10 +232,10 @@ def obtener_mercado_vivo() -> tuple:
     tickers = []
     for url in [
         "https://api.binance.com/api/v3/ticker/24hr",
-        "https://data-api.binance.vision/api/v3/ticker/24hr"
+        "https://data-api.binance.vision/api/v3/ticker/24hr",
     ]:
         try:
-            r = session.get(url, timeout=12)
+            r = session.get(url, timeout=15)
             if r.status_code == 200 and isinstance(r.json(), list):
                 tickers = r.json()
                 break
@@ -259,7 +271,7 @@ def obtener_mercado_vivo() -> tuple:
                 "vol_usdt": round(vol, 2),
                 "high": high,
                 "low": low,
-                "pos_rango": pos_rango
+                "pos_rango": pos_rango,
             }
             mapa_vivo[tk] = info
             if pct >= 8.0 and vol >= 100_000:
@@ -272,7 +284,7 @@ def obtener_mercado_vivo() -> tuple:
 
 
 # ==============================================================================
-# 2. LECTURA DE ETAPA 1, ETAPA 2 (V9.5), ETAPA 3 Y CUSTODIA GESTOR
+# 2. LECTURA DE ETAPA 1, ETAPA 2, ETAPA 3 Y CUSTODIA GESTOR
 # ==============================================================================
 def cargar_etapa_1() -> dict:
     ruta_xl = buscar_archivo(EXCEL_ETAPA_1)
@@ -286,11 +298,11 @@ def cargar_etapa_1() -> dict:
     monedas_e1 = {}
 
     for row in radar_activo:
-        tk = normalizar_ticker(row.get("MONEDA"))
+        tk = normalizar_ticker(obtener_campo(row, "MONEDA", "Ticker"))
         if not tk:
             continue
-        etapa = str(row.get("ETAPA") or "VERDE").strip().upper()
-        blind = a_float(row.get("BLINDAJE %"), 75.0)
+        etapa = str(obtener_campo(row, "ETAPA", "Fase", default="VERDE")).strip().upper()
+        blind = a_float(obtener_campo(row, "BLINDAJE %", "Blindaje"), 75.0)
         if blind <= 1.0:
             blind = round(blind * 100.0, 1)
         monedas_e1[tk] = {
@@ -298,31 +310,31 @@ def cargar_etapa_1() -> dict:
             "symbol": f"{tk}USDT",
             "etapa": "ROJO" if "ROJ" in etapa else ("AMARILLO" if "AMARILL" in etapa else "VERDE"),
             "blindaje_pct": blind,
-            "precio_inicio": a_float(row.get("PRECIO INICIO"), 0.0),
-            "estructura_1d": str(row.get("ESTRUCTURA 1D") or "Suelo / Base 1d").strip(),
-            "ventana": str(row.get("VENTANA SIMILITUD") or "2-5 días").strip(),
-            "accion_e1": str(row.get("ACCIÓN MATRIZ") or "").strip(),
-            "dictamen_e1": str(row.get("DICTAMEN ASISTENTE IA") or "").strip(),
-            "en_radar_activo": True
+            "precio_inicio": a_float(obtener_campo(row, "PRECIO INICIO", "Precio Entrada"), 0.0),
+            "estructura_1d": str(obtener_campo(row, "ESTRUCTURA 1D", default="Suelo / Base 1d")).strip(),
+            "ventana": str(obtener_campo(row, "VENTANA SIMILITUD", default="2-5 días")).strip(),
+            "accion_e1": str(obtener_campo(row, "ACCIÓN MATRIZ", default="")).strip(),
+            "dictamen_e1": str(obtener_campo(row, "DICTAMEN ASISTENTE IA", default="")).strip(),
+            "en_radar_activo": True,
         }
 
     for row in registro_maestro:
-        tk = normalizar_ticker(row.get("Moneda"))
+        tk = normalizar_ticker(obtener_campo(row, "Moneda", "Ticker"))
         if not tk or tk in monedas_e1:
             continue
-        cat = str(row.get("Catalogación") or "VERDE").strip().upper()
+        cat = str(obtener_campo(row, "Catalogación", "Etapa", default="VERDE")).strip().upper()
         etapa = "ROJO" if "ROJ" in cat else ("AMARILLO" if "AMARILL" in cat else "VERDE")
         monedas_e1[tk] = {
             "ticker": tk,
             "symbol": f"{tk}USDT",
             "etapa": etapa,
             "blindaje_pct": 85.0 if etapa == "ROJO" else 74.0,
-            "precio_inicio": a_float(row.get("Precio Inicial ($)"), 0.0),
-            "estructura_1d": str(row.get("Estructura 1D") or "Suelo / Base 1d").strip(),
-            "ventana": str(row.get("Ventana Tiempo Subida (Similitud)") or "2-5 días").strip(),
-            "accion_e1": str(row.get("Entrega a Pre-Explosión (Ley 1)") or "").strip(),
-            "dictamen_e1": str(row.get("Motivo / Diagnóstico 6 Leyes") or "").strip(),
-            "en_radar_activo": False
+            "precio_inicio": a_float(obtener_campo(row, "Precio Inicial ($)", "Precio Inicio"), 0.0),
+            "estructura_1d": str(obtener_campo(row, "Estructura 1D", default="Suelo / Base 1d")).strip(),
+            "ventana": str(obtener_campo(row, "Ventana Tiempo Subida (Similitud)", default="2-5 días")).strip(),
+            "accion_e1": str(obtener_campo(row, "Entrega a Pre-Explosión (Ley 1)", default="")).strip(),
+            "dictamen_e1": str(obtener_campo(row, "Motivo / Diagnóstico 6 Leyes", default="")).strip(),
+            "en_radar_activo": False,
         }
 
     for clave_p in ("graduadas_pre_explosion", "activas", "posta"):
@@ -350,7 +362,7 @@ def cargar_etapa_1() -> dict:
                 "ventana": str(info.get("ventana_tiempo_est") or "2-5 días"),
                 "accion_e1": "PRIORIDAD_ETAPA_2",
                 "dictamen_e1": str(info.get("motivo") or ""),
-                "en_radar_activo": True
+                "en_radar_activo": True,
             }
 
     for lista_k in ("prioridad_etapa2", "seguimiento_semanal"):
@@ -375,7 +387,7 @@ def cargar_etapa_1() -> dict:
                 "ventana": str(it.get("ventana_tiempo_est") or "2-5 días"),
                 "accion_e1": "PRIORIDAD_ETAPA_2",
                 "dictamen_e1": str(it.get("dictamen") or ""),
-                "en_radar_activo": True
+                "en_radar_activo": True,
             }
 
     return {"ok": bool(monedas_e1), "monedas": monedas_e1}
@@ -393,34 +405,41 @@ def cargar_etapa_2() -> dict:
 
     mapa_5m = {}
     for row in hoja_5m:
-        tk = normalizar_ticker(row.get("Moneda") or row.get("Ticker"))
+        tk = normalizar_ticker(obtener_campo(row, "Moneda", "Ticker"))
         if not tk:
             continue
+        bb_raw = obtener_campo(row, "BB 1H", "BB_Width_1H", "Compresión BB", default="-")
+        bb_str = str(bb_raw).strip()
+        if bb_str.replace(".", "", 1).isdigit():
+            bb_val = float(bb_str)
+            bb_str = f"Comprimida ({bb_val:.2f}%)" if bb_val <= 6.0 else f"Ancho ({bb_val:.2f}%)"
         mapa_5m[tk] = {
-            "alineacion_5m": str(row.get("Alineación 5m") or row.get("Score 5m") or "0/4").strip(),
-            "bb_1h": str(row.get("BB 1H") or row.get("Compresión BB") or "-").strip(),
-            "estado_5m": str(row.get("Estado Gatillo") or row.get("Acción") or "").strip()
+            "alineacion_5m": str(obtener_campo(row, "Alineación 5m", "Alineacion_5m", "Score 5m", default="0/4")).strip(),
+            "bb_1h": bb_str,
+            "estado_5m": str(obtener_campo(row, "Estado Gatillo", "Acción", "Falta_Para_Disparo_5m", default="")).strip(),
         }
 
     mapa_e2_detalle = {}
 
     for row in hoja_cand:
-        tk = normalizar_ticker(row.get("Moneda") or row.get("Ticker"))
+        tk = normalizar_ticker(obtener_campo(row, "Moneda", "Ticker"))
         if not tk:
             continue
         info_5m = mapa_5m.get(tk, {})
+        bloque_raw = str(obtener_campo(row, "Bloque", "Color", "Fase", default="AMARILLO")).upper()
+        col_norm = "ROJO" if "ROJ" in bloque_raw else ("AMARILLO" if "AMARILL" in bloque_raw else "VERDE")
         mapa_e2_detalle[tk] = {
             "ticker": tk,
-            "color": str(row.get("Color") or row.get("Fase") or "AMARILLO").upper(),
-            "ruta_colores": str(row.get("Ruta Colores") or "🟢→🟡"),
-            "potencial_99": a_float(row.get("Precisión (%)") or row.get("Score") or row.get("Potencial (%)"), 72.0),
-            "precio_entrada": a_float(row.get("Precio Actual ($)") or row.get("Precio Entrada ($)"), 0.0),
-            "rsi_1h": a_float(row.get("RSI 1h"), 50.0),
-            "vol_surge": a_float(row.get("Vol Surge"), 1.0),
-            "ob_ratio": a_float(row.get("OB Ratio") or row.get("OB Ratio Vivo"), 1.15),
-            "estructura_1d": str(row.get("Estructura 1D") or "Suelo / Base 1d"),
-            "alineacion_5m": info_5m.get("alineacion_5m", "1/4"),
-            "bb_1h": info_5m.get("bb_1h", "En observación")
+            "color": col_norm,
+            "ruta_colores": str(obtener_campo(row, "Ruta Colores", default="🟢→🟡→🔴" if col_norm == "ROJO" else "🟢→🟡")),
+            "potencial_99": a_float(obtener_campo(row, "Precisión (%)", "Score", "Potencial (%)"), 72.0),
+            "precio_entrada": a_float(obtener_campo(row, "Precio Actual ($)", "Precio Actual", "Precio Entrada ($)"), 0.0),
+            "rsi_1h": a_float(obtener_campo(row, "RSI 1h", "RSI 1H"), 50.0),
+            "vol_surge": a_float(obtener_campo(row, "Vol Surge", "Vol_1h"), 1.0),
+            "ob_ratio": a_float(obtener_campo(row, "OB Ratio Vivo", "OB Ratio"), 1.15),
+            "estructura_1d": str(obtener_campo(row, "Estructura 1D", default="Suelo / Base 1d")),
+            "alineacion_5m": info_5m.get("alineacion_5m", "0/4"),
+            "bb_1h": info_5m.get("bb_1h", "-"),
         }
 
     top_10_e2 = []
@@ -430,52 +449,54 @@ def cargar_etapa_2() -> dict:
             if not tk:
                 continue
             info_5m = mapa_5m.get(tk, {})
+            prev = mapa_e2_detalle.get(tk, {})
             reg = {
                 "ticker": tk,
                 "rank_top10": int(a_float(it.get("rank_top10"), len(top_10_e2) + 1)),
                 "rank_top5": int(a_float(it.get("rank_top5"), 0)),
-                "color": str(it.get("color_actual") or "ROJO").upper(),
-                "ruta_colores": str(it.get("ruta_colores") or "🟢→🟡→🔴"),
-                "potencial_99": a_float(it.get("score_potencial_99") or it.get("precision_pct"), 80.0),
+                "color": str(it.get("color_actual") or prev.get("color") or "ROJO").upper(),
+                "ruta_colores": str(it.get("ruta_colores") or prev.get("ruta_colores") or "🟢→🟡→🔴"),
+                "potencial_99": a_float(it.get("score_potencial_99") or it.get("precision_pct"), prev.get("potencial_99", 80.0)),
                 "blindaje_e1": a_float(it.get("blindaje_e1"), 80.0),
-                "precio_entrada": a_float(it.get("precio_entrada_sug") or it.get("precio_actual"), 0.0),
-                "rsi_1h": a_float(it.get("rsi_1h"), 50.0),
-                "vol_surge": a_float(it.get("vol_surge"), 1.0),
-                "ob_ratio": a_float(it.get("ob_ratio_e1"), 1.15),
-                "estructura_1d": str(it.get("estructura_1d") or "Suelo / Base 1d"),
+                "precio_entrada": a_float(it.get("precio_entrada_sug") or it.get("precio_actual"), prev.get("precio_entrada", 0.0)),
+                "rsi_1h": a_float(it.get("rsi_1h"), prev.get("rsi_1h", 50.0)),
+                "vol_surge": a_float(it.get("vol_surge"), prev.get("vol_surge", 1.0)),
+                "ob_ratio": a_float(it.get("ob_ratio_e1"), prev.get("ob_ratio", 1.15)),
+                "estructura_1d": str(it.get("estructura_1d") or prev.get("estructura_1d") or "Suelo / Base 1d"),
                 "ventana": str(it.get("ventana_tiempo_est") or "0-2 días"),
-                "alineacion_5m": str(it.get("alineacion_5m") or info_5m.get("alineacion_5m") or "2/4"),
-                "bb_1h": str(it.get("bb_1h") or info_5m.get("bb_1h") or "Comprimida")
+                "alineacion_5m": str(it.get("alineacion_5m") or info_5m.get("alineacion_5m") or prev.get("alineacion_5m") or "0/4"),
+                "bb_1h": str(it.get("bb_1h") or info_5m.get("bb_1h") or prev.get("bb_1h") or "-"),
             }
             top_10_e2.append(reg)
             mapa_e2_detalle[tk] = reg
 
     if not top_10_e2 and hoja_contrato:
         for row in hoja_contrato:
-            tk = normalizar_ticker(row.get("Moneda"))
+            tk = normalizar_ticker(obtener_campo(row, "Moneda", "Ticker"))
             if not tk:
                 continue
-            rk5_raw = str(row.get("Rank Top 5") or "").strip()
+            rk5_raw = str(obtener_campo(row, "Rank Top 5", default="")).strip()
             rk5 = int(a_float(rk5_raw, 0)) if rk5_raw.isdigit() else 0
             info_5m = mapa_5m.get(tk, {})
-            ruta_c = str(row.get("Ruta Colores") or "🟢→🟡→🔴")
-            col_actual = "ROJO" if "🔴" in ruta_c else ("AMARILLO" if "🟡" in ruta_c else "VERDE")
+            prev = mapa_e2_detalle.get(tk, {})
+            ruta_c = str(obtener_campo(row, "Ruta Colores", default=prev.get("ruta_colores") or "🟢→🟡→🔴"))
+            col_actual = "ROJO" if "🔴" in ruta_c else ("AMARILLO" if "🟡" in ruta_c else prev.get("color", "VERDE"))
             reg = {
                 "ticker": tk,
-                "rank_top10": int(a_float(row.get("Rank Top 10"), len(top_10_e2) + 1)),
+                "rank_top10": int(a_float(obtener_campo(row, "Rank Top 10", "Rank"), len(top_10_e2) + 1)),
                 "rank_top5": rk5,
                 "color": col_actual,
                 "ruta_colores": ruta_c,
-                "potencial_99": a_float(row.get("Precisión (%)") or row.get("Potencial (%)"), 80.0),
-                "blindaje_e1": a_float(row.get("Prob. IA E1 (%)") or row.get("Blindaje E1 (%)"), 80.0),
-                "precio_entrada": a_float(row.get("Precio Entrada ($)"), 0.0),
-                "rsi_1h": a_float(row.get("RSI 1h"), 50.0),
-                "vol_surge": a_float(row.get("Vol Surge"), 1.0),
-                "ob_ratio": a_float(row.get("OB Ratio Vivo") or row.get("OB Ratio"), 1.15),
-                "estructura_1d": str(row.get("Estructura 1D") or "Suelo / Base 1d"),
-                "ventana": str(row.get("Ventana Similitud") or "0-2 días"),
-                "alineacion_5m": info_5m.get("alineacion_5m", "2/4"),
-                "bb_1h": info_5m.get("bb_1h", "Comprimida")
+                "potencial_99": a_float(obtener_campo(row, "Precisión (%)", "Potencial (%)"), prev.get("potencial_99", 80.0)),
+                "blindaje_e1": a_float(obtener_campo(row, "Prob. IA E1 (%)", "Blindaje E1 (%)"), 80.0),
+                "precio_entrada": a_float(obtener_campo(row, "Precio Entrada ($)"), prev.get("precio_entrada", 0.0)),
+                "rsi_1h": a_float(obtener_campo(row, "RSI 1h"), prev.get("rsi_1h", 50.0)),
+                "vol_surge": a_float(obtener_campo(row, "Vol Surge"), prev.get("vol_surge", 1.0)),
+                "ob_ratio": a_float(obtener_campo(row, "OB Ratio Vivo", "OB Ratio"), prev.get("ob_ratio", 1.15)),
+                "estructura_1d": str(obtener_campo(row, "Estructura 1D", default=prev.get("estructura_1d") or "Suelo / Base 1d")),
+                "ventana": str(obtener_campo(row, "Ventana Similitud", default="0-2 días")),
+                "alineacion_5m": info_5m.get("alineacion_5m") or prev.get("alineacion_5m") or "0/4",
+                "bb_1h": info_5m.get("bb_1h") or prev.get("bb_1h") or "-",
             }
             top_10_e2.append(reg)
             mapa_e2_detalle[tk] = reg
@@ -483,44 +504,46 @@ def cargar_etapa_2() -> dict:
     amarillas = []
     rojas = []
     for row in hoja_resumen:
-        tk = normalizar_ticker(row.get("Moneda"))
+        tk = normalizar_ticker(obtener_campo(row, "Moneda", "Ticker"))
         if not tk:
             continue
-        bloque = str(row.get("Bloque") or "").upper()
-        sc = int(a_float(row.get("Score / Prob. (%)"), 75))
-        ruta_c = str(row.get("Ruta Colores") or ("🟢→🟡→🔴" if "ROJ" in bloque else "🟢→🟡"))
+        bloque = str(obtener_campo(row, "Bloque", "Fase", default="")).upper()
+        sc = int(round(a_float(obtener_campo(row, "Score / Precisión (%)", "Score / Prob. (%)", "Score"), 75)))
+        ruta_c = str(obtener_campo(row, "Ruta Colores", default="🟢→🟡→🔴" if "ROJ" in bloque else "🟢→🟡"))
         item_r = {
             "ticker": tk,
-            "precio": a_float(row.get("Precio Actual ($)"), 0.0),
+            "precio": a_float(obtener_campo(row, "Precio Actual ($)", "Precio Actual"), 0.0),
             "score": sc,
-            "ruta": ruta_c
+            "ruta": ruta_c,
         }
         if "ROJ" in bloque:
             rojas.append(item_r)
-            if tk not in mapa_e2_detalle:
-                info_5m = mapa_5m.get(tk, {})
-                mapa_e2_detalle[tk] = {
-                    "ticker": tk,
-                    "color": "ROJO",
-                    "ruta_colores": ruta_c,
-                    "potencial_99": float(sc),
-                    "precio_entrada": item_r["precio"],
-                    "alineacion_5m": info_5m.get("alineacion_5m", "2/4"),
-                    "bb_1h": info_5m.get("bb_1h", "Comprimida")
-                }
+            info_5m = mapa_5m.get(tk, {})
+            prev = mapa_e2_detalle.get(tk, {})
+            mapa_e2_detalle[tk] = {
+                **prev,
+                "ticker": tk,
+                "color": "ROJO",
+                "ruta_colores": ruta_c,
+                "potencial_99": max(float(sc), float(prev.get("potencial_99", 0.0))),
+                "precio_entrada": item_r["precio"] or prev.get("precio_entrada", 0.0),
+                "alineacion_5m": info_5m.get("alineacion_5m") or prev.get("alineacion_5m") or "0/4",
+                "bb_1h": info_5m.get("bb_1h") or prev.get("bb_1h") or "-",
+            }
         elif "AMARILL" in bloque:
             amarillas.append(item_r)
-            if tk not in mapa_e2_detalle:
-                info_5m = mapa_5m.get(tk, {})
-                mapa_e2_detalle[tk] = {
-                    "ticker": tk,
-                    "color": "AMARILLO",
-                    "ruta_colores": ruta_c,
-                    "potencial_99": float(sc),
-                    "precio_entrada": item_r["precio"],
-                    "alineacion_5m": info_5m.get("alineacion_5m", "1/4"),
-                    "bb_1h": info_5m.get("bb_1h", "En compresión")
-                }
+            info_5m = mapa_5m.get(tk, {})
+            prev = mapa_e2_detalle.get(tk, {})
+            mapa_e2_detalle[tk] = {
+                **prev,
+                "ticker": tk,
+                "color": "AMARILLO",
+                "ruta_colores": ruta_c,
+                "potencial_99": max(float(sc), float(prev.get("potencial_99", 0.0))),
+                "precio_entrada": item_r["precio"] or prev.get("precio_entrada", 0.0),
+                "alineacion_5m": info_5m.get("alineacion_5m") or prev.get("alineacion_5m") or "0/4",
+                "bb_1h": info_5m.get("bb_1h") or prev.get("bb_1h") or "-",
+            }
 
     return {
         "ok": bool(top_10_e2 or amarillas or rojas),
@@ -529,7 +552,7 @@ def cargar_etapa_2() -> dict:
         "rojas": rojas,
         "mapa_5m": mapa_5m,
         "mapa_e2_detalle": mapa_e2_detalle,
-        "caida_libre": set(rep_e2.get("perdedoras_caida_libre") or [])
+        "caida_libre": set(rep_e2.get("perdedoras_caida_libre") or []),
     }
 
 
@@ -544,7 +567,7 @@ def cargar_etapa_3() -> dict:
             "bonus_matriz": int(a_float(it.get("bonus_matriz"), 0)),
             "veces_mes": int(a_float(it.get("veces_mes"), 0)),
             "segunda_ola": bool(it.get("segunda_ola")),
-            "nota_ia": str(it.get("nota_ia") or "")
+            "nota_ia": str(it.get("nota_ia") or ""),
         }
     return {"ok": bool(bonus_map), "bonus_map": bonus_map}
 
@@ -567,9 +590,9 @@ def cargar_en_custodia() -> set:
             for hoja in ("CARTERA_2_TRADERS", "1_CARTERA_ACTIVA", "OPERACIONES"):
                 filas = leer_hoja_excel(wb, hoja)
                 for r in filas:
-                    est = str(r.get("Estado") or "").upper()
+                    est = str(obtener_campo(r, "Estado", default="")).upper()
                     if "ABIERTA" in est or "CUSTODIA" in est:
-                        tk = normalizar_ticker(r.get("Moneda"))
+                        tk = normalizar_ticker(obtener_campo(r, "Moneda", "Ticker"))
                         if tk:
                             en_custodia.add(tk)
         except Exception:
@@ -578,7 +601,7 @@ def cargar_en_custodia() -> set:
 
 
 # ==============================================================================
-# 3. MEMORIA PERSISTENTE DEL POOL VERDE (NUNCA SE DEJAN DE SEGUIR)
+# 3. MEMORIA PERSISTENTE DEL POOL VERDE PURO (SIN MEZCLAR AMARILLAS/ROJAS)
 # ==============================================================================
 def actualizar_pool_verde_persistente(
     etapa1_top10: list,
@@ -586,7 +609,7 @@ def actualizar_pool_verde_persistente(
     e2_rojas_set: set,
     e2_amarillas_set: set,
     mapa_vivo: dict,
-    fecha_hoy: str
+    fecha_hoy: str,
 ) -> list:
     pool_data = cargar_json(JSON_POOL_VERDE)
     items = pool_data.get("monedas") if isinstance(pool_data.get("monedas"), dict) else {}
@@ -613,14 +636,14 @@ def actualizar_pool_verde_persistente(
                 "blindaje_e1": blind_val,
                 "estructura_1d": est_1d,
                 "ventana_dias": ventana_val,
-                "dias_seguimiento": 0
+                "dias_seguimiento": 0,
             }
         else:
             if tk in etapa1_top5_set:
                 items[tk]["elegida_top5_e1"] = True
             items[tk]["blindaje_e1"] = max(float(items[tk].get("blindaje_e1", 0)), blind_val)
 
-    activas_pool = []
+    pool_verde_puro = []
     for tk, info in list(items.items()):
         if not es_ticker_valido(tk):
             del items[tk]
@@ -650,14 +673,16 @@ def actualizar_pool_verde_persistente(
         info["dias_seguimiento"] = dias
         info["var_24h"] = float(vivo.get("cambio_24h", 0.0))
         info["vol_usdt"] = float(vivo.get("vol_usdt", 0.0))
-        activas_pool.append(info)
 
-    activas_pool.sort(
+        # Solo monedas que permanecen en fase VERDE forman el Pool Verde activo
+        if fase == "VERDE":
+            pool_verde_puro.append(info)
+
+    pool_verde_puro.sort(
         key=lambda x: (
             not x.get("elegida_top5_e1", False),
-            -PESO_FASE.get(x.get("fase_actual", "VERDE"), 1),
             -float(x.get("blindaje_e1", 0)),
-            -float(x.get("vol_usdt", 0))
+            -float(x.get("vol_usdt", 0)),
         )
     )
 
@@ -667,13 +692,15 @@ def actualizar_pool_verde_persistente(
     except Exception:
         pass
 
-    return activas_pool
+    return pool_verde_puro
 
 
 # ==============================================================================
-# 4. MOTOR DE LAS 5 ETAPAS LIMPIAS (SIN DUPLICACIÓN PARA TRADERS / GESTOR)
+# 4. MOTOR DE LAS 5 ETAPAS LIMPIAS
 # ==============================================================================
-def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, mapa_vivo: dict, ganadoras_hoy: list) -> dict:
+def construir_matriz_5_etapas(
+    e1: dict, e2: dict, e3: dict, en_custodia: set, mapa_vivo: dict, ganadoras_hoy: list
+) -> dict:
     ahora_dt = ahora_art()
     ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     fecha_hoy = ahora_dt.strftime("%Y-%m-%d")
@@ -690,7 +717,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         x["ticker"] for x in e2.get("top_10_e2", []) if x.get("color") == "AMARILLO"
     }
 
-    # VIÑETA 1: ETAPA 1 • CAZADOR TÁCTICO
+    # ETAPA 1 • CAZADOR TÁCTICO
     def _peso_e2(tk: str) -> int:
         if tk in e2_rojas_set:
             return 3
@@ -699,7 +726,8 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         return 1
 
     candidatas_e1 = [
-        m for m in (e1.get("monedas") or {}).values()
+        m
+        for m in (e1.get("monedas") or {}).values()
         if m.get("ticker") and es_ticker_valido(m["ticker"]) and m["ticker"] not in caida_libre
     ]
     candidatas_e1.sort(
@@ -707,7 +735,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             -float(x.get("blindaje_pct", 0)),
             -_peso_e2(x["ticker"]),
             -float(mapa_vivo.get(x["ticker"], {}).get("vol_usdt", 0.0)),
-            not x.get("en_radar_activo", False)
+            not x.get("en_radar_activo", False),
         )
     )
 
@@ -731,13 +759,13 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "estructura_1d": m.get("estructura_1d") or "Suelo / Base 1d",
             "ventana": ventana_e1,
             "ventana_dias": ventana_e1,
-            "en_custodia": tk in en_custodia
+            "en_custodia": tk in en_custodia,
         })
 
     etapa1_top5_set = {x["ticker"] for x in etapa1_top10 if x["elegida_top5"]}
 
-    # VIÑETA 2: ETAPA 2 • PRE-EXPLOSIÓN
-    pool_verde_continuo = actualizar_pool_verde_persistente(
+    # ETAPA 2 • PRE-EXPLOSIÓN (Pool Verde puro + Amarillas + Rojas)
+    pool_verde_puro = actualizar_pool_verde_persistente(
         etapa1_top10, etapa1_top5_set, e2_rojas_set, e2_amarillas_set, mapa_vivo, fecha_hoy
     )
 
@@ -752,7 +780,7 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "precio_actual": float(vivo.get("precio") or a.get("precio", 0.0)),
             "var_24h": float(vivo.get("cambio_24h", 0.0)),
             "score": a.get("score", 75),
-            "ruta": a.get("ruta", "🟢→🟡")
+            "ruta": a.get("ruta", "🟢→🟡"),
         })
     amarillas_detalle.sort(key=lambda x: -float(x.get("score", 0)))
 
@@ -767,22 +795,24 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "precio_actual": float(vivo.get("precio") or r.get("precio", 0.0)),
             "score": r.get("score", 85),
             "ruta": r.get("ruta", "🟢→🟡→🔴"),
-            "var_24h": float(vivo.get("cambio_24h", 0.0))
+            "var_24h": float(vivo.get("cambio_24h", 0.0)),
         })
     rojas_detalle.sort(key=lambda x: -float(x.get("score", 0)))
 
-    # VIÑETA 3: ETAPA 3 • MESA TRADER VERDES (HORIZONTE DÍAS)
+    # ETAPA 3 • MESA TRADER VERDES (HORIZONTE DÍAS)
     candidatas_verdes_dias = [
-        p for p in pool_verde_continuo
-        if p.get("fase_actual") in ("VERDE", "AMARILLO")
+        p
+        for p in pool_verde_puro
+        if p.get("fase_actual") == "VERDE"
         and p["ticker"] not in en_custodia
+        and float(p.get("precio_actual") or 0.0) > 0
         and float(p.get("var_24h", 0.0)) <= 6.0
     ]
     candidatas_verdes_dias.sort(
         key=lambda x: (
             not x.get("elegida_top5_e1", False),
             -float(x.get("blindaje_e1", 0)),
-            -float(x.get("vol_usdt", 0))
+            -float(x.get("vol_usdt", 0)),
         )
     )
 
@@ -807,24 +837,34 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "blindaje_e1": float(v.get("blindaje_e1", 75.0)),
             "bonus_e3": b3.get("bonus_matriz", 0),
             "estructura_1d": v.get("estructura_1d") or "Suelo / Base 1d",
-            "motivo": f"Verde madurando ({v.get('dias_seguimiento', 0)}d en radar) • {v.get('estructura_1d', 'Base 1d')} • Horizonte {horiz}"
+            "motivo": f"Verde madurando ({v.get('dias_seguimiento', 0)}d en radar) • {v.get('estructura_1d', 'Base 1d')} • Horizonte {horiz}",
         })
 
-    # VIÑETA 4: ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS / 1 DÍA ANTES)
+    # ETAPA 4 • MESA TRADER ROJAS PRE-GATILLO (HORAS / 1 DÍA ANTES)
     pool_10_embudo = []
     vistos_pg = set()
 
-    for m in etapa1_top10:
-        tk = m["ticker"]
-        if tk not in vistos_pg:
+    for r in rojas_detalle:
+        tk = r["ticker"]
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
             vistos_pg.add(tk)
             pool_10_embudo.append(tk)
 
-    for p in pool_verde_continuo:
+    for a in amarillas_detalle:
+        tk = a["ticker"]
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
+            vistos_pg.add(tk)
+            pool_10_embudo.append(tk)
+
+    for m in etapa1_top10:
+        tk = m["ticker"]
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
+            vistos_pg.add(tk)
+            pool_10_embudo.append(tk)
+
+    for p in pool_verde_puro:
         tk = p["ticker"]
-        if len(pool_10_embudo) >= 10:
-            break
-        if tk not in vistos_pg:
+        if len(pool_10_embudo) < 10 and tk not in vistos_pg:
             vistos_pg.add(tk)
             pool_10_embudo.append(tk)
 
@@ -856,8 +896,12 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             score_raw = (blind_e1 * 0.85) + bonus_fase
 
         score_total = round(min(99.9, score_raw + b3.get("bonus_matriz", 0) * 0.15), 1)
-        alin_5m = str(det_e2.get("alineacion_5m") or det_5m.get("alineacion_5m") or "1/4")
-        bb_1h = str(det_e2.get("bb_1h") or det_5m.get("bb_1h") or ("Comprimida" if fase_actual in ("ROJO", "AMARILLO") else "Base 1H"))
+        alin_5m = str(det_e2.get("alineacion_5m") or det_5m.get("alineacion_5m") or "0/4")
+        bb_1h = str(
+            det_e2.get("bb_1h")
+            or det_5m.get("bb_1h")
+            or ("Comprimida" if fase_actual in ("ROJO", "AMARILLO") else "Base 1H")
+        )
         ya_en_cartera = tk in en_custodia
 
         evaluadas_pregatillo.append({
@@ -872,14 +916,14 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "var_24h": var_24h,
             "vol_usdt": vol_usdt,
             "en_custodia": ya_en_cartera,
-            "elegida_top5": tk in etapa1_top5_set
+            "elegida_top5": tk in etapa1_top5_set,
         })
 
     evaluadas_pregatillo.sort(
         key=lambda x: (
             -float(x["score_final"]),
             -PESO_FASE.get(str(x.get("color", "")).upper(), 1),
-            -float(x["vol_usdt"])
+            -float(x["vol_usdt"]),
         )
     )
 
@@ -901,18 +945,18 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             prioridad = "🔒 EN CUSTODIA"
             modo_entrada = "NO_DUPLICAR"
             limit2 = p_ent
-        elif es_rojo and gatillo_5m_ok and idx <= 4:
+        elif es_rojo and gatillo_5m_ok and idx <= 5:
             prioridad = "P1 • GATILLO INMEDIATO"
             modo_entrada = "50% MARKET + 50% LIMIT (-1.2%)"
             limit2 = round(p_ent * 0.988, 8)
-        elif es_rojo or es_amarillo or idx <= 7:
+        elif (es_rojo or es_amarillo) and idx <= 7 and p_ent > 0:
             prioridad = "P2 • LIMIT COMPRESIÓN"
             modo_entrada = "100% LIMIT (-2.0%)"
             limit2 = round(p_ent * 0.980, 8)
         else:
             prioridad = "P3 • VIGILAR GATILLO 5M"
             modo_entrada = "ESPERAR CRUCE 5M"
-            limit2 = round(p_ent * 0.975, 8)
+            limit2 = round(p_ent * 0.975, 8) if p_ent > 0 else 0.0
 
         fila_pg = {
             "rank": idx,
@@ -931,19 +975,25 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "tp1": round(p_ent * 1.155, 8) if p_ent > 0 else 0.0,
             "tp2": round(p_ent * 1.235, 8) if p_ent > 0 else 0.0,
             "var_24h": it["var_24h"],
-            "en_custodia": ya_en_cartera
+            "en_custodia": ya_en_cartera,
         }
         tabla_10_pregatillo.append(fila_pg)
 
-        if prioridad.startswith(("P1", "P2")) and not ya_en_cartera and not ya_asignada_verde and len(ordenes_trader_rojas) < 5:
+        if (
+            prioridad.startswith(("P1", "P2"))
+            and not ya_en_cartera
+            and not ya_asignada_verde
+            and p_ent > 0
+            and len(ordenes_trader_rojas) < 5
+        ):
             ordenes_trader_rojas.append({
                 "orden_id": f"TRR-{fecha_hoy.replace('-', '')}-{len(ordenes_trader_rojas)+1:02d}",
                 "carril": "TRADER_ROJO_PREGATILLO",
-                **fila_pg
+                **fila_pg,
             })
 
-    # VIÑETA 5: ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO
-    set_pool_verde = {x["ticker"] for x in pool_verde_continuo}
+    # ETAPA 5 • RESULTADOS Y AUTOPSIA EN VIVO
+    set_pool_verde = {x["ticker"] for x in pool_verde_puro}
     set_pregatillo = {x["ticker"] for x in tabla_10_pregatillo}
     set_e1_all = set((e1.get("monedas") or {}).keys())
 
@@ -975,16 +1025,17 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "cambio_24h": g["cambio_24h"],
             "precio": g["precio"],
             "vol_m": round(g["vol_usdt"] / 1_000_000, 2),
-            "origen_radar": origen
+            "origen_radar": origen,
         })
 
+    ordenes_ejecutables_gestor = ordenes_trader_rojas + ordenes_trader_verdes
     resumen_jefe = (
-        f"Corte {ts_art}: Pool Verde continuo con {len(pool_verde_continuo)} monedas activas. "
-        f"Listas para operar: {len(ordenes_trader_verdes)} Verdes (días) + {len(ordenes_trader_rojas)} Rojas Pre-Gatillo (horas). "
-        f"Cobertura en vivo sobre ganadoras Binance >=+8%: {hits_totales}/{len(autopsia_comparativa)}."
+        f"Corte {ts_art}: Pool Verde puro con {len(pool_verde_puro)} monedas. "
+        f"Órdenes ejecutables: {len(ordenes_ejecutables_gestor)} ({len(ordenes_trader_rojas)} Rojas + {len(ordenes_trader_verdes)} Verdes). "
+        f"Cobertura ganadoras Binance >=+8%: {hits_totales}/{len(autopsia_comparativa)}."
     )
 
-    if GEMINI_API_KEY and genai is not None and (ordenes_trader_verdes or ordenes_trader_rojas):
+    if GEMINI_API_KEY and genai is not None and ordenes_ejecutables_gestor:
         try:
             client = genai.Client(api_key=GEMINI_API_KEY)
             prompt = (
@@ -1005,26 +1056,26 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
         except Exception:
             pass
 
-    ordenes_ejecutables_gestor = ordenes_trader_rojas + ordenes_trader_verdes
-
     return {
-        "version": "V5.5-SINGLE-SOURCE-OF-TRUTH",
+        "version": "V5.6-SINGLE-SOURCE-OF-TRUTH",
         "actualizado_art": ts_art,
         "fecha": fecha_hoy,
         "resumen_jefe": resumen_jefe,
         "ordenes_listas_count": len(ordenes_ejecutables_gestor),
+        "ordenes_rojas_count": len(ordenes_trader_rojas),
+        "ordenes_verdes_count": len(ordenes_trader_verdes),
         "ordenes_ejecutables": ordenes_ejecutables_gestor,
         "en_custodia_actual": sorted(list(en_custodia)),
         "etapa_1_cazador_top10": etapa1_top10,
         "etapa_2_preexplosion": {
-            "pool_verde_continuo": pool_verde_continuo,
+            "pool_verde_continuo": pool_verde_puro,
             "amarillas": amarillas_detalle,
-            "rojas": rojas_detalle
+            "rojas": rojas_detalle,
         },
         "etapa_3_mesa_trader_verdes": ordenes_trader_verdes,
         "etapa_4_mesa_trader_rojas": {
             "top_10_priorizadas": tabla_10_pregatillo,
-            "ordenes_listas_p1_p2": ordenes_trader_rojas
+            "ordenes_listas_p1_p2": ordenes_trader_rojas,
         },
         "etapa_5_autopsia_ganadoras": {
             "comparativa_vivo": autopsia_comparativa,
@@ -1032,8 +1083,8 @@ def construir_matriz_5_etapas(e1: dict, e2: dict, e3: dict, en_custodia: set, ma
             "capturadas_total": hits_totales,
             "capturadas_pregatillo": hits_pregatillo,
             "capturadas_pool_verde": hits_pool_verde,
-            "detectadas_cazador_e1": hits_cazador_e1
-        }
+            "detectadas_cazador_e1": hits_cazador_e1,
+        },
     }
 
 
@@ -1095,18 +1146,48 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
 
     ws2 = wb.create_sheet("2_ETAPA2_POOL_VERDE_SEMAFORO")
     hdr2 = ["Moneda", "Fase Actual", "Marca Top 5 E1", "Días en Seguimiento", "Precio Ingreso ($)", "Precio Actual ($)", "Var Acumulada %", "Blindaje E1 %", "Estructura 1D"]
-    _estilizar_cabecera(ws2, "2. ETAPA 2 • PRE-EXPLOSIÓN: SEGUIMIENTO CONTINUO POOL VERDE + ESCALADA AMARILLO/ROJO", hdr2)
-    pool_v = decision["etapa_2_preexplosion"]["pool_verde_continuo"]
-    for idx, it in enumerate(pool_v, start=4):
+    _estilizar_cabecera(ws2, "2. ETAPA 2 • PRE-EXPLOSIÓN: POOL VERDE ACTIVO + AMARILLAS/ROJAS DE REFERENCIA", hdr2)
+    filas_e2 = (
+        decision["etapa_2_preexplosion"]["pool_verde_continuo"]
+        + [
+            {
+                "ticker": a["ticker"],
+                "fase_actual": "AMARILLO",
+                "elegida_top5_e1": False,
+                "dias_seguimiento": 0,
+                "precio_ingreso": a["precio_actual"],
+                "precio_actual": a["precio_actual"],
+                "var_desde_ingreso_pct": a.get("var_24h", 0.0),
+                "blindaje_e1": a.get("score", 75),
+                "estructura_1d": a.get("ruta", "🟢→🟡"),
+            }
+            for a in decision["etapa_2_preexplosion"]["amarillas"]
+        ]
+        + [
+            {
+                "ticker": r["ticker"],
+                "fase_actual": "ROJO",
+                "elegida_top5_e1": False,
+                "dias_seguimiento": 0,
+                "precio_ingreso": r["precio_actual"],
+                "precio_actual": r["precio_actual"],
+                "var_desde_ingreso_pct": r.get("var_24h", 0.0),
+                "blindaje_e1": r.get("score", 85),
+                "estructura_1d": r.get("ruta", "🟢→🟡→🔴"),
+            }
+            for r in decision["etapa_2_preexplosion"]["rojas"]
+        ]
+    )
+    for idx, it in enumerate(filas_e2, start=4):
         ws2.cell(idx, 1, it["ticker"])
         ws2.cell(idx, 2, it["fase_actual"])
-        ws2.cell(idx, 3, "⭐ TOP 5 E1" if it["elegida_top5_e1"] else "POOL VERDE")
-        ws2.cell(idx, 4, it["dias_seguimiento"])
-        ci1 = ws2.cell(idx, 5, it["precio_ingreso"])
-        ci2 = ws2.cell(idx, 6, it["precio_actual"])
-        cv = ws2.cell(idx, 7, round(it["var_desde_ingreso_pct"] / 100.0, 4))
-        ws2.cell(idx, 8, it["blindaje_e1"])
-        ws2.cell(idx, 9, it["estructura_1d"])
+        ws2.cell(idx, 3, "⭐ TOP 5 E1" if it.get("elegida_top5_e1") else it["fase_actual"])
+        ws2.cell(idx, 4, it.get("dias_seguimiento", 0))
+        ci1 = ws2.cell(idx, 5, it.get("precio_ingreso", 0.0))
+        ci2 = ws2.cell(idx, 6, it.get("precio_actual", 0.0))
+        cv = ws2.cell(idx, 7, round(float(it.get("var_desde_ingreso_pct", 0.0)) / 100.0, 4))
+        ws2.cell(idx, 8, it.get("blindaje_e1", 0))
+        ws2.cell(idx, 9, it.get("estructura_1d", "Suelo / Base 1d"))
         ci1.number_format = "$#,##0.00000"
         ci2.number_format = "$#,##0.00000"
         cv.number_format = "+0.00%;-0.00%;0.00%"
@@ -1182,7 +1263,7 @@ def generar_excel_matriz_maestra(decision: dict) -> str:
 
 
 # ==============================================================================
-# 6. TELEGRAM: REPORTE EJECUTIVO DE 5 VIÑETAS LIMPIAS (DIRECTO A TÓPICO 33812)
+# 6. TELEGRAM: REPORTE EJECUTIVO DE 5 VIÑETAS LIMPIAS
 # ==============================================================================
 def enviar_telegram_texto(texto: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not texto:
@@ -1194,7 +1275,7 @@ def enviar_telegram_texto(texto: str) -> None:
         "message_thread_id": tid,
         "text": texto[:4000],
         "parse_mode": "HTML",
-        "disable_web_page_preview": True
+        "disable_web_page_preview": True,
     }
     try:
         res = requests.post(url, json=payload, timeout=20).json()
@@ -1213,7 +1294,7 @@ def enviar_telegram_documento(ruta: str, caption: str) -> None:
         "chat_id": TELEGRAM_CHAT_ID,
         "message_thread_id": tid,
         "caption": caption[:1020],
-        "parse_mode": "HTML"
+        "parse_mode": "HTML",
     }
     try:
         with open(ruta, "rb") as doc:
@@ -1232,10 +1313,10 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     e4_rojas = decision["etapa_4_mesa_trader_rojas"]["top_10_priorizadas"]
     e5 = decision["etapa_5_autopsia_ganadoras"]
 
-    v1_items = []
-    for x in e1_10:
-        marca = "⭐" if x["elegida_top5"] else "•"
-        v1_items.append(f"{marca}<b>{x['ticker']}</b> ({x['blindaje_pct']:.0f}%)")
+    v1_items = [
+        f"{'⭐' if x['elegida_top5'] else '•'}<b>{x['ticker']}</b> ({x['blindaje_pct']:.0f}%)"
+        for x in e1_10
+    ]
     txt_v1 = " | ".join(v1_items) if v1_items else "Sin datos en corte"
 
     pool_v = e2["pool_verde_continuo"]
@@ -1270,7 +1351,8 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
 
     msg = (
         f"🧠 <b>MATRIZ CENTRAL • TABLERO EJECUTIVO (5 ETAPAS)</b>\n"
-        f"📅 <code>{ts}</code> | 🎯 Órdenes listas Traders: <b>{decision['ordenes_listas_count']}</b>\n\n"
+        f"📅 <code>{ts}</code> | 🎯 Órdenes listas Traders: <b>{decision['ordenes_listas_count']}</b> "
+        f"(Rojas: {decision['ordenes_rojas_count']} + Verdes: {decision['ordenes_verdes_count']})\n\n"
         f"1️⃣ <b>ETAPA 1 • CAZADOR TÁCTICO (Top 10 → ⭐ Top 5 a E2):</b>\n"
         f"{txt_v1}\n\n"
         f"2️⃣ <b>ETAPA 2 • PRE-EXPLOSIÓN (Seguimiento Continuo):</b>\n"
@@ -1290,7 +1372,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     enviar_telegram_texto(msg)
     enviar_telegram_documento(
         ruta_excel,
-        f"📊 <b>{html.escape(EXCEL_MATRIZ_MAESTRA)}</b> • 5 Etapas Limpias • Órdenes listas: <b>{decision['ordenes_listas_count']}</b> ({ts})."
+        f"📊 <b>{html.escape(EXCEL_MATRIZ_MAESTRA)}</b> • 5 Etapas Limpias • Órdenes listas: <b>{decision['ordenes_listas_count']}</b> ({ts}).",
     )
 
 
@@ -1299,7 +1381,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
 # ==============================================================================
 def main():
     inicio = ahora_art()
-    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.5 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V5.6 - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     estado_previo = cargar_json(JSON_ESTADO_CENTRAL)
     ordenes_previas = [
@@ -1327,9 +1409,11 @@ def main():
             json.dump({
                 "actualizado_art": decision["actualizado_art"],
                 "ordenes_listas_count": decision["ordenes_listas_count"],
+                "ordenes_rojas_count": decision["ordenes_rojas_count"],
+                "ordenes_verdes_count": decision["ordenes_verdes_count"],
                 "ordenes_ejecutables": decision["ordenes_ejecutables"],
                 "en_custodia_actual": decision["en_custodia_actual"],
-                "resumen_jefe": decision["resumen_jefe"]
+                "resumen_jefe": decision["resumen_jefe"],
             }, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print(f"⚠️ Error guardando JSONs contractuales: {e}")
@@ -1349,7 +1433,7 @@ def main():
     else:
         print("🔕 Sin cambios nuevos en órdenes y corte intermedio: JSONs y Excel actualizados silenciosamente.")
 
-    print("🏁 Matriz Central V5.5 finalizada con éxito.")
+    print("🏁 Matriz Central V5.6 finalizada con éxito.")
 
 
 if __name__ == "__main__":
