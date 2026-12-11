@@ -1,9 +1,9 @@
 {
   "fecha": "2026-12-10",
-  "actualizado_art": "2026-12-10 23:02:00 ART",
+  "actualizado_art": "2026-12-10 23:11:19 ART",
   "semana": "2026-W50",
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": 140.58,
+  "ganancia_acumulada_usd": 145.63,
   "perdidas_cerradas_usd": -323.36,
   "perdidas_cerradas_detalle": [
     "TRADER_ROJO_1 (VTHO: -7.35$)",
@@ -65,16 +65,19 @@
     "TRADER_ROJO_2 (STRK: -6.15$)",
     "TRADER_ROJO_3 (FIDA: -6.45$)"
   ],
-  "en_custodia_sin_cerrar": [],
-  "progreso_meta_pct": 23.4,
-  "faltante_meta_pct": 76.6,
-  "faltante_usd": 459.42,
-  "pnl_cerrado_usd": 125.46,
-  "pnl_flotante_usd": 15.12,
+  "en_custodia_sin_cerrar": [
+    "TRADER_ROJO_1 (G: -10.67$)",
+    "TRADER_ROJO_2 (VTHO: -3.64$)"
+  ],
+  "progreso_meta_pct": 24.3,
+  "faltante_meta_pct": 75.7,
+  "faltante_usd": 454.37,
+  "pnl_cerrado_usd": 137.1,
+  "pnl_flotante_usd": 8.53,
   "ganancia_total_por_trader": {
-    "TRADER_ROJO_1": 158.18,
-    "TRADER_ROJO_2": 141.61,
-    "TRADER_ROJO_3": -159.21
+    "TRADER_ROJO_1": 147.51,
+    "TRADER_ROJO_2": 142.59,
+    "TRADER_ROJO_3": -144.47
   },
   "posiciones_rojas": [
     {
@@ -83,31 +86,31 @@
       "ticker": "G",
       "frac_pct": 100,
       "p_ent": 0.00228,
-      "p_act": 0.00228,
+      "p_act": 0.00226,
       "p_stop": 0.0022914,
-      "var_pct": 0.0,
+      "var_pct": -0.88,
       "max_sub_pct": 0.0,
-      "ret_pico_pct": 0.0,
-      "pnl_vivo": 0.0,
+      "ret_pico_pct": -0.88,
+      "pnl_vivo": -10.67,
       "pnl_parcial": 0.0,
-      "relevo": "MUBARAK @ $0.02558 [Rec +15.00$] (Paso +1)",
-      "lectura_5m": "RESPIRANDO_BAJO_EMA7 (RSI 50)"
+      "relevo": "MUBARAK @ $0.02568 [Rec +15.00$] (Paso +1)",
+      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 50)"
     },
     {
       "vacio": false,
       "trader": "TRADER_ROJO_2",
-      "ticker": "APE",
+      "ticker": "VTHO",
       "frac_pct": 100,
-      "p_ent": 0.052,
-      "p_act": 0.0523,
-      "p_stop": 0.05226,
-      "var_pct": 0.58,
-      "max_sub_pct": 0.58,
-      "ret_pico_pct": 0.0,
-      "pnl_vivo": 7.02,
+      "p_ent": 0.000336,
+      "p_act": 0.000335,
+      "p_stop": 0.00033768,
+      "var_pct": -0.3,
+      "max_sub_pct": 0.0,
+      "ret_pico_pct": -0.3,
+      "pnl_vivo": -3.64,
       "pnl_parcial": 0.0,
-      "relevo": "ALGO @ $0.09910 [Rec +51.55$] (Paso +1)",
-      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 76)"
+      "relevo": "ESP @ $0.09319 [Rec +39.91$] (Paso +1)",
+      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 57)"
     },
     {
       "vacio": false,
@@ -115,15 +118,15 @@
       "ticker": "STRK",
       "frac_pct": 100,
       "p_ent": 0.04345,
-      "p_act": 0.04374,
-      "p_stop": 0.04366725,
-      "var_pct": 0.67,
-      "max_sub_pct": 0.67,
+      "p_act": 0.04427,
+      "p_stop": 0.04413719,
+      "var_pct": 1.89,
+      "max_sub_pct": 1.89,
       "ret_pico_pct": 0.0,
-      "pnl_vivo": 8.1,
+      "pnl_vivo": 22.84,
       "pnl_parcial": 0.0,
-      "relevo": "A @ $0.05250 [Rec +167.31$] (Paso +1)",
-      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 59)"
+      "relevo": "FIDA @ $0.01126 [Rec +167.31$] (Paso +1)",
+      "lectura_5m": "IMPULSO_ACTIVO_EMA7 (RSI 54)"
     }
   ]
 }
