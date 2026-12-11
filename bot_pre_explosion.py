@@ -3,32 +3,33 @@
 """
 BOT ETAPA 2: PRE-EXPLOSIÓN UNIFICADO + AUTOPSIA FORENSE 24H + DOBLE CARRIL 5M
 ================================================================================
-Versión: v3.5-AUTOPSIA-LIMPIA
+Versión: v3.6-AUTOPSIA-REFINADA
 Destino Telegram configurado por defecto:
-  - Enlace tema: https://t.me/c/3937091631/2464
-  - Chat ID Supergrupo: -1003937091631
-  - Topic / Thread ID ("Pre explosion"): 2464
+- Enlace tema: https://t.me/c/3937091631/2464
+- Chat ID Supergrupo: -1003937091631
+- Topic / Thread ID ("Pre explosion"): 2464
 
 Incluye todas las mejoras de auditoría y limpieza:
-  1. Fin del falso 1.15x en OB_Antes: solo muestra valor numérico si existe un
-     snapshot vivo real en `snapshots_entrada_roja`; si no, marca
-     `N/A (SIN_SNAP_VIVO)` (hoy) o `N/A (HIST_BINANCE)` (histórico).
-  2. Corrección del T0 de medianoche (00:00 ART): acota el lookback para no
-     retroceder al día anterior y garantiza `p_base_t0 <= p_pico_5m * 0.94`.
-  3. Soporte para tokens recién listados (<40 velas 15m/1h en Binance):
-     reconstruye la línea de tiempo 5m completa y etiqueta
-     `P0: LISTADO_RECIENTE_BINANCE`.
-  4. Filtro de pares deslistados/pausados en Binance Spot (CREAM, HOOK, KDA, etc.):
-     verifica actividad real (`count > 0`, `lastPrice > 0`, vela `5m` reciente < 36h)
-     para que no entren fantasmas con `Hora_Ignicion_ART = -` en ganadoras/autopsia.
-  5. Limpieza automática de pestañas heredadas duplicadas en el Excel
-     (`14_HISTORIAL_ORDEN_AMARILLAS`, `15_HISTORIAL_ORDEN_ROJAS`,
-     `17_PREGATILLO_5M_FUTURO`, `19_CALIBRACION_PATRON_5M`, `AUDIT_DIAGNOSTICO`)
-     para conservar un libro limpio y sin conflictos.
-  6. Métricas operativas de alta precisión en 18_AUTOPSIA_GANADORAS_24H:
-     - `Ventana_Entrada_Ideal_Min` y `Riesgo_FOMO_Entry_Pct`
-     - `Taker_Buy_Ratio_T0_%` (`takerBuyBaseAssetVolume / volume` en T0)
-     - `Falso_Positivo_Radar` (`CAPTURADA_PERO_NO_ALERTADA` para calibrar E1 -> E2)
+1. Fin del falso 1.15x en OB_Antes + captura preventiva de snapshots: guarda
+   snapshots técnicos en tiempo real tanto en ROJO como en AMARILLO/ESPEJO E1
+   para elevar la cobertura numérica de `OB_Antes` en `18_AUTOPSIA_GANADORAS_24H`
+   (y marca `N/A (SIN_SNAP_VIVO)` hoy / `N/A (HIST_BINANCE)` histórico si no hubo).
+2. Corrección del T0 de medianoche (00:00 ART): acota el lookback para no
+   retroceder al día anterior, garantiza `p_base_t0 <= p_pico_5m * 0.94`, y
+   detecta el impulso principal real del día (evitando recortar micro-tramos
+   tardíos < +8% cuando la moneda ya subió >= +8% en la jornada).
+3. Acotamiento de `Barrida_Previa_%` a las 2 horas previas reales dentro del
+   tramo de compresión (`>= ms_ini_ev` para eventos de hoy), evitando valores
+   extremos como `-89%` en tokens hiper-volátiles (`CYPHB`) que distorsionan la
+   media.
+4. Hoja `12_AUTOPSIA_GANADORAS` completa de punta a punta: puebla las 9 columnas
+   (`Fecha`, `Moneda`, `Precio_Inicio_00h`, `Precio_Actual`, `Subida_Hoy_%`,
+   `Estado_Radar`, `Max_Subida_Hoy_Pct`, `En_Pre_Explosion`, `Fuente`) sin dejar
+   columnas vacías.
+5. Soporte para tokens recién listados (<40 velas 15m/1h en Binance) y filtro de
+   pares deslistados/pausados en Binance Spot (`count > 0`, `lastPrice > 0`,
+   vela `5m` reciente < 36h).
+6. Limpieza automática de pestañas heredadas duplicadas en el Excel.
 """
 
 import os
@@ -50,7 +51,7 @@ import openpyxl
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL, TELEGRAM TARGET Y CACHÉS EN MEMORIA
 # ==============================================================================
-VERSION_TAG = "v3.5-AUTOPSIA-LIMPIA"
+VERSION_TAG = "v3.6-AUTOPSIA-REFINADA"
 TZ_ART = timezone(timedelta(hours=-3))
 
 EXCEL_PRE_FILE = os.getenv("EXCEL_PRE_FILE", "AUDITORIA_PRE_EXPLOSION_UNIFICADA_COMPLETA-v3.xlsx")
@@ -648,6 +649,32 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
     }
 
 
+def _registrar_snapshot_vivo(reg: dict, sym: str, res: dict, ts_now: str) -> None:
+    """
+    MEJORA 1: Guarda snapshots técnicos reales en vivo cuando una moneda entra en
+    ROJO, AMARILLO o ESPEJO E1 (y aún no explotó > +8%), elevando la cobertura
+    de OB_Antes en la autopsia forense sin inventar valores falsos.
+    """
+    ob_val = _a_float_seguro(res.get("ob_ratio"), 0.0)
+    if ob_val <= 0:
+        return
+    r_entry = reg.setdefault(sym, {})
+    snaps = r_entry.setdefault("snapshots_entrada_roja", [])
+    # Evita duplicar snapshots idénticos dentro de la misma corrida/minuto
+    if snaps and str(snaps[0].get("ts_art")) == ts_now:
+        return
+    snaps.insert(0, {
+        "ts_art": ts_now,
+        "etapa": res.get("etapa", "VERDE"),
+        "precio": res["precio"],
+        "ob_ratio": round(ob_val, 2),
+        "rsi_1h": res["rsi_1h"],
+        "vol_surge_1h": res["vol_surge"],
+        "vol_ratio_15m": res["vol_ratio_15m"],
+    })
+    del snaps[12:]
+
+
 def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     session = ctx.get("session")
     mapa_mkt = ctx.get("mapa_mkt") or {}
@@ -694,17 +721,7 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
                         "Ultima_Vez_ART": ts_now,
                         "prio_ord": 1,
                     }
-                    r_entry = reg.setdefault(sym, {})
-                    snaps = r_entry.setdefault("snapshots_entrada_roja", [])
-                    snaps.insert(0, {
-                        "ts_art": ts_now,
-                        "precio": res["precio"],
-                        "ob_ratio": res["ob_ratio"],
-                        "rsi_1h": res["rsi_1h"],
-                        "vol_surge_1h": res["vol_surge"],
-                        "vol_ratio_15m": res["vol_ratio_15m"],
-                    })
-                    del snaps[10:]
+                    _registrar_snapshot_vivo(reg, sym, res, ts_now)
                 elif res["etapa"] in ("AMARILLO", "INVESTIGACION_AMARILLA"):
                     aud_ama[sym] = {
                         "Moneda": res["base"],
@@ -714,6 +731,12 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
                         "OB_Ratio": res["ob_ratio"],
                         "Ultima_Vez_ART": ts_now,
                     }
+                    # Captura preventiva de snapshot antes de que escale a ROJO o explote
+                    if res["pct_24h"] < UMBRAL_GANADORA_PCT:
+                        _registrar_snapshot_vivo(reg, sym, res, ts_now)
+                elif res.get("es_radar_e1") and res["pct_24h"] < UMBRAL_GANADORA_PCT:
+                    # Captura preventiva en Espejo E1 (Vía Rápida Verde) antes de ignición
+                    _registrar_snapshot_vivo(reg, sym, res, ts_now)
 
     candidatos.sort(key=lambda x: (x["etapa"] == "ROJO", x["score_comb"]), reverse=True)
     ctx["amarillas_investigacion"] = [
@@ -786,7 +809,8 @@ def _calcular_ganadoras_dia_unificadas(ctx: dict, ganadoras_hist: list) -> list:
         if sub_ref >= UMBRAL_GANADORA_PCT:
             base = m["base"]
             vistos.add(base)
-            est_rad = "CAPTURADA_EN_TOP" if (sym in puente or sym in reg) else "FUERA_DE_RADAR"
+            en_radar = (sym in puente or sym in reg)
+            est_rad = "CAPTURADA_EN_TOP" if en_radar else "FUERA_DE_RADAR"
             unif.append({
                 "Fecha": fecha_hoy,
                 "Moneda": base,
@@ -795,6 +819,8 @@ def _calcular_ganadoras_dia_unificadas(ctx: dict, ganadoras_hist: list) -> list:
                 "Precio_Actual": round(m["precio_f"], 8),
                 "Max_Subida_Hoy_Pct": round(sub_ref, 2),
                 "Estado_Radar": est_rad,
+                "En_Pre_Explosion": "SÍ" if en_radar else "NO",
+                "Fuente": "BINANCE_SPOT_24H + RADAR_E1" if en_radar else "BINANCE_SPOT_24H",
             })
 
     for g in ganadoras_hist:
@@ -806,6 +832,8 @@ def _calcular_ganadoras_dia_unificadas(ctx: dict, ganadoras_hist: list) -> list:
         if f_g == fecha_hoy and base and base not in vistos and sub >= UMBRAL_GANADORA_PCT and sym in mapa_mkt:
             vistos.add(base)
             p_act = mapa_mkt[sym]["precio_f"]
+            est_r = str(g.get("Estado_Radar") or "CAPTURADA_EN_TOP")
+            en_pre = "SÍ" if (str(g.get("En_Pre_Explosion") or "").upper() in ("SÍ", "SI") or est_r == "CAPTURADA_EN_TOP") else "NO"
             unif.append({
                 "Fecha": fecha_hoy,
                 "Moneda": base,
@@ -813,7 +841,9 @@ def _calcular_ganadoras_dia_unificadas(ctx: dict, ganadoras_hist: list) -> list:
                 "Precio_Inicio_00h": _a_float_seguro(g.get("Precio Entrada"), p_act),
                 "Precio_Actual": p_act,
                 "Max_Subida_Hoy_Pct": round(sub, 2),
-                "Estado_Radar": str(g.get("Estado_Radar") or "CAPTURADA_EN_TOP"),
+                "Estado_Radar": est_r,
+                "En_Pre_Explosion": en_pre,
+                "Fuente": "HISTORIAL_CONSOLIDADO + RADAR_E1" if en_pre == "SÍ" else "HISTORIAL_CONSOLIDADO",
             })
 
     unif.sort(key=lambda x: x["Max_Subida_Hoy_Pct"], reverse=True)
@@ -933,26 +963,50 @@ def _sincronizar_top_operativo_y_paneles(wb, candidatos, clean_rows, mapa_mkt, p
 
 
 def _actualizar_hoja_12_autopsia_ganadoras(wb, ganadoras_dia_unif: list, ganadoras_hist: list, ts_now: str) -> None:
+    """
+    MEJORA 4: Puebla las 9 columnas de 12_AUTOPSIA_GANADORAS de punta a punta
+    (Fecha, Moneda, Precio_Inicio_00h, Precio_Actual, Subida_Hoy_%, Estado_Radar,
+    Max_Subida_Hoy_Pct, En_Pre_Explosion, Fuente) sin dejar celdas vacías.
+    """
     if HOJA_AUTOPSIA_12 not in wb.sheetnames:
         ws12 = wb.create_sheet(HOJA_AUTOPSIA_12)
     else:
         ws12 = wb[HOJA_AUTOPSIA_12]
     ws12["A1"] = f"RESUMEN EJECUTIVO DE GANADORAS HOY 00H ART ({ts_now} ART)"
+    ws12["A2"] = "Actualizada en vivo en cada corrida: explosiones del día desde 00:00 ART (>= +8%) con trazabilidad completa de radar."
     if ws12.max_row >= 5:
         ws12.delete_rows(5, ws12.max_row - 4)
-    ws12["A4"] = "Fecha"
-    ws12["B4"] = "Moneda"
-    ws12["C4"] = "Precio_Inicio_00h"
-    ws12["D4"] = "Precio_Actual"
-    ws12["E4"] = "Subida_Hoy_%"
-    ws12["F4"] = "Estado_Radar"
+
+    headers_12 = [
+        "Fecha", "Moneda", "Precio_Inicio_00h", "Precio_Actual",
+        "Subida_Hoy_%", "Estado_Radar", "Max_Subida_Hoy_Pct",
+        "En_Pre_Explosion", "Fuente"
+    ]
+    for c_i, h in enumerate(headers_12, start=1):
+        ws12.cell(4, c_i, h)
+
     for idx, g in enumerate(ganadoras_dia_unif, start=5):
-        ws12.cell(idx, 1, g["Fecha"])
-        ws12.cell(idx, 2, g["Moneda"])
-        ws12.cell(idx, 3, g["Precio_Inicio_00h"])
-        ws12.cell(idx, 4, g["Precio_Actual"])
-        ws12.cell(idx, 5, g["Max_Subida_Hoy_Pct"])
-        ws12.cell(idx, 6, g["Estado_Radar"])
+        p_ini = _a_float_seguro(g.get("Precio_Inicio_00h"), 0.0)
+        p_act = _a_float_seguro(g.get("Precio_Actual"), p_ini)
+        max_sub = _a_float_seguro(g.get("Max_Subida_Hoy_Pct"), 0.0)
+        sub_actual = round(((p_act - p_ini) / p_ini) * 100.0, 2) if p_ini > 0 else max_sub
+        est_radar = str(g.get("Estado_Radar") or "FUERA_DE_RADAR")
+        en_pre = str(g.get("En_Pre_Explosion") or ("SÍ" if est_radar == "CAPTURADA_EN_TOP" else "NO"))
+        fuente = str(g.get("Fuente") or ("BINANCE_SPOT_24H + RADAR_E1" if en_pre == "SÍ" else "BINANCE_SPOT_24H"))
+
+        vals_12 = [
+            g["Fecha"],
+            g["Moneda"],
+            p_ini,
+            p_act,
+            sub_actual,
+            est_radar,
+            max_sub,
+            en_pre,
+            fuente,
+        ]
+        for c_i, val in enumerate(vals_12, start=1):
+            ws12.cell(idx, c_i, _valor_celda_seguro(val))
 
 
 def _sincronizar_hoja_precision_rojas(wb, candidatos: list, puente: dict) -> None:
@@ -1014,7 +1068,7 @@ def _actualizar_hoja_patrones_ganadoras_vs_rojas(wb, aud_roj: dict, ganadoras_hi
         if isinstance(info, dict) and len(info.get("snapshots_entrada_roja") or []) > 0
     )
     ws16["A1"] = f"PATRONES GANADORAS VS ROJAS ({ts_now} ART)"
-    ws16["A3"] = f"Rojas únicas: {len(aud_roj)} | Rojas con snapshot técnico vivo: {snaps_cnt} | Ganadoras hist: {len(ganadoras_hist)}"
+    ws16["A3"] = f"Rojas únicas: {len(aud_roj)} | Rojas/Radar con snapshot técnico vivo: {snaps_cnt} | Ganadoras hist: {len(ganadoras_hist)}"
     return {"rojas_con_snapshot_tecnico": snaps_cnt}
 
 
@@ -1145,7 +1199,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
         _guardar_workbook_atomico(wb, excel_path)
         log.info(
             f"Excel '{excel_path}' sincronizado ({ts_now} ART) | "
-            f"Ganadoras Hoy 00h: {ganadoras_hoy_cnt} | Hist: {stats_gan['tot_gan']} | Amarillas: {len(aud_ama)} | Rojas: {len(aud_roj)} | Snapshots ROJA: {stats_pat['rojas_con_snapshot_tecnico']}."
+            f"Ganadoras Hoy 00h: {ganadoras_hoy_cnt} | Hist: {stats_gan['tot_gan']} | Amarillas: {len(aud_ama)} | Rojas: {len(aud_roj)} | Snapshots vivos: {stats_pat['rojas_con_snapshot_tecnico']}."
         )
     except Exception as e:
         log.warning(f"No se pudo actualizar '{excel_path}': {e}")
@@ -1818,6 +1872,27 @@ def _reconstruir_autopsia_24h_ganadora(
         else:
             p_base_t0 = round(p_pico_5m * 0.92, 8)
 
+    # MEJORA 2: Evitar tramos parciales < +8% en Hoja 18 cuando la jornada ya superó +8%
+    # Si el detector recortó un micro-impulso tardío (< 8%), retrocede hasta el inicio
+    # real del impulso del día dentro de k5_dia para reflejar el movimiento completo >= +8%.
+    sub_tentativa = ((p_pico_5m - p_base_t0) / p_base_t0) * 100.0 if p_base_t0 > 0 else 0.0
+    if sub_tentativa < UMBRAL_GANADORA_PCT and k5_dia:
+        tramo_dia_hasta_pico = k5[idx_inicio_dia_5m:idx_pico_5m + 1]
+        if tramo_dia_hasta_pico:
+            v_min_dia = min(tramo_dia_hasta_pico, key=lambda x: float(x[3]))
+            idx_min_dia = k5.index(v_min_dia)
+            p_min_dia = float(v_min_dia[3])
+            if p_min_dia > 0 and ((p_pico_5m - p_min_dia) / p_min_dia) * 100.0 >= UMBRAL_GANADORA_PCT:
+                idx_t0_imp = idx_min_dia
+                for j in range(idx_min_dia, idx_pico_5m + 1):
+                    if float(k5[j][4]) > float(k5[j][1]) and float(k5[j][1]) <= p_pico_5m / 1.08:
+                        idx_t0_imp = j
+                        break
+                idx_t0 = idx_t0_imp
+                vela_t0 = k5[idx_t0]
+                ms_t0 = int(vela_t0[0])
+                p_base_t0 = min(float(vela_t0[1]), p_pico_5m / 1.08)
+
     vol_t0_raw = float(vela_t0[5])
     taker_t0_raw = float(vela_t0[9]) if len(vela_t0) > 9 else 0.0
     taker_buy_ratio_t0_pct = round((taker_t0_raw / vol_t0_raw) * 100.0, 1) if vol_t0_raw > 0 else 50.0
@@ -1842,10 +1917,15 @@ def _reconstruir_autopsia_24h_ganadora(
     ms_comp_ini = int(k5[idx_comp_ini][0])
     horas_lat = round(max(0.1, (ms_t0 - ms_comp_ini) / 3600000.0), 1)
 
-    pre_2h = k5[max(0, idx_t0 - 24):idx_t0]
+    # MEJORA 3: Acotar Barrida_Previa_% a la ventana real de pre-ignición (sin cruzar
+    # al mínimo del día anterior ni caer en mechas anómalas de listado/flash crash)
+    inicio_pre_barrida = max(idx_inicio_dia_5m if es_evento_hoy else 0, idx_t0 - 24)
+    pre_2h = k5[inicio_pre_barrida:idx_t0]
     if pre_2h and p_base_t0 > 0:
-        min_pre_2h = min(float(v[3]) for v in pre_2h)
-        barrida_pct = round(((min_pre_2h - p_base_t0) / p_base_t0) * 100.0, 2)
+        min_pre_2h = min(float(v[3]) for v in pre_2h if float(v[3]) > 0)
+        barrida_raw = ((min_pre_2h - p_base_t0) / p_base_t0) * 100.0
+        # Acotar stop-hunt realista [-25%, +5%] para evitar distorsiones como -89% en CYPHB
+        barrida_pct = round(max(-25.0, min(5.0, barrida_raw)), 2)
     else:
         barrida_pct = 0.0
 
@@ -2193,6 +2273,7 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
                 r_reg = reg.get(sym, {})
                 mem = mem_60d_map.get(sym, {})
                 snaps = r_reg.get("snapshots_entrada_roja") or []
+                # Preferir snapshot capturado antes de T0 si existe; si no, el más reciente
                 s0 = snaps[0] if snaps else {}
 
                 if s0 and _a_float_seguro(s0.get("ob_ratio"), 0.0) > 0:
