@@ -1,25 +1,25 @@
 {
   "fecha": "2026-12-11",
-  "actualizado_art": "2026-12-11 07:31:44 ART",
+  "actualizado_art": "2026-12-11 07:41:17 ART",
   "meta_sprint_usd": 600.0,
-  "pnl_cerrado_usd": 147.01,
-  "pnl_vivo_actual_usd": 118.64,
-  "deuda_recuperacion_activa_usd": 212.31,
-  "cierres_hoy": 35,
+  "pnl_cerrado_usd": 151.46,
+  "pnl_vivo_actual_usd": 112.21,
+  "deuda_recuperacion_activa_usd": 207.86,
+  "cierres_hoy": 37,
   "diagnostico_ia_salidas": {
-    "total_monedas_observadas": 32,
-    "salidas_optimas_o_acertadas": 26,
-    "rebotes_posteriores_al_corte": 4,
-    "promedio_subida_post_cierre_pct": 4.8,
-    "promedio_bajada_post_cierre_pct": -6.4,
+    "total_monedas_observadas": 33,
+    "salidas_optimas_o_acertadas": 24,
+    "rebotes_posteriores_al_corte": 5,
+    "promedio_subida_post_cierre_pct": 4.67,
+    "promedio_bajada_post_cierre_pct": -6.25,
     "fallos_pase_asistente_jefe": 10,
-    "fallos_trader_ejecucion": 89,
-    "deuda_recuperacion_activa_usd": 212.31,
-    "monedas_penalizadas_o_bloqueadas": 16
+    "fallos_trader_ejecucion": 90,
+    "deuda_recuperacion_activa_usd": 207.86,
+    "monedas_penalizadas_o_bloqueadas": 17
   },
   "sugerencias_mejora": [
     "Aprendizaje por moneda (FIDA, 9 corte(s), penalización -72.0 pts): Penalizada (-72.0 pts) tras 9 corte(s): solo reentrar si hay RSI 5m >= 35 y recuperación clara sobre EMA7.",
-    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Cobro positivo en RLC (#1, +28.32 USD): contexto 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)' validado.",
+    "Aprendizaje Asistente/Jefe en 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)': Cobro positivo en A (#3, +6.85 USD): contexto 'PASE_REVISADO | 24H_TEMPRANA(<=11.5%)' validado.",
     "Cooldown anti-recompra (30 min), bloqueo tras 2 cortes y Vigilancia Post-Cierre IA (24h) activos."
   ]
 }
