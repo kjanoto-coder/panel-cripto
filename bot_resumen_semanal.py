@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT RESUMEN SEMANAL V4.2 (GANANCIA ACUMULADA + AUDITORÍA DE PÉRDIDAS 0% + TOTAL POR TRADER)
+BOT RESUMEN SEMANAL V4.3 (GANANCIA ACUMULADA + AUDITORÍA DE PÉRDIDAS 0% + MESA ROJA CON RELEVO)
 - Sincronizado 100% con `estado_trader_ia_autonomo_beta.json` y `aprendizaje_trader_ia_beta.json`.
-- Bloque destacado en tipografía gruesa y grande con:
-  * GANANCIA ACUMULADA total (cerrado + flotante vivo)
-  * AUDITORÍA DE PÉRDIDAS (confirma $0.00 en pérdidas o lanza alerta roja si detecta algún cierre negativo)
-  * Porcentaje exacto que falta para cumplir la meta semanal
-  * Total ganado acumulado por cada Trader (TRADER_ROJO_1, TRADER_ROJO_2, TRADER_ROJO_3)
+- Mantiene intacto el bloque superior hasta `Ritmo sugerido` y el bloque inferior desde `Radar verde` hasta `Cerebro IA`.
+- En `Mesa roja en vivo`: muestra bola verde/roja según ganancia o pérdida en USD por trader y la moneda/paso de relevo.
 """
 
 import os
@@ -174,6 +171,14 @@ def obtener_o_crear_topic_resumen():
     return None
 
 
+def extraer_relevo_texto(t: dict) -> str:
+    for campo in ("siguiente_relevo", "relevo_texto", "paso_1_relevo", "segunda_en_mira"):
+        val = str(t.get(campo) or "").strip()
+        if val and val not in ("—", "-", "None", "null"):
+            return val
+    return "—"
+
+
 def generar_texto_resumen() -> str:
     dt = ahora_art()
     sem_id = id_semana_actual(dt)
@@ -219,7 +224,6 @@ def generar_texto_resumen() -> str:
             total_perdidas_cerradas_usd = round(total_perdidas_cerradas_usd + pnl_c, 2)
             perdidas_cerradas_detectadas.append(f"{tr_c} ({tk_c}: {pnl_c:+.2f}$)")
 
-    # Revisar también listas explícitas de registro de pérdidas por seguridad
     reg_perdidas_extra = (
         (v5.get("registro_perdidas") or [])
         + (apr.get("registro_perdidas_sprint") or [])
@@ -297,7 +301,7 @@ def generar_texto_resumen() -> str:
             "ret_pico_pct": ret_pico_pct,
             "pnl_vivo": pnl_vivo,
             "pnl_parcial": pnl_parcial,
-            "relevo": str(t.get("segunda_en_mira") or t.get("siguiente_relevo") or "—").split(" ")[0],
+            "relevo": extraer_relevo_texto(t),
             "lectura_5m": str(t.get("lectura_tecnica_5m") or ""),
         })
 
@@ -320,7 +324,6 @@ def generar_texto_resumen() -> str:
         for tr in ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]
     }
 
-    # Identificar si algún trader tiene flotante negativo abierto (en custodia sin cerrar)
     traders_custodia = [
         f"{item['trader']} ({item['ticker']}: {item['pnl_vivo']:+.2f}$)"
         for item in traders_rojos_enriquecidos
@@ -399,12 +402,12 @@ def generar_texto_resumen() -> str:
         + f"</blockquote>"
     )
 
-    # Formateo Mesa Roja en Vivo
+    # Formateo Mesa Roja en Vivo (con bola verde/roja por ganancia/pérdida en USD y moneda de relevo)
     lineas_rojas = []
     for item in traders_rojos_enriquecidos:
         r_name = html.escape(item["trader"])
         if item.get("vacio"):
-            lineas_rojas.append(f"• <b>{r_name}</b>: Filtrando pre-gatillo | +0.00 USD")
+            lineas_rojas.append(f"• 🟢 <b>{r_name}</b>: Filtrando pre-gatillo | 🟢 <b>+0.00 USD</b> | Relevo: <code>—</code>")
             continue
 
         tk = html.escape(item["ticker"])
@@ -412,20 +415,21 @@ def generar_texto_resumen() -> str:
         p_act_t = html.escape(formatear_precio(item["p_act"]))
         p_stp_t = html.escape(formatear_precio(item["p_stop"]))
         rel_t = html.escape(item["relevo"])
+        bola_op = "🟢" if item["pnl_vivo"] >= 0 else "🔴"
         parc_t = f" | Cobrado parcial: <b>+{item['pnl_parcial']:.2f}$</b>" if item["pnl_parcial"] > 0 else ""
         marca_custodia = " ⏳ <i>[EN CUSTODIA 0-PÉRDIDAS]</i>" if item["pnl_vivo"] < 0 else ""
 
         lineas_rojas.append(
-            f"• <b>{r_name}</b> → <code>{tk}</code> ({item['frac_pct']}%){marca_custodia}: "
+            f"• {bola_op} <b>{r_name}</b> → <code>{tk}</code> ({item['frac_pct']}%){marca_custodia}: "
             f"Ent <code>{p_ent_t}</code> → Act <code>{p_act_t}</code> "
-            f"(<b>{item['var_pct']:+.2f}%</b> / <b>{item['pnl_vivo']:+.2f} USD</b>{parc_t})\n"
+            f"(<b>{item['var_pct']:+.2f}%</b> / {bola_op} <b>{item['pnl_vivo']:+.2f} USD</b>{parc_t})\n"
             f"   ↳ Pico: <b>+{item['max_sub_pct']:.2f}%</b> (vs pico {item['ret_pico_pct']:.2f}%) | "
-            f"Corte -{max_ret_cfg:.2f}%: <code>{p_stp_t}</code> | Relevo: <code>{rel_t}</code>"
+            f"Corte -{max_ret_cfg:.2f}%: <code>{p_stp_t}</code> | Relevo: <b>{rel_t}</b>"
         )
 
     bloque_rojas = "\n".join(lineas_rojas)
 
-    # Formateo Radar Verde
+    # Formateo Radar Verde (sin cambios)
     lineas_verdes = []
     for tv in v1_verdes[:3]:
         tk_v = html.escape(str(tv.get("ticker") or "—"))
@@ -436,7 +440,7 @@ def generar_texto_resumen() -> str:
         lineas_verdes.append(f"• <code>{tk_v}</code> @ <code>{p_v}</code> → TP1 <code>{tp1_v}</code> ({hor_v})")
     bloque_verdes = "\n".join(lineas_verdes) if lineas_verdes else "• Radar Verde en actualización."
 
-    # Formateo Últimos Cobros
+    # Formateo Últimos Cobros (sin cambios)
     if cierres:
         lineas_cierres = [
             f"• <code>{html.escape(str(c.get('moneda', '')))}</code> ({html.escape(str(c.get('tipo_salida', 'COBRO')))}): "
