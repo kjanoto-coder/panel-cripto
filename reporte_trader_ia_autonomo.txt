@@ -1,12 +1,7 @@
-TRADER IA AUTÓNOMO [BETA-7.2-SIN-TECHO-SUBIDA-SALIDA-PICO] • 2026-12-12 13:53:30 ART • Ciclo #25
-Asistente+Jefe (Pre-Gatillo/Comprimidas): [ninguna]
-Acción: Cadena=0 monedas; espejo Binance=6; sin techo subida | salida -0.30% pico | pérdida máx <= 1.0%.
-Binance Espejo: True | Excel: registro_trader_ia_autonomo.xlsx | Telegram (-1003937091631 (topic 18574)): OK
+TRADER IA [V6.8-FINAL-BALANCEADO-4ESTADOS] • 2026-12-12 14:11:07 ART • Ciclo #63
+Perfil: BALANCEADO (Alin >= 2/4 + Vol5m >= 1.5x + RSI <= 78.0)
+Salida: Sin techo subida | -0.30% desde pico | Tol. 0 pérdida / máx -1.0%
 Rojas:
-  • TRADER_ROJO_1: REN (ACOMPANANDO_SIN_TECHO (INICIO_PROTEGIDO (stop máx -1.00% | tol. 0 al +0.35%))) | Max=+0.00% | PnL=$+0.00 | Rel=Esperando señal Asistente + Jefe
-  • TRADER_ROJO_2: ELF (ACOMPANANDO_SIN_TECHO (INICIO_PROTEGIDO (stop máx -1.00% | tol. 0 al +0.35%))) | Max=+0.00% | PnL=$+0.00 | Rel=Esperando señal Asistente + Jefe
-  • TRADER_ROJO_3: — (ESPERANDO_PREGATILLO_COMPRIMIDA) | Max=+0.00% | PnL=$+0.00 | Rel=Esperando señal Asistente + Jefe
-Verdes:
-  • TRADER_VERDE_1: — (ESPERANDO_PREGATILLO_COMPRIMIDA) | Max=+0.00% | PnL=$+0.00 | Rel=Esperando señal Asistente + Jefe
-  • TRADER_VERDE_2: WIN (ACOMPANANDO_SIN_TECHO (INICIO_PROTEGIDO (stop máx -1.00% | tol. 0 al +0.35%))) | Max=+0.00% | PnL=$-1.86 | Rel=Esperando señal Asistente + Jefe
-  • TRADER_VERDE_3: CLV (ACOMPANANDO_SIN_TECHO (INICIO_PROTEGIDO (stop máx -1.00% | tol. 0 al +0.35%))) | Max=+0.00% | PnL=$+0.00 | Rel=Esperando señal Asistente + Jefe
+  • TRADER_ROJO_1 [IGNICION_ACTIVA]: REN | OPERANDO_SIN_TECHO (INICIO (stop máx -1.00% | tol.0 al +0.35%)) | PnL=$+0.00 | Cola=
+  • TRADER_ROJO_2 [IGNICION_ACTIVA]: ELF | OPERANDO_SIN_TECHO (INICIO (stop máx -1.00% | tol.0 al +0.35%)) | PnL=$+0.00 | Cola=
+  • TRADER_ROJO_3 [ESPERANDO_COLA]: — | ESPERANDO_PREGATILLO_COMPRIMIDA | PnL=$+0.00 | Cola=
