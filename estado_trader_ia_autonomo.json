@@ -1,12 +1,12 @@
 {
   "bot": "TRADER IA AUTÓNOMO",
   "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
-  "actualizado_art": "2026-12-12 17:23:18 ART",
+  "actualizado_art": "2026-12-12 17:33:44 ART",
   "semana": "2026-W50",
   "firma_cadena": "bf14403b30ad7851",
   "fuentes_vivo": {
-    "pre_explosion": "reporte_ia_pre_explosion.json (17:21:11 ART)",
-    "matriz_central": "estado_matriz_central.json (17:21:11 ART)",
+    "pre_explosion": "reporte_ia_pre_explosion.json (17:31:38 ART)",
+    "matriz_central": "estado_matriz_central.json (17:31:38 ART)",
     "binance_live_ok": true
   },
   "vineta_1_grupo_trader_verde": {
@@ -104,24 +104,24 @@
       {
         "trader": "TRADER_ROJO_1",
         "ranking_opcion": 1,
-        "estado": "RUIDO_O_CORTE: enfriando 18m tras corte",
-        "estado_grafico": "ESPERANDO_COLA",
-        "ticker": "—",
-        "symbol": "—",
+        "estado": "COMPRESION_ARMADA (#1 BEL esperando gatillo 2/4+)",
+        "estado_grafico": "COMPRESION",
+        "ticker": "BEL",
+        "symbol": "BELUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "fase": "ROJO",
-        "score": 0.0,
-        "alineacion_5m": "—",
-        "lectura_tecnica_5m": "RUIDO_O_CORTE: enfriando 18m tras corte | Cola: #1 BEL -> #2 BIO -> #3 NXPC",
+        "score": 98.0,
+        "alineacion_5m": "0/4",
+        "lectura_tecnica_5m": "[COMPRESION] Alin=0/4 | Vol5m=0.00x | Taker=50% | RSI=31.4 | Ext=+0.13% | Cola: #1 BEL -> #2 BIO -> #3 NXPC",
         "deuda_recuperacion_usd": 11.31,
         "precio_entrada": 0.0,
-        "soporte_compresion": 0.0,
+        "soporte_compresion": 0.0740534,
         "pico_subida": 0.0,
         "max_subida_pct": 0.0,
         "retroceso_pico_pct": 0.0,
         "rend_actual_pct": 0.0,
-        "precio_actual": 0.0,
+        "precio_actual": 0.0772,
         "stop_loss": 0.0,
         "pnl_vivo_usd": 0.0,
         "cola_cupo": [
@@ -131,7 +131,7 @@
         ],
         "siguiente_relevo": "#1 BEL -> #2 BIO -> #3 NXPC",
         "asignacion_usd": 1166.67,
-        "var_24h": 0.0
+        "var_24h": -1.41
       },
       {
         "trader": "TRADER_ROJO_2",
@@ -197,30 +197,30 @@
         "ticker": "BEL",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 6.75,
-        "rsi_5m": 31.0,
+        "vol_surge_5m": 0.0,
+        "rsi_5m": 31.39,
         "precio_ref": 0.0772,
-        "var_24h": -1.53,
+        "var_24h": -1.41,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       },
       {
         "ticker": "BIO",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.24,
-        "rsi_5m": 52.97,
-        "precio_ref": 0.01237,
-        "var_24h": 0.0,
+        "vol_surge_5m": 0.0,
+        "rsi_5m": 46.18,
+        "precio_ref": 0.01234,
+        "var_24h": -0.32,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       },
       {
         "ticker": "NXPC",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.0,
-        "rsi_5m": 43.93,
-        "precio_ref": 0.0999,
-        "var_24h": -0.5,
+        "vol_surge_5m": 0.14,
+        "rsi_5m": 29.4,
+        "precio_ref": 0.0995,
+        "var_24h": -1.19,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       }
     ],
@@ -611,23 +611,23 @@
         }
       ],
       "cerebro_ia_aprendiz": {
-        "actualizado_art": "2026-12-12 17:23:18 ART",
+        "actualizado_art": "2026-12-12 17:33:44 ART",
         "madurez_pct": 42.5,
         "etapa_ia": "APRENDIZ IA (Co-piloto validando entradas)",
         "autopsias_realizadas": 30.0,
         "ganadoras_dia_top": [
-          "PORTO (+43.4%)",
-          "MON (+16.8%)",
-          "WIN (+15.5%)"
+          "PORTO (+44.9%)",
+          "CITY (+17.8%)",
+          "WIN (+15.3%)"
         ],
         "coincidencias_preexp": [
           "PORTO",
-          "MON",
-          "WIN",
           "CITY",
-          "DYM"
+          "WIN",
+          "DYM",
+          "HEI"
         ],
-        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en NXPC). Pre-Explosión anticipó: PORTO, MON, WIN, CITY, DYM.",
+        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en NXPC). Pre-Explosión anticipó: PORTO, CITY, WIN, DYM, HEI.",
         "nota_traders_hoy": "TRADER_ROJO_1 esperando gatillo limpio | TRADER_ROJO_2 esperando gatillo limpio | TRADER_ROJO_3 esperando gatillo limpio"
       }
     },
