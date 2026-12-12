@@ -67,6 +67,13 @@ TECHO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT") o
 RSI_5M_MINIMO_IMPULSO = float(os.getenv("RSI_5M_MINIMO_IMPULSO") or 35.0)
 MAX_CORTES_VETO_MONEDA = int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2))
 
+# Ejecución rápida de 2m (120s) activa por defecto mientras se hacen cambios
+MODO_RAPIDO_2M = (os.getenv("MODO_RAPIDO_2M") or "1").strip().lower() in {"1", "true", "yes", "si"}
+DURACION_RAPIDA_SEGUNDOS = float(
+    os.getenv("DURACION_RAPIDA_SEGUNDOS")
+    or (120.0 if MODO_RAPIDO_2M else 0.0)
+)
+
 OPERACION_CONTINUA_SIN_PARAR_EN_META = (
     os.getenv("OPERACION_CONTINUA_SIN_PARAR_EN_META") or "1"
 ).strip().lower() in {"1", "true", "yes", "si"}
@@ -402,6 +409,8 @@ def construir_estado_trader_ia(
         "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "techo_cambio_24h_entrada_pct": TECHO_CAMBIO_24H_ENTRADA_PCT,
         "rsi_5m_minimo_impulso": RSI_5M_MINIMO_IMPULSO,
+        "modo_rapido_2m": MODO_RAPIDO_2M,
+        "duracion_rapida_segundos": DURACION_RAPIDA_SEGUNDOS,
         "archivo_unico_integrado": True,
     })
     aprendizaje.setdefault("trades_cerrados", 0)
@@ -606,6 +615,8 @@ def construir_estado_trader_ia(
         "blindaje_piso_real_pct": BLINDAJE_PISO_REAL_PCT,
         "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
         "techo_cambio_24h_entrada_pct": TECHO_CAMBIO_24H_ENTRADA_PCT,
+        "modo_rapido_2m": MODO_RAPIDO_2M,
+        "duracion_rapida_segundos": DURACION_RAPIDA_SEGUNDOS,
         "fuentes_vivo": {
             "modo": "ARCHIVO_UNICO_INTEGRADO_LIVE",
             "override_matriz_central": origen_matriz or "CALCULADO_EN_VIVO_INTERNO",
@@ -686,10 +697,16 @@ def ejecutar_ciclo_trader_ia(session: requests.Session) -> dict:
 def main():
     modo_continuo = (os.getenv("TRADER_CONTINUO") or "1").strip().lower() in {"1", "true", "yes", "si"}
     max_ciclos = int(float(os.getenv("TRADER_MAX_CICLOS") or 0))
+    duracion_max_s = DURACION_RAPIDA_SEGUNDOS
+    inicio_mono = time.monotonic()
     session = requests.Session()
     session.headers.update({"User-Agent": f"TraderIAUnificado/{VERSION_BOT}"})
 
     ciclo = 0
+    print(
+        f"🟢 Iniciando {VERSION_BOT} (poll={POLL_VIVO_SEGUNDOS}s | continuo={modo_continuo} | "
+        f"rapida_2m={duracion_max_s if duracion_max_s > 0 else 'OFF'}s)"
+    )
     while True:
         ciclo += 1
         t0 = time.monotonic()
@@ -705,9 +722,24 @@ def main():
         except Exception as e:
             print(f"⚠️ Error en ciclo #{ciclo}: {e}")
 
-        if not modo_continuo or (max_ciclos > 0 and ciclo >= max_ciclos):
+        transcurrido = time.monotonic() - inicio_mono
+        if (
+            not modo_continuo
+            or (max_ciclos > 0 and ciclo >= max_ciclos)
+            or (duracion_max_s > 0 and transcurrido >= duracion_max_s)
+        ):
+            if duracion_max_s > 0 and transcurrido >= duracion_max_s:
+                print(f"⏱️ Ejecución rápida completada ({transcurrido:.1f}s / {duracion_max_s:.0f}s).")
             break
-        time.sleep(max(0.2, POLL_VIVO_SEGUNDOS - (time.monotonic() - t0)))
+
+        restante = max(0.2, POLL_VIVO_SEGUNDOS - (time.monotonic() - t0))
+        if duracion_max_s > 0:
+            restante_rapida = max(0.0, duracion_max_s - (time.monotonic() - inicio_mono))
+            if restante_rapida <= 0:
+                print(f"⏱️ Ejecución rápida completada ({time.monotonic() - inicio_mono:.1f}s / {duracion_max_s:.0f}s).")
+                break
+            restante = min(restante, restante_rapida)
+        time.sleep(restante)
 
 
 if __name__ == "__main__":
