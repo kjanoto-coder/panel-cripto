@@ -1354,16 +1354,11 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionV69) -> str:
     ]
 
     lines = [
-        f"📡 <b>REPORTE TRADER IA</b> • <code>{ts_art}</code>",
-        "",
-        "<blockquote>" + "
-".join(bloque_top) + "</blockquote>",
-    ] + traders_lines + ia_lines
-
-    return "
-".join(lines)
-
-
+            f"🤖 <b>REPORTE TRADER IA</b> • <code>{ts_art}</code>",
+            "",
+            "<blockquote>" + "\n".join(bloque_top) + "</blockquote>",
+        ] + traders_lines + ia_lines
+return "\n".join(lines)
 def escribir_json_atomico(ruta: str, payload: dict) -> None:
     tmp = f"{ruta}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
     carpeta = os.path.dirname(os.path.abspath(ruta))
