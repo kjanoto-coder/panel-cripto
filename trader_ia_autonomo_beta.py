@@ -1390,6 +1390,34 @@ def escribir_texto_atomico(ruta: str, texto: str) -> None:
                 pass
 
 
+def _a_numero_o_mantener(val):
+    if isinstance(val, bool) or val is None:
+        return val
+    if isinstance(val, (int, float)):
+        return float(val) if math.isfinite(float(val)) else 0.0
+    s = str(val).strip()
+    if not s or s == "—":
+        return val
+    try:
+        f = float(s.replace(",", "."))
+        return f if math.isfinite(f) else val
+    except ValueError:
+        return val
+
+
+def _formato_precio_excel(val) -> str:
+    if not isinstance(val, (int, float)) or isinstance(val, bool):
+        return "General"
+    v = abs(float(val))
+    if v == 0:
+        return "$#,##0.00"
+    if v < 0.01:
+        return "$0.00000000"
+    if v < 1:
+        return "$0.00000"
+    return "$#,##0.00"
+
+
 def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
     wb = Workbook()
     wb.remove(wb.active)
@@ -1405,33 +1433,69 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
     fill_amarillo = PatternFill(fill_type="solid", start_color="FFFEF3C7", end_color="FFFEF3C7")
     fill_rojo = PatternFill(fill_type="solid", start_color="FFFEE2E2", end_color="FFFEE2E2")
     fill_azul = PatternFill(fill_type="solid", start_color="FFDBEAFE", end_color="FFDBEAFE")
+    fill_resumen = PatternFill(fill_type="solid", start_color="FFE2E8F0", end_color="FFE2E8F0")
     thin_side = Side(style="thin", color="FFCBD5E1")
     border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
-    def _hoja_tabla(nombre: str, banner: str, headers: list, filas: list, fill=None):
+    def _hoja_tabla(nombre: str, banner: str, headers: list, filas: list, fill=None, formatos_col: dict = None):
+        formatos_col = formatos_col or {}
         ws = wb.create_sheet(nombre)
         ws.views.sheetView[0].showGridLines = True
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
         c = ws.cell(1, 1, banner)
         c.font = font_banner
         c.fill = fill_banner
+        c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
         ws.row_dimensions[1].height = 24
+        ws.row_dimensions[3].height = 24
+
+        max_len_por_col = {idx: max(len(str(h)), 12) for idx, h in enumerate(headers, 1)}
+
         for idx, h in enumerate(headers, 1):
             ch = ws.cell(3, idx, h)
             ch.font = font_header
             ch.fill = fill_header
             ch.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             ch.border = border_cell
-        for r_idx, fila in enumerate(filas or [["Sin registros en este ciclo"] + [""] * (len(headers) - 1)], 4):
-            for c_idx, val in enumerate(fila, 1):
+
+        filas_limpias = filas if filas else [["Sin registros en este ciclo"] + [""] * (len(headers) - 1)]
+        for r_idx, fila in enumerate(filas_limpias, 4):
+            max_lineas = 1
+            for c_idx in range(1, len(headers) + 1):
+                raw_val = fila[c_idx - 1] if c_idx - 1 < len(fila) else ""
+                val = _a_numero_o_mantener(raw_val)
                 cc = ws.cell(r_idx, c_idx, val)
                 cc.font = font_data_bold if c_idx == 1 else font_data
                 if fill is not None:
                     cc.fill = fill
                 cc.border = border_cell
+
+                fmt_especifico = formatos_col.get(c_idx)
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    cc.alignment = Alignment(horizontal="right", vertical="center", wrap_text=True)
+                    if fmt_especifico == "precio":
+                        cc.number_format = _formato_precio_excel(val)
+                    elif fmt_especifico:
+                        cc.number_format = fmt_especifico
+                    else:
+                        cc.number_format = "0.00"
+                else:
+                    cc.alignment = Alignment(
+                        horizontal="left" if c_idx > 1 else "center",
+                        vertical="center",
+                        wrap_text=True,
+                    )
+
+                txt_str = str(val if val is not None else "")
+                lineas_celda = max(1, math.ceil(len(txt_str) / 28))
+                max_lineas = max(max_lineas, lineas_celda)
+                max_len_por_col[c_idx] = min(55, max(max_len_por_col[c_idx], min(len(txt_str) + 4, 55)))
+
+            ws.row_dimensions[r_idx].height = max(20, max_lineas * 15 + 4)
+
         for i in range(1, len(headers) + 1):
             col_l = ws.cell(3, i).column_letter
-            ws.column_dimensions[col_l].width = 25
+            ws.column_dimensions[col_l].width = max_len_por_col[i]
         return ws
 
     v1 = (est.get("vineta_1_grupo_trader_verde") or {}).get("traders") or []
@@ -1439,8 +1503,16 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         "1_GRUPO_TRADER_VERDE",
         f"VIÑETA 1 • TRADERS VERDES (4 ESTADOS • BALANCEADO • SIN TECHO SUBIDA) • {ts_art}",
         ["Trader", "Estado Gráfico", "Estado", "Moneda", "Entrada ($)", "Actual ($)", "PnL ($)", "Gatillo Salida ($)", "Cola Cupo"],
-        [[t.get("trader"), t.get("estado_grafico"), t.get("estado"), t.get("ticker"), t.get("precio_entrada"), t.get("precio_actual"), t.get("pnl_vivo_usd"), t.get("stop_loss"), ", ".join(t.get("cola_cupo") or [])] for t in v1],
+        [
+            [
+                t.get("trader"), t.get("estado_grafico"), t.get("estado"), t.get("ticker"),
+                t.get("precio_entrada"), t.get("precio_actual"), t.get("pnl_vivo_usd"),
+                t.get("stop_loss"), ", ".join(t.get("cola_cupo") or []),
+            ]
+            for t in v1
+        ],
         fill_verde,
+        formatos_col={5: "precio", 6: "precio", 7: "+$#,##0.00;-$#,##0.00;$0.00", 8: "precio"},
     )
 
     v2 = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
@@ -1448,8 +1520,17 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         "2_GRUPO_TRADER_ROJO",
         f"VIÑETA 2 • TRADERS ROJOS (4 ESTADOS • BALANCEADO 2/4+VOL1.5x • SALIDA -0.30% PICO) • {ts_art}",
         ["Trader", "Estado Gráfico", "Estado", "Moneda", "Alin 5m", "Entrada ($)", "Pico ($)", "Max %", "Retroceso %", "Actual ($)", "Gatillo Salida ($)", "PnL ($)", "Cola Cupo"],
-        [[t.get("trader"), t.get("estado_grafico"), t.get("estado"), t.get("ticker"), t.get("alineacion_5m"), t.get("precio_entrada"), t.get("pico_subida"), t.get("max_subida_pct"), t.get("retroceso_pico_pct"), t.get("precio_actual"), t.get("stop_loss"), t.get("pnl_vivo_usd"), ", ".join(t.get("cola_cupo") or [])] for t in v2],
+        [
+            [
+                t.get("trader"), t.get("estado_grafico"), t.get("estado"), t.get("ticker"),
+                t.get("alineacion_5m"), t.get("precio_entrada"), t.get("pico_subida"),
+                t.get("max_subida_pct"), t.get("retroceso_pico_pct"), t.get("precio_actual"),
+                t.get("stop_loss"), t.get("pnl_vivo_usd"), ", ".join(t.get("cola_cupo") or []),
+            ]
+            for t in v2
+        ],
         fill_amarillo,
+        formatos_col={6: "precio", 7: "precio", 8: "0.00", 9: "0.00", 10: "precio", 11: "precio", 12: "+$#,##0.00;-$#,##0.00;$0.00"},
     )
 
     mesa_r = (est.get("vineta_3_mesa_limpia_jefe") or {}).get("rojas") or []
@@ -1457,32 +1538,95 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         "3_MESA_LIMPIA_JEFE",
         f"VIÑETA 3 • MESA ESPEJO EN VIVO (PRE-EXPLOSIÓN + MATRIZ CENTRAL + 5M) • {ts_art}",
         ["Moneda", "Estado Gráfico 5m", "Alin 5m", "Vol 5m", "RSI 5m", "Precio ($)", "Var 24h %", "Cadena / Condición"],
-        [[x.get("ticker"), x.get("estado_grafico"), x.get("alineacion_5m"), x.get("vol_surge_5m"), x.get("rsi_5m"), x.get("precio_ref"), x.get("var_24h"), x.get("motivo_jefe")] for x in mesa_r],
+        [
+            [
+                x.get("ticker"), x.get("estado_grafico"), x.get("alineacion_5m"),
+                x.get("vol_surge_5m"), x.get("rsi_5m"), x.get("precio_ref"),
+                x.get("var_24h"), x.get("motivo_jefe"),
+            ]
+            for x in mesa_r
+        ],
         fill_rojo,
+        formatos_col={4: "0.00", 5: "0.00", 6: "precio", 7: "+0.00;-0.00;0.00"},
     )
 
     calc = ((est.get("vineta_4_aprendizaje_y_calculadora") or {}).get("calculadora_meta") or {})
+    filas_calc = []
+    fila_por_clave = {}
+    fila_actual = 4
+    for k, v in calc.items():
+        val_num = _a_numero_o_mantener(v)
+        filas_calc.append([k, val_num])
+        fila_por_clave[str(k)] = fila_actual
+        fila_actual += 1
+
     ws4 = _hoja_tabla(
         "4_APRENDIZAJE_CALCULADORA",
         f"VIÑETA 4 • CALCULADORA Y PARÁMETROS ACTIVOS • {ts_art}",
         ["Parámetro / Métrica", "Valor"],
-        [[k, v] for k, v in calc.items()],
+        filas_calc,
         fill_amarillo,
     )
-    next_r = ws4.max_row + 1
-    ws4.cell(next_r, 1, "pnl_neto_calculado_formula").font = font_data_bold
-    ws4.cell(next_r, 1).border = border_cell
-    c_form = ws4.cell(next_r, 2, "=B9+B10")
-    c_form.font = font_data_bold
-    c_form.border = border_cell
+
+    claves_usd = {
+        "capital_base_usd", "capital_por_trader_usd", "meta_semanal_usd",
+        "pnl_cerrado_sprint_usd", "pnl_flotante_vivo_usd", "pnl_neto_semana_usd",
+        "deuda_recuperacion_activa_usd",
+    }
+    for clave, r_num in fila_por_clave.items():
+        celda_b = ws4.cell(r_num, 2)
+        if isinstance(celda_b.value, (int, float)) and not isinstance(celda_b.value, bool):
+            celda_b.alignment = Alignment(horizontal="right", vertical="center")
+            celda_b.number_format = "$#,##0.00" if clave in claves_usd else "0.00"
+
+    r_cerrado = fila_por_clave.get("pnl_cerrado_sprint_usd")
+    r_flotante = fila_por_clave.get("pnl_flotante_vivo_usd")
+    r_meta = fila_por_clave.get("meta_semanal_usd")
+
+    if r_cerrado and r_flotante:
+        r_neto_dyn = ws4.max_row + 1
+        ws4.cell(r_neto_dyn, 1, "pnl_neto_calculado_formula").font = font_data_bold
+        ws4.cell(r_neto_dyn, 1).fill = fill_resumen
+        ws4.cell(r_neto_dyn, 1).border = border_cell
+        c_neto = ws4.cell(r_neto_dyn, 2, f"=B{r_cerrado}+B{r_flotante}")
+        c_neto.font = font_data_bold
+        c_neto.fill = fill_resumen
+        c_neto.border = border_cell
+        c_neto.alignment = Alignment(horizontal="right", vertical="center")
+        c_neto.number_format = "+$#,##0.00;-$#,##0.00;$0.00"
+        ws4.row_dimensions[r_neto_dyn].height = 22
+
+        if r_meta:
+            r_avance = ws4.max_row + 1
+            ws4.cell(r_avance, 1, "avance_meta_semanal_pct").font = font_data_bold
+            ws4.cell(r_avance, 1).fill = fill_resumen
+            ws4.cell(r_avance, 1).border = border_cell
+            c_av = ws4.cell(r_avance, 2, f"=IF(B{r_meta}>0, B{r_neto_dyn}/B{r_meta}, 0)")
+            c_av.font = font_data_bold
+            c_av.fill = fill_resumen
+            c_av.border = border_cell
+            c_av.alignment = Alignment(horizontal="right", vertical="center")
+            c_av.number_format = "0.00%"
+            ws4.row_dimensions[r_avance].height = 22
+
+    ws4.column_dimensions["A"].width = 34
+    ws4.column_dimensions["B"].width = 48
 
     hist = ((est.get("vineta_5_ejecucion_pre_gatillo_y_ganancias") or {}).get("historial_cierres") or [])
     _hoja_tabla(
         "5_EJECUCION_PRE_GATILLO",
         f"VIÑETA 5 • HISTORIAL DE CIERRES • {ts_art}",
         ["Hora", "Trader", "Moneda", "Tipo Salida", "Entrada ($)", "Pico ($)", "Max %", "Salida ($)", "Rend %", "PnL ($)", "Detalle"],
-        [[h.get("hora_cierre"), h.get("trader"), h.get("ticker"), h.get("tipo_salida"), h.get("precio_entrada"), h.get("pico_subida"), h.get("max_subida_pct"), h.get("precio_salida"), h.get("rend_pct"), h.get("pnl_usd"), h.get("detalle")] for h in hist],
+        [
+            [
+                h.get("hora_cierre"), h.get("trader"), h.get("ticker"), h.get("tipo_salida"),
+                h.get("precio_entrada"), h.get("pico_subida"), h.get("max_subida_pct"),
+                h.get("precio_salida"), h.get("rend_pct"), h.get("pnl_usd"), h.get("detalle"),
+            ]
+            for h in hist
+        ],
         fill_verde,
+        formatos_col={5: "precio", 6: "precio", 7: "0.00", 8: "precio", 9: "+0.00;-0.00;0.00", 10: "+$#,##0.00;-$#,##0.00;$0.00"},
     )
 
     obs = ((est.get("vineta_6_observacion_post_cierre") or {}).get("registros") or [])
@@ -1490,8 +1634,16 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         "6_OBSERVACION_POST_CIERRE",
         f"VIÑETA 6 • OBSERVACIÓN POST-CIERRE • {ts_art}",
         ["Hora", "Trader", "Moneda", "Entrada ($)", "Cierre ($)", "Rend %", "PnL ($)", "Vivo Post ($)", "Tendencia"],
-        [[o.get("hora_cierre"), o.get("trader"), o.get("ticker"), o.get("precio_entrada"), o.get("precio_cierre"), o.get("pct_final"), o.get("ganancia_total_usd"), o.get("precio_vivo_post"), o.get("tendencia_post")] for o in obs],
+        [
+            [
+                o.get("hora_cierre"), o.get("trader"), o.get("ticker"), o.get("precio_entrada"),
+                o.get("precio_cierre"), o.get("pct_final"), o.get("ganancia_total_usd"),
+                o.get("precio_vivo_post"), o.get("tendencia_post"),
+            ]
+            for o in obs
+        ],
         fill_azul,
+        formatos_col={4: "precio", 5: "precio", 6: "+0.00;-0.00;0.00", 7: "+$#,##0.00;-$#,##0.00;$0.00", 8: "precio"},
     )
 
     bit = ((est.get("vineta_7_bitacora_perdidas_ia") or {}).get("registros") or [])
@@ -1499,16 +1651,32 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         "7_BITACORA_PERDIDAS_IA",
         f"VIÑETA 7 • BITÁCORA DE PÉRDIDAS Y APRENDIZAJE • {ts_art}",
         ["Hora", "Trader", "Moneda", "Entrada ($)", "Pico ($)", "Corte ($)", "Var %", "PnL ($)", "Aprendizaje"],
-        [[b.get("hora"), b.get("trader"), b.get("ticker"), b.get("precio_entrada"), b.get("pico"), b.get("precio_corte"), b.get("var_pct"), b.get("pnl_usd"), b.get("aprendizaje")] for b in bit],
+        [
+            [
+                b.get("hora"), b.get("trader"), b.get("ticker"), b.get("precio_entrada"),
+                b.get("pico"), b.get("precio_corte"), b.get("var_pct"), b.get("pnl_usd"), b.get("aprendizaje"),
+            ]
+            for b in bit
+        ],
         fill_rojo,
+        formatos_col={4: "precio", 5: "precio", 6: "precio", 7: "+0.00;-0.00;0.00", 8: "+$#,##0.00;-$#,##0.00;$0.00"},
     )
 
     mej = ((est.get("vineta_8_historial_mejoras_ia") or {}).get("registros") or [])
+    filas_mej = []
+    for m in mej:
+        reglas = m.get("reglas_activas")
+        if isinstance(reglas, dict):
+            reglas_txt = json.dumps(reglas, ensure_ascii=False, indent=2)
+        else:
+            reglas_txt = str(reglas or "")
+        filas_mej.append([m.get("ts_art"), m.get("version"), m.get("mejora_aplicada"), reglas_txt])
+
     _hoja_tabla(
         "8_HISTORIAL_MEJORAS_IA",
         f"VIÑETA 8 • HISTORIAL DE MEJORAS • {ts_art}",
         ["Fecha", "Versión", "Detalle", "Reglas Activas"],
-        [[m.get("ts_art"), m.get("version"), m.get("mejora_aplicada"), str(m.get("reglas_activas"))] for m in mej],
+        filas_mej,
         fill_azul,
     )
 
@@ -1529,7 +1697,6 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
             except Exception:
                 pass
     return ruta_excel
-
 
 def enviar_telegram_si_configurado(session: requests.Session, texto_html: str, cfg: ConfiguracionV69, ruta_excel: str = "", incluir_excel: bool = False) -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
