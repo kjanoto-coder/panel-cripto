@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MATRIZ CENTRAL V6.2 • ÚNICA FUENTE DE VERDAD + CAPA ASISTENTE & JEFE
+BOT MATRIZ CENTRAL V6.3 • ÚNICA FUENTE DE VERDAD + CAPA ASISTENTE & JEFE
 - Espejo en vivo, atómico y sincronizado para Asistente/Jefe y Trader IA.
 - Asistente + Jefe toman información limpia de Matriz Central + corroboración con Excel Pre-Explosión,
-  aplican las 4 normativas, calculan zonas de entrada/salida y mantienen >= 3 relevos listos
+  aplican las 4 normativas, calculan zonas de entrada/SL/TP1/TP2 consistentes y mantienen >= 3 relevos listos
   para que el Trader nunca quede parado al cerrar/rotar una operación.
 """
 
@@ -37,7 +37,7 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 from google import genai
 
-SCHEMA_VERSION = "6.2.0"
+SCHEMA_VERSION = "6.3.0"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
@@ -298,7 +298,7 @@ def _request_json_con_reintento(session: requests.Session, urls: list, timeout: 
 
 def obtener_mercado_vivo() -> dict:
     session = requests.Session()
-    session.headers.update({"User-Agent": "Mozilla/5.0 (MatrizCentral/6.2)", "Accept": "application/json"})
+    session.headers.update({"User-Agent": "Mozilla/5.0 (MatrizCentral/6.3)", "Accept": "application/json"})
 
     errores_red = []
     activos = set()
@@ -1420,7 +1420,7 @@ def construir_matriz_5_etapas(
 
     meta_bloque = {
         "schema_version": SCHEMA_VERSION,
-        "version": "V6.2-SINGLE-SOURCE-OF-TRUTH",
+        "version": "V6.3-SINGLE-SOURCE-OF-TRUTH",
         "run_id": run_id,
         "actualizado_art": ts_art,
         "actualizado_utc": ts_utc,
@@ -1480,7 +1480,12 @@ def _evaluar_4_normativas_candidata(
     ts_art: str,
     ts_utc: str,
 ) -> dict:
-    p_ref = a_float(vivo.get("precio") or (base_ord or {}).get("precio_entrada"), 0.0)
+    p_ref = a_float(
+        vivo.get("precio")
+        or (base_ord or {}).get("precio_entrada")
+        or (det_e2 or {}).get("precio_entrada"),
+        0.0,
+    )
     var_24h = a_float(vivo.get("cambio_24h") if vivo else (base_ord or {}).get("var_24h"), 0.0)
     vol_usdt = a_float(vivo.get("vol_usdt") if vivo else (base_ord or {}).get("vol_usdt"), 0.0)
 
@@ -1520,8 +1525,8 @@ def _evaluar_4_normativas_candidata(
             estado_prep = "RELEVO_CALCULADO"
 
         sl = round(p_ent * 0.965, 8) if p_ent > 0 else 0.0
-        tp1 = round(p_ent * 1.1225, 8) if p_ent > 0 else 0.0
-        tp2 = round(p_ent * 1.20, 8) if p_ent > 0 else 0.0
+        tp1 = round(p_ent * 1.155, 8) if p_ent > 0 else 0.0
+        tp2 = round(p_ent * 1.235, 8) if p_ent > 0 else 0.0
         horizonte = "Intradía / Horas (ventana rápida 5m)"
     else:
         modo_ent = "LIMIT ESCALONADA SOPORTE (-1.5% / -3.0%)"
@@ -1554,7 +1559,7 @@ def _evaluar_4_normativas_candidata(
         "symbol": f"{tk}USDT",
         "carril": carril_sugerido,
         "estado_preparacion": estado_prep,
-        "habilitada_trader": (not ya_custodia) and (p_ent > 0),
+        "habilitada_trader": (not ya_custodia) and (p_ent > 0) and (sl > 0) and (tp1 > p_ent),
         "en_custodia": ya_custodia,
         "precio_mercado": round(p_ref, 8),
         "precio_entrada_calculado": p_ent,
@@ -1979,7 +1984,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     estado_vivo_txt = "🟢 LIVE" if decision.get("mercado_vivo_ok") else "⚠️ RESPALDO"
 
     msg = (
-        f"🧠 <b>MATRIZ CENTRAL V6.2 • TABLERO EJECUTIVO (5 ETAPAS)</b>\n"
+        f"🧠 <b>MATRIZ CENTRAL V6.3 • TABLERO EJECUTIVO (5 ETAPAS)</b>\n"
         f"📅 <code>{ts}</code> | {estado_vivo_txt} | 🎯 Órdenes listas Traders: <b>{decision['ordenes_listas_count']}</b> "
         f"(Rojas P1/P2: {decision['ordenes_rojas_count']} + Verdes: {decision['ordenes_verdes_count']})\n\n"
         f"1️⃣ <b>ETAPA 1 • CAZADOR TÁCTICO (Top 10 → ⭐ Top 5 a E2):</b>\n"
@@ -2110,10 +2115,13 @@ def iniciar_matriz_en_vivo(
     firma_ref = str((estado_previo or {}).get("firma_ordenes") or "").strip()
 
     def _bucle_vivo():
+        ciclos = 0
         while not stop_event.is_set():
             t0 = time.monotonic()
             try:
-                ejecutar_ciclo_matriz_vivo(actualizar_excel=False)
+                ciclos += 1
+                actualizar_xl = (ciclos % 20 == 0)
+                ejecutar_ciclo_matriz_vivo(actualizar_excel=actualizar_xl)
             except Exception as exc:
                 print(f"⚠️ Error no fatal en ciclo vivo Matriz Central: {exc}")
             restante = max(0.5, tick_sec - (time.monotonic() - t0))
@@ -2152,7 +2160,7 @@ def iniciar_matriz_en_vivo(
 def main():
     inicio = ahora_art()
     run_id = f"RUN-{ahora_utc().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:6]}"
-    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V6.2 ({run_id}) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V6.3 ({run_id}) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     errores = []
     estado_previo = cargar_json(JSON_ESTADO_CENTRAL, errores)
@@ -2183,7 +2191,7 @@ def main():
 
     if errores:
         print(f"⚠️ Avisos/errores registrados en el corte ({len(errores)}): {errores}")
-    print("🏁 Matriz Central V6.2 finalizada con éxito.")
+    print("🏁 Matriz Central V6.3 finalizada con éxito.")
 
 
 if __name__ == "__main__":
