@@ -464,7 +464,6 @@ def _parsear_excel_pre_explosion(ruta_xlsx: str) -> dict:
     top_pot = []
     vistos = set()
 
-    # Priorizamos monedas con ignición/pre-gatillo 5m en hoja 17
     for row in hoja17:
         tk = normalizar_ticker(row.get("Moneda") or row.get("Ticker"))
         if not tk or tk in vistos:
@@ -594,10 +593,6 @@ def _es_comprimida(item: dict) -> bool:
 
 
 def recopilar_cadena_espejo(datos_matriz: dict, datos_preexp: dict, cfg: ConfiguracionV69) -> dict:
-    """
-    Une Pre-Explosión + Matriz Central en una cadena espejo en vivo:
-    Si una moneda está en ambos eslabones, marca su origen como [PRE-EXP + MATRIZ_CENTRAL].
-    """
     rojas_map = {}
     verdes_map = {}
     orden_rojas = []
@@ -648,7 +643,6 @@ def recopilar_cadena_espejo(datos_matriz: dict, datos_preexp: dict, cfg: Configu
                 "origen_jefe": origen_tag,
             }
 
-    # 1. Primero Pre-Explosión (detector temprano de compresión / pre-gatillo)
     if isinstance(datos_preexp, dict) and datos_preexp:
         for it in (
             datos_preexp.get("top_10_potencial")
@@ -658,7 +652,6 @@ def recopilar_cadena_espejo(datos_matriz: dict, datos_preexp: dict, cfg: Configu
         ):
             _upsert(it, "ROJO", "PRE_EXPLOSION", forzar_pre=True)
 
-    # 2. Luego Matriz Central (validador/orquestador central)
     if isinstance(datos_matriz, dict) and datos_matriz:
         for it in (datos_matriz.get("ordenes_ejecutables") or []):
             _upsert(it, "ROJO", "MATRIZ_CENTRAL", forzar_pre=False)
@@ -1358,7 +1351,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionV69) -> str:
             "",
             "<blockquote>" + "\n".join(bloque_top) + "</blockquote>",
         ] + traders_lines + ia_lines
-return "\n".join(lines)
+    return "\n".join(lines)
 def escribir_json_atomico(ruta: str, payload: dict) -> None:
     tmp = f"{ruta}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
     carpeta = os.path.dirname(os.path.abspath(ruta))
@@ -1476,7 +1469,6 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         [[k, v] for k, v in calc.items()],
         fill_amarillo,
     )
-    # Agregamos fórmula dinámica de PnL Neto Total (Cerrado + Flotante) en la fila siguiente
     next_r = ws4.max_row + 1
     ws4.cell(next_r, 1, "pnl_neto_calculado_formula").font = font_data_bold
     ws4.cell(next_r, 1).border = border_cell
@@ -1595,8 +1587,6 @@ def ejecutar_ciclo_trader_ia(session: requests.Session, cfg: ConfiguracionV69, c
 
     habilitados_cadena = set(paquete_cadena.get("habilitados") or [])
 
-    # Conservamos posiciones YA ABIERTAS en el trader solo si están activas;
-    # pero las posiciones fantasmas/desactualizadas que no están en la cadena activa se limpian para operar en vivo.
     tickers_precio = list(habilitados_cadena)
     for v_key in ("vineta_1_grupo_trader_verde", "vineta_2_grupo_trader_rojo"):
         for tr in ((estado_previo.get(v_key) or {}).get("traders") or []):
@@ -1751,8 +1741,7 @@ def ejecutar_ciclo_trader_ia(session: requests.Session, cfg: ConfiguracionV69, c
     generar_excel_8_pestanas(estado_nuevo, cfg.archivo_excel_registro)
 
     resumen_html = construir_resumen_ejecutivo_html(estado_nuevo, cfg)
-    escribir_texto_atomico(cfg.archivo_reporte_txt, resumen_html + "
-")
+    escribir_texto_atomico(cfg.archivo_reporte_txt, resumen_html + "\n")
 
     if cfg.enviar_telegram_cada_ciclo:
         enviar_telegram_si_configurado(session, resumen_html, cfg, cfg.archivo_excel_registro, cfg.enviar_excel_telegram)
