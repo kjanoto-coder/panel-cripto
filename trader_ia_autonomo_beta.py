@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA • BINANCE SPOT (ARCHIVO ÚNICO INTEGRADO)
+TRADER IA AUTÓNOMO BETA • BINANCE SPOT (ARCHIVO ÚNICO UNIFICADO)
 Versión: BETA-6.8-UNIFICADO-ASISTENTE-JEFE-TRADER
 """
 
@@ -81,7 +81,8 @@ ENVIAR_EXCEL_TELEGRAM = (
     os.getenv("ENVIAR_EXCEL_TELEGRAM") or "1"
 ).strip().lower() in {"1", "true", "yes", "si"}
 
-POLL_VIVO_SEGUNDOS = max(2.0, float(os.getenv("POLL_VIVO_SEGUNDOS") or 5.0))
+_poll_env = os.getenv("POLL_VIVO_SEGUNDOS") or os.getenv("SEGUNDOS_POLL_VIVO") or "5.0"
+POLL_VIVO_SEGUNDOS = max(2.0, float(_poll_env))
 INTERVALO_REPORTE_MIN = max(1.0, float(os.getenv("INTERVALO_REPORTE_MIN") or 10.0))
 INTERVALO_EXCEL_MIN = max(1.0, float(os.getenv("INTERVALO_EXCEL_MIN") or 15.0))
 
@@ -92,12 +93,14 @@ TECHO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT") o
 RSI_5M_MINIMO_IMPULSO = float(os.getenv("RSI_5M_MINIMO_IMPULSO") or 35.0)
 MAX_CORTES_VETO_MONEDA = int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2))
 
-# Ejecución rápida de 2m (120s) activa por defecto mientras se hacen cambios
+# Ejecución rápida de 2m (120s) activa por defecto; acepta también DURACION_SESION_MIN si viene definida
 MODO_RAPIDO_2M = (os.getenv("MODO_RAPIDO_2M") or "1").strip().lower() in {"1", "true", "yes", "si"}
-DURACION_RAPIDA_SEGUNDOS = float(
-    os.getenv("DURACION_RAPIDA_SEGUNDOS")
-    or (120.0 if MODO_RAPIDO_2M else 0.0)
-)
+if os.getenv("DURACION_RAPIDA_SEGUNDOS") not in (None, ""):
+    DURACION_RAPIDA_SEGUNDOS = float(os.getenv("DURACION_RAPIDA_SEGUNDOS") or 0.0)
+elif os.getenv("DURACION_SESION_MIN") not in (None, ""):
+    DURACION_RAPIDA_SEGUNDOS = max(0.0, float(os.getenv("DURACION_SESION_MIN") or 0.0) * 60.0)
+else:
+    DURACION_RAPIDA_SEGUNDOS = 120.0 if MODO_RAPIDO_2M else 0.0
 
 OPERACION_CONTINUA_SIN_PARAR_EN_META = (
     os.getenv("OPERACION_CONTINUA_SIN_PARAR_EN_META") or "1"
@@ -336,6 +339,32 @@ def registrar_en_excel_y_csv(
     }
 
 
+def _enviar_mensaje_tg(session: requests.Session, texto: str, usar_topic: bool = True) -> tuple:
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": texto[:3900]}
+    if usar_topic and TELEGRAM_TOPIC_ID.isdigit():
+        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    r = session.post(
+        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+        json=payload,
+        timeout=10,
+    )
+    return r.status_code == 200, r.status_code, r.text
+
+
+def _enviar_documento_tg(session: requests.Session, ruta_excel: str, usar_topic: bool = True) -> tuple:
+    data_doc = {"chat_id": TELEGRAM_CHAT_ID}
+    if usar_topic and TELEGRAM_TOPIC_ID.isdigit():
+        data_doc["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+    with open(ruta_excel, "rb") as f_xlsx:
+        r_doc = session.post(
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument",
+            data=data_doc,
+            files={"document": (os.path.basename(ruta_excel), f_xlsx)},
+            timeout=20,
+        )
+    return r_doc.status_code == 200, r_doc.status_code, r_doc.text
+
+
 def enviar_telegram_si_configurado(
     session: requests.Session,
     texto: str,
@@ -346,33 +375,24 @@ def enviar_telegram_si_configurado(
         print("⚠️ Telegram no configurado: falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID.")
         return False
 
-    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": texto[:3900]}
-    if TELEGRAM_TOPIC_ID.isdigit():
-        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
-
     try:
-        r = session.post(
-            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-            json=payload,
-            timeout=10,
-        )
-        if r.status_code != 200:
-            print(f"⚠️ Telegram sendMessage ({r.status_code}): {r.text}")
+        usar_topic = bool(TELEGRAM_TOPIC_ID.isdigit())
+        ok_msg, code_msg, err_msg = _enviar_mensaje_tg(session, texto, usar_topic=usar_topic)
+        if not ok_msg and usar_topic and "thread" in err_msg.lower():
+            print(f"⚠️ Falló con topic {TELEGRAM_TOPIC_ID} ({code_msg}), reintentando en chat principal...")
+            usar_topic = False
+            ok_msg, code_msg, err_msg = _enviar_mensaje_tg(session, texto, usar_topic=False)
+
+        if not ok_msg:
+            print(f"⚠️ Telegram sendMessage ({code_msg}): {err_msg}")
             return False
 
         if incluir_excel and ruta_excel and os.path.isfile(ruta_excel):
-            data_doc = {"chat_id": TELEGRAM_CHAT_ID}
-            if TELEGRAM_TOPIC_ID.isdigit():
-                data_doc["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
-            with open(ruta_excel, "rb") as f_xlsx:
-                r_doc = session.post(
-                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument",
-                    data=data_doc,
-                    files={"document": (os.path.basename(ruta_excel), f_xlsx)},
-                    timeout=20,
-                )
-            if r_doc.status_code != 200:
-                print(f"⚠️ Telegram sendDocument ({r_doc.status_code}): {r_doc.text}")
+            ok_doc, code_doc, err_doc = _enviar_documento_tg(session, ruta_excel, usar_topic=usar_topic)
+            if not ok_doc and usar_topic and "thread" in err_doc.lower():
+                ok_doc, code_doc, err_doc = _enviar_documento_tg(session, ruta_excel, usar_topic=False)
+            if not ok_doc:
+                print(f"⚠️ Telegram sendDocument ({code_doc}): {err_doc}")
         return True
     except Exception as e:
         print(f"⚠️ Error enviando a Telegram: {e}")
@@ -946,7 +966,8 @@ def ejecutar_ciclo_trader_ia(session: requests.Session, ciclo: int = 1) -> tuple
 
 
 def main():
-    modo_continuo = (os.getenv("TRADER_CONTINUO") or "1").strip().lower() in {"1", "true", "yes", "si"}
+    _cont_env = os.getenv("TRADER_CONTINUO") or os.getenv("MODO_CONTINUO_VIVO") or "1"
+    modo_continuo = _cont_env.strip().lower() in {"1", "true", "yes", "si"}
     max_ciclos = int(float(os.getenv("TRADER_MAX_CICLOS") or 0))
     duracion_max_s = DURACION_RAPIDA_SEGUNDOS
     inicio_mono = time.monotonic()
