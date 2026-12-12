@@ -3,25 +3,23 @@
 """
 BOT ETAPA 2: PRE-EXPLOSIÓN UNIFICADO + AUTOPSIA FORENSE 24H + DOBLE CARRIL 5M
 ================================================================================
-Versión: v3.7-AUTOPSIA-SOLIDIFICADA
+Versión: v3.8-PREGATILLO-CONTRATO-MATRIZ
 Destino Telegram configurado por defecto:
 - Enlace tema: https://t.me/c/3937091631/2464
 - Chat ID Supergrupo: -1003937091631
 - Topic / Thread ID ("Pre explosion"): 2464
 
-Mejoras aplicadas sobre v3.6-AUTOPSIA-REFINADA:
-1. Resiliencia de red y reintentos con backoff exponencial + jitter en endpoints
-   de Binance Spot y Telegram API (evita fallos transitorios o 429 silenciosos).
-2. Cierre de velas confirmadas en indicadores técnicos (1h / 15m / 5m): separa
-   las velas cerradas (`[:-1]`) de la vela abierta en curso (`[-1]`) para evitar
-   falsas rupturas o picos de volumen incompletos en cierres parciales.
-3. Enriquecimiento de `OB_Antes` y trazabilidad temporal: selecciona el snapshot
-   técnico en vivo más cercano y anterior a `ms_t0` (con ventana de tolerancia),
-   evitando tomar snapshots posteriores a la ignición cuando existan previos.
-4. Normalización segura de caracteres en nombres de archivo (sanitización de ruta)
-   y validación de estructura de datos en entradas de caché y JSON.
-5. Métricas de rendimiento y auditoría en consola/JSON (conteo de llamadas/reintentos,
-   desglose de etapas ROJO/AMARILLO/VERDE, y estado de envío a Telegram).
+Mejoras aplicadas sobre v3.7-AUTOPSIA-SOLIDIFICADA:
+1. Definición unificada y explícita de `pregatillo` (5m + 15m + compresión BB/EMA
+   + OB ratio + Taker Buy) para cada candidata, evitando estados dispersos.
+2. Bloque dedicado y estructurado de `monedas_comprimidas_en_rojo` (todas las
+   monedas en etapa ROJO comprimidas sin extensión/caída extrema, con detalle
+   completo de caja, compresión 1h/15m, pregatillo 5m, SL/TP1 y ventana ideal).
+3. Contrato de salida limpio y estandarizado en `reporte_ia_pre_explosion.json`
+   (`matriz_central_sync`) listo para que `matriz_central` lo tome en espejo
+   sin ambigüedad y lo entregue en detalle al Asistente, Jefe y Trader IA.
+4. Persistencia atómica también para archivos JSON (evita lecturas parciales o
+   corruptas cuando `matriz_central` lee en paralelo en modo continuo).
 """
 
 import os
@@ -44,7 +42,7 @@ import openpyxl
 # ==============================================================================
 # 1. CONFIGURACIÓN GLOBAL, TELEGRAM TARGET Y CACHÉS EN MEMORIA
 # ==============================================================================
-VERSION_TAG = "v3.7-AUTOPSIA-SOLIDIFICADA"
+VERSION_TAG = "v3.8-PREGATILLO-CONTRATO-MATRIZ"
 TZ_ART = timezone(timedelta(hours=-3))
 
 
@@ -89,7 +87,6 @@ HOJA_CARRIL2_5M = "17_PRE_GATILLO_5M_ROJAS"
 HOJA_CARRIL1_AUTOPSIA = "18_AUTOPSIA_GANADORAS_24H"
 HOJA_CALIBRACION_5M = "19_CALIBRACION_5M"
 
-# Pestañas legadas de versiones previas que se purgan automáticamente al guardar
 HOJAS_LEGADAS_DUPLICADAS = {
     "14_HISTORIAL_ORDEN_AMARILLAS",
     "15_HISTORIAL_ORDEN_ROJAS",
@@ -171,10 +168,6 @@ def _normalizar_sym_base(ticker_or_sym: str) -> tuple:
 
 
 def _normalizar_telegram_target(chat_id_raw: str, topic_id_raw: str) -> tuple:
-    """
-    Acepta tanto ID numérico (-1003937091631) como enlace directo t.me/c/3937091631/2464
-    y garantiza el prefijo -100 requerido por la Bot API de Telegram para supergrupos.
-    """
     cid = str(chat_id_raw or "").strip()
     tid = str(topic_id_raw or "").strip()
 
@@ -218,14 +211,11 @@ def _peticion_binance_con_reintento(
     timeout: float = 8.0,
     max_reintentos_por_host: int = 2,
 ):
-    """
-    Ejecuta GET contra los endpoints configurados de Binance Spot rotando en caso de
-    error de red, HTTP 5xx o rate-limit (429), aplicando backoff exponencial con jitter.
-    """
     if session is None:
         return None
     endpoints = list(BINANCE_SPOT_ENDPOINTS)
-    random.shuffle(endpoints[1:]) if len(endpoints) > 2 else None
+    if len(endpoints) > 2:
+        random.shuffle(endpoints[1:])
 
     for base_url in endpoints:
         url = f"{base_url.rstrip('/')}{path}"
@@ -288,6 +278,25 @@ def _cargar_json_seguro(path: str, default):
     except Exception as e:
         log.warning(f"No se pudo leer JSON '{path}': {e}")
         return default
+
+
+def _guardar_json_atomico(path: str, payload) -> None:
+    """Escribe JSON de forma atómica para evitar lecturas parciales por Matriz Central."""
+    if not path:
+        return
+    dir_dest = os.path.dirname(os.path.abspath(path)) or "."
+    fd, tmp_path = tempfile.mkstemp(prefix=".tmp_json_", suffix=".json", dir=dir_dest)
+    os.close(fd)
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        shutil.move(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
 
 
 def _purgar_hojas_legadas(wb: openpyxl.Workbook) -> list:
@@ -572,7 +581,6 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
     if not isinstance(k1h, list) or not isinstance(k15, list) or len(k1h) < 15 or len(k15) < 15:
         return {}
 
-    # MEJORA 2: Usar velas cerradas para indicadores estables y combinar cierre actual para ruptura
     k1h_cerradas = k1h[:-1] if len(k1h) > 16 else k1h
     k15_cerradas = k15[:-1] if len(k15) > 16 else k15
 
@@ -580,12 +588,19 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
     vols_1h = [float(x[7]) for x in k1h_cerradas]
     rsi_1h = calcular_rsi(closes_1h, 14)
 
+    # Compresión Bollinger 1h (BB Width) y ancho de caja reciente 15m para detectar compresión en rojo
+    c1h_bb = closes_1h[-20:] if len(closes_1h) >= 20 else closes_1h
+    sma20_1h = sum(c1h_bb) / len(c1h_bb) if c1h_bb else precio
+    std20_1h = math.sqrt(sum((v - sma20_1h) ** 2 for v in c1h_bb) / len(c1h_bb)) if c1h_bb else 0.0
+    bb_width_1h_pct = round(((4.0 * std20_1h) / sma20_1h) * 100.0, 2) if sma20_1h > 0 else 10.0
+
     v1h_now = vols_1h[-1]
     v1h_ma = sum(vols_1h[-11:-1]) / 10.0 if len(vols_1h) >= 11 else (sum(vols_1h[:-1]) / max(1, len(vols_1h) - 1))
     vol_surge_1h = round(v1h_now / v1h_ma, 2) if v1h_ma > 0 else 1.0
 
     closes_15 = [float(x[4]) for x in k15_cerradas] + [float(k15[-1][4])]
     highs_15_prev = [float(x[2]) for x in k15_cerradas]
+    lows_15_prev = [float(x[3]) for x in k15_cerradas]
     vols_15_prev = [float(x[7]) for x in k15_cerradas]
     v15_now = max(float(k15[-1][7]), vols_15_prev[-1])
     v15_ma = sum(vols_15_prev[-9:-1]) / 8.0 if len(vols_15_prev) >= 9 else (sum(vols_15_prev[:-1]) / max(1, len(vols_15_prev) - 1))
@@ -594,6 +609,8 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
     ema7_15 = _calcular_ema_serie(closes_15, 7)[-1]
     ema25_15 = _calcular_ema_serie(closes_15, 25)[-1]
     techo_15 = max(highs_15_prev[-9:]) if len(highs_15_prev) >= 9 else max(highs_15_prev)
+    piso_15 = min(lows_15_prev[-9:]) if len(lows_15_prev) >= 9 else min(lows_15_prev)
+    rango_caja_15m_pct = round(((techo_15 - piso_15) / piso_15) * 100.0, 2) if piso_15 > 0 else 99.0
     gatillo_15m = (closes_15[-1] > techo_15) and (vol_ratio_15m >= 1.45)
 
     ob_ratio = _obtener_ob_ratio_spot(session, sym, precio)
@@ -643,6 +660,32 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
     else:
         etapa = "VERDE"
 
+    extendida_24h = pct_24h > 12.0
+    caida_fuerte_24h = pct_24h < -6.0
+    comprimida_bb_o_caja = (bb_width_1h_pct <= 8.5) or (rango_caja_15m_pct <= 4.5)
+    es_comprimida_en_rojo = (
+        (etapa == "ROJO")
+        and (not extendida_24h)
+        and (not caida_fuerte_24h)
+    )
+
+    sl_prec = round(precio * 0.965, 8)
+    tp1_prec = round(precio * 1.155, 8)
+
+    # Definición preliminar de pregatillo (se completa con el zoom 5m cuando aplica)
+    if etapa == "ROJO" and gatillo_15m and ob_ratio >= 1.35:
+        pregatillo_estado = "DISPARO_15M_ACTIVO"
+        pregatillo_activo = True
+    elif es_comprimida_en_rojo and (comprimida_bb_o_caja or ob_ratio >= 1.43):
+        pregatillo_estado = "PRE_GATILLO_COMPRIMIDO"
+        pregatillo_activo = True
+    elif etapa in ("AMARILLO", "INVESTIGACION_AMARILLA"):
+        pregatillo_estado = "VIGILANCIA_AMARILLA"
+        pregatillo_activo = False
+    else:
+        pregatillo_estado = "EN_ESPERA"
+        pregatillo_activo = False
+
     return {
         "symbol": sym,
         "base": base,
@@ -651,6 +694,10 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
         "precio": precio,
         "pct_24h": round(pct_24h, 2),
         "rsi_1h": rsi_1h,
+        "bb_width_1h_pct": bb_width_1h_pct,
+        "rango_caja_15m_pct": rango_caja_15m_pct,
+        "techo_caja_15m": round(techo_15, 8),
+        "piso_caja_15m": round(piso_15, 8),
         "vol_surge": vol_surge_1h,
         "vol_ratio_15m": vol_ratio_15m,
         "ob_ratio": ob_ratio,
@@ -665,22 +712,38 @@ def _analizar_par_pre_explosion(session: requests.Session, info_mkt: dict, puent
         "es_radar_e1": es_radar_e1,
         "via_rapida_verde": bool((reg_item or {}).get("via_rapida_verde", False)),
         "centinela_spot": not en_cazador,
-        "extendida_24h": pct_24h > 12.0,
-        "caida_fuerte_24h": pct_24h < -6.0,
+        "extendida_24h": extendida_24h,
+        "caida_fuerte_24h": caida_fuerte_24h,
+        "comprimida_bb_o_caja": comprimida_bb_o_caja,
+        "comprimida_en_rojo": es_comprimida_en_rojo,
         "modo_descuento": -5.5 <= pct_24h <= -1.5 and c5_ob,
         "modo_rebote": pct_24h > 4.0 and gatillo_15m,
         "sl_dinamico_pct": -3.5,
-        "sl_prec": round(precio * 0.965, 8),
-        "tp1_prec": round(precio * 1.155, 8),
+        "sl_prec": sl_prec,
+        "tp1_prec": tp1_prec,
+        "pregatillo": {
+            "activo": pregatillo_activo,
+            "estado": pregatillo_estado,
+            "gatillo_15m": gatillo_15m,
+            "alineacion_5m": 0,
+            "alineacion_5m_txt": "0/4",
+            "ema_5m": "PENDIENTE",
+            "macd_5m": "PENDIENTE",
+            "vol_surge_5m": 0.0,
+            "taker_buy_5m_pct": 50.0,
+            "rsi_5m": 50.0,
+            "ruptura_5m": False,
+            "bb_width_1h_pct": bb_width_1h_pct,
+            "rango_caja_15m_pct": rango_caja_15m_pct,
+            "ob_ratio": ob_ratio,
+            "precio_entrada_ref": precio,
+            "sl_prec": sl_prec,
+            "tp1_prec": tp1_prec,
+        },
     }
 
 
 def _registrar_snapshot_vivo(reg: dict, sym: str, res: dict, ts_now: str) -> None:
-    """
-    MEJORA 1: Guarda snapshots técnicos reales en vivo cuando una moneda entra en
-    ROJO, AMARILLO o ESPEJO E1 (y aún no explotó > +8%), elevando la cobertura
-    de OB_Antes en la autopsia forense sin inventar valores falsos.
-    """
     ob_val = _a_float_seguro(res.get("ob_ratio"), 0.0)
     if ob_val <= 0:
         return
@@ -703,10 +766,6 @@ def _registrar_snapshot_vivo(reg: dict, sym: str, res: dict, ts_now: str) -> Non
 
 
 def _seleccionar_ob_antes_previo(snaps: list, ms_t0: int, es_hoy: bool):
-    """
-    MEJORA 3: Selecciona el snapshot técnico en vivo más cercano a T0 sin tomar
-    mediciones posteriores a la ignición cuando existan snapshots previos.
-    """
     if not snaps:
         return "N/A (SIN_SNAP_VIVO)" if es_hoy else "N/A (HIST_BINANCE)"
 
@@ -782,6 +841,9 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
                         "Patron_Evolucion": "ROJA_DIRECTA" if not res["en_cazador"] else "ESCALADA_E1_A_ROJA",
                         "Total_Regs": res["rep_e1"],
                         "OB_Ratio": res["ob_ratio"],
+                        "BB_Width_1h": res["bb_width_1h_pct"],
+                        "Rango_Caja_15m": res["rango_caja_15m_pct"],
+                        "Comprimida_En_Rojo": res["comprimida_en_rojo"],
                         "Checks": f"{res['checks_ok']}/6",
                         "Ultima_Vez_ART": ts_now,
                         "prio_ord": 1,
@@ -809,10 +871,140 @@ def _evaluar_candidatos_tecnicos(ctx: dict) -> list:
     ]
     ctx["metricas_etapas"] = {
         "rojas": sum(1 for c in candidatos if c["etapa"] == "ROJO"),
+        "rojas_comprimidas": sum(1 for c in candidatos if c.get("comprimida_en_rojo")),
         "amarillas": sum(1 for c in candidatos if c["etapa"] in ("AMARILLO", "INVESTIGACION_AMARILLA")),
         "verdes": sum(1 for c in candidatos if c["etapa"] == "VERDE"),
     }
     return candidatos
+
+
+def _construir_resumen_rojas_comprimidas_y_pregatillos(candidatos: list, carril2_rows: list) -> dict:
+    """
+    Consolida de forma explícita las monedas comprimidas en rojo y el estado
+    de su pregatillo para consumo directo de Matriz Central y Telegram.
+    """
+    mapa_c2 = {r["symbol"]: r for r in (carril2_rows or [])}
+    cand_por_sym = {c["symbol"]: c for c in (candidatos or [])}
+
+    for sym, r2 in mapa_c2.items():
+        c = cand_por_sym.get(sym)
+        if not c:
+            continue
+        alin = int(r2.get("alin_num", 0))
+        vol5 = float(r2.get("vol_5m", 0.0))
+        ob_v = float(c.get("ob_ratio", 1.0))
+        bb1h = float(r2.get("bb_1h", c.get("bb_width_1h_pct", 10.0)))
+
+        if c.get("gatillo_15m") and alin >= 3 and vol5 >= 1.50:
+            est_pg = "IGNICION_5M_Y_15M_ACTIVA"
+            act_pg = True
+        elif alin >= 3 and vol5 >= 1.50 and ob_v >= 1.43:
+            est_pg = "IGNICION_5M_ALINEADA"
+            act_pg = True
+        elif alin >= 2 or (bb1h <= 8.0 and ob_v >= 1.43) or c.get("gatillo_15m"):
+            est_pg = "PRE_GATILLO_5M_LISTO"
+            act_pg = True
+        else:
+            est_pg = "EN_CAJA_ROJA_COMPRIMIDA"
+            act_pg = False
+
+        c["pregatillo"].update({
+            "activo": act_pg,
+            "estado": est_pg,
+            "estado_5m_label": r2.get("estado_5m", ""),
+            "alineacion_5m": alin,
+            "alineacion_5m_txt": r2.get("alin_txt", f"{alin}/4"),
+            "ema_5m": r2.get("ema_lbl", "SIN_DATO"),
+            "macd_5m": r2.get("macd_lbl", "SIN_DATO"),
+            "vol_surge_5m": vol5,
+            "taker_buy_5m_pct": r2.get("taker_5m", 50.0),
+            "rsi_5m": r2.get("rsi_5m", 50.0),
+            "ruptura_5m": bool(r2.get("ruptura_5m", False)),
+            "bb_width_1h_pct": bb1h,
+        })
+
+    rojas_comp_detalle = []
+    pregatillos_activos = []
+
+    for c in (candidatos or []):
+        pg = c.get("pregatillo") or {}
+        if c.get("comprimida_en_rojo"):
+            item_rc = {
+                "symbol": c["symbol"],
+                "base": c["base"],
+                "etapa": c["etapa"],
+                "apta": c["apta"],
+                "precio": c["precio"],
+                "pct_24h": c["pct_24h"],
+                "score_comb": c["score_comb"],
+                "precision_pct": c["precision_pct"],
+                "checks_ok": c["checks_ok"],
+                "faltantes": c["faltantes_txt"],
+                "rsi_1h": c["rsi_1h"],
+                "bb_width_1h_pct": c["bb_width_1h_pct"],
+                "rango_caja_15m_pct": c["rango_caja_15m_pct"],
+                "techo_caja_15m": c["techo_caja_15m"],
+                "piso_caja_15m": c["piso_caja_15m"],
+                "vol_surge_1h": c["vol_surge"],
+                "vol_ratio_15m": c["vol_ratio_15m"],
+                "ob_ratio": c["ob_ratio"],
+                "gatillo_15m": c["gatillo_15m"],
+                "en_cazador": c["en_cazador"],
+                "es_radar_e1": c["es_radar_e1"],
+                "prob_e1": c["prob_e1"],
+                "rep_e1": c["rep_e1"],
+                "sl_dinamico_pct": c["sl_dinamico_pct"],
+                "sl_prec": c["sl_prec"],
+                "tp1_prec": c["tp1_prec"],
+                "pregatillo": dict(pg),
+            }
+            rojas_comp_detalle.append(item_rc)
+
+        if pg.get("activo"):
+            pregatillos_activos.append({
+                "symbol": c["symbol"],
+                "base": c["base"],
+                "etapa": c["etapa"],
+                "comprimida_en_rojo": bool(c.get("comprimida_en_rojo")),
+                "estado_pregatillo": pg.get("estado"),
+                "alineacion_5m": pg.get("alineacion_5m", 0),
+                "alineacion_5m_txt": pg.get("alineacion_5m_txt", "0/4"),
+                "ema_5m": pg.get("ema_5m", "SIN_DATO"),
+                "macd_5m": pg.get("macd_5m", "SIN_DATO"),
+                "vol_surge_5m": pg.get("vol_surge_5m", 0.0),
+                "taker_buy_5m_pct": pg.get("taker_buy_5m_pct", 50.0),
+                "gatillo_15m": bool(c.get("gatillo_15m")),
+                "ob_ratio": c["ob_ratio"],
+                "bb_width_1h_pct": c["bb_width_1h_pct"],
+                "rango_caja_15m_pct": c["rango_caja_15m_pct"],
+                "precio_entrada_ref": c["precio"],
+                "sl_prec": c["sl_prec"],
+                "tp1_prec": c["tp1_prec"],
+                "score_comb": c["score_comb"],
+                "precision_pct": c["precision_pct"],
+            })
+
+    rojas_comp_detalle.sort(
+        key=lambda x: (
+            bool((x.get("pregatillo") or {}).get("activo")),
+            int((x.get("pregatillo") or {}).get("alineacion_5m", 0)),
+            x["score_comb"],
+        ),
+        reverse=True,
+    )
+    pregatillos_activos.sort(
+        key=lambda x: (
+            x["estado_pregatillo"] == "IGNICION_5M_Y_15M_ACTIVA",
+            x["alineacion_5m"],
+            x["score_comb"],
+        ),
+        reverse=True,
+    )
+
+    return {
+        "monedas_comprimidas_en_rojo": rojas_comp_detalle,
+        "pregatillos_activos": pregatillos_activos,
+    }
 
 
 # ==============================================================================
@@ -997,7 +1189,7 @@ def _actualizar_hoja_ganadoras_hoy(wb, ganadoras_hist: list, candidatos: list, r
     return {
         "tot_gan": tot_gan,
         "prom_gan_dia": round(tot_gan / dias_cnt, 1),
-        "rojas_compresion": sum(1 for c in candidatos if c.get("etapa") == "ROJO"),
+        "rojas_compresion": sum(1 for c in candidatos if c.get("comprimida_en_rojo")),
         "cobertura_pre_pct": cob_pct,
         "efectividad_pre_pct": efec_pct,
         "vacia_en_corte": len(ganadoras_dia_unif) == 0,
@@ -1030,11 +1222,6 @@ def _sincronizar_top_operativo_y_paneles(wb, candidatos, clean_rows, mapa_mkt, p
 
 
 def _actualizar_hoja_12_autopsia_ganadoras(wb, ganadoras_dia_unif: list, ganadoras_hist: list, ts_now: str) -> None:
-    """
-    MEJORA 4: Puebla las 9 columnas de 12_AUTOPSIA_GANADORAS de punta a punta
-    (Fecha, Moneda, Precio_Inicio_00h, Precio_Actual, Subida_Hoy_%, Estado_Radar,
-    Max_Subida_Hoy_Pct, En_Pre_Explosion, Fuente) sin dejar celdas vacías.
-    """
     if HOJA_AUTOPSIA_12 not in wb.sheetnames:
         ws12 = wb.create_sheet(HOJA_AUTOPSIA_12)
     else:
@@ -1080,7 +1267,8 @@ def _sincronizar_hoja_precision_rojas(wb, candidatos: list, puente: dict) -> Non
     if "11_PRECISION_ROJAS" in wb.sheetnames:
         ws11 = wb["11_PRECISION_ROJAS"]
         rojas = [c for c in candidatos if c.get("etapa") == "ROJO"]
-        ws11["A3"] = f"Rojas activas en ventana: {len(rojas)} | Puente E1 total: {len(puente)}"
+        rojas_comp = [c for c in rojas if c.get("comprimida_en_rojo")]
+        ws11["A3"] = f"Rojas activas en ventana: {len(rojas)} (Comprimidas: {len(rojas_comp)}) | Puente E1 total: {len(puente)}"
 
 
 def _actualizar_hoja_historial_amarillas(wb, aud_ama: dict, ts_now: str) -> None:
@@ -1258,6 +1446,7 @@ def _actualizar_excel_sincronizado(ctx: dict, candidatos: list) -> None:
             "ganadoras_dia_00h": ganadoras_hoy_cnt,
             "amarillas_14": len(aud_ama),
             "rojas_15": len(aud_roj),
+            "rojas_comprimidas": sum(1 for c in candidatos if c.get("comprimida_en_rojo")),
             "rojas_con_snapshot_16": stats_pat["rojas_con_snapshot_tecnico"],
             "aviso_ganadoras_vacio": stats_gan["vacia_en_corte"],
         }
@@ -1280,7 +1469,43 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
         if base not in radar_activos_bases:
             radar_activos_bases.append(base)
 
+    dc5 = ctx.get("resumen_doble_carril") or {}
+    carril2_rows = dc5.get("carril2_todas") or dc5.get("carril2_top") or []
+    resumen_rc_pg = _construir_resumen_rojas_comprimidas_y_pregatillos(candidatos, carril2_rows)
+    rojas_comprimidas = resumen_rc_pg["monedas_comprimidas_en_rojo"]
+    pregatillos_activos = resumen_rc_pg["pregatillos_activos"]
+
+    ctx["monedas_comprimidas_en_rojo"] = rojas_comprimidas
+    ctx["pregatillos_activos"] = pregatillos_activos
+
     chat_id_norm, topic_id_norm = _normalizar_telegram_target(TELEGRAM_CHAT_ID, TELEGRAM_TOPIC_ID)
+
+    # Contrato limpio en espejo para que Matriz Central lo tome sin ambigüedad
+    contrato_matriz = {
+        "fuente": "ETAPA_2_PRE_EXPLOSION",
+        "version": VERSION_TAG,
+        "fecha_art": ctx.get("fecha_hoy"),
+        "timestamp_art": ctx.get("ts_now"),
+        "excel": EXCEL_PRE_FILE,
+        "universo_spot": len(ctx.get("mapa_mkt") or {}),
+        "puente_e1": len(puente),
+        "radar_activo_e1": radar_activos_bases,
+        "stats_ganadoras": ctx.get("stats_ganadoras") or {},
+        "ganadoras_dia_00h_count": len(ctx.get("ganadoras_dia_unificadas") or []),
+        "integridad": ctx.get("integridad") or {},
+        "metricas_etapas": ctx.get("metricas_etapas") or {},
+        "resumen_pregatillo": {
+            "total_pregatillos_activos": len(pregatillos_activos),
+            "total_rojas_comprimidas": len(rojas_comprimidas),
+            "ignicion_5m_y_15m_count": sum(1 for p in pregatillos_activos if p.get("estado_pregatillo") == "IGNICION_5M_Y_15M_ACTIVA"),
+            "ignicion_5m_count": sum(1 for p in pregatillos_activos if "IGNICION_5M" in str(p.get("estado_pregatillo"))),
+            "pregatillo_5m_count": sum(1 for p in pregatillos_activos if p.get("estado_pregatillo") == "PRE_GATILLO_5M_LISTO"),
+            "top_pregatillo": pregatillos_activos[0] if pregatillos_activos else None,
+        },
+        "pregatillos_activos": pregatillos_activos,
+        "monedas_comprimidas_en_rojo": rojas_comprimidas,
+        "candidatos_operativos": candidatos[:15],
+    }
 
     payload = {
         "version": VERSION_TAG,
@@ -1300,24 +1525,14 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
         "ganadoras_dia_unificadas": ctx.get("ganadoras_dia_unificadas") or [],
         "radar_activo_e1": radar_activos_bases,
         "amarillas_investigacion": ctx.get("amarillas_investigacion") or [],
-        "doble_carril_5m": ctx.get("resumen_doble_carril") or {},
+        "pregatillos_activos": pregatillos_activos,
+        "monedas_comprimidas_en_rojo": rojas_comprimidas,
+        "doble_carril_5m": dc5,
         "top_candidatos": candidatos[:15],
-        "matriz_central_sync": {
-            "fuente": "ETAPA_2_PRE_EXPLOSION",
-            "timestamp_art": ctx.get("ts_now"),
-            "excel": EXCEL_PRE_FILE,
-            "universo_spot": len(ctx.get("mapa_mkt") or {}),
-            "puente_e1": len(puente),
-            "radar_activo_e1": radar_activos_bases,
-            "stats_ganadoras": ctx.get("stats_ganadoras") or {},
-            "ganadoras_dia_00h_count": len(ctx.get("ganadoras_dia_unificadas") or []),
-            "integridad": ctx.get("integridad") or {},
-            "candidatos_operativos": candidatos[:10],
-        },
+        "matriz_central_sync": contrato_matriz,
     }
     try:
-        with open(REPORTE_IA_PRE_FILE, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
+        _guardar_json_atomico(REPORTE_IA_PRE_FILE, payload)
     except Exception as e:
         log.warning(f"No se pudo guardar {REPORTE_IA_PRE_FILE}: {e}")
 
@@ -1336,21 +1551,21 @@ def _guardar_reporte_json(ctx: dict, candidatos: list) -> None:
                 "version": f"{VERSION_TAG}-HISTORIAL-ROJAS",
                 "generado_art": ctx.get("ts_now"),
                 "monedas_rojas_unicas": len(filas_roj),
+                "rojas_comprimidas_activas": len(rojas_comprimidas),
                 "conteo_patrones": resumen_pat,
+                "monedas_comprimidas_en_rojo": rojas_comprimidas,
                 "historial_monedas_rojas": [
                     {k: v for k, v in it.items() if k != "prio_ord"} for it in filas_roj
                 ],
             }
-            with open(HISTORIAL_PATRONES_ROJAS_FILE, "w", encoding="utf-8") as f:
-                json.dump(payload_rojas, f, ensure_ascii=False, indent=2)
+            _guardar_json_atomico(HISTORIAL_PATRONES_ROJAS_FILE, payload_rojas)
         except Exception as e:
             log.warning(f"No se pudo guardar {HISTORIAL_PATRONES_ROJAS_FILE}: {e}")
 
     try:
         data_g = ctx.get("data_ganadoras") or {}
         data_g["ultima_actualizacion"] = ctx.get("ts_now")
-        with open(HISTORIAL_GANADORAS_FILE, "w", encoding="utf-8") as f:
-            json.dump(data_g, f, ensure_ascii=False, indent=2)
+        _guardar_json_atomico(HISTORIAL_GANADORAS_FILE, data_g)
     except Exception as e:
         log.warning(f"No se pudo guardar {HISTORIAL_GANADORAS_FILE}: {e}")
 
@@ -1375,20 +1590,23 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
     gan_dia = ctx.get("ganadoras_dia_unificadas") or []
     integ = ctx.get("integridad") or {}
     dc5 = ctx.get("resumen_doble_carril") or {}
+    rojas_comp = ctx.get("monedas_comprimidas_en_rojo") or []
+    pregatillos = ctx.get("pregatillos_activos") or []
 
     lineas = [
         f"<b>⚡ PRE-EXPLOSIÓN {html.escape(VERSION_TAG)}</b>",
         f"🕒 <code>{html.escape(str(ts_now))} ART</code> | Spot: <b>{n_spot}</b> | Puente E1: <b>{n_puente}</b>",
         f"🎯 Espejo E1 hoy ({len(radar_bases)}): <code>{html.escape(radar_txt)}</code>",
+        f"🧨 Pregatillos activos: <b>{len(pregatillos)}</b> | 🔴 Rojas comprimidas: <b>{len(rojas_comp)}</b>",
     ]
     if st_g:
         lineas.append(
-            f"🏆 Ganadoras hoy (00h): <b>{len(gan_dia)}</b> | Hist: <b>{st_g.get('tot_gan', 0)}</b> ({st_g.get('prom_gan_dia', 0)}/día vs {st_g.get('rojas_compresion', 0)} rojas) | Cob: <b>{st_g.get('cobertura_pre_pct', 0)}%</b> | Efect: <b>{st_g.get('efectividad_pre_pct', 0)}%</b>"
+            f"🏆 Ganadoras hoy (00h): <b>{len(gan_dia)}</b> | Hist: <b>{st_g.get('tot_gan', 0)}</b> ({st_g.get('prom_gan_dia', 0)}/día vs {st_g.get('rojas_compresion', 0)} rojas comp) | Cob: <b>{st_g.get('cobertura_pre_pct', 0)}%</b> | Efect: <b>{st_g.get('efectividad_pre_pct', 0)}%</b>"
         )
     if integ:
         alerta_v = " | ⚠ 3_GANADORAS_HOY vacía en corte" if integ.get("aviso_ganadoras_vacio") else ""
         lineas.append(
-            f"🛡️ Integridad: Rojas <code>{integ.get('rojas_15', 0)}</code> (Snap <code>{integ.get('rojas_con_snapshot_16', 0)}</code>) | Ama <code>{integ.get('amarillas_14', 0)}</code>{html.escape(alerta_v)}"
+            f"🛡️ Integridad: Rojas <code>{integ.get('rojas_15', 0)}</code> (Comp <code>{len(rojas_comp)}</code> | Snap <code>{integ.get('rojas_con_snapshot_16', 0)}</code>) | Ama <code>{integ.get('amarillas_14', 0)}</code>{html.escape(alerta_v)}"
         )
     if inv_txt:
         lineas.append(f"🔎 Amarillas en investigación (sin VERDE previo): <code>{html.escape(inv_txt)}</code>")
@@ -1419,14 +1637,15 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
             ext_tag = " ⚠EXT+12%" if c["extendida_24h"] else (" ⚠CAÍDA<-6%" if c["caida_fuerte_24h"] else "")
             desc_tag = " 🏷️DESCUENTO" if c.get("modo_descuento") else (" 🔁2DO-IMPULSO" if c.get("modo_rebote") else "")
             gat = " ⚡GATILLO 15M" if c["gatillo_15m"] else ""
+            pg_estado = (c.get("pregatillo") or {}).get("estado") or "EN_ESPERA"
             lineas.append(
                 f"<b>{idx}. {html.escape(c['base'])}</b> {ico}<code>{html.escape(c['etapa'])}</code>{html.escape(tag_e1)}{html.escape(ext_tag)}{html.escape(desc_tag)}{gat} | Prec <b>{c['precision_pct']}%</b> | Sc <b>{c['score_comb']:.1f}</b>"
             )
             lineas.append(
-                f"   • <code>{formatear_precio(c['precio'])}</code> (24h: <code>{c['pct_24h']:+.2f}%</code>) | Blind E1: <code>{c['prob_e1']:.0f}%</code> | Rep: <code>{c['rep_e1']}x</code>"
+                f"   • <code>{formatear_precio(c['precio'])}</code> (24h: <code>{c['pct_24h']:+.2f}%</code>) | Pregatillo: <code>{html.escape(pg_estado)}</code> | Blind E1: <code>{c['prob_e1']:.0f}%</code>"
             )
             lineas.append(
-                f"   • RSI1h <code>{c['rsi_1h']:.1f}</code> | V1h/15m <code>{c['vol_surge']:.2f}x</code>/<code>{c['vol_ratio_15m']:.2f}x</code> | OB <code>{c['ob_ratio']:.2f}x</code> | ({c['checks_ok']}/6)"
+                f"   • RSI1h <code>{c['rsi_1h']:.1f}</code> | BB1h <code>{c.get('bb_width_1h_pct', 0.0):.1f}%</code> | V1h/15m <code>{c['vol_surge']:.2f}x</code>/<code>{c['vol_ratio_15m']:.2f}x</code> | OB <code>{c['ob_ratio']:.2f}x</code> | ({c['checks_ok']}/6)"
             )
             estado_falta_lbl = (
                 f"Estado: <b>{html.escape(c['faltantes_txt'])}</b>"
@@ -1460,7 +1679,7 @@ def _construir_mensaje_telegram(ctx: dict, candidatos: list) -> str:
 
     lineas.append("")
     lineas.append(
-        f"📁 Excel sync: <code>{html.escape(EXCEL_PRE_FILE)}</code> (Tema Pre explosion • ID 2464)"
+        f"📁 Sync Matriz: <code>{html.escape(REPORTE_IA_PRE_FILE)}</code> | Excel: <code>{html.escape(EXCEL_PRE_FILE)}</code>"
     )
     return "\n".join(lineas)
 
@@ -1524,7 +1743,6 @@ def enviar_reporte_telegram(ctx: dict, candidatos: list) -> None:
 # 7. MÓDULO ADICIONAL EN CADENA: PRE-GATILLO 5M (FUTURO) + AUTOPSIA FORENSE (18)
 # ==============================================================================
 def _calcular_alineacion_5m_desde_klines(k5: list, k1h: list) -> dict:
-    # MEJORA 2: Evaluar con velas 5m cerradas para evitar señales efímeras intravela
     k5_base = k5[:-1] if len(k5) > 25 else k5
     closes5 = [float(x[4]) for x in k5_base]
     highs5 = [float(x[2]) for x in k5_base]
@@ -1635,6 +1853,64 @@ def _evaluar_pregatillo_5m(session: requests.Session, symbol: str) -> dict:
         "ruptura_5m": False,
         "bb_width_1h_pct": 10.0,
     }
+
+
+def _evaluar_rojas_comprimidas_carril2(session: requests.Session, candidatos: list) -> list:
+    rojas_comprimidas = [
+        c for c in (candidatos or [])
+        if c.get("comprimida_en_rojo")
+    ][:18]
+
+    carril2_rows = []
+    if not session or not rojas_comprimidas:
+        return carril2_rows
+
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
+        futs = {ex.submit(_evaluar_pregatillo_5m, session, c["symbol"]): c for c in rojas_comprimidas}
+        for fut in as_completed(futs):
+            c = futs[fut]
+            try:
+                st5 = fut.result()
+            except Exception:
+                st5 = {"ok": False}
+
+            alin = int(st5.get("alineacion_5m", 0))
+            vol5 = float(st5.get("vol_surge_5m", 0.0))
+            bb1h = float(st5.get("bb_width_1h_pct", c.get("bb_width_1h_pct", 10.0)))
+            ob_v = float(c.get("ob_ratio", 1.0))
+
+            if alin >= 3 and vol5 >= 1.50 and ob_v >= 1.43:
+                estado_5m = "🚀 IGNICIÓN 5M ACTIVA (ALINEADA)"
+            elif alin >= 2 or (bb1h <= 8.0 and ob_v >= 1.43):
+                estado_5m = "🟡 PRE-GATILLO 5M (VIGILAR CRUCE)"
+            else:
+                estado_5m = "🔴 EN CAJA 5M (ESPERAR VOLUMEN)"
+
+            carril2_rows.append({
+                "base": c["base"],
+                "symbol": c["symbol"],
+                "precio": c["precio"],
+                "checks_15m": f"{c['checks_ok']}/6",
+                "ob_ratio": ob_v,
+                "bb_1h": bb1h,
+                "alin_num": alin,
+                "alin_txt": f"{alin}/4",
+                "ema_lbl": st5.get("ema_lbl_5m", "SIN_DATO"),
+                "macd_lbl": st5.get("macd_lbl_5m", "SIN_DATO"),
+                "vol_5m": vol5,
+                "taker_5m": st5.get("taker_buy_5m_pct", 50.0),
+                "rsi_5m": st5.get("rsi_5m", 50.0),
+                "ruptura_5m": bool(st5.get("ruptura_5m", False)),
+                "estado_5m": estado_5m,
+                "sl": round(c["sl_prec"], 8),
+                "tp1": round(c["tp1_prec"], 8),
+            })
+
+    carril2_rows.sort(
+        key=lambda x: (x["alin_num"], x["vol_5m"], x["ob_ratio"]),
+        reverse=True,
+    )
+    return carril2_rows
 
 
 def _descargar_klines_paginados(
@@ -1917,7 +2193,6 @@ def _reconstruir_autopsia_24h_ganadora(
         else:
             p_base_t0 = round(p_pico_5m * 0.92, 8)
 
-    # MEJORA 2: Evitar tramos parciales < +8% en Hoja 18 cuando la jornada ya superó +8%
     sub_tentativa = ((p_pico_5m - p_base_t0) / p_base_t0) * 100.0 if p_base_t0 > 0 else 0.0
     if sub_tentativa < UMBRAL_GANADORA_PCT and k5_dia:
         tramo_dia_hasta_pico = k5[idx_inicio_dia_5m:idx_pico_5m + 1]
@@ -1960,7 +2235,6 @@ def _reconstruir_autopsia_24h_ganadora(
     ms_comp_ini = int(k5[idx_comp_ini][0])
     horas_lat = round(max(0.1, (ms_t0 - ms_comp_ini) / 3600000.0), 1)
 
-    # MEJORA 3: Acotar Barrida_Previa_% a la ventana real de pre-ignición
     inicio_pre_barrida = max(idx_inicio_dia_5m if es_evento_hoy else 0, idx_t0 - 24)
     pre_2h = k5[inicio_pre_barrida:idx_t0]
     if pre_2h and p_base_t0 > 0:
@@ -2158,59 +2432,7 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
     if not session:
         return
 
-    rojas_comprimidas = [
-        c for c in (candidatos or [])
-        if c.get("etapa") == "ROJO"
-        and not c.get("extendida_24h")
-        and not c.get("caida_fuerte_24h")
-    ][:18]
-
-    carril2_rows = []
-    if rojas_comprimidas:
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
-            futs = {ex.submit(_evaluar_pregatillo_5m, session, c["symbol"]): c for c in rojas_comprimidas}
-            for fut in as_completed(futs):
-                c = futs[fut]
-                try:
-                    st5 = fut.result()
-                except Exception:
-                    st5 = {"ok": False}
-
-                alin = int(st5.get("alineacion_5m", 0))
-                vol5 = float(st5.get("vol_surge_5m", 0.0))
-                bb1h = float(st5.get("bb_width_1h_pct", 10.0))
-                ob_v = float(c.get("ob_ratio", 1.0))
-
-                if alin >= 3 and vol5 >= 1.50 and ob_v >= 1.43:
-                    estado_5m = "🚀 IGNICIÓN 5M ACTIVA (ALINEADA)"
-                elif alin >= 2 or (bb1h <= 8.0 and ob_v >= 1.43):
-                    estado_5m = "🟡 PRE-GATILLO 5M (VIGILAR CRUCE)"
-                else:
-                    estado_5m = "🔴 EN CAJA 5M (ESPERAR VOLUMEN)"
-
-                carril2_rows.append({
-                    "base": c["base"],
-                    "symbol": c["symbol"],
-                    "precio": c["precio"],
-                    "checks_15m": f"{c['checks_ok']}/6",
-                    "ob_ratio": ob_v,
-                    "bb_1h": bb1h,
-                    "alin_num": alin,
-                    "alin_txt": f"{alin}/4",
-                    "ema_lbl": st5.get("ema_lbl_5m", "SIN_DATO"),
-                    "macd_lbl": st5.get("macd_lbl_5m", "SIN_DATO"),
-                    "vol_5m": vol5,
-                    "taker_5m": st5.get("taker_buy_5m_pct", 50.0),
-                    "rsi_5m": st5.get("rsi_5m", 50.0),
-                    "estado_5m": estado_5m,
-                    "sl": round(c["sl_prec"], 8),
-                    "tp1": round(c["tp1_prec"], 8),
-                })
-
-        carril2_rows.sort(
-            key=lambda x: (x["alin_num"], x["vol_5m"], x["ob_ratio"]),
-            reverse=True,
-        )
+    carril2_rows = _evaluar_rojas_comprimidas_carril2(session, candidatos)
 
     eventos_autopsia = []
     vistos_ev = set()
@@ -2532,6 +2754,7 @@ def ejecutar_doble_carril_5m_y_autopsia(ctx: dict, candidatos: list) -> None:
         ctx["resumen_doble_carril"] = {
             "carril2_total": len(carril2_rows),
             "carril2_ignicion": sum(1 for x in carril2_rows if x["alin_num"] >= 3),
+            "carril2_todas": carril2_rows,
             "carril2_top": carril2_rows[:5],
             "carril1_total": len(carril1_rows),
             "carril1_hoy": hoy_aut_cnt,
@@ -2580,64 +2803,13 @@ def _evaluar_carril2_5m_rapido(ctx: dict, candidatos: list) -> dict:
     if not session:
         return ctx.get("resumen_doble_carril") or {}
 
-    rojas_comprimidas = [
-        c for c in (candidatos or [])
-        if c.get("etapa") == "ROJO"
-        and not c.get("extendida_24h")
-        and not c.get("caida_fuerte_24h")
-    ][:18]
-
-    carril2_rows = []
-    if rojas_comprimidas:
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS_BINANCE) as ex:
-            futs = {ex.submit(_evaluar_pregatillo_5m, session, c["symbol"]): c for c in rojas_comprimidas}
-            for fut in as_completed(futs):
-                c = futs[fut]
-                try:
-                    st5 = fut.result()
-                except Exception:
-                    st5 = {"ok": False}
-
-                alin = int(st5.get("alineacion_5m", 0))
-                vol5 = float(st5.get("vol_surge_5m", 0.0))
-                bb1h = float(st5.get("bb_width_1h_pct", 10.0))
-                ob_v = float(c.get("ob_ratio", 1.0))
-
-                if alin >= 3 and vol5 >= 1.50 and ob_v >= 1.43:
-                    estado_5m = "🚀 IGNICIÓN 5M ACTIVA (ALINEADA)"
-                elif alin >= 2 or (bb1h <= 8.0 and ob_v >= 1.43):
-                    estado_5m = "🟡 PRE-GATILLO 5M (VIGILAR CRUCE)"
-                else:
-                    estado_5m = "🔴 EN CAJA 5M (ESPERAR VOLUMEN)"
-
-                carril2_rows.append({
-                    "base": c["base"],
-                    "symbol": c["symbol"],
-                    "precio": c["precio"],
-                    "checks_15m": f"{c['checks_ok']}/6",
-                    "ob_ratio": ob_v,
-                    "bb_1h": bb1h,
-                    "alin_num": alin,
-                    "alin_txt": f"{alin}/4",
-                    "ema_lbl": st5.get("ema_lbl_5m", "SIN_DATO"),
-                    "macd_lbl": st5.get("macd_lbl_5m", "SIN_DATO"),
-                    "vol_5m": vol5,
-                    "taker_5m": st5.get("taker_buy_5m_pct", 50.0),
-                    "rsi_5m": st5.get("rsi_5m", 50.0),
-                    "estado_5m": estado_5m,
-                    "sl": round(c["sl_prec"], 8),
-                    "tp1": round(c["tp1_prec"], 8),
-                })
-
-        carril2_rows.sort(
-            key=lambda x: (x["alin_num"], x["vol_5m"], x["ob_ratio"]),
-            reverse=True,
-        )
+    carril2_rows = _evaluar_rojas_comprimidas_carril2(session, candidatos)
 
     prev = dict(ctx.get("resumen_doble_carril") or {})
     prev.update({
         "carril2_total": len(carril2_rows),
         "carril2_ignicion": sum(1 for x in carril2_rows if x["alin_num"] >= 3),
+        "carril2_todas": carril2_rows,
         "carril2_top": carril2_rows[:5],
     })
     ctx["resumen_doble_carril"] = prev
@@ -2649,10 +2821,6 @@ def ejecutar_ciclo_pre_explosion_vivo(
     ejecutar_autopsia_pesada: bool = True,
     ctx_base: dict = None,
 ) -> tuple:
-    """
-    Publica snapshot rápido en cada vuelta (candidatos, pregatillo 5m y JSONs)
-    sin esperar a reescribir el Excel completo ni la autopsia pesada en cada tick.
-    """
     with _PRE_LOCK:
         dt_inicio = ahora_art()
         ctx = dict(ctx_base) if isinstance(ctx_base, dict) else {}
@@ -2683,7 +2851,6 @@ def ejecutar_ciclo_pre_explosion_vivo(
 
 
 def generar_reporte_informativo_pre_explosion(enviar_telegram: bool = True) -> dict:
-    """Solo lee y muestra el último estado en vivo de Pre-Explosión (no opera)."""
     with _PRE_LOCK:
         ctx = _PRE_ULTIMO_ESTADO.get("ctx")
         candidatos = list(_PRE_ULTIMO_ESTADO.get("candidatos") or [])
@@ -2705,6 +2872,8 @@ def generar_reporte_informativo_pre_explosion(enviar_telegram: bool = True) -> d
         "version": VERSION_TAG,
         "timestamp_art": ctx.get("ts_now", ""),
         "candidatos_count": len(candidatos),
+        "pregatillos_activos_count": len(ctx.get("pregatillos_activos") or []),
+        "rojas_comprimidas_count": len(ctx.get("monedas_comprimidas_en_rojo") or []),
         "doble_carril_5m": ctx.get("resumen_doble_carril") or {},
     }
 
@@ -2715,7 +2884,6 @@ def iniciar_pre_explosion_en_vivo(
     duracion_sec: float = 0.0,
     enviar_telegram_reporte: bool = False,
 ) -> None:
-    """Ejecuta bucle en vivo de Pre-Explosión e hilo de reporte informativo desacoplado."""
     stop_event = threading.Event()
     ciclo_idx = 0
 
