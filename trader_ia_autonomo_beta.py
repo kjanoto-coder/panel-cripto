@@ -9,6 +9,7 @@ Integra:
    con Perfil Balanceado: Alineación >= 2/4 + Vol Surge 5m >= 1.5x + RSI hasta 78.
 4. Cola fija (#1, #2, #3) por cupo + enfriamiento/bloqueo tras corte.
 5. Sin techo de subida | Tolerancia 0 a pérdida / Pérdida máx <= 1.0% | Salida al retroceder -0.30% desde pico.
+6. Modo prueba rápida 2m (DURACION_RAPIDA_SEGUNDOS=120) con envío final a Telegram + Excel.
 """
 
 import os
@@ -1259,6 +1260,13 @@ def ejecutar_ciclo_trader_ia(session: requests.Session, cfg: ConfiguracionV68, c
     datos_preexp, origen_preexp = cargar_fuente_espejo(cfg.pre_explosion_fuentes, session)
     paquete_jefe = recopilar_asistente_jefe(datos_matriz, datos_preexp, cfg)
 
+    if ciclo == 1:
+        print(
+            f"📂 Fuentes: Matriz={origen_matriz} | PreExp={origen_preexp} | "
+            f"Habilitadas={paquete_jefe.get('habilitados') or []}",
+            flush=True,
+        )
+
     tickers_precio = list(paquete_jefe.get("habilitados") or [])
     for v_key in ("vineta_1_grupo_trader_verde", "vineta_2_grupo_trader_rojo"):
         for tr in ((estado_previo.get(v_key) or {}).get("traders") or []):
@@ -1404,14 +1412,19 @@ def ejecutar_ciclo_trader_ia(session: requests.Session, cfg: ConfiguracionV68, c
     escribir_json_atomico(cfg.archivo_salida_trader, estado_nuevo)
     generar_excel_8_pestanas(estado_nuevo, cfg.archivo_excel_registro)
 
+    hab_txt = ", ".join(paquete_jefe.get("habilitados") or []) or "ninguna"
     resumen_lines = [
         f"TRADER IA [{VERSION_BOT}] • {ts_art} • Ciclo #{ciclo}",
+        f"Cadena Jefe (Pre-Gatillo/Comprimidas): [{hab_txt}] | Matriz={os.path.basename(origen_matriz)} | PreExp={os.path.basename(origen_preexp)}",
         f"Perfil: {cfg.perfil_disparo} (Alin >= {cfg.min_alineacion_5m}/4 + Vol5m >= {cfg.min_vol_surge_5m}x + RSI <= {cfg.rsi_max_ignicion_5m})",
         f"Salida: Sin techo subida | -0.30% desde pico | Tol. 0 pérdida / máx -{cfg.stop_perdida_max_pct:.1f}%",
         "Rojas:",
     ] + [
         f"  • {t['trader']} [{t['estado_grafico']}]: {t['ticker']} | {t['estado']} | PnL=${a_float(t['pnl_vivo_usd']):+.2f} | Cola={','.join(t.get('cola_cupo') or [])}"
         for t in traders_rojos
+    ] + ["Verdes:"] + [
+        f"  • {t['trader']} [{t['estado_grafico']}]: {t['ticker']} | {t['estado']} | PnL=${a_float(t['pnl_vivo_usd']):+.2f} | Cola={','.join(t.get('cola_cupo') or [])}"
+        for t in traders_verdes
     ]
     resumen_txt = "\n".join(resumen_lines)
     escribir_texto_atomico(cfg.archivo_reporte_txt, resumen_txt + "\n")
@@ -1426,25 +1439,73 @@ def main():
     cfg = ConfiguracionV68()
     modo_continuo = a_bool(os.getenv("TRADER_CONTINUO") or os.getenv("MODO_CONTINUO_VIVO"), True)
     max_ciclos = int(float(os.getenv("TRADER_MAX_CICLOS") or 0))
+    modo_rapido = a_bool(os.getenv("MODO_RAPIDO_2M"), True)
+
+    if os.getenv("DURACION_RAPIDA_SEGUNDOS") not in (None, ""):
+        duracion_max_s = max(0.0, float(os.getenv("DURACION_RAPIDA_SEGUNDOS") or 0.0))
+    else:
+        duracion_max_s = 120.0 if modo_rapido else 0.0
+
+    inicio_mono = time.monotonic()
     session = requests.Session()
     session.headers.update({"User-Agent": f"TraderIA/{VERSION_BOT}"})
 
     ciclo = 0
-    print(f"🟢 Iniciando {VERSION_BOT} | Perfil={cfg.perfil_disparo} | Poll={cfg.poll_vivo_segundos}s")
+    ultimo_estado = None
+    print(
+        f"🟢 Iniciando {VERSION_BOT} | Perfil={cfg.perfil_disparo} | "
+        f"Poll={cfg.poll_vivo_segundos}s | PruebaRápida={duracion_max_s:.0f}s",
+        flush=True,
+    )
     while True:
         ciclo += 1
         t0 = time.monotonic()
         try:
             est = ejecutar_ciclo_trader_ia(session, cfg, ciclo=ciclo)
+            ultimo_estado = est
             rojas = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
             det = " | ".join(f"{t['trader']}:{t['ticker']}[{t['estado_grafico']}]" for t in rojas)
-            print(f"[{est['actualizado_art']}] Ciclo #{ciclo} | {det}")
+            print(f"[{est['actualizado_art']}] Ciclo #{ciclo} | {det}", flush=True)
         except Exception as e:
-            print(f"⚠️ Error en ciclo #{ciclo}: {e}")
+            print(f"⚠️ Error en ciclo #{ciclo}: {e}", flush=True)
 
-        if not modo_continuo or (max_ciclos > 0 and ciclo >= max_ciclos):
+        transcurrido = time.monotonic() - inicio_mono
+        if (
+            not modo_continuo
+            or (max_ciclos > 0 and ciclo >= max_ciclos)
+            or (duracion_max_s > 0 and transcurrido >= duracion_max_s)
+        ):
+            if duracion_max_s > 0 and transcurrido >= duracion_max_s:
+                print(f"⏱️ Prueba rápida completada ({transcurrido:.1f}s / {duracion_max_s:.0f}s).", flush=True)
             break
-        time.sleep(max(0.2, cfg.poll_vivo_segundos - (time.monotonic() - t0)))
+
+        restante = max(0.2, cfg.poll_vivo_segundos - (time.monotonic() - t0))
+        if duracion_max_s > 0:
+            restante_rapida = max(0.0, duracion_max_s - (time.monotonic() - inicio_mono))
+            if restante_rapida <= 0:
+                break
+            restante = min(restante, restante_rapida)
+        time.sleep(restante)
+
+    if ultimo_estado is not None and not cfg.enviar_telegram_cada_ciclo:
+        ruta_txt = buscar_archivo(cfg.archivo_reporte_txt)
+        resumen_final = ""
+        if ruta_txt:
+            try:
+                with open(ruta_txt, "r", encoding="utf-8") as f:
+                    resumen_final = f.read().strip()
+            except Exception:
+                resumen_final = ""
+        if not resumen_final:
+            resumen_final = f"TRADER IA [{VERSION_BOT}] • {ultimo_estado.get('actualizado_art')} • Ciclos={ciclo}"
+        tg_ok = enviar_telegram_si_configurado(
+            session,
+            resumen_final,
+            cfg,
+            ruta_excel=cfg.archivo_excel_registro,
+            incluir_excel=cfg.enviar_excel_telegram,
+        )
+        print(f"📨 Reporte final Telegram: {'OK' if tg_ok else 'NO_ENVIADO'}", flush=True)
 
 
 if __name__ == "__main__":
