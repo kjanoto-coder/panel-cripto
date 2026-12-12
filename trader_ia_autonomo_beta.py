@@ -2,10 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 TRADER IA AUTÓNOMO BETA • CADENA ASISTENTE + JEFE -> TRADER
-Objetivo: Recopilar y filtrar EXCLUSIVAMENTE monedas con dato PRE-GATILLO y COMPRIMIDAS
-desde Matriz Central y Bot Pre-Explosión, dejarlas listas para ENTRADA o SALIDA del Trader,
-y consultar Binance SOLO como espejo de precio de esas monedas aprobadas.
-Versión: BETA-7.0-PREGATILLO-COMPRIMIDAS-UNIFICADO
+- Cadena estricta: lee SOLO Matriz Central y Bot Pre-Explosión (pre-gatillo y/o comprimidas).
+- Espejo Binance: consulta cotización en vivo SOLO de monedas habilitadas y posiciones abiertas.
+- Regla de Subida y Salida:
+  * SIN techo de subida (acompaña toda la onda alcista).
+  * Tolerancia 0 a pérdida (breakeven rápido) y pérdida máxima absoluta <= 1.0%.
+  * Gatillo de salida: al tocar un máximo, si retrocede 0.30% y no continúa subiendo, cierra al instante.
+Versión: BETA-7.2-SIN-TECHO-SUBIDA-SALIDA-PICO
 """
 
 import os
@@ -31,7 +34,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "BETA-7.0-PREGATILLO-COMPRIMIDAS-UNIFICADO"
+VERSION_BOT = "BETA-7.2-SIN-TECHO-SUBIDA-SALIDA-PICO"
 
 ARCHIVO_SALIDA_TRADER = (
     os.getenv("ARCHIVO_SALIDA_TRADER") or "estado_trader_ia_autonomo.json"
@@ -69,7 +72,6 @@ PRE_EXPLOSION_FUENTES = [
     if p.strip()
 ]
 
-# Regla central: operar solo monedas marcadas como pre_gatillo y/o comprimidas desde la cadena
 EXIGIR_PREGATILLO_O_COMPRIMIDA = (
     os.getenv("EXIGIR_PREGATILLO_O_COMPRIMIDA") or "1"
 ).strip().lower() in {"1", "true", "yes", "si"}
@@ -104,11 +106,17 @@ POLL_VIVO_SEGUNDOS = max(2.0, float(_poll_env))
 INTERVALO_REPORTE_MIN = max(1.0, float(os.getenv("INTERVALO_REPORTE_MIN") or 10.0))
 INTERVALO_EXCEL_MIN = max(1.0, float(os.getenv("INTERVALO_EXCEL_MIN") or 15.0))
 
-STOP_PERDIDA_AUTO_PCT = float(os.getenv("STOP_PERDIDA_AUTO_PCT") or 0.3)
-BLINDAJE_PISO_REAL_PCT = float(os.getenv("BLINDAJE_PISO_REAL_PCT") or 0.2)
-MAX_RETROCESO_PICO_PCT = float(os.getenv("MAX_RETROCESO_PICO_PCT") or 0.3)
+# Reglas estrictas de pérdida y salida desde máximo:
+# - Tolerancia 0 a pérdida en cuanto despega (+0.35% activa piso +0.15%)
+# - Pérdida máxima absoluta nunca superior al 1.0%
+STOP_PERDIDA_MAX_PCT = min(1.0, max(0.1, float(os.getenv("STOP_PERDIDA_MAX_PCT") or 1.0)))
+ACTIVACION_TOLERANCIA_CERO_PCT = float(os.getenv("ACTIVACION_TOLERANCIA_CERO_PCT") or 0.35)
+BLINDAJE_PISO_REAL_PCT = float(os.getenv("BLINDAJE_PISO_REAL_PCT") or 0.15)
+
+# Salida desde pico: sin techo de subida; si toca máximo y retrocede 0.30% sin continuar, cierra
+RETROCESO_PICO_SALIDA_PCT = float(os.getenv("RETROCESO_PICO_SALIDA_PCT") or 0.30)
+
 TECHO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT") or 11.5)
-RSI_5M_MINIMO_IMPULSO = float(os.getenv("RSI_5M_MINIMO_IMPULSO") or 35.0)
 MAX_CORTES_VETO_MONEDA = int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2))
 
 MODO_RAPIDO_2M = (os.getenv("MODO_RAPIDO_2M") or "0").strip().lower() in {"1", "true", "yes", "si"}
@@ -263,7 +271,7 @@ def recopilar_asistente_jefe(datos_matriz: dict, datos_preexp: dict) -> dict:
     verdes_listas = {}
     orden_rojas = []
     orden_verdes = []
-    descartadas_sin_senal = []
+    descartadas = []
 
     def _procesar_item(item: dict, rama_default: str, origen_base: str, forzar_pre: bool = False):
         if not isinstance(item, dict):
@@ -276,7 +284,7 @@ def recopilar_asistente_jefe(datos_matriz: dict, datos_preexp: dict) -> dict:
         comp_ok = _es_comprimida(item)
 
         if EXIGIR_PREGATILLO_O_COMPRIMIDA and not (pre_ok or comp_ok):
-            descartadas_sin_senal.append(tk)
+            descartadas.append(tk)
             return
 
         condicion_tag = []
@@ -300,9 +308,9 @@ def recopilar_asistente_jefe(datos_matriz: dict, datos_preexp: dict) -> dict:
             "alineacion_5m": str(item.get("alineacion_5m") or item.get("tf_5m") or condicion_str),
             "bb_1h": str(item.get("bb_1h") or ("Comprimida / Pre-Gatillo" if (pre_ok or comp_ok) else "Señal")),
             "precio_ref": a_float(item.get("precio_ref") or item.get("precio_actual") or item.get("precio"), 0.0),
-            "horizonte": str(item.get("horizonte") or ("Intradía / Gatillo" if pre_ok else "2-5 días")),
+            "soporte_compresion": a_float(item.get("soporte") or item.get("stop_loss") or item.get("sl"), 0.0),
+            "horizonte": str(item.get("horizonte") or ("Sin techo subida / Salida -0.30% pico" if pre_ok else "2-5 días")),
             "origen_jefe": f"[ASISTENTE+JEFE:{condicion_str}] {origen_base}",
-            "listo_para_trader": True,
         }
 
         if es_verde:
@@ -334,31 +342,24 @@ def recopilar_asistente_jefe(datos_matriz: dict, datos_preexp: dict) -> dict:
         ):
             _procesar_item(it, "ROJO", "BOT_PRE_EXPLOSION", forzar_pre=True)
 
-    lista_rojas = sorted(
-        [rojas_listas[t] for t in orden_rojas],
-        key=lambda x: (-x["score"], x["ticker"]),
-    )
-    lista_verdes = sorted(
-        [verdes_listas[t] for t in orden_verdes],
-        key=lambda x: (-x["score"], x["ticker"]),
-    )
+    lista_rojas = sorted([rojas_listas[t] for t in orden_rojas], key=lambda x: (-x["score"], x["ticker"]))
+    lista_verdes = sorted([verdes_listas[t] for t in orden_verdes], key=lambda x: (-x["score"], x["ticker"]))
     habilitados = list(dict.fromkeys([x["ticker"] for x in lista_rojas] + [x["ticker"] for x in lista_verdes]))
 
     return {
         "rojas": lista_rojas[:12],
         "verdes": lista_verdes[:12],
         "habilitados": habilitados,
-        "descartadas_sin_pregatillo_ni_compresion": sorted(list(set(descartadas_sin_senal))),
+        "descartadas": sorted(list(set(descartadas))),
     }
 
 
-def consultar_precios_espejo_binance(session: requests.Session, tickers_habilitados: list) -> dict:
+def consultar_precios_espejo_binance(session: requests.Session, tickers_consulta: list) -> dict:
     """
-    TRADER / ESPEJO DE PRECIO:
-    Consulta Binance ÚNICAMENTE para las monedas ya aprobadas por Asistente + Jefe.
-    No busca ni incorpora monedas nuevas desde Binance.
+    Espejo de cotización en vivo: consulta Binance ÚNICAMENTE para monedas
+    aprobadas por Asistente+Jefe, posiciones abiertas y monedas en vigilancia post-cierre.
     """
-    objetivos = [normalizar_ticker(t) for t in (tickers_habilitados or [])]
+    objetivos = [normalizar_ticker(t) for t in (tickers_consulta or [])]
     objetivos = [t for t in dict.fromkeys(objetivos) if t]
     if not objetivos:
         return {"mapa": {}, "ganadoras_vivo": [], "live_ok": False}
@@ -367,7 +368,7 @@ def consultar_precios_espejo_binance(session: requests.Session, tickers_habilita
     tickers_raw = []
     for base in BINANCE_BASE_URLS:
         try:
-            if len(objetivos) <= 20:
+            if len(objetivos) <= 25:
                 syms_json = json.dumps([f"{t}USDT" for t in objetivos])
                 r = session.get(f"{base}/api/v3/ticker/24hr", params={"symbols": syms_json}, timeout=8)
                 if r.status_code == 200 and isinstance(r.json(), list):
@@ -398,8 +399,6 @@ def consultar_precios_espejo_binance(session: requests.Session, tickers_habilita
         spread_pct = round(((ask - bid) / ask) * 100.0, 3) if ask > 0 and ask >= bid else 0.0
         pct_24h = round(a_float(t.get("priceChangePercent"), 0.0), 2)
         vol_usdt = round(a_float(t.get("quoteVolume"), 0.0), 2)
-        rango_24h = max(high_24h - low_24h, 1e-12)
-        pos_rango = max(0.0, min(1.0, (precio - low_24h) / rango_24h))
 
         item = {
             "ticker": tk,
@@ -409,7 +408,6 @@ def consultar_precios_espejo_binance(session: requests.Session, tickers_habilita
             "ask": ask,
             "high_24h": high_24h,
             "low_24h": low_24h,
-            "pos_rango_24h": round(pos_rango, 4),
             "spread_pct": spread_pct,
             "cambio_24h": pct_24h,
             "vol_usdt": vol_usdt,
@@ -422,80 +420,505 @@ def consultar_precios_espejo_binance(session: requests.Session, tickers_habilita
     return {"mapa": mapa, "ganadoras_vivo": ganadoras[:12], "live_ok": bool(mapa)}
 
 
-def preparar_ordenes_trader(paquete_jefe: dict, mapa_mercado: dict) -> dict:
+def evaluar_proteccion_y_salida_pico(
+    precio_entrada: float,
+    pico_subida: float,
+    precio_actual: float,
+    precio_anterior: float,
+    soporte_inicial: float = 0.0,
+) -> dict:
     """
-    Arma los paquetes finales de ENTRADA y SALIDA listos para el Trader
-    con el precio en vivo de Binance ya acoplado.
+    Evalúa la posición viva con las reglas exactas:
+    1. Sin techo de subida: mientras siga subiendo, acompaña indefinidamente.
+    2. Tolerancia 0 a pérdida / Tope máximo de pérdida <= 1.0%:
+       - Stop duro inicial nunca mayor a -STOP_PERDIDA_MAX_PCT% (-1.0%).
+       - Al superar +ACTIVACION_TOLERANCIA_CERO_PCT% (+0.35%), sube el piso a +BLINDAJE_PISO_REAL_PCT% (+0.15%).
+    3. Gatillo de salida desde máximo:
+       - Si la moneda alcanzó ganancia y retrocede >= RETROCESO_PICO_SALIDA_PCT% (0.30%) desde su pico_subida,
+         y confirma que no va a seguir subiendo (precio_actual <= precio_anterior o cae bajo piso), cierra.
     """
-    rojas_finales = []
-    for item in (paquete_jefe.get("rojas") or []):
-        tk = item["ticker"]
-        m = mapa_mercado.get(tk) or {}
-        precio = a_float(m.get("precio"), a_float(item.get("precio_ref"), 0.0))
-        if precio <= 0:
+    if precio_entrada <= 0 or precio_actual <= 0:
+        return {
+            "stop_activo": 0.0,
+            "debe_cerrar": False,
+            "motivo_cierre": "",
+            "tipo_salida": "",
+            "etapa": "SIN_DATOS",
+            "max_subida_pct": 0.0,
+            "retroceso_pico_pct": 0.0,
+        }
+
+    max_subida_pct = max(0.0, ((pico_subida - precio_entrada) / precio_entrada) * 100.0)
+    retroceso_pico_pct = max(0.0, ((pico_subida - precio_actual) / pico_subida) * 100.0) if pico_subida > 0 else 0.0
+    rend_actual_pct = ((precio_actual - precio_entrada) / precio_entrada) * 100.0
+
+    # Stop duro: nunca permite pérdida mayor al 1.0% (STOP_PERDIDA_MAX_PCT)
+    stop_duro = precio_entrada * (1.0 - STOP_PERDIDA_MAX_PCT / 100.0)
+    if 0 < soporte_inicial < precio_entrada:
+        dist_sop_pct = ((precio_entrada - soporte_inicial) / precio_entrada) * 100.0
+        if 0.2 <= dist_sop_pct <= STOP_PERDIDA_MAX_PCT:
+            stop_duro = max(stop_duro, soporte_inicial)
+
+    # Tolerancia 0 a pérdida una vez que despega
+    en_ganancia_protegida = max_subida_pct >= ACTIVACION_TOLERANCIA_CERO_PCT
+    piso_tolerancia_cero = precio_entrada * (1.0 + BLINDAJE_PISO_REAL_PCT / 100.0) if en_ganancia_protegida else stop_duro
+
+    # Gatillo de salida por retroceso de 0.30% desde el máximo alcanzado
+    nivel_salida_pico = pico_subida * (1.0 - RETROCESO_PICO_SALIDA_PCT / 100.0)
+    stop_activo = max(stop_duro, piso_tolerancia_cero, nivel_salida_pico if en_ganancia_protegida else stop_duro)
+
+    no_sigue_subiendo = (precio_anterior <= 0) or (precio_actual <= precio_anterior)
+
+    # Caso 1: Tocó pérdida máxima permitida (<= -1.0%)
+    if precio_actual <= stop_duro:
+        return {
+            "stop_activo": round(stop_duro, 8),
+            "debe_cerrar": True,
+            "motivo_cierre": f"Límite pérdida máx -{STOP_PERDIDA_MAX_PCT:.2f}% alcanzado ({rend_actual_pct:+.2f}%)",
+            "tipo_salida": "STOP_MAX_1PCT",
+            "etapa": "CORTE_TOPE_1PCT",
+            "max_subida_pct": round(max_subida_pct, 2),
+            "retroceso_pico_pct": round(retroceso_pico_pct, 2),
+        }
+
+    # Caso 2: Ya estaba en ganancia protegida (tolerancia 0 a pérdida) y cae al piso
+    if en_ganancia_protegida and precio_actual <= piso_tolerancia_cero:
+        return {
+            "stop_activo": round(stop_activo, 8),
+            "debe_cerrar": True,
+            "motivo_cierre": f"Tolerancia 0 a pérdida activada (+{BLINDAJE_PISO_REAL_PCT:.2f}% asegurado | máx +{max_subida_pct:.2f}%)",
+            "tipo_salida": "TOLERANCIA_CERO_PISO",
+            "etapa": "CIERRE_TOLERANCIA_0",
+            "max_subida_pct": round(max_subida_pct, 2),
+            "retroceso_pico_pct": round(retroceso_pico_pct, 2),
+        }
+
+    # Caso 3: Tocó un máximo en ganancia, retrocede >= 0.30% y confirma que no sigue subiendo
+    if en_ganancia_protegida and retroceso_pico_pct >= RETROCESO_PICO_SALIDA_PCT and no_sigue_subiendo:
+        return {
+            "stop_activo": round(stop_activo, 8),
+            "debe_cerrar": True,
+            "motivo_cierre": (
+                f"Salida desde máximo: tocó +{max_subida_pct:.2f}% y retrocedió -{retroceso_pico_pct:.2f}% "
+                f"(>= {RETROCESO_PICO_SALIDA_PCT:.2f}%) sin continuar subida -> cierra en {rend_actual_pct:+.2f}%"
+            ),
+            "tipo_salida": "SALIDA_RETROCESO_PICO_030",
+            "etapa": "CIERRE_MAXIMO_PICO",
+            "max_subida_pct": round(max_subida_pct, 2),
+            "retroceso_pico_pct": round(retroceso_pico_pct, 2),
+        }
+
+    etapa = (
+        f"SIN_TECHO_SUBIDA (+{max_subida_pct:.2f}% máx | gatillo salida -{RETROCESO_PICO_SALIDA_PCT:.2f}% pico | tol. 0 pérdida)"
+        if en_ganancia_protegida
+        else f"INICIO_PROTEGIDO (stop máx -{STOP_PERDIDA_MAX_PCT:.2f}% | tol. 0 al +{ACTIVACION_TOLERANCIA_CERO_PCT:.2f}%)"
+    )
+    return {
+        "stop_activo": round(stop_activo, 8),
+        "debe_cerrar": False,
+        "motivo_cierre": "",
+        "tipo_salida": "",
+        "etapa": etapa,
+        "max_subida_pct": round(max_subida_pct, 2),
+        "retroceso_pico_pct": round(retroceso_pico_pct, 2),
+    }
+
+
+def evaluar_habilitacion_entrada(cand: dict, aprendizaje: dict, es_carril_rojo: bool) -> tuple:
+    tk = cand["ticker"]
+    penal = (aprendizaje.get("aprendizaje_por_moneda") or {}).get(tk) or {}
+    cortes_prev = int(a_float(penal.get("cortes_contra"), 0))
+    if cortes_prev >= MAX_CORTES_VETO_MONEDA or "VETADA" in str(penal.get("regla_aprendida") or "").upper():
+        return False, f"VETADA_POR_CORTES ({cortes_prev}/{MAX_CORTES_VETO_MONEDA})"
+
+    precio = a_float(cand.get("precio_actual"), 0.0)
+    if precio <= 0:
+        return False, "SIN_PRECIO_VIVO"
+
+    spread = a_float(cand.get("spread_pct"), 0.0)
+    if spread > 1.2:
+        return False, f"SPREAD_ALTO ({spread:.3f}%)"
+
+    vol = a_float(cand.get("vol_usdt"), 0.0)
+    if vol > 0 and vol < 250_000.0:
+        return False, f"VOLUMEN_BAJO ({vol:,.0f})"
+
+    var_24h = a_float(cand.get("var_24h"), 0.0)
+    if es_carril_rojo and var_24h > TECHO_CAMBIO_24H_ENTRADA_PCT:
+        return False, f"FUERA_TECHO_24H ({var_24h:+.2f}% > {TECHO_CAMBIO_24H_ENTRADA_PCT}%)"
+
+    return True, "LISTA_ENTRADA_JEFE"
+
+
+def _registrar_cierre_operacion(
+    aprendizaje: dict,
+    trader_id: str,
+    carril: str,
+    ticker: str,
+    precio_entrada: float,
+    pico_subida: float,
+    precio_salida: float,
+    pnl_usd: float,
+    tipo_salida: str,
+    detalle: str,
+    ts_art: str,
+):
+    rend_pct = round(((precio_salida - precio_entrada) / precio_entrada) * 100.0, 2) if precio_entrada > 0 else 0.0
+    max_subida_pct = round(max(0.0, ((pico_subida - precio_entrada) / precio_entrada) * 100.0), 2) if precio_entrada > 0 else 0.0
+    es_ganancia = pnl_usd > 0
+
+    aprendizaje["trades_cerrados"] = int(a_float(aprendizaje.get("trades_cerrados"), 0)) + 1
+    if es_ganancia:
+        aprendizaje["ganadoras"] = int(a_float(aprendizaje.get("ganadoras"), 0)) + 1
+    else:
+        aprendizaje["perdedoras"] = int(a_float(aprendizaje.get("perdedoras"), 0)) + 1
+
+    aprendizaje["pnl_cerrado_sprint_usd"] = round(a_float(aprendizaje.get("pnl_cerrado_sprint_usd"), 0.0) + pnl_usd, 2)
+
+    atribucion = "EN_REGLA"
+    if not es_ganancia:
+        if max_subida_pct < 0.35:
+            atribucion = "PASE_ASISTENTE_JEFE"
+            aprendizaje["fallos_asistente_jefe"] = int(a_float(aprendizaje.get("fallos_asistente_jefe"), 0)) + 1
+        else:
+            atribucion = "EJECUCION_TRADER"
+            aprendizaje["fallos_trader_ejecucion"] = int(a_float(aprendizaje.get("fallos_trader_ejecucion"), 0)) + 1
+
+        deudas = aprendizaje.setdefault("deuda_recuperacion_trader", {})
+        deudas[trader_id] = round(a_float(deudas.get(trader_id), 0.0) + abs(pnl_usd), 2)
+
+        por_moneda = aprendizaje.setdefault("aprendizaje_por_moneda", {})
+        info_m = dict(por_moneda.get(ticker) or {})
+        cortes = int(a_float(info_m.get("cortes_contra"), 0)) + 1
+        info_m["cortes_contra"] = cortes
+        if cortes >= MAX_CORTES_VETO_MONEDA:
+            info_m["regla_aprendida"] = f"VETADA tras {cortes} cortes en contra (último {rend_pct:+.2f}%)"
+        else:
+            info_m["regla_aprendida"] = f"Advertencia: {cortes}/{MAX_CORTES_VETO_MONEDA} cortes en contra"
+        por_moneda[ticker] = info_m
+
+        bitacora = aprendizaje.setdefault("bitacora_perdidas_y_acciones", [])
+        bitacora.insert(0, {
+            "hora": ts_art,
+            "trader": trader_id,
+            "ticker": ticker,
+            "precio_entrada": precio_entrada,
+            "pico": pico_subida,
+            "precio_corte": precio_salida,
+            "var_pct": rend_pct,
+            "pnl_usd": round(pnl_usd, 2),
+            "aprendizaje": f"{detalle} | Atribución={atribucion} | {info_m['regla_aprendida']}",
+        })
+        del bitacora[100:]
+    else:
+        deudas = aprendizaje.setdefault("deuda_recuperacion_trader", {})
+        if a_float(deudas.get(trader_id), 0.0) > 0:
+            deudas[trader_id] = round(max(0.0, a_float(deudas.get(trader_id), 0.0) - pnl_usd), 2)
+
+    historial = aprendizaje.setdefault("historial_cierres", [])
+    historial.insert(0, {
+        "hora_cierre": ts_art,
+        "trader": trader_id,
+        "ticker": ticker,
+        "tipo_salida": tipo_salida,
+        "atribucion": atribucion,
+        "precio_entrada": precio_entrada,
+        "pico_subida": pico_subida,
+        "max_subida_pct": max_subida_pct,
+        "precio_salida": precio_salida,
+        "rend_pct": rend_pct,
+        "pnl_usd": round(pnl_usd, 2),
+        "detalle": detalle,
+    })
+    del historial[150:]
+
+    obs = aprendizaje.setdefault("observacion_post_cierre", [])
+    obs.insert(0, {
+        "hora_cierre": ts_art,
+        "trader": trader_id,
+        "ticker": ticker,
+        "precio_entrada": precio_entrada,
+        "precio_cierre": precio_salida,
+        "pct_final": rend_pct,
+        "ganancia_total_usd": round(pnl_usd, 2),
+        "precio_vivo_post": precio_salida,
+        "pico_post": precio_salida,
+        "max_subida_post_pct": 0.0,
+        "max_bajada_post_pct": 0.0,
+        "tendencia_post": "EN_OBSERVACION",
+        "veredicto_ia": "Monitoreando comportamiento tras cierre...",
+    })
+    del obs[50:]
+
+
+def actualizar_observacion_post_cierre(aprendizaje: dict, mapa_mercado: dict):
+    for reg in (aprendizaje.get("observacion_post_cierre") or []):
+        tk = normalizar_ticker(reg.get("ticker"))
+        m = mapa_mercado.get(tk)
+        if not m:
             continue
-        p_ent = round(precio, 8)
-        sl = round(p_ent * (1.0 - STOP_PERDIDA_AUTO_PCT / 100.0), 8)
-        tp1 = round(p_ent * 1.10, 8)
-        tp2 = round(p_ent * 1.18, 8)
-        rojas_finales.append({
+        p_vivo = a_float(m.get("precio"), 0.0)
+        p_cierre = a_float(reg.get("precio_cierre"), 0.0)
+        if p_vivo <= 0 or p_cierre <= 0:
+            continue
+        pico_post = max(a_float(reg.get("pico_post"), p_cierre), p_vivo)
+        sub_post = round(max(a_float(reg.get("max_subida_post_pct"), 0.0), ((pico_post - p_cierre) / p_cierre) * 100.0), 2)
+        baj_post = round(min(a_float(reg.get("max_bajada_post_pct"), 0.0), ((p_vivo - p_cierre) / p_cierre) * 100.0), 2)
+        reg["precio_vivo_post"] = p_vivo
+        reg["pico_post"] = pico_post
+        reg["max_subida_post_pct"] = sub_post
+        reg["max_bajada_post_pct"] = baj_post
+        if sub_post >= 3.0:
+            reg["tendencia_post"] = f"SIGUIO_SUBIENDO (+{sub_post:.1f}%)"
+            reg["veredicto_ia"] = "Rebotó tras retroceso de 0.30%; evaluar confirmación de 2 ciclos"
+        elif baj_post <= -1.0:
+            reg["tendencia_post"] = f"CAYO_TRAS_SALIDA ({baj_post:.1f}%)"
+            reg["veredicto_ia"] = "Gatillo -0.30% desde máximo protegió toda la subida"
+        else:
+            reg["tendencia_post"] = "LATERAL_POST_CIERRE"
+            reg["veredicto_ia"] = "Salida limpia cerca del techo"
+
+
+def gestionar_traders_en_vivo(
+    traders_previos: list,
+    candidatas_jefe: list,
+    mapa_mercado: dict,
+    aprendizaje: dict,
+    es_carril_rojo: bool,
+    ts_art: str,
+) -> list:
+    """
+    Motor vivo ciclo a ciclo:
+    - Sin techo de subida: acompaña la moneda mientras siga subiendo.
+    - Tolerancia 0 a pérdida en cuanto despega y pérdida máxima absoluta <= 1.0%.
+    - Gatillo de salida: si toca máximo y retrocede 0.30% sin continuar subiendo, cierra al instante
+      y rota al relevo aprobado por Asistente + Jefe.
+    """
+    prefijo = "TRADER_ROJO" if es_carril_rojo else "TRADER_VERDE"
+    prev_por_nombre = {
+        str(t.get("trader")): t
+        for t in (traders_previos or [])
+        if isinstance(t, dict) and t.get("trader")
+    }
+
+    tickers_en_uso = set()
+    traders_actualizados = [None] * TRADERS_POR_GRUPO
+
+    # Paso A: Actualizar posiciones abiertas
+    for i in range(TRADERS_POR_GRUPO):
+        nombre_tr = f"{prefijo}_{i + 1}"
+        prev = prev_por_nombre.get(nombre_tr) or {}
+        tk = normalizar_ticker(prev.get("ticker"))
+        p_ent = a_float(prev.get("precio_entrada"), 0.0)
+        fraccion_viva = a_float(prev.get("fraccion_viva"), 1.0 if (tk and p_ent > 0) else 0.0)
+        estado_prev = str(prev.get("estado") or "")
+
+        esta_abierta = (
+            bool(tk)
+            and p_ent > 0
+            and fraccion_viva > 0.01
+            and not estado_prev.startswith(("ESPERANDO_", "VETADA_", "FUERA_TECHO_", "SPREAD_ALTO"))
+        )
+
+        if not esta_abierta:
+            continue
+
+        m = mapa_mercado.get(tk)
+        p_prev = a_float(prev.get("precio_actual"), p_ent)
+        p_act = a_float((m or {}).get("precio"), p_prev)
+        var_24h = a_float((m or {}).get("cambio_24h"), a_float(prev.get("var_24h"), 0.0))
+        pico = max(a_float(prev.get("pico_subida"), p_ent), p_act, p_ent)
+        soporte_ini = a_float(prev.get("soporte_compresion"), 0.0)
+        asig_usd = a_float(prev.get("asignacion_usd"), ASIGNACION_USD_DEFAULT)
+        rend_actual_pct = ((p_act - p_ent) / p_ent) * 100.0
+
+        eval_sal = evaluar_proteccion_y_salida_pico(
+            precio_entrada=p_ent,
+            pico_subida=pico,
+            precio_actual=p_act,
+            precio_anterior=p_prev,
+            soporte_inicial=soporte_ini,
+        )
+
+        if eval_sal["debe_cerrar"]:
+            pnl_total_op = round((asig_usd * fraccion_viva) * (rend_actual_pct / 100.0), 2)
+            _registrar_cierre_operacion(
+                aprendizaje=aprendizaje,
+                trader_id=nombre_tr,
+                carril="ROJO" if es_carril_rojo else "VERDE",
+                ticker=tk,
+                precio_entrada=p_ent,
+                pico_subida=pico,
+                precio_salida=p_act,
+                pnl_usd=pnl_total_op,
+                tipo_salida=eval_sal["tipo_salida"],
+                detalle=eval_sal["motivo_cierre"],
+                ts_art=ts_art,
+            )
+            continue
+
+        pnl_flotante_actual = round((asig_usd * fraccion_viva) * (rend_actual_pct / 100.0), 2)
+        tickers_en_uso.add(tk)
+        traders_actualizados[i] = {
+            "trader": nombre_tr,
+            "ranking_opcion": i + 1,
+            "estado": f"ACOMPANANDO_SIN_TECHO ({eval_sal['etapa']})",
             "ticker": tk,
             "symbol": f"{tk}USDT",
-            "fase": "ROJO",
-            "score": item["score"],
-            "alineacion_5m": item["alineacion_5m"],
-            "bb_1h": item["bb_1h"],
-            "en_pre_gatillo": item["es_pre_gatillo"],
-            "es_comprimida": item["es_comprimida"],
-            "condicion_jefe": item["condicion_jefe"],
+            "pct_vivo": "100%",
+            "fraccion_viva": 1.0,
+            "fase": "ROJO" if es_carril_rojo else "VERDE",
+            "score": a_float(prev.get("score"), 80.0),
+            "alineacion_5m": prev.get("alineacion_5m", "Cadena"),
+            "bb_1h": prev.get("bb_1h", "Comprimida"),
+            "lectura_tecnica_5m": f"Máx=+{eval_sal['max_subida_pct']:.2f}% | Retroceso={eval_sal['retroceso_pico_pct']:.2f}% | Gatillo salida=-{RETROCESO_PICO_SALIDA_PCT:.2f}%",
+            "criterio_decision": prev.get("criterio_decision", "CADENA_ASISTENTE_JEFE"),
+            "deuda_recuperacion_usd": a_float((aprendizaje.get("deuda_recuperacion_trader") or {}).get(nombre_tr), 0.0),
             "precio_entrada": p_ent,
-            "precio_actual": p_ent,
-            "stop_loss": sl,
-            "tp1": tp1,
-            "tp2": tp2,
-            "plan_salida_trader": f"Salida escalonada 40/30/30 | Stop -{STOP_PERDIDA_AUTO_PCT:.2f}% | Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% | TP1 ${tp1}",
-            "spread_pct": a_float(m.get("spread_pct"), 0.0),
-            "var_24h": a_float(m.get("cambio_24h"), 0.0),
-            "vol_usdt": a_float(m.get("vol_usdt"), 0.0),
-            "horizonte": item["horizonte"],
-            "origen_senal": item["origen_jefe"],
-        })
+            "soporte_compresion": soporte_ini,
+            "pico_subida": pico,
+            "max_subida_pct": eval_sal["max_subida_pct"],
+            "retroceso_pico_pct": eval_sal["retroceso_pico_pct"],
+            "precio_actual": p_act,
+            "stop_loss": eval_sal["stop_activo"],
+            "pnl_vivo_usd": pnl_flotante_actual,
+            "atribucion": "EN_REGLA",
+            "tp1": "SIN TECHO DE SUBIDA",
+            "tp2": f"SALIDA -{RETROCESO_PICO_SALIDA_PCT:.2f}% DESDE MÁXIMO",
+            "siguiente_relevo": "",
+            "plan_escalonado": f"Sin techo subida | Tol. 0 pérdida / máx -{STOP_PERDIDA_MAX_PCT:.1f}% | Salida -{RETROCESO_PICO_SALIDA_PCT:.2f}% pico",
+            "asignacion_usd": asig_usd,
+            "var_24h": var_24h,
+        }
 
-    verdes_finales = []
-    for item in (paquete_jefe.get("verdes") or []):
-        tk = item["ticker"]
-        m = mapa_mercado.get(tk) or {}
-        precio = a_float(m.get("precio"), a_float(item.get("precio_ref"), 0.0))
-        if precio <= 0:
+    # Paso B: Asignar candidatas aprobadas por Asistente + Jefe a traders libres
+    cola_disponible = [
+        c for c in (candidatas_jefe or [])
+        if c.get("ticker") and c["ticker"] not in tickers_en_uso
+    ]
+
+    for i in range(TRADERS_POR_GRUPO):
+        if traders_actualizados[i] is not None:
             continue
-        p_ent = round(precio, 8)
-        piso = round(p_ent * (1.0 + BLINDAJE_PISO_REAL_PCT / 100.0), 8)
-        tp1 = round(p_ent * 1.10, 8)
-        tp2 = round(p_ent * 1.18, 8)
-        verdes_finales.append({
-            "ticker": tk,
-            "symbol": f"{tk}USDT",
-            "fase": "VERDE",
-            "score": item["score"],
-            "alineacion_5m": item["alineacion_5m"],
-            "bb_1h": item["bb_1h"],
-            "en_pre_gatillo": item["es_pre_gatillo"],
-            "es_comprimida": item["es_comprimida"],
-            "condicion_jefe": item["condicion_jefe"],
-            "precio_entrada": p_ent,
-            "precio_actual": p_ent,
-            "stop_loss": piso,
-            "tp1": tp1,
-            "tp2": tp2,
-            "plan_salida_trader": f"Salida escalonada 40/30/30 | Piso +{BLINDAJE_PISO_REAL_PCT:.2f}% | Corte pico -{MAX_RETROCESO_PICO_PCT:.2f}% | TP1 ${tp1}",
-            "spread_pct": a_float(m.get("spread_pct"), 0.0),
-            "var_24h": a_float(m.get("cambio_24h"), 0.0),
-            "vol_usdt": a_float(m.get("vol_usdt"), 0.0),
-            "horizonte": item["horizonte"],
-            "origen_senal": item["origen_jefe"],
-        })
+        nombre_tr = f"{prefijo}_{i + 1}"
+        deuda_tr = a_float((aprendizaje.get("deuda_recuperacion_trader") or {}).get(nombre_tr), 0.0)
 
-    return {"rojas": rojas_finales, "verdes": verdes_finales}
+        asignada = None
+        motivo_no = "ESPERANDO_PREGATILLO_COMPRIMIDA"
+        while cola_disponible:
+            cand = cola_disponible.pop(0)
+            ok_ent, mot = evaluar_habilitacion_entrada(cand, aprendizaje, es_carril_rojo)
+            if ok_ent:
+                asignada = cand
+                break
+            motivo_no = mot
+
+        if asignada:
+            tk = asignada["ticker"]
+            tickers_en_uso.add(tk)
+            p_ent = a_float(asignada["precio_actual"], 0.0)
+            soporte_ini = a_float(asignada.get("soporte_compresion"), 0.0)
+            eval_ini = evaluar_proteccion_y_salida_pico(p_ent, p_ent, p_ent, p_ent, soporte_ini)
+            traders_actualizados[i] = {
+                "trader": nombre_tr,
+                "ranking_opcion": i + 1,
+                "estado": f"ENTRADA_ACTIVA ({asignada['condicion_jefe']})",
+                "ticker": tk,
+                "symbol": f"{tk}USDT",
+                "pct_vivo": "100%",
+                "fraccion_viva": 1.0,
+                "fase": "ROJO" if es_carril_rojo else "VERDE",
+                "score": asignada["score"],
+                "alineacion_5m": asignada["alineacion_5m"],
+                "bb_1h": asignada["bb_1h"],
+                "lectura_tecnica_5m": f"PreGatillo={asignada['es_pre_gatillo']} | Comprimida={asignada['es_comprimida']} | {eval_ini['etapa']}",
+                "criterio_decision": asignada["origen_jefe"],
+                "deuda_recuperacion_usd": deuda_tr,
+                "precio_entrada": p_ent,
+                "soporte_compresion": soporte_ini,
+                "pico_subida": p_ent,
+                "max_subida_pct": 0.0,
+                "retroceso_pico_pct": 0.0,
+                "precio_actual": p_ent,
+                "stop_loss": eval_ini["stop_activo"],
+                "pnl_vivo_usd": 0.0,
+                "atribucion": "EN_REGLA",
+                "tp1": "SIN TECHO DE SUBIDA",
+                "tp2": f"SALIDA -{RETROCESO_PICO_SALIDA_PCT:.2f}% DESDE MÁXIMO",
+                "siguiente_relevo": "",
+                "plan_escalonado": f"Sin techo subida | Tol. 0 pérdida / máx -{STOP_PERDIDA_MAX_PCT:.1f}% | Salida -{RETROCESO_PICO_SALIDA_PCT:.2f}% pico",
+                "asignacion_usd": ASIGNACION_USD_DEFAULT,
+                "var_24h": a_float(asignada.get("var_24h"), 0.0),
+            }
+        else:
+            traders_actualizados[i] = {
+                "trader": nombre_tr,
+                "ranking_opcion": i + 1,
+                "estado": motivo_no,
+                "ticker": "—",
+                "symbol": "—",
+                "pct_vivo": "0%",
+                "fraccion_viva": 0.0,
+                "fase": "ROJO" if es_carril_rojo else "VERDE",
+                "score": 0.0,
+                "alineacion_5m": "—",
+                "bb_1h": "—",
+                "lectura_tecnica_5m": "Esperando señal pre-gatillo o comprimida desde Asistente + Jefe",
+                "criterio_decision": "Sin moneda habilitada disponible",
+                "deuda_recuperacion_usd": deuda_tr,
+                "precio_entrada": 0.0,
+                "soporte_compresion": 0.0,
+                "pico_subida": 0.0,
+                "max_subida_pct": 0.0,
+                "retroceso_pico_pct": 0.0,
+                "precio_actual": 0.0,
+                "stop_loss": 0.0,
+                "pnl_vivo_usd": 0.0,
+                "atribucion": "EN_REGLA",
+                "tp1": "—",
+                "tp2": "—",
+                "siguiente_relevo": "Esperando relevo Jefe",
+                "plan_escalonado": "Sin posición abierta",
+                "asignacion_usd": ASIGNACION_USD_DEFAULT,
+                "var_24h": 0.0,
+            }
+
+    # Paso C: Completar etiqueta de siguiente relevo en cola
+    relevos_restantes = [c for c in cola_disponible if c.get("ticker") not in tickers_en_uso]
+    for idx_t, tr in enumerate(traders_actualizados):
+        rel = relevos_restantes[idx_t] if idx_t < len(relevos_restantes) else (relevos_restantes[0] if relevos_restantes else None)
+        deuda_tr = a_float(tr.get("deuda_recuperacion_usd"), 0.0)
+        if rel:
+            base_rel = f"{rel['ticker']} @ ${rel['precio_actual']}"
+            tr["siguiente_relevo"] = f"{base_rel} [Rec +{deuda_tr:.2f}$]" if deuda_tr > 0 else base_rel
+        else:
+            tr["siguiente_relevo"] = "Esperando señal Asistente + Jefe"
+
+    return traders_actualizados
+
+
+def escribir_json_atomico(ruta: str, payload: dict) -> None:
+    tmp = f"{ruta}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
+    carpeta = os.path.dirname(os.path.abspath(ruta))
+    if carpeta and not os.path.exists(carpeta):
+        os.makedirs(carpeta, exist_ok=True)
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, ruta)
+
+
+def escribir_texto_atomico(ruta: str, texto: str) -> None:
+    tmp = f"{ruta}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
+    carpeta = os.path.dirname(os.path.abspath(ruta))
+    if carpeta and not os.path.exists(carpeta):
+        os.makedirs(carpeta, exist_ok=True)
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(texto)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, ruta)
 
 
 def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
@@ -568,10 +991,10 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
     # 1. 1_GRUPO_TRADER_VERDE
     ws1 = wb.create_sheet("1_GRUPO_TRADER_VERDE")
     ws1.views.sheetView[0].showGridLines = True
-    _banner(ws1, f"VIÑETA 1A • 3 TRADERS VERDES (LISTOS PARA ENTRADA/SALIDA DEL TRADER) • {ts_art}", 10, row=1)
+    _banner(ws1, f"VIÑETA 1A • 3 TRADERS VERDES (SIN TECHO SUBIDA • SALIDA -{RETROCESO_PICO_SALIDA_PCT:.2f}% DESDE PICO) • {ts_art}", 10, row=1)
     _headers(ws1, [
         "Trader", "Estado", "Moneda", "Entrada ($)", "Actual ($)",
-        "PnL Vivo ($)", "Piso / Stop ($)", "Escalón TP1 ($)", "Relevo", "Plan de Salida Trader"
+        "PnL Vivo ($)", "Gatillo Salida / Stop ($)", "Regla Salida", "Relevo", "Plan Operativo"
     ], row=3)
 
     v1 = est.get("vineta_1_grupo_trader_verde") or {}
@@ -587,9 +1010,9 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
                 a_float(tr.get("precio_actual"), 0.0),
                 a_float(tr.get("pnl_vivo_usd"), 0.0),
                 a_float(tr.get("stop_loss"), 0.0),
-                a_float(tr.get("tp1"), 0.0),
+                str(tr.get("tp2") or f"SALIDA -{RETROCESO_PICO_SALIDA_PCT:.2f}% PICO"),
                 tr.get("siguiente_relevo", ""),
-                tr.get("plan_salida", ""),
+                tr.get("plan_escalonado", ""),
             ],
             fill=fill_verde,
             alineaciones={3: align_center},
@@ -598,7 +1021,7 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
     _banner(ws1, "RADAR 10 • PRE-GATILLO / COMPRIMIDAS VERDES ASISTENTE + JEFE", 10, row=9)
     _headers(ws1, [
         "#", "Moneda", "Condición Jefe", "Aprobada", "Horizonte",
-        "Precio Actual ($)", "Piso ($)", "TP1 ($)", "Var 24h %", "Score"
+        "Precio Actual ($)", "Stop Máx -1% ($)", "Regla Salida", "Var 24h %", "Score"
     ], row=10)
 
     radar_10 = v1.get("radar_10_cazador_tactico") or []
@@ -615,7 +1038,7 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
                     item.get("horizonte", "2-5 días"),
                     a_float(item.get("precio_actual"), 0.0),
                     a_float(item.get("stop_loss"), 0.0),
-                    a_float(item.get("tp1"), 0.0),
+                    f"SALIDA -{RETROCESO_PICO_SALIDA_PCT:.2f}% PICO",
                     a_float(item.get("var_24h"), 0.0) / 100.0,
                     a_float(item.get("blindaje"), 0.0),
                 ],
@@ -626,8 +1049,8 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         _fila(ws1, 11, ["Sin monedas verdes con pre-gatillo/compresión en este ciclo."] + [None] * 9)
 
     _anchos(ws1, {
-        "A": 22, "B": 28, "C": 32, "D": 14, "E": 22,
-        "F": 16, "G": 15, "H": 16, "I": 14, "J": 52
+        "A": 22, "B": 38, "C": 26, "D": 14, "E": 16,
+        "F": 16, "G": 20, "H": 28, "I": 24, "J": 52
     })
 
     # 2. 2_GRUPO_TRADER_ROJO
@@ -635,15 +1058,15 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
     ws2.views.sheetView[0].showGridLines = True
     _banner(
         ws2,
-        f"VIÑETA 2 • GRUPO TRADER ROJO (LISTO PARA ENTRADA/SALIDA • CORTE -{STOP_PERDIDA_AUTO_PCT:.2f}% • ESCALONADA 40/30/30) • {ts_art}",
+        f"VIÑETA 2 • GRUPO TRADER ROJO (SIN TECHO SUBIDA • SALIDA -{RETROCESO_PICO_SALIDA_PCT:.2f}% DESDE MÁXIMO • PÉRDIDA MÁX <= {STOP_PERDIDA_MAX_PCT:.1f}%) • {ts_art}",
         15,
         row=1,
     )
     _headers(ws2, [
-        "Trader", "Estado / Condición", "Moneda", "% Vivo", "Entrada ($)",
+        "Trader", "Estado", "Moneda", "% Vivo", "Entrada ($)",
         "Pico Subida ($)", "Max Subida %", "Retroceso Pico %", "Actual ($)",
-        "Stop / Corte ($)", "TP1 ($)", "TP2 ($)", "Atribución",
-        "Paso +1 (Relevo)", "Plan Salida Trader"
+        "Gatillo Salida / Stop ($)", "A Recuperar ($)", "PnL Vivo ($)", "Atribución",
+        "Paso +1 (Relevo)", "Plan de Salida"
     ], row=3)
 
     v2 = est.get("vineta_2_grupo_trader_rojo") or {}
@@ -662,8 +1085,8 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
                 a_float(tr.get("retroceso_pico_pct"), 0.0),
                 a_float(tr.get("precio_actual"), 0.0),
                 a_float(tr.get("stop_loss"), 0.0),
-                a_float(tr.get("tp1"), 0.0),
-                a_float(tr.get("tp2"), 0.0),
+                a_float(tr.get("deuda_recuperacion_usd"), 0.0),
+                a_float(tr.get("pnl_vivo_usd"), 0.0),
                 tr.get("atribucion", "EN_REGLA"),
                 tr.get("siguiente_relevo", ""),
                 tr.get("plan_escalonado", ""),
@@ -673,9 +1096,9 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         )
 
     _anchos(ws2, {
-        "A": 18, "B": 34, "C": 12, "D": 10, "E": 14,
-        "F": 16, "G": 14, "H": 16, "I": 14, "J": 16,
-        "K": 14, "L": 14, "M": 14, "N": 38, "O": 50
+        "A": 18, "B": 42, "C": 12, "D": 10, "E": 14,
+        "F": 16, "G": 14, "H": 16, "I": 14, "J": 20,
+        "K": 16, "L": 14, "M": 14, "N": 34, "O": 52
     })
 
     # 3. 3_MESA_LIMPIA_JEFE
@@ -710,7 +1133,7 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
     # 4. 4_APRENDIZAJE_CALCULADORA
     ws4 = wb.create_sheet("4_APRENDIZAJE_CALCULADORA")
     ws4.views.sheetView[0].showGridLines = True
-    _banner(ws4, f"VIÑETA 4 • CALCULADORA Y RESUMEN DE CADENA ASISTENTE + JEFE -> TRADER • {ts_art}", 2, row=1)
+    _banner(ws4, f"VIÑETA 4 • CALCULADORA Y REGLAS DE SALIDA DESDE MÁXIMO • {ts_art}", 2, row=1)
     _headers(ws4, ["Métrica / Parámetro", "Valor"], row=3)
 
     v4 = est.get("vineta_4_aprendizaje_y_calculadora") or {}
@@ -720,29 +1143,31 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
 
     filas_v4 = [
         ("Versión Activa", apr.get("version_activa", VERSION_BOT)),
-        ("Filtro Asistente + Jefe", "PRE_GATILLO y/o COMPRIMIDA (Estricta)" if EXIGIR_PREGATILLO_O_COMPRIMIDA else "ABIERTA"),
+        ("Filtro Asistente + Jefe", "PRE_GATILLO y/o COMPRIMIDA (Cadena estricta)" if EXIGIR_PREGATILLO_O_COMPRIMIDA else "ABIERTA"),
         ("Fuente Matriz Central", paquete.get("origen_matriz", "NO_DISPONIBLE")),
         ("Fuente Pre-Explosión", paquete.get("origen_preexp", "NO_DISPONIBLE")),
         ("Monedas Listas para Trader", ", ".join(paquete.get("habilitados") or []) or "NINGUNA"),
-        ("Descartadas (Sin Pre-Gatillo / Compresión)", ", ".join(paquete.get("descartadas") or []) or "NINGUNA"),
-        ("Corte Máximo / Blindaje", f"Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% | Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% | Veto {MAX_CORTES_VETO_MONEDA} cortes"),
-        ("Salida Trader", "ESCALONADA 40/30/30 + trailing pico"),
+        ("Tolerancia Pérdida / Tope", f"Tolerancia 0 pérdida al +{ACTIVACION_TOLERANCIA_CERO_PCT:.2f}% (piso +{BLINDAJE_PISO_REAL_PCT:.2f}%) | Pérdida máx absoluta <= -{STOP_PERDIDA_MAX_PCT:.2f}%"),
+        ("Regla de Subida y Salida", f"SIN techo de subida | Al tocar máximo, si retrocede -{RETROCESO_PICO_SALIDA_PCT:.2f}% y no continúa subiendo -> cierra"),
         ("Capital Base Activo ($)", a_float(calc.get("capital_base_usd"), CAPITAL_BASE_USD)),
         ("Capital por Trader ($)", a_float(calc.get("capital_por_trader_usd"), ASIGNACION_USD_DEFAULT)),
         ("Meta Referencia Semanal ($)", a_float(calc.get("meta_semanal_usd"), META_SEMANAL_USD)),
+        ("Ganancia Cobrada Cerrada ($)", a_float(calc.get("pnl_cerrado_sprint_usd"), 0.0)),
+        ("PnL Flotante en Vivo ($)", a_float(calc.get("pnl_flotante_vivo_usd"), 0.0)),
         ("Ganancia Neta Semana ($)", a_float(calc.get("pnl_neto_semana_usd"), 0.0)),
+        ("Deuda a Recuperar en Relevos ($)", a_float(calc.get("deuda_recuperacion_activa_usd"), 0.0)),
         ("Faltante para Meta ($)", a_float(calc.get("faltante_para_meta_usd"), META_SEMANAL_USD)),
         ("Sugerencia Principal IA", calc.get("sugerencia_principal_ia", "")),
     ]
     for idx_r, (k, v) in enumerate(filas_v4, 4):
         _fila(ws4, idx_r, [k, v], fill=fill_amarillo, alineaciones={2: align_left})
 
-    _anchos(ws4, {"A": 44, "B": 78})
+    _anchos(ws4, {"A": 44, "B": 86})
 
     # 5. 5_EJECUCION_PRE_GATILLO
     ws5 = wb.create_sheet("5_EJECUCION_PRE_GATILLO")
     ws5.views.sheetView[0].showGridLines = True
-    _banner(ws5, "VIÑETA 5 • HISTORIAL DE ENTRADAS, SALIDAS Y ROTACIONES DEL TRADER", 12, row=1)
+    _banner(ws5, "VIÑETA 5 • HISTORIAL COMPLETO DE COBROS, CORTES Y ROTACIONES", 12, row=1)
     _headers(ws5, [
         "Hora Cierre", "Trader", "Moneda", "Tipo Salida", "Atribución",
         "Entrada ($)", "Pico Subida ($)", "Max Subida %", "Precio Salida ($)",
@@ -777,14 +1202,14 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
         _fila(ws5, 4, ["Sin operaciones cerradas registradas en esta sesión."] + [None] * 11)
 
     _anchos(ws5, {
-        "A": 24, "B": 16, "C": 12, "D": 20, "E": 19,
-        "F": 14, "G": 16, "H": 14, "I": 16, "J": 12, "K": 13, "L": 68
+        "A": 24, "B": 16, "C": 12, "D": 24, "E": 19,
+        "F": 14, "G": 16, "H": 14, "I": 16, "J": 12, "K": 13, "L": 72
     })
 
     # 6. 6_OBSERVACION_POST_CIERRE
     ws6 = wb.create_sheet("6_OBSERVACION_POST_CIERRE")
     ws6.views.sheetView[0].showGridLines = True
-    _banner(ws6, "VIÑETA 6 • OBSERVACIÓN POST-CIERRE", 13, row=1)
+    _banner(ws6, "VIÑETA 6 • VIGILANCIA POST-CIERRE EN VIVO", 13, row=1)
     _headers(ws6, [
         "Hora Cierre", "Trader", "Moneda", "Entrada Op ($)", "Precio Cierre Final ($)",
         "% Final", "Ganancia Total Op ($)", "Precio Vivo Post ($)", "Pico Post-Cierre ($)",
@@ -820,7 +1245,7 @@ def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
 
     _anchos(ws6, {
         "A": 24, "B": 15, "C": 12, "D": 16, "E": 22, "F": 12,
-        "G": 20, "H": 20, "I": 20, "J": 18, "K": 18, "L": 24, "M": 42
+        "G": 20, "H": 20, "I": 20, "J": 18, "K": 18, "L": 24, "M": 46
     })
 
     # 7. 7_BITACORA_PERDIDAS_IA
@@ -1021,11 +1446,11 @@ def formatear_resumen_operativo(
     verdes = (est.get("vineta_1_grupo_trader_verde") or {}).get("traders") or []
     paquete = est.get("paquete_asistente_jefe") or {}
     lineas_r = [
-        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | Ent={t.get('precio_entrada')} TP1={t.get('tp1')} SL={t.get('stop_loss')} | Rel={t.get('siguiente_relevo')}"
+        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | Max=+{a_float(t.get('max_subida_pct')):.2f}% | PnL=${a_float(t.get('pnl_vivo_usd')):+.2f} | Rel={t.get('siguiente_relevo')}"
         for t in rojas
     ]
     lineas_v = [
-        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | Ent={t.get('precio_entrada')} TP1={t.get('tp1')} Piso={t.get('stop_loss')} | Rel={t.get('siguiente_relevo')}"
+        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | Max=+{a_float(t.get('max_subida_pct')):.2f}% | PnL=${a_float(t.get('pnl_vivo_usd')):+.2f} | Rel={t.get('siguiente_relevo')}"
         for t in verdes
     ]
     destino_tg = f"{TELEGRAM_CHAT_ID} (topic {TELEGRAM_TOPIC_ID})" if TELEGRAM_TOPIC_ID else TELEGRAM_CHAT_ID
@@ -1033,25 +1458,25 @@ def formatear_resumen_operativo(
     return (
         f"TRADER IA AUTÓNOMO [{est.get('version')}] • {est.get('actualizado_art')} • Ciclo #{ciclo}\n"
         f"Asistente+Jefe (Pre-Gatillo/Comprimidas): [{habilitados_txt}]\n"
-        f"Acción Trader: {detalle_accion or 'Listo para entrada/salida'}\n"
+        f"Acción: {detalle_accion or f'Sin techo subida | Salida -{RETROCESO_PICO_SALIDA_PCT:.2f}% desde máximo | Pérdida máx <= {STOP_PERDIDA_MAX_PCT:.1f}%'}\n"
         f"Binance Espejo: {((est.get('fuentes_vivo') or {}).get('binance_live_ok'))} | "
         f"Excel: {ARCHIVO_EXCEL_REGISTRO} | Telegram ({destino_tg}): {'OK' if tg_ok else 'NO_ENVIADO'}\n"
-        f"Rojas para Trader:\n" + ("\n".join(lineas_r) if lineas_r else "  • Sin asignaciones") + "\n"
-        f"Verdes para Trader:\n" + ("\n".join(lineas_v) if lineas_v else "  • Sin asignaciones")
+        f"Rojas:\n" + ("\n".join(lineas_r) if lineas_r else "  • Sin asignaciones") + "\n"
+        f"Verdes:\n" + ("\n".join(lineas_v) if lineas_v else "  • Sin asignaciones")
     )
 
 
 def construir_estado_trader_ia(
     estado_previo: dict,
-    ordenes_trader: dict,
-    mercado: dict,
     paquete_jefe: dict,
+    mercado: dict,
     origen_matriz: str,
     origen_preexp: str,
 ) -> dict:
     ahora_dt = ahora_art()
     ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     sem_iso = semana_iso_art(ahora_dt)
+    mapa_mercado = mercado.get("mapa") or {}
 
     prev_v4 = ((estado_previo or {}).get("vineta_4_aprendizaje_y_calculadora") or {})
     aprendizaje = dict(prev_v4.get("aprendizaje") or {})
@@ -1064,11 +1489,11 @@ def construir_estado_trader_ia(
         "poll_vivo_segundos": POLL_VIVO_SEGUNDOS,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
         "intervalo_excel_min": INTERVALO_EXCEL_MIN,
-        "stop_perdida_auto_pct": STOP_PERDIDA_AUTO_PCT,
+        "stop_perdida_max_pct": STOP_PERDIDA_MAX_PCT,
+        "activacion_tolerancia_cero_pct": ACTIVACION_TOLERANCIA_CERO_PCT,
         "blindaje_piso_real_pct": BLINDAJE_PISO_REAL_PCT,
-        "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
+        "retroceso_pico_salida_pct": RETROCESO_PICO_SALIDA_PCT,
         "techo_cambio_24h_entrada_pct": TECHO_CAMBIO_24H_ENTRADA_PCT,
-        "rsi_5m_minimo_impulso": RSI_5M_MINIMO_IMPULSO,
         "modo_rapido_2m": MODO_RAPIDO_2M,
         "duracion_rapida_segundos": DURACION_RAPIDA_SEGUNDOS,
         "archivo_excel_registro": ARCHIVO_EXCEL_REGISTRO,
@@ -1079,15 +1504,16 @@ def construir_estado_trader_ia(
     aprendizaje.setdefault("perdedoras", 0)
     aprendizaje.setdefault("pnl_cerrado_sprint_usd", 0.0)
     aprendizaje.setdefault("pnl_flotante_vivo_usd", 0.0)
-    aprendizaje.setdefault("pnl_sprint_actual_usd", 0.0)
     aprendizaje.setdefault("fallos_asistente_jefe", 0)
     aprendizaje.setdefault("fallos_trader_ejecucion", 0)
     aprendizaje.setdefault("deuda_recuperacion_trader", {
         "TRADER_ROJO_1": 0.0,
         "TRADER_ROJO_2": 0.0,
         "TRADER_ROJO_3": 0.0,
+        "TRADER_VERDE_1": 0.0,
+        "TRADER_VERDE_2": 0.0,
+        "TRADER_VERDE_3": 0.0,
     })
-    aprendizaje.setdefault("aprendizaje_pase_asistente_jefe", {})
     aprendizaje.setdefault("aprendizaje_por_moneda", {})
     aprendizaje.setdefault("historial_cierres", [])
     aprendizaje.setdefault("observacion_post_cierre", [])
@@ -1097,21 +1523,59 @@ def construir_estado_trader_ia(
             "ts_art": ts_art,
             "version": VERSION_BOT,
             "mejora_aplicada": (
-                "Cadena Asistente+Jefe -> Trader cerrada: solo monedas pre-gatillo y/o comprimidas "
-                "desde Matriz Central y Bot Pre-Explosión; Trader listo para entrada/salida y Binance solo espejo."
+                "Sin techo de subida, con gatillo de salida por retroceso de 0.30% desde el máximo alcanzado "
+                "cuando deja de subir; tolerancia 0 a pérdida tras despegue y pérdida máxima absoluta <= 1.0%."
             ),
             "reglas_activas": json.dumps({
-                "exigir_pregatillo_o_comprimida": EXIGIR_PREGATILLO_O_COMPRIMIDA,
-                "binance_solo_espejo": True,
-                "corte_maximo_perdida_pct": STOP_PERDIDA_AUTO_PCT,
-                "blindaje_breakeven_pct": BLINDAJE_PISO_REAL_PCT,
-                "salidas_escalonadas": "40/30/30",
+                "sin_techo_subida": True,
+                "gatillo_salida_retroceso_pico_pct": RETROCESO_PICO_SALIDA_PCT,
+                "tolerancia_cero_al_pct": ACTIVACION_TOLERANCIA_CERO_PCT,
+                "perdida_maxima_pct": STOP_PERDIDA_MAX_PCT,
             }, ensure_ascii=False),
         }
     ])
 
-    verdes_cand = ordenes_trader.get("verdes") or []
-    rojas_cand = ordenes_trader.get("rojas") or []
+    def _enriquecer(lista_raw: list) -> list:
+        res = []
+        for item in lista_raw:
+            tk = item["ticker"]
+            m = mapa_mercado.get(tk) or {}
+            p = a_float(m.get("precio"), a_float(item.get("precio_ref"), 0.0))
+            if p <= 0:
+                continue
+            copia = dict(item)
+            copia["precio_actual"] = round(p, 8)
+            copia["spread_pct"] = a_float(m.get("spread_pct"), 0.0)
+            copia["var_24h"] = a_float(m.get("cambio_24h"), 0.0)
+            copia["vol_usdt"] = a_float(m.get("vol_usdt"), 0.0)
+            res.append(copia)
+        return res
+
+    rojas_jefe = _enriquecer(paquete_jefe.get("rojas") or [])
+    verdes_jefe = _enriquecer(paquete_jefe.get("verdes") or [])
+
+    prev_rojas = ((estado_previo or {}).get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
+    prev_verdes = ((estado_previo or {}).get("vineta_1_grupo_trader_verde") or {}).get("traders") or []
+
+    traders_rojos = gestionar_traders_en_vivo(
+        traders_previos=prev_rojas,
+        candidatas_jefe=rojas_jefe,
+        mapa_mercado=mapa_mercado,
+        aprendizaje=aprendizaje,
+        es_carril_rojo=True,
+        ts_art=ts_art,
+    )
+
+    traders_verdes = gestionar_traders_en_vivo(
+        traders_previos=prev_verdes,
+        candidatas_jefe=verdes_jefe,
+        mapa_mercado=mapa_mercado,
+        aprendizaje=aprendizaje,
+        es_carril_rojo=False,
+        ts_art=ts_art,
+    )
+
+    actualizar_observacion_post_cierre(aprendizaje, mapa_mercado)
 
     radar_10 = [
         {
@@ -1122,150 +1586,28 @@ def construir_estado_trader_ia(
             "aprobada_jefe": True,
             "horizonte": c["horizonte"],
             "precio_actual": c["precio_actual"],
-            "stop_loss": c["stop_loss"],
-            "tp1": c["tp1"],
-            "tp2": c["tp2"],
+            "stop_loss": round(c["precio_actual"] * (1.0 - STOP_PERDIDA_MAX_PCT / 100.0), 8),
             "var_24h": c["var_24h"],
             "vol_usdt": c["vol_usdt"],
             "blindaje": c["score"],
         }
-        for idx, c in enumerate(verdes_cand[:10], 1)
+        for idx, c in enumerate(verdes_jefe[:10], 1)
     ]
 
-    traders_verdes = []
-    for i in range(TRADERS_POR_GRUPO):
-        idx_t = i + 1
-        c = verdes_cand[i] if i < len(verdes_cand) else None
-        sig_rel = verdes_cand[i + TRADERS_POR_GRUPO] if (i + TRADERS_POR_GRUPO) < len(verdes_cand) else None
-        if c:
-            traders_verdes.append({
-                "trader": f"TRADER_VERDE_{idx_t}",
-                "estado": f"LISTA_ENTRADA_SALIDA ({c['condicion_jefe']})",
-                "ticker": c["ticker"],
-                "symbol": c["symbol"],
-                "horizonte": c["horizonte"],
-                "precio_entrada": c["precio_entrada"],
-                "precio_actual": c["precio_actual"],
-                "pnl_vivo_usd": 0.0,
-                "stop_loss": c["stop_loss"],
-                "tp1": c["tp1"],
-                "tp2": c["tp2"],
-                "var_24h": c["var_24h"],
-                "plan_salida": c["plan_salida_trader"],
-                "siguiente_relevo": f"{sig_rel['ticker']} @ ${sig_rel['precio_actual']}" if sig_rel else "Esperando relevo Jefe",
-                "asignacion_usd": ASIGNACION_USD_DEFAULT,
-            })
-        else:
-            traders_verdes.append({
-                "trader": f"TRADER_VERDE_{idx_t}",
-                "estado": "ESPERANDO_PREGATILLO_COMPRIMIDA_VERDE",
-                "ticker": "—",
-                "symbol": "—",
-                "precio_entrada": 0.0,
-                "precio_actual": 0.0,
-                "pnl_vivo_usd": 0.0,
-                "stop_loss": 0.0,
-                "tp1": 0.0,
-                "tp2": 0.0,
-                "var_24h": 0.0,
-                "plan_salida": "Esperando señal verde desde Asistente + Jefe",
-                "siguiente_relevo": "Esperando relevo Jefe",
-                "asignacion_usd": ASIGNACION_USD_DEFAULT,
-            })
-
-    segunda_en_mira = []
-    for c in rojas_cand[:3]:
-        segunda_en_mira.append({
+    segunda_en_mira = [
+        {
             "ticker": c["ticker"],
             "symbol": c["symbol"],
-            "fase": c["fase"],
+            "fase": "ROJO",
             "score": c["score"],
-            "alineacion_5m": c["alineacion_5m"],
-            "bb_1h": c["bb_1h"],
-            "en_pre_gatillo": c["en_pre_gatillo"],
-            "es_comprimida": c["es_comprimida"],
-            "precio_entrada": c["precio_entrada"],
+            "condicion_jefe": c["condicion_jefe"],
             "precio_actual": c["precio_actual"],
-            "spread_pct": c["spread_pct"],
             "var_24h": c["var_24h"],
             "vol_usdt": c["vol_usdt"],
-            "momento_entrada_ok": True,
-            "motivo_momento_entrada": c["condicion_jefe"],
-            "criterio_decision": c["origen_senal"],
-        })
-
-    deudas = aprendizaje.get("deuda_recuperacion_trader") or {}
-    deuda_total = round(sum(a_float(v, 0.0) for v in deudas.values()), 2)
-
-    traders_rojos = []
-    for i in range(TRADERS_POR_GRUPO):
-        nombre_tr = f"TRADER_ROJO_{i + 1}"
-        cand_asig = rojas_cand[i] if i < len(rojas_cand) else None
-        sig_asig = rojas_cand[i + 1] if (i + 1) < len(rojas_cand) else None
-        deuda_tr = a_float(deudas.get(nombre_tr), 0.0)
-        if cand_asig:
-            relevo_txt = f"{sig_asig['ticker']} @ ${sig_asig['precio_actual']}" if sig_asig else "Esperando relevo Jefe"
-            if deuda_tr > 0 and sig_asig:
-                relevo_txt = f"{sig_asig['ticker']} @ ${sig_asig['precio_actual']} [Rec +{deuda_tr:.2f}$] (Paso +1)"
-            traders_rojos.append({
-                "trader": nombre_tr,
-                "ranking_opcion": i + 1,
-                "estado": f"LISTA_ENTRADA_SALIDA ({cand_asig['condicion_jefe']})",
-                "ticker": cand_asig["ticker"],
-                "symbol": cand_asig["symbol"],
-                "pct_vivo": "100%",
-                "fase": cand_asig["fase"],
-                "score": cand_asig["score"],
-                "alineacion_5m": cand_asig["alineacion_5m"],
-                "bb_1h": cand_asig["bb_1h"],
-                "lectura_tecnica_5m": f"PreGatillo={cand_asig['en_pre_gatillo']} | Comprimida={cand_asig['es_comprimida']} | BB1H={cand_asig['bb_1h']}",
-                "criterio_decision": cand_asig["origen_senal"],
-                "deuda_recuperacion_usd": deuda_tr,
-                "precio_entrada": cand_asig["precio_entrada"],
-                "pico_subida": cand_asig["precio_actual"],
-                "max_subida_pct": 0.0,
-                "retroceso_pico_pct": 0.0,
-                "precio_actual": cand_asig["precio_actual"],
-                "stop_loss": cand_asig["stop_loss"],
-                "pnl_vivo_usd": 0.0,
-                "atribucion": "EN_REGLA",
-                "tp1": cand_asig["tp1"],
-                "tp2": cand_asig["tp2"],
-                "siguiente_relevo": relevo_txt,
-                "plan_escalonado": cand_asig["plan_salida_trader"],
-                "asignacion_usd": ASIGNACION_USD_DEFAULT,
-                "var_24h": cand_asig["var_24h"],
-            })
-        else:
-            traders_rojos.append({
-                "trader": nombre_tr,
-                "ranking_opcion": i + 1,
-                "estado": "ESPERANDO_PREGATILLO_COMPRIMIDA_ROJA",
-                "ticker": "—",
-                "symbol": "—",
-                "pct_vivo": "0%",
-                "fase": "ROJO",
-                "score": 0.0,
-                "alineacion_5m": "—",
-                "bb_1h": "—",
-                "lectura_tecnica_5m": "Esperando moneda pre-gatillo o comprimida desde Asistente + Jefe",
-                "criterio_decision": "Sin moneda aprobada en este ciclo",
-                "deuda_recuperacion_usd": deuda_tr,
-                "precio_entrada": 0.0,
-                "pico_subida": 0.0,
-                "max_subida_pct": 0.0,
-                "retroceso_pico_pct": 0.0,
-                "precio_actual": 0.0,
-                "stop_loss": 0.0,
-                "pnl_vivo_usd": 0.0,
-                "atribucion": "EN_REGLA",
-                "tp1": 0.0,
-                "tp2": 0.0,
-                "siguiente_relevo": "Esperando relevo Jefe",
-                "plan_escalonado": "Sin asignación activa",
-                "asignacion_usd": ASIGNACION_USD_DEFAULT,
-                "var_24h": 0.0,
-            })
+            "criterio_decision": c["origen_jefe"],
+        }
+        for c in rojas_jefe[:3]
+    ]
 
     mesa_verdes = [
         {
@@ -1273,33 +1615,30 @@ def construir_estado_trader_ia(
             "ticker": c["ticker"],
             "horizonte": c["horizonte"],
             "aprobada_jefe": True,
-            "motivo_jefe": f"{c['condicion_jefe']} • {c['origen_senal']}",
+            "motivo_jefe": f"{c['condicion_jefe']} • {c['origen_jefe']}",
             "precio_ref": c["precio_actual"],
-            "sl": c["stop_loss"],
-            "tp1": c["tp1"],
             "var_24h": c["var_24h"],
             "blindaje": c["score"],
         }
-        for idx, c in enumerate(verdes_cand[:10], 1)
+        for idx, c in enumerate(verdes_jefe[:10], 1)
     ]
     mesa_rojas = [
         {
             "rank": idx,
             "ticker": c["ticker"],
             "rama": "ROJO_JEFE",
-            "fase": c["fase"],
+            "fase": "ROJO",
             "score": c["score"],
-            "alineacion_5m": c["alineacion_5m"],
-            "bb_1h": c["bb_1h"],
-            "en_pre_gatillo": c["en_pre_gatillo"],
             "aprobada_jefe": True,
-            "motivo_jefe": f"{c['condicion_jefe']} • {c['origen_senal']} (Ent ${c['precio_entrada']} -> TP1 ${c['tp1']} / SL ${c['stop_loss']})",
+            "motivo_jefe": f"{c['condicion_jefe']} • {c['origen_jefe']} (Sin techo subida | Salida -{RETROCESO_PICO_SALIDA_PCT:.2f}% pico)",
             "precio_ref": c["precio_actual"],
             "var_24h": c["var_24h"],
         }
-        for idx, c in enumerate(rojas_cand[:10], 1)
+        for idx, c in enumerate(rojas_jefe[:10], 1)
     ]
 
+    deudas = aprendizaje.get("deuda_recuperacion_trader") or {}
+    deuda_total = round(sum(a_float(v, 0.0) for v in deudas.values()), 2)
     pnl_cerrado = a_float(aprendizaje.get("pnl_cerrado_sprint_usd"), 0.0)
     pnl_flotante = round(
         sum(a_float(t.get("pnl_vivo_usd"), 0.0) for t in traders_verdes)
@@ -1312,8 +1651,8 @@ def construir_estado_trader_ia(
 
     habilitados = paquete_jefe.get("habilitados") or []
     sugerencia_ia = (
-        f"Asistente+Jefe entregó {len(habilitados)} monedas pre-gatillo/comprimidas ({', '.join(habilitados) if habilitados else 'ninguna'}) "
-        f"con entrada, stop y salida escalonada listas para el Trader."
+        f"Cadena activa ({len(habilitados)} monedas pre-gatillo/comprimidas). "
+        f"Sin techo de subida; salida al retroceder -{RETROCESO_PICO_SALIDA_PCT:.2f}% desde máximo; pérdida máx <= -{STOP_PERDIDA_MAX_PCT:.1f}%."
     )
 
     return {
@@ -1324,22 +1663,14 @@ def construir_estado_trader_ia(
         "semana": sem_iso,
         "operacion_continua_sin_parar_en_meta": OPERACION_CONTINUA_SIN_PARAR_EN_META,
         "poll_vivo_segundos": POLL_VIVO_SEGUNDOS,
-        "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
-        "intervalo_excel_min": INTERVALO_EXCEL_MIN,
-        "stop_perdida_auto_pct": STOP_PERDIDA_AUTO_PCT,
-        "blindaje_piso_real_pct": BLINDAJE_PISO_REAL_PCT,
-        "max_retroceso_pico_pct": MAX_RETROCESO_PICO_PCT,
-        "techo_cambio_24h_entrada_pct": TECHO_CAMBIO_24H_ENTRADA_PCT,
-        "modo_rapido_2m": MODO_RAPIDO_2M,
-        "duracion_rapida_segundos": DURACION_RAPIDA_SEGUNDOS,
         "paquete_asistente_jefe": {
             "origen_matriz": origen_matriz,
             "origen_preexp": origen_preexp,
             "habilitados": habilitados,
-            "descartadas": paquete_jefe.get("descartadas_sin_pregatillo_ni_compresion") or [],
+            "descartadas": paquete_jefe.get("descartadas") or [],
         },
         "fuentes_vivo": {
-            "modo": "CADENA_ASISTENTE_JEFE_TRADER_ESPEJO",
+            "modo": "CADENA_ASISTENTE_JEFE_TRADER_SALIDA_PICO",
             "override_matriz_central": origen_matriz,
             "override_pre_explosion": origen_preexp,
             "binance_live_ok": bool(mercado.get("live_ok")),
@@ -1352,7 +1683,6 @@ def construir_estado_trader_ia(
         },
         "vineta_2_grupo_trader_rojo": {
             "traders_count": TRADERS_POR_GRUPO,
-            "stop_perdida_auto_pct": STOP_PERDIDA_AUTO_PCT,
             "deuda_recuperacion_activa_usd": deuda_total,
             "segunda_en_mira_rojas": segunda_en_mira,
             "traders": traders_rojos,
@@ -1379,7 +1709,7 @@ def construir_estado_trader_ia(
             },
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"{VERSION_BOT} • Cadena Asistente+Jefe -> Trader",
+            "rol_trader": f"{VERSION_BOT} • Salida -0.30% desde máximo",
             "historial_cierres": aprendizaje.get("historial_cierres") or [],
             "operaciones_rojas": traders_rojos,
             "operaciones_verdes": traders_verdes,
@@ -1394,6 +1724,21 @@ def construir_estado_trader_ia(
             "registros": aprendizaje.get("historial_mejoras_sistema") or [],
         },
     }
+
+
+def _recolectar_tickers_espejo(estado_previo: dict, paquete_jefe: dict) -> list:
+    tickers = list(paquete_jefe.get("habilitados") or [])
+    for v_key in ("vineta_1_grupo_trader_verde", "vineta_2_grupo_trader_rojo"):
+        for tr in ((estado_previo.get(v_key) or {}).get("traders") or []):
+            tk = normalizar_ticker(tr.get("ticker"))
+            if tk:
+                tickers.append(tk)
+    aprendizaje = ((estado_previo.get("vineta_4_aprendizaje_y_calculadora") or {}).get("aprendizaje") or {})
+    for reg in (aprendizaje.get("observacion_post_cierre") or [])[:15]:
+        tk = normalizar_ticker(reg.get("ticker"))
+        if tk:
+            tickers.append(tk)
+    return list(dict.fromkeys(tickers))
 
 
 def ejecutar_ciclo_trader_ia(session: requests.Session, ciclo: int = 1) -> tuple:
@@ -1411,30 +1756,23 @@ def ejecutar_ciclo_trader_ia(session: requests.Session, ciclo: int = 1) -> tuple
     datos_matriz, origen_matriz = cargar_fuente_espejo(MATRIZ_CENTRAL_FUENTES, session)
     datos_preexp, origen_preexp = cargar_fuente_espejo(PRE_EXPLOSION_FUENTES, session)
 
-    # 1. Asistente + Jefe recopila y filtra solo pre-gatillo y/o comprimidas
     paquete_jefe = recopilar_asistente_jefe(datos_matriz, datos_preexp)
-    habilitados = paquete_jefe.get("habilitados") or []
-
-    # 2. Espejo de precio en Binance solo para las monedas aprobadas por Asistente + Jefe
-    mercado = consultar_precios_espejo_binance(session, habilitados)
-
-    # 3. Trader recibe la información armada para entrada y salida
-    ordenes_trader = preparar_ordenes_trader(paquete_jefe, mercado.get("mapa") or {})
+    tickers_espejo = _recolectar_tickers_espejo(estado_previo, paquete_jefe)
+    mercado = consultar_precios_espejo_binance(session, tickers_espejo)
 
     estado_nuevo = construir_estado_trader_ia(
         estado_previo=estado_previo,
-        ordenes_trader=ordenes_trader,
-        mercado=mercado,
         paquete_jefe=paquete_jefe,
+        mercado=mercado,
         origen_matriz=origen_matriz,
         origen_preexp=origen_preexp,
     )
     escribir_json_atomico(ARCHIVO_SALIDA_TRADER, estado_nuevo)
 
     detalle_accion = (
-        f"Asistente+Jefe filtró {len(habilitados)} monedas (pre-gatillo/comprimidas); "
-        f"Trader listo con {len(ordenes_trader.get('rojas') or [])} rojas y {len(ordenes_trader.get('verdes') or [])} verdes; "
-        f"guardó JSON, TXT, CSV y XLSX (8 hojas)."
+        f"Cadena={len(paquete_jefe.get('habilitados') or [])} monedas; "
+        f"espejo Binance={len(mercado.get('mapa') or {})}; "
+        f"sin techo subida | salida -{RETROCESO_PICO_SALIDA_PCT:.2f}% pico | pérdida máx <= {STOP_PERDIDA_MAX_PCT:.1f}%."
     )
     reg_info = registrar_en_excel_y_csv(estado_nuevo, ciclo, detalle_accion, False)
 
@@ -1461,7 +1799,7 @@ def main():
     duracion_max_s = DURACION_RAPIDA_SEGUNDOS
     inicio_mono = time.monotonic()
     session = requests.Session()
-    session.headers.update({"User-Agent": f"TraderIACadena/{VERSION_BOT}"})
+    session.headers.update({"User-Agent": f"TraderIASalidaPico/{VERSION_BOT}"})
 
     ciclo = 0
     ultimo_estado = None
@@ -1470,7 +1808,7 @@ def main():
     ultimo_reg = {}
     print(
         f"🟢 Iniciando {VERSION_BOT} (poll={POLL_VIVO_SEGUNDOS}s | continuo={modo_continuo} | "
-        f"rapida_2m={duracion_max_s if duracion_max_s > 0 else 'OFF'}s | excel={ARCHIVO_EXCEL_REGISTRO})"
+        f"excel={ARCHIVO_EXCEL_REGISTRO})"
     )
     while True:
         ciclo += 1
