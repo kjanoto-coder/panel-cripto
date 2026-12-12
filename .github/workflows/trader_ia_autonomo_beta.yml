@@ -72,7 +72,7 @@ jobs:
           MAX_RETROCESO_PICO_PCT: "0.30"
           RSI_5M_MINIMO_IMPULSO: "35.0"
         run: |
-          python trader_ia_autonomo.py
+          python trader_ia_autonomo_beta.py
           cat reporte_trader_ia_autonomo.txt
 
       - name: Subir reporte y Excel como artifact
