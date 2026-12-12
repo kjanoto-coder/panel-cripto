@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT MATRIZ CENTRAL V6.0 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
+BOT MATRIZ CENTRAL V6.1 • ÚNICA FUENTE DE VERDAD (SINGLE SOURCE OF TRUTH)
 Espejo en vivo, atómico y sin errores para Trader IA y Gestor Spot:
 - Contrato unificado de órdenes ejecutables (Verdes y Rojas con mismo schema).
 - Trazabilidad explícita de datos en vivo vs. respaldo (mercado_vivo_ok, fuente_precio, errores_fuentes).
-- Escritura atómica (.tmp + flush + fsync + os.replace) para JSON y Excel.
-- Firma canónica de cambios y timestamps ART + UTC + run_id.
+- Escritura atómica (.tmp + flush + fsync + os.replace) para JSON y Excel (con os.fsync en Excel).
+- Firma canónica de cambios (incluyendo TP2, modo_entrada, limit_2, custodia y conteos) + timestamps ART + UTC + run_id.
+- Resiliencia de red (reintentos, backoff y soporte proxy/timeout limpio), validación estricta de respuestas API y limpieza de duplicados/orden en hojas Excel.
 """
 
 import os
@@ -37,7 +38,7 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 from google import genai
 
-SCHEMA_VERSION = "6.0.0"
+SCHEMA_VERSION = "6.1.0"
 TZ_ART = timezone(timedelta(hours=-3))
 
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
@@ -176,11 +177,12 @@ def buscar_archivo(nombre: str) -> str:
     if encontrados:
         encontrados.sort(key=lambda p: -os.path.getmtime(p))
         return encontrados[0]
-    base_sin_ext = os.path.splitext(nombre)[0]
-    alt = glob.glob(f"**/{base_sin_ext}*.xlsx", recursive=True)
-    if alt:
-        alt.sort(key=lambda p: -os.path.getmtime(p))
-        return alt[0]
+    base_sin_ext, ext = os.path.splitext(nombre)
+    if ext:
+        alt = glob.glob(f"**/{base_sin_ext}*{ext}", recursive=True)
+        if alt:
+            alt.sort(key=lambda p: -os.path.getmtime(p))
+            return alt[0]
     return ""
 
 
@@ -258,16 +260,20 @@ def leer_hoja_excel(wb: openpyxl.Workbook, nombre_hoja: str) -> list:
 def _request_json_con_reintento(session: requests.Session, urls: list, timeout: int = 12, label: str = "API"):
     ultimo_err = ""
     for url in urls:
-        for intento in range(2):
+        for intento in range(3):
             try:
                 r = session.get(url, timeout=timeout)
                 if r.status_code == 200:
-                    return r.json(), ""
-                ultimo_err = f"{label} {url} -> HTTP {r.status_code}"
+                    data = r.json()
+                    if data is not None:
+                        return data, ""
+                    ultimo_err = f"{label} {url} -> JSON vacío/null"
+                else:
+                    ultimo_err = f"{label} {url} -> HTTP {r.status_code}"
             except Exception as e:
                 ultimo_err = f"{label} {url} -> {e}"
-            if intento == 0:
-                time.sleep(0.4)
+            if intento < 2:
+                time.sleep(0.5 * (intento + 1))
     return None, ultimo_err
 
 
@@ -276,7 +282,7 @@ def _request_json_con_reintento(session: requests.Session, urls: list, timeout: 
 # ==============================================================================
 def obtener_mercado_vivo() -> dict:
     session = requests.Session()
-    session.headers.update({"User-Agent": "Mozilla/5.0 (MatrizCentral/6.0)", "Accept": "application/json"})
+    session.headers.update({"User-Agent": "Mozilla/5.0 (MatrizCentral/6.1)", "Accept": "application/json"})
 
     errores_red = []
     activos = set()
@@ -293,7 +299,7 @@ def obtener_mercado_vivo() -> dict:
         activos = {
             s["symbol"]
             for s in ex_data.get("symbols", [])
-            if s.get("status") == "TRADING" and s.get("quoteAsset") == "USDT"
+            if isinstance(s, dict) and s.get("status") == "TRADING" and s.get("quoteAsset") == "USDT"
         }
     elif err_ex:
         errores_red.append(err_ex)
@@ -317,6 +323,8 @@ def obtener_mercado_vivo() -> dict:
     ts_live_utc = ahora_utc().isoformat()
 
     for t in tickers_data:
+        if not isinstance(t, dict):
+            continue
         sym = t.get("symbol", "")
         if not sym.endswith("USDT"):
             continue
@@ -845,7 +853,7 @@ def actualizar_pool_verde_persistente(
 
 
 # ==============================================================================
-# 4. MOTOR DE LAS 5 ETAPAS LIMPIAS (V6.0) + ESQUEMA UNIFICADO DE ÓRDENES
+# 4. MOTOR DE LAS 5 ETAPAS LIMPIAS (V6.1) + ESQUEMA UNIFICADO DE ÓRDENES
 # ==============================================================================
 def construir_orden_unificada(
     *,
@@ -923,9 +931,14 @@ def firma_ordenes_canonica(ordenes: list) -> str:
             "estado_orden": o.get("estado_orden"),
             "prioridad": o.get("prioridad"),
             "accion": o.get("accion"),
+            "modo_entrada": o.get("modo_entrada"),
             "precio_entrada": round(a_float(o.get("precio_entrada"), 0.0), 8),
+            "limit_1": round(a_float(o.get("limit_1"), 0.0), 8),
+            "limit_2": round(a_float(o.get("limit_2"), 0.0), 8),
             "stop_loss": round(a_float(o.get("stop_loss"), 0.0), 8),
             "tp1": round(a_float(o.get("tp1"), 0.0), 8),
+            "tp2": round(a_float(o.get("tp2"), 0.0), 8),
+            "en_custodia": bool(o.get("en_custodia")),
         }
         for o in (ordenes or [])
     ]
@@ -1015,10 +1028,12 @@ def construir_matriz_5_etapas(
     )
 
     amarillas_detalle = []
+    vistos_ama = set()
     for a in e2.get("amarillas", []):
         tk = a["ticker"]
-        if not es_ticker_valido(tk):
+        if not es_ticker_valido(tk) or tk in vistos_ama:
             continue
+        vistos_ama.add(tk)
         vivo = mapa_vivo.get(tk, {})
         p_act, fuente_p, en_vivo = resolver_precio_activo(tk, mapa_vivo, ("E2_AMA", a.get("precio")))
         amarillas_detalle.append({
@@ -1035,10 +1050,12 @@ def construir_matriz_5_etapas(
     amarillas_detalle.sort(key=lambda x: -a_float(x.get("score"), 0.0))
 
     rojas_detalle = []
+    vistos_roj = set()
     for r in e2.get("rojas", []):
         tk = r["ticker"]
-        if not es_ticker_valido(tk):
+        if not es_ticker_valido(tk) or tk in vistos_roj:
             continue
+        vistos_roj.add(tk)
         vivo = mapa_vivo.get(tk, {})
         p_act, fuente_p, en_vivo = resolver_precio_activo(tk, mapa_vivo, ("E2_ROJ", r.get("precio")))
         rojas_detalle.append({
@@ -1381,7 +1398,7 @@ def construir_matriz_5_etapas(
 
     meta_bloque = {
         "schema_version": SCHEMA_VERSION,
-        "version": "V6.0-SINGLE-SOURCE-OF-TRUTH",
+        "version": "V6.1-SINGLE-SOURCE-OF-TRUTH",
         "run_id": run_id,
         "actualizado_art": ts_art,
         "actualizado_utc": ts_utc,
@@ -1612,6 +1629,9 @@ def generar_excel_matriz_maestra(decision: dict, errores: list) -> str:
     tmp_xlsx = f"{EXCEL_MATRIZ_MAESTRA}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp.xlsx"
     try:
         wb.save(tmp_xlsx)
+        with open(tmp_xlsx, "r+b") as f_xlsx:
+            f_xlsx.flush()
+            os.fsync(f_xlsx.fileno())
         os.replace(tmp_xlsx, EXCEL_MATRIZ_MAESTRA)
     except Exception as e:
         errores.append(f"Error guardado atómico Excel ({EXCEL_MATRIZ_MAESTRA}): {e}")
@@ -1627,10 +1647,18 @@ def generar_excel_matriz_maestra(decision: dict, errores: list) -> str:
 # ==============================================================================
 # 6. TELEGRAM: REPORTE EJECUTIVO DE 5 VIÑETAS LIMPIAS
 # ==============================================================================
+def _parsear_topic_id() -> int:
+    raw = (os.getenv("TELEGRAM_TOPIC_ID") or TELEGRAM_TOPIC_ID or "33812").strip()
+    try:
+        return int(raw)
+    except ValueError:
+        return 33812
+
+
 def enviar_telegram_texto(texto: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not texto:
         return
-    tid = int((os.getenv("TELEGRAM_TOPIC_ID") or TELEGRAM_TOPIC_ID or "33812").strip())
+    tid = _parsear_topic_id()
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -1650,7 +1678,7 @@ def enviar_telegram_texto(texto: str) -> None:
 def enviar_telegram_documento(ruta: str, caption: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not os.path.exists(ruta):
         return
-    tid = int((os.getenv("TELEGRAM_TOPIC_ID") or TELEGRAM_TOPIC_ID or "33812").strip())
+    tid = _parsear_topic_id()
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
     data = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -1720,7 +1748,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
     estado_vivo_txt = "🟢 LIVE" if decision.get("mercado_vivo_ok") else "⚠️ RESPALDO"
 
     msg = (
-        f"🧠 <b>MATRIZ CENTRAL V6.0 • TABLERO EJECUTIVO (5 ETAPAS)</b>\n"
+        f"🧠 <b>MATRIZ CENTRAL V6.1 • TABLERO EJECUTIVO (5 ETAPAS)</b>\n"
         f"📅 <code>{ts}</code> | {estado_vivo_txt} | 🎯 Órdenes listas Traders: <b>{decision['ordenes_listas_count']}</b> "
         f"(Rojas P1/P2: {decision['ordenes_rojas_count']} + Verdes: {decision['ordenes_verdes_count']})\n\n"
         f"1️⃣ <b>ETAPA 1 • CAZADOR TÁCTICO (Top 10 → ⭐ Top 5 a E2):</b>\n"
@@ -1752,7 +1780,7 @@ def publicar_reporte_5_etapas(decision: dict, ruta_excel: str) -> None:
 def main():
     inicio = ahora_art()
     run_id = f"RUN-{ahora_utc().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:6]}"
-    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V6.0 ({run_id}) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
+    print(f"🧠 EJECUTANDO BOT MATRIZ CENTRAL V6.1 ({run_id}) - {inicio.strftime('%Y-%m-%d %H:%M:%S')} ART")
 
     errores = []
     estado_previo = cargar_json(JSON_ESTADO_CENTRAL, errores)
@@ -1813,7 +1841,7 @@ def main():
 
     if errores:
         print(f"⚠️ Avisos/errores registrados en el corte ({len(errores)}): {errores}")
-    print("🏁 Matriz Central V6.0 finalizada con éxito.")
+    print("🏁 Matriz Central V6.1 finalizada con éxito.")
 
 
 if __name__ == "__main__":
