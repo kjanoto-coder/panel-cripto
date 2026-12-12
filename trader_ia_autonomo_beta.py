@@ -8,6 +8,7 @@ Versión: BETA-6.8-UNIFICADO-ASISTENTE-JEFE-TRADER
 import os
 import re
 import sys
+import csv
 import json
 import glob
 import time
@@ -16,19 +17,33 @@ import math
 import subprocess
 from datetime import datetime, timezone, timedelta
 
-for mod, pkg in [("requests", "requests")]:
+for mod, pkg in [("requests", "requests"), ("openpyxl", "openpyxl")]:
     try:
         __import__(mod)
     except ImportError:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
 
 import requests
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, PatternFill, Alignment
 
 TZ_ART = timezone(timedelta(hours=-3))
 VERSION_BOT = "BETA-6.8-UNIFICADO-ASISTENTE-JEFE-TRADER"
 
 ARCHIVO_SALIDA_TRADER = (
     os.getenv("ARCHIVO_SALIDA_TRADER") or "estado_trader_ia_autonomo.json"
+).strip()
+
+ARCHIVO_REPORTE_TXT = (
+    os.getenv("ARCHIVO_REPORTE_TXT") or "reporte_trader_ia_autonomo.txt"
+).strip()
+
+ARCHIVO_EXCEL_REGISTRO = (
+    os.getenv("ARCHIVO_EXCEL_REGISTRO") or "registro_trader_ia_autonomo.xlsx"
+).strip()
+
+ARCHIVO_CSV_BITACORA = (
+    os.getenv("ARCHIVO_CSV_BITACORA") or "bitacora_trader_ia_autonomo.csv"
 ).strip()
 
 MATRIZ_CENTRAL_FUENTES = [
@@ -55,6 +70,16 @@ BINANCE_BASE_URLS = [
     "https://api2.binance.com",
     "https://data-api.binance.vision",
 ]
+
+TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "").strip()
+ENVIAR_TELEGRAM_CADA_CICLO = (
+    os.getenv("ENVIAR_TELEGRAM_CADA_CICLO") or "0"
+).strip().lower() in {"1", "true", "yes", "si"}
+ENVIAR_EXCEL_TELEGRAM = (
+    os.getenv("ENVIAR_EXCEL_TELEGRAM") or "1"
+).strip().lower() in {"1", "true", "yes", "si"}
 
 POLL_VIVO_SEGUNDOS = max(2.0, float(os.getenv("POLL_VIVO_SEGUNDOS") or 5.0))
 INTERVALO_REPORTE_MIN = max(1.0, float(os.getenv("INTERVALO_REPORTE_MIN") or 10.0))
@@ -175,6 +200,183 @@ def escribir_json_atomico(ruta: str, payload: dict) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, ruta)
+
+
+def escribir_texto_atomico(ruta: str, texto: str) -> None:
+    tmp = f"{ruta}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
+    carpeta = os.path.dirname(os.path.abspath(ruta))
+    if carpeta and not os.path.exists(carpeta):
+        os.makedirs(carpeta, exist_ok=True)
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(texto)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, ruta)
+
+
+def registrar_en_excel_y_csv(
+    est: dict,
+    ciclo: int,
+    detalle_accion: str,
+    telegram_enviado: bool,
+) -> dict:
+    ahora_str = str(est.get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
+    live_ok = bool((est.get("fuentes_vivo") or {}).get("binance_live_ok"))
+    rojas = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
+    verdes = (est.get("vineta_1_grupo_trader_verde") or {}).get("traders") or []
+
+    resumen_rojas = " | ".join(
+        f"{t.get('trader')}:{t.get('ticker')}({t.get('estado')})" for t in rojas
+    )
+    resumen_verdes = " | ".join(
+        f"{t.get('trader')}:{t.get('ticker')}({t.get('estado')})" for t in verdes
+    )
+
+    fila_bitacora = [
+        ahora_str,
+        ciclo,
+        VERSION_BOT,
+        "LIVE_OK" if live_ok else "SIN_DATOS_LIVE",
+        len(rojas),
+        len(verdes),
+        resumen_rojas,
+        resumen_verdes,
+        "ENVIADO" if telegram_enviado else "NO_ENVIADO",
+        detalle_accion,
+    ]
+
+    carpeta_csv = os.path.dirname(os.path.abspath(ARCHIVO_CSV_BITACORA))
+    if carpeta_csv and not os.path.exists(carpeta_csv):
+        os.makedirs(carpeta_csv, exist_ok=True)
+    existe_csv = os.path.isfile(ARCHIVO_CSV_BITACORA)
+    with open(ARCHIVO_CSV_BITACORA, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if not existe_csv:
+            w.writerow([
+                "fecha_art", "ciclo", "version", "mercado_live",
+                "cant_rojas", "cant_verdes", "traders_rojas",
+                "traders_verdes", "telegram", "detalle_accion"
+            ])
+        w.writerow(fila_bitacora)
+
+    carpeta_xlsx = os.path.dirname(os.path.abspath(ARCHIVO_EXCEL_REGISTRO))
+    if carpeta_xlsx and not os.path.exists(carpeta_xlsx):
+        os.makedirs(carpeta_xlsx, exist_ok=True)
+
+    if os.path.isfile(ARCHIVO_EXCEL_REGISTRO):
+        try:
+            wb = load_workbook(ARCHIVO_EXCEL_REGISTRO)
+        except Exception:
+            wb = Workbook()
+    else:
+        wb = Workbook()
+
+    headers_bitacora = [
+        "Fecha ART", "Ciclo", "Versión", "Estado Mercado",
+        "Rojas Asignadas", "Verdes Asignadas", "Detalle Rojas",
+        "Detalle Verdes", "Telegram", "Qué Hizo el Bot"
+    ]
+    if "Bitacora_Ciclos" in wb.sheetnames:
+        ws_bit = wb["Bitacora_Ciclos"]
+    else:
+        ws_bit = wb.active
+        ws_bit.title = "Bitacora_Ciclos"
+        ws_bit.append(headers_bitacora)
+
+    if ws_bit.max_row == 1 and ws_bit.cell(1, 1).value is None:
+        ws_bit.append(headers_bitacora)
+
+    ws_bit.append(fila_bitacora)
+
+    if "Snapshot_Traders" in wb.sheetnames:
+        ws_snap = wb["Snapshot_Traders"]
+        ws_snap.delete_rows(1, ws_snap.max_row + 1)
+    else:
+        ws_snap = wb.create_sheet("Snapshot_Traders")
+
+    ws_snap.append([
+        "Actualizado ART", "Grupo", "Trader", "Ticker", "Estado",
+        "Precio Actual", "Var 24h %", "Stop Loss", "TP1", "Siguiente Relevo", "Asignación USD"
+    ])
+    for t in rojas:
+        ws_snap.append([
+            ahora_str, "ROJO", t.get("trader"), t.get("ticker"), t.get("estado"),
+            a_float(t.get("precio_actual")), a_float(t.get("var_24h")),
+            a_float(t.get("stop_loss")), a_float(t.get("tp1")),
+            t.get("siguiente_relevo"), a_float(t.get("asignacion_usd"))
+        ])
+    for t in verdes:
+        ws_snap.append([
+            ahora_str, "VERDE", t.get("trader"), t.get("ticker"), t.get("estado"),
+            a_float(t.get("precio_actual")), a_float(t.get("var_24h")),
+            a_float(t.get("stop_loss")), a_float(t.get("tp1")),
+            t.get("siguiente_relevo"), a_float(t.get("asignacion_usd"))
+        ])
+
+    header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True)
+    for ws in (ws_bit, ws_snap):
+        for col_idx in range(1, ws.max_column + 1):
+            c = ws.cell(1, col_idx)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal="center", vertical="center")
+        for col in ws.columns:
+            max_len = max(len(str(cell.value or "")) for cell in col)
+            ws.column_dimensions[col[0].column_letter].width = min(max(max_len + 4, 12), 48)
+
+    tmp_xlsx = f"{ARCHIVO_EXCEL_REGISTRO}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
+    wb.save(tmp_xlsx)
+    os.replace(tmp_xlsx, ARCHIVO_EXCEL_REGISTRO)
+
+    return {
+        "excel": ARCHIVO_EXCEL_REGISTRO,
+        "csv": ARCHIVO_CSV_BITACORA,
+        "fila_excel": ws_bit.max_row,
+    }
+
+
+def enviar_telegram_si_configurado(
+    session: requests.Session,
+    texto: str,
+    ruta_excel: str = "",
+    incluir_excel: bool = False,
+) -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("⚠️ Telegram no configurado: falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID.")
+        return False
+
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": texto[:3900]}
+    if TELEGRAM_TOPIC_ID.isdigit():
+        payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+
+    try:
+        r = session.post(
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+            json=payload,
+            timeout=10,
+        )
+        if r.status_code != 200:
+            print(f"⚠️ Telegram sendMessage ({r.status_code}): {r.text}")
+            return False
+
+        if incluir_excel and ruta_excel and os.path.isfile(ruta_excel):
+            data_doc = {"chat_id": TELEGRAM_CHAT_ID}
+            if TELEGRAM_TOPIC_ID.isdigit():
+                data_doc["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+            with open(ruta_excel, "rb") as f_xlsx:
+                r_doc = session.post(
+                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument",
+                    data=data_doc,
+                    files={"document": (os.path.basename(ruta_excel), f_xlsx)},
+                    timeout=20,
+                )
+            if r_doc.status_code != 200:
+                print(f"⚠️ Telegram sendDocument ({r_doc.status_code}): {r_doc.text}")
+        return True
+    except Exception as e:
+        print(f"⚠️ Error enviando a Telegram: {e}")
+        return False
 
 
 def obtener_mercado_vivo_binance(session: requests.Session) -> dict:
@@ -383,6 +585,33 @@ def evaluar_momento_entrada_asistente_jefe_trader(
     return True, "MOMENTO_ENTRADA_APROBADO_JEFE"
 
 
+def formatear_resumen_operativo(
+    est: dict,
+    ciclo: int,
+    detalle_accion: str = "",
+    tg_ok: bool = False,
+) -> str:
+    rojas = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
+    verdes = (est.get("vineta_1_grupo_trader_verde") or {}).get("traders") or []
+    lineas_r = [
+        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | 24h={a_float(t.get('var_24h')):+.2f}% | Rel={t.get('siguiente_relevo')}"
+        for t in rojas
+    ]
+    lineas_v = [
+        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | 24h={a_float(t.get('var_24h')):+.2f}% | Rel={t.get('siguiente_relevo')}"
+        for t in verdes
+    ]
+    destino_tg = f"{TELEGRAM_CHAT_ID} (topic {TELEGRAM_TOPIC_ID})" if TELEGRAM_TOPIC_ID else TELEGRAM_CHAT_ID
+    return (
+        f"TRADER IA AUTÓNOMO [{est.get('version')}] • {est.get('actualizado_art')} • Ciclo #{ciclo}\n"
+        f"Acción: {detalle_accion or 'Ciclo de escaneo y registro'}\n"
+        f"Binance Live: {((est.get('fuentes_vivo') or {}).get('binance_live_ok'))} | "
+        f"Excel: {ARCHIVO_EXCEL_REGISTRO} | Telegram ({destino_tg}): {'OK' if tg_ok else 'NO_ENVIADO'}\n"
+        f"Rojas:\n" + ("\n".join(lineas_r) if lineas_r else "  • Sin asignaciones") + "\n"
+        f"Verdes:\n" + ("\n".join(lineas_v) if lineas_v else "  • Sin asignaciones")
+    )
+
+
 def construir_estado_trader_ia(
     estado_previo: dict,
     senales: dict,
@@ -411,6 +640,7 @@ def construir_estado_trader_ia(
         "rsi_5m_minimo_impulso": RSI_5M_MINIMO_IMPULSO,
         "modo_rapido_2m": MODO_RAPIDO_2M,
         "duracion_rapida_segundos": DURACION_RAPIDA_SEGUNDOS,
+        "archivo_excel_registro": ARCHIVO_EXCEL_REGISTRO,
         "archivo_unico_integrado": True,
     })
     aprendizaje.setdefault("trades_cerrados", 0)
@@ -662,7 +892,7 @@ def construir_estado_trader_ia(
     }
 
 
-def ejecutar_ciclo_trader_ia(session: requests.Session) -> dict:
+def ejecutar_ciclo_trader_ia(session: requests.Session, ciclo: int = 1) -> tuple:
     estado_previo = {}
     ruta_previa = _buscar_archivo_local(ARCHIVO_SALIDA_TRADER)
     if ruta_previa:
@@ -677,6 +907,7 @@ def ejecutar_ciclo_trader_ia(session: requests.Session) -> dict:
     datos_matriz, origen_matriz = cargar_fuente_opcional(MATRIZ_CENTRAL_FUENTES, session)
     datos_preexp, origen_preexp = cargar_fuente_opcional(PRE_EXPLOSION_FUENTES, session)
     mercado = obtener_mercado_vivo_binance(session)
+    n_pares = len(mercado.get("mapa") or {})
     senales = construir_candidatas_integradas(
         mapa_mercado=mercado.get("mapa") or {},
         datos_matriz=datos_matriz,
@@ -691,7 +922,27 @@ def ejecutar_ciclo_trader_ia(session: requests.Session) -> dict:
         origen_preexp=origen_preexp,
     )
     escribir_json_atomico(ARCHIVO_SALIDA_TRADER, estado_nuevo)
-    return estado_nuevo
+
+    detalle_accion = (
+        f"Leyó {n_pares} pares en Binance; seleccionó {len(senales.get('rojas') or [])} rojas y "
+        f"{len(senales.get('verdes') or [])} verdes; guardó JSON, TXT, CSV y XLSX."
+    )
+    reg_info = registrar_en_excel_y_csv(estado_nuevo, ciclo, detalle_accion, False)
+
+    tg_ok = False
+    if ENVIAR_TELEGRAM_CADA_CICLO:
+        resumen_ciclo = formatear_resumen_operativo(estado_nuevo, ciclo, detalle_accion, False)
+        tg_ok = enviar_telegram_si_configurado(
+            session,
+            resumen_ciclo,
+            ruta_excel=reg_info.get("excel") or "",
+            incluir_excel=ENVIAR_EXCEL_TELEGRAM,
+        )
+        reg_info = registrar_en_excel_y_csv(estado_nuevo, ciclo, detalle_accion, tg_ok)
+
+    resumen = formatear_resumen_operativo(estado_nuevo, ciclo, detalle_accion, tg_ok)
+    escribir_texto_atomico(ARCHIVO_REPORTE_TXT, resumen + "\n")
+    return estado_nuevo, detalle_accion, tg_ok, reg_info
 
 
 def main():
@@ -703,21 +954,27 @@ def main():
     session.headers.update({"User-Agent": f"TraderIAUnificado/{VERSION_BOT}"})
 
     ciclo = 0
+    ultimo_estado = None
+    ultimo_detalle = ""
+    ultimo_tg = False
+    ultimo_reg = {}
     print(
         f"🟢 Iniciando {VERSION_BOT} (poll={POLL_VIVO_SEGUNDOS}s | continuo={modo_continuo} | "
-        f"rapida_2m={duracion_max_s if duracion_max_s > 0 else 'OFF'}s)"
+        f"rapida_2m={duracion_max_s if duracion_max_s > 0 else 'OFF'}s | excel={ARCHIVO_EXCEL_REGISTRO})"
     )
     while True:
         ciclo += 1
         t0 = time.monotonic()
         try:
-            est = ejecutar_ciclo_trader_ia(session)
+            est, det, tg_ok, reg_info = ejecutar_ciclo_trader_ia(session, ciclo=ciclo)
+            ultimo_estado = est
+            ultimo_detalle = det
+            ultimo_tg = tg_ok
+            ultimo_reg = reg_info
             f_info = est.get("fuentes_vivo") or {}
             print(
-                f"[{est['actualizado_art']}] Ciclo #{ciclo} | "
-                f"Rojas={len((est.get('vineta_3_mesa_limpia_jefe') or {}).get('rojas') or [])} | "
-                f"Verdes={len((est.get('vineta_3_mesa_limpia_jefe') or {}).get('verdes') or [])} | "
-                f"Live={f_info.get('binance_live_ok')}"
+                f"[{est['actualizado_art']}] Ciclo #{ciclo} | {det} | "
+                f"Excel fila #{reg_info.get('fila_excel')} | Live={f_info.get('binance_live_ok')}"
             )
         except Exception as e:
             print(f"⚠️ Error en ciclo #{ciclo}: {e}")
@@ -740,6 +997,19 @@ def main():
                 break
             restante = min(restante, restante_rapida)
         time.sleep(restante)
+
+    if ultimo_estado is not None:
+        tg_final = ultimo_tg
+        if not ENVIAR_TELEGRAM_CADA_CICLO:
+            tg_final = enviar_telegram_si_configurado(
+                session,
+                formatear_resumen_operativo(ultimo_estado, ciclo, ultimo_detalle, False),
+                ruta_excel=ultimo_reg.get("excel") or ARCHIVO_EXCEL_REGISTRO,
+                incluir_excel=ENVIAR_EXCEL_TELEGRAM,
+            )
+        resumen_final = formatear_resumen_operativo(ultimo_estado, ciclo, ultimo_detalle, tg_final)
+        escribir_texto_atomico(ARCHIVO_REPORTE_TXT, resumen_final + "\n")
+        print("\n" + resumen_final)
 
 
 if __name__ == "__main__":
