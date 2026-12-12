@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA • BINANCE SPOT (ARCHIVO ÚNICO UNIFICADO)
-Versión: BETA-6.8-UNIFICADO-ASISTENTE-JEFE-TRADER
+TRADER IA AUTÓNOMO BETA • CADENA ASISTENTE + JEFE -> TRADER
+Objetivo: Recopilar y filtrar EXCLUSIVAMENTE monedas con dato PRE-GATILLO y COMPRIMIDAS
+desde Matriz Central y Bot Pre-Explosión, dejarlas listas para ENTRADA o SALIDA del Trader,
+y consultar Binance SOLO como espejo de precio de esas monedas aprobadas.
+Versión: BETA-7.0-PREGATILLO-COMPRIMIDAS-UNIFICADO
 """
 
 import os
@@ -24,11 +27,11 @@ for mod, pkg in [("requests", "requests"), ("openpyxl", "openpyxl")]:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
 
 import requests
-from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "BETA-6.8-UNIFICADO-ASISTENTE-JEFE-TRADER"
+VERSION_BOT = "BETA-7.0-PREGATILLO-COMPRIMIDAS-UNIFICADO"
 
 ARCHIVO_SALIDA_TRADER = (
     os.getenv("ARCHIVO_SALIDA_TRADER") or "estado_trader_ia_autonomo.json"
@@ -39,7 +42,9 @@ ARCHIVO_REPORTE_TXT = (
 ).strip()
 
 ARCHIVO_EXCEL_REGISTRO = (
-    os.getenv("ARCHIVO_EXCEL_REGISTRO") or "registro_trader_ia_autonomo.xlsx"
+    os.getenv("ARCHIVO_EXCEL_REGISTRO")
+    or os.getenv("ARCHIVO_EXCEL_TRADER")
+    or "TRADER_IA_AUTONOMO_BETA.xlsx"
 ).strip()
 
 ARCHIVO_CSV_BITACORA = (
@@ -64,6 +69,11 @@ PRE_EXPLOSION_FUENTES = [
     if p.strip()
 ]
 
+# Regla central: operar solo monedas marcadas como pre_gatillo y/o comprimidas desde la cadena
+EXIGIR_PREGATILLO_O_COMPRIMIDA = (
+    os.getenv("EXIGIR_PREGATILLO_O_COMPRIMIDA") or "1"
+).strip().lower() in {"1", "true", "yes", "si"}
+
 BINANCE_BASE_URLS = [
     "https://api.binance.com",
     "https://api1.binance.com",
@@ -71,8 +81,16 @@ BINANCE_BASE_URLS = [
     "https://data-api.binance.vision",
 ]
 
-TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+TELEGRAM_BOT_TOKEN = (
+    os.getenv("TELEGRAM_BOT_TOKEN")
+    or os.getenv("TELEGRAM_TOKEN_TRADER")
+    or ""
+).strip()
+TELEGRAM_CHAT_ID = (
+    os.getenv("TELEGRAM_CHAT_ID")
+    or os.getenv("TELEGRAM_CHAT_ID_TRADER")
+    or ""
+).strip()
 TELEGRAM_TOPIC_ID = (os.getenv("TELEGRAM_TOPIC_ID") or "").strip()
 ENVIAR_TELEGRAM_CADA_CICLO = (
     os.getenv("ENVIAR_TELEGRAM_CADA_CICLO") or "0"
@@ -93,8 +111,7 @@ TECHO_CAMBIO_24H_ENTRADA_PCT = float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT") o
 RSI_5M_MINIMO_IMPULSO = float(os.getenv("RSI_5M_MINIMO_IMPULSO") or 35.0)
 MAX_CORTES_VETO_MONEDA = int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2))
 
-# Ejecución rápida de 2m (120s) activa por defecto; acepta también DURACION_SESION_MIN si viene definida
-MODO_RAPIDO_2M = (os.getenv("MODO_RAPIDO_2M") or "1").strip().lower() in {"1", "true", "yes", "si"}
+MODO_RAPIDO_2M = (os.getenv("MODO_RAPIDO_2M") or "0").strip().lower() in {"1", "true", "yes", "si"}
 if os.getenv("DURACION_RAPIDA_SEGUNDOS") not in (None, ""):
     DURACION_RAPIDA_SEGUNDOS = float(os.getenv("DURACION_RAPIDA_SEGUNDOS") or 0.0)
 elif os.getenv("DURACION_SESION_MIN") not in (None, ""):
@@ -108,7 +125,7 @@ OPERACION_CONTINUA_SIN_PARAR_EN_META = (
 
 CAPITAL_BASE_USD = float(os.getenv("CAPITAL_BASE_USD") or 3500.0)
 TRADERS_POR_GRUPO = 3
-ASIGNACION_USD_DEFAULT = round(CAPITAL_BASE_USD / (TRADERS_POR_GRUPO * 2), 2)
+ASIGNACION_USD_DEFAULT = round(CAPITAL_BASE_USD / TRADERS_POR_GRUPO, 2)
 META_SEMANAL_USD = float(os.getenv("META_SEMANAL_USD") or 600.0)
 DIAS_SPRINT = max(1, int(float(os.getenv("DIAS_SPRINT") or 5)))
 
@@ -146,6 +163,20 @@ def a_float(val, default: float = 0.0) -> float:
         return float(default)
 
 
+def a_bool(val, default: bool = False) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in {"1", "true", "yes", "si", "sí", "ok", "activo", "activa"}:
+            return True
+        if s in {"0", "false", "no", "inactivo", "inactiva"}:
+            return False
+    return default
+
+
 def normalizar_ticker(raw) -> str:
     if not raw:
         return ""
@@ -167,7 +198,7 @@ def _buscar_archivo_local(nombre: str) -> str:
     return ""
 
 
-def cargar_fuente_opcional(fuentes: list, session: requests.Session) -> tuple:
+def cargar_fuente_espejo(fuentes: list, session: requests.Session) -> tuple:
     for fuente in fuentes:
         if not fuente:
             continue
@@ -190,31 +221,680 @@ def cargar_fuente_opcional(fuentes: list, session: requests.Session) -> tuple:
                         return data, ruta
                 except Exception:
                     continue
-    return {}, ""
+    return {}, "NO_DISPONIBLE"
 
 
-def escribir_json_atomico(ruta: str, payload: dict) -> None:
-    tmp = f"{ruta}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
-    carpeta = os.path.dirname(os.path.abspath(ruta))
-    if carpeta and not os.path.exists(carpeta):
-        os.makedirs(carpeta, exist_ok=True)
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, ruta)
+def _es_pre_gatillo(item: dict, forzar_pre: bool = False) -> bool:
+    if forzar_pre:
+        return True
+    for k in ("en_pre_gatillo", "pre_gatillo", "pregatillo", "gatillo_listo"):
+        if k in item and a_bool(item.get(k), False):
+            return True
+    texto = " ".join(
+        str(item.get(c) or "")
+        for c in ("estado", "senales", "motivo", "origen", "origen_senal", "etapa", "fase", "bb_1h")
+    ).lower()
+    return ("pre_gatillo" in texto or "pre-gatillo" in texto or "pregatillo" in texto)
 
 
-def escribir_texto_atomico(ruta: str, texto: str) -> None:
-    tmp = f"{ruta}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
-    carpeta = os.path.dirname(os.path.abspath(ruta))
-    if carpeta and not os.path.exists(carpeta):
-        os.makedirs(carpeta, exist_ok=True)
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(texto)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, ruta)
+def _es_comprimida(item: dict) -> bool:
+    for k in ("comprimida", "en_compresion", "compresion_activa", "squeeze"):
+        if k in item and a_bool(item.get(k), False):
+            return True
+    texto = " ".join(
+        str(item.get(c) or "")
+        for c in ("estado", "senales", "motivo", "bb_1h", "bb_5m", "compresion", "estructura")
+    ).lower()
+    if "comprim" in texto or "squeeze" in texto or "estrech" in texto:
+        return True
+    ancho_bb = a_float(item.get("bb_width_pct") or item.get("ancho_bb_pct") or item.get("bb_ancho"), -1.0)
+    if 0.0 < ancho_bb <= 2.5:
+        return True
+    return False
+
+
+def recopilar_asistente_jefe(datos_matriz: dict, datos_preexp: dict) -> dict:
+    """
+    ASISTENTE + JEFE:
+    Recopila y filtra desde Matriz Central y Bot Pre-Explosión SOLO monedas con
+    dato PRE-GATILLO y/o COMPRIMIDAS, dejándolas listas para que el Trader opere.
+    """
+    rojas_listas = {}
+    verdes_listas = {}
+    orden_rojas = []
+    orden_verdes = []
+    descartadas_sin_senal = []
+
+    def _procesar_item(item: dict, rama_default: str, origen_base: str, forzar_pre: bool = False):
+        if not isinstance(item, dict):
+            return
+        tk = normalizar_ticker(item.get("ticker") or item.get("symbol") or item.get("moneda"))
+        if not tk:
+            return
+
+        pre_ok = _es_pre_gatillo(item, forzar_pre=forzar_pre)
+        comp_ok = _es_comprimida(item)
+
+        if EXIGIR_PREGATILLO_O_COMPRIMIDA and not (pre_ok or comp_ok):
+            descartadas_sin_senal.append(tk)
+            return
+
+        condicion_tag = []
+        if pre_ok:
+            condicion_tag.append("PRE_GATILLO")
+        if comp_ok:
+            condicion_tag.append("COMPRIMIDA")
+        condicion_str = "+".join(condicion_tag) if condicion_tag else "CADENA_DIRECTA"
+
+        rama = str(item.get("rama") or item.get("fase") or rama_default).upper()
+        es_verde = "VERDE" in rama and not pre_ok
+
+        registro = {
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "rama": "VERDE" if es_verde else "ROJO",
+            "es_pre_gatillo": pre_ok,
+            "es_comprimida": comp_ok,
+            "condicion_jefe": condicion_str,
+            "score": a_float(item.get("score") or item.get("blindaje"), 75.0),
+            "alineacion_5m": str(item.get("alineacion_5m") or item.get("tf_5m") or condicion_str),
+            "bb_1h": str(item.get("bb_1h") or ("Comprimida / Pre-Gatillo" if (pre_ok or comp_ok) else "Señal")),
+            "precio_ref": a_float(item.get("precio_ref") or item.get("precio_actual") or item.get("precio"), 0.0),
+            "horizonte": str(item.get("horizonte") or ("Intradía / Gatillo" if pre_ok else "2-5 días")),
+            "origen_jefe": f"[ASISTENTE+JEFE:{condicion_str}] {origen_base}",
+            "listo_para_trader": True,
+        }
+
+        if es_verde:
+            if tk not in verdes_listas:
+                orden_verdes.append(tk)
+            verdes_listas[tk] = registro
+        else:
+            if tk not in rojas_listas:
+                orden_rojas.append(tk)
+            rojas_listas[tk] = registro
+
+    if isinstance(datos_matriz, dict) and datos_matriz:
+        for it in (
+            (datos_matriz.get("etapa_4_mesa_trader_rojas") or {}).get("ordenes_listas_p1_p2")
+            or (datos_matriz.get("etapa_4_mesa_trader_rojas") or {}).get("top_10_priorizadas")
+            or []
+        ):
+            _procesar_item(it, "ROJO", "MATRIZ_CENTRAL", forzar_pre=False)
+
+        for it in (datos_matriz.get("etapa_3_mesa_trader_verdes") or []):
+            _procesar_item(it, "VERDE", "MATRIZ_CENTRAL", forzar_pre=False)
+
+    if isinstance(datos_preexp, dict) and datos_preexp:
+        for it in (
+            datos_preexp.get("top_10_potencial")
+            or datos_preexp.get("candidatas_pre_explosion")
+            or datos_preexp.get("monedas_comprimidas")
+            or []
+        ):
+            _procesar_item(it, "ROJO", "BOT_PRE_EXPLOSION", forzar_pre=True)
+
+    lista_rojas = sorted(
+        [rojas_listas[t] for t in orden_rojas],
+        key=lambda x: (-x["score"], x["ticker"]),
+    )
+    lista_verdes = sorted(
+        [verdes_listas[t] for t in orden_verdes],
+        key=lambda x: (-x["score"], x["ticker"]),
+    )
+    habilitados = list(dict.fromkeys([x["ticker"] for x in lista_rojas] + [x["ticker"] for x in lista_verdes]))
+
+    return {
+        "rojas": lista_rojas[:12],
+        "verdes": lista_verdes[:12],
+        "habilitados": habilitados,
+        "descartadas_sin_pregatillo_ni_compresion": sorted(list(set(descartadas_sin_senal))),
+    }
+
+
+def consultar_precios_espejo_binance(session: requests.Session, tickers_habilitados: list) -> dict:
+    """
+    TRADER / ESPEJO DE PRECIO:
+    Consulta Binance ÚNICAMENTE para las monedas ya aprobadas por Asistente + Jefe.
+    No busca ni incorpora monedas nuevas desde Binance.
+    """
+    objetivos = [normalizar_ticker(t) for t in (tickers_habilitados or [])]
+    objetivos = [t for t in dict.fromkeys(objetivos) if t]
+    if not objetivos:
+        return {"mapa": {}, "ganadoras_vivo": [], "live_ok": False}
+
+    objetivos_set = set(objetivos)
+    tickers_raw = []
+    for base in BINANCE_BASE_URLS:
+        try:
+            if len(objetivos) <= 20:
+                syms_json = json.dumps([f"{t}USDT" for t in objetivos])
+                r = session.get(f"{base}/api/v3/ticker/24hr", params={"symbols": syms_json}, timeout=8)
+                if r.status_code == 200 and isinstance(r.json(), list):
+                    tickers_raw = r.json()
+                    break
+            r = session.get(f"{base}/api/v3/ticker/24hr", timeout=10)
+            if r.status_code == 200 and isinstance(r.json(), list):
+                tickers_raw = r.json()
+                break
+        except Exception:
+            continue
+
+    mapa = {}
+    ganadoras = []
+    for t in tickers_raw:
+        if not isinstance(t, dict):
+            continue
+        tk = normalizar_ticker(t.get("symbol"))
+        if tk not in objetivos_set:
+            continue
+        precio = a_float(t.get("lastPrice"), 0.0)
+        if precio <= 0:
+            continue
+        bid = a_float(t.get("bidPrice"), precio)
+        ask = a_float(t.get("askPrice"), precio)
+        high_24h = a_float(t.get("highPrice"), precio)
+        low_24h = a_float(t.get("lowPrice"), precio)
+        spread_pct = round(((ask - bid) / ask) * 100.0, 3) if ask > 0 and ask >= bid else 0.0
+        pct_24h = round(a_float(t.get("priceChangePercent"), 0.0), 2)
+        vol_usdt = round(a_float(t.get("quoteVolume"), 0.0), 2)
+        rango_24h = max(high_24h - low_24h, 1e-12)
+        pos_rango = max(0.0, min(1.0, (precio - low_24h) / rango_24h))
+
+        item = {
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "precio": precio,
+            "bid": bid,
+            "ask": ask,
+            "high_24h": high_24h,
+            "low_24h": low_24h,
+            "pos_rango_24h": round(pos_rango, 4),
+            "spread_pct": spread_pct,
+            "cambio_24h": pct_24h,
+            "vol_usdt": vol_usdt,
+        }
+        mapa[tk] = item
+        if pct_24h >= 8.0 and vol_usdt >= 100_000.0:
+            ganadoras.append(item)
+
+    ganadoras.sort(key=lambda x: (-x["cambio_24h"], -x["vol_usdt"]))
+    return {"mapa": mapa, "ganadoras_vivo": ganadoras[:12], "live_ok": bool(mapa)}
+
+
+def preparar_ordenes_trader(paquete_jefe: dict, mapa_mercado: dict) -> dict:
+    """
+    Arma los paquetes finales de ENTRADA y SALIDA listos para el Trader
+    con el precio en vivo de Binance ya acoplado.
+    """
+    rojas_finales = []
+    for item in (paquete_jefe.get("rojas") or []):
+        tk = item["ticker"]
+        m = mapa_mercado.get(tk) or {}
+        precio = a_float(m.get("precio"), a_float(item.get("precio_ref"), 0.0))
+        if precio <= 0:
+            continue
+        p_ent = round(precio, 8)
+        sl = round(p_ent * (1.0 - STOP_PERDIDA_AUTO_PCT / 100.0), 8)
+        tp1 = round(p_ent * 1.10, 8)
+        tp2 = round(p_ent * 1.18, 8)
+        rojas_finales.append({
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "fase": "ROJO",
+            "score": item["score"],
+            "alineacion_5m": item["alineacion_5m"],
+            "bb_1h": item["bb_1h"],
+            "en_pre_gatillo": item["es_pre_gatillo"],
+            "es_comprimida": item["es_comprimida"],
+            "condicion_jefe": item["condicion_jefe"],
+            "precio_entrada": p_ent,
+            "precio_actual": p_ent,
+            "stop_loss": sl,
+            "tp1": tp1,
+            "tp2": tp2,
+            "plan_salida_trader": f"Salida escalonada 40/30/30 | Stop -{STOP_PERDIDA_AUTO_PCT:.2f}% | Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% | TP1 ${tp1}",
+            "spread_pct": a_float(m.get("spread_pct"), 0.0),
+            "var_24h": a_float(m.get("cambio_24h"), 0.0),
+            "vol_usdt": a_float(m.get("vol_usdt"), 0.0),
+            "horizonte": item["horizonte"],
+            "origen_senal": item["origen_jefe"],
+        })
+
+    verdes_finales = []
+    for item in (paquete_jefe.get("verdes") or []):
+        tk = item["ticker"]
+        m = mapa_mercado.get(tk) or {}
+        precio = a_float(m.get("precio"), a_float(item.get("precio_ref"), 0.0))
+        if precio <= 0:
+            continue
+        p_ent = round(precio, 8)
+        piso = round(p_ent * (1.0 + BLINDAJE_PISO_REAL_PCT / 100.0), 8)
+        tp1 = round(p_ent * 1.10, 8)
+        tp2 = round(p_ent * 1.18, 8)
+        verdes_finales.append({
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "fase": "VERDE",
+            "score": item["score"],
+            "alineacion_5m": item["alineacion_5m"],
+            "bb_1h": item["bb_1h"],
+            "en_pre_gatillo": item["es_pre_gatillo"],
+            "es_comprimida": item["es_comprimida"],
+            "condicion_jefe": item["condicion_jefe"],
+            "precio_entrada": p_ent,
+            "precio_actual": p_ent,
+            "stop_loss": piso,
+            "tp1": tp1,
+            "tp2": tp2,
+            "plan_salida_trader": f"Salida escalonada 40/30/30 | Piso +{BLINDAJE_PISO_REAL_PCT:.2f}% | Corte pico -{MAX_RETROCESO_PICO_PCT:.2f}% | TP1 ${tp1}",
+            "spread_pct": a_float(m.get("spread_pct"), 0.0),
+            "var_24h": a_float(m.get("cambio_24h"), 0.0),
+            "vol_usdt": a_float(m.get("vol_usdt"), 0.0),
+            "horizonte": item["horizonte"],
+            "origen_senal": item["origen_jefe"],
+        })
+
+    return {"rojas": rojas_finales, "verdes": verdes_finales}
+
+
+def generar_excel_8_pestanas(est: dict, ruta_excel: str) -> str:
+    wb = Workbook()
+    wb.remove(wb.active)
+
+    ts_art = str(est.get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
+
+    font_banner = Font(name="Calibri", size=11, bold=True, color="FFFFFFFF")
+    fill_banner = PatternFill(fill_type="solid", start_color="FF0F172A", end_color="FF0F172A")
+
+    font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFFFF")
+    fill_header = PatternFill(fill_type="solid", start_color="FF1E293B", end_color="FF1E293B")
+
+    font_data = Font(name="Calibri", size=10, bold=False, color="FF0F172A")
+    font_data_bold = Font(name="Calibri", size=10, bold=True, color="FF0F172A")
+
+    fill_verde = PatternFill(fill_type="solid", start_color="FFDCFCE7", end_color="FFDCFCE7")
+    fill_amarillo = PatternFill(fill_type="solid", start_color="FFFEF3C7", end_color="FFFEF3C7")
+    fill_rojo = PatternFill(fill_type="solid", start_color="FFFEE2E2", end_color="FFFEE2E2")
+    fill_azul = PatternFill(fill_type="solid", start_color="FFDBEAFE", end_color="FFDBEAFE")
+
+    thin_side = Side(style="thin", color="FFCBD5E1")
+    border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    align_left = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    align_right = Alignment(horizontal="right", vertical="center", wrap_text=True)
+
+    def _banner(ws, titulo: str, max_col: int, row: int = 1):
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
+        c = ws.cell(row, 1, titulo)
+        c.font = font_banner
+        c.fill = fill_banner
+        c.alignment = align_left
+        ws.row_dimensions[row].height = 24
+
+    def _headers(ws, cols: list, row: int = 3):
+        ws.row_dimensions[row].height = 22
+        for idx, h in enumerate(cols, 1):
+            c = ws.cell(row, idx, h)
+            c.font = font_header
+            c.fill = fill_header
+            c.alignment = align_center
+            c.border = border_cell
+
+    def _fila(ws, row: int, vals: list, fill=None, formatos: dict = None, alineaciones: dict = None):
+        ws.row_dimensions[row].height = 20
+        formatos = formatos or {}
+        alineaciones = alineaciones or {}
+        for idx, val in enumerate(vals, 1):
+            c = ws.cell(row, idx, val)
+            c.font = font_data_bold if idx == 1 else font_data
+            if fill is not None:
+                c.fill = fill
+            c.border = border_cell
+            if idx in formatos:
+                c.number_format = formatos[idx]
+            if idx in alineaciones:
+                c.alignment = alineaciones[idx]
+            elif isinstance(val, (int, float)):
+                c.alignment = align_right
+            else:
+                c.alignment = align_left
+
+    def _anchos(ws, anchos: dict):
+        for col_letra, w in anchos.items():
+            ws.column_dimensions[col_letra].width = w
+
+    # 1. 1_GRUPO_TRADER_VERDE
+    ws1 = wb.create_sheet("1_GRUPO_TRADER_VERDE")
+    ws1.views.sheetView[0].showGridLines = True
+    _banner(ws1, f"VIÑETA 1A • 3 TRADERS VERDES (LISTOS PARA ENTRADA/SALIDA DEL TRADER) • {ts_art}", 10, row=1)
+    _headers(ws1, [
+        "Trader", "Estado", "Moneda", "Entrada ($)", "Actual ($)",
+        "PnL Vivo ($)", "Piso / Stop ($)", "Escalón TP1 ($)", "Relevo", "Plan de Salida Trader"
+    ], row=3)
+
+    v1 = est.get("vineta_1_grupo_trader_verde") or {}
+    for idx_r, tr in enumerate(v1.get("traders") or [], 4):
+        _fila(
+            ws1,
+            idx_r,
+            [
+                tr.get("trader", ""),
+                tr.get("estado", ""),
+                tr.get("ticker", "—"),
+                a_float(tr.get("precio_entrada"), 0.0),
+                a_float(tr.get("precio_actual"), 0.0),
+                a_float(tr.get("pnl_vivo_usd"), 0.0),
+                a_float(tr.get("stop_loss"), 0.0),
+                a_float(tr.get("tp1"), 0.0),
+                tr.get("siguiente_relevo", ""),
+                tr.get("plan_salida", ""),
+            ],
+            fill=fill_verde,
+            alineaciones={3: align_center},
+        )
+
+    _banner(ws1, "RADAR 10 • PRE-GATILLO / COMPRIMIDAS VERDES ASISTENTE + JEFE", 10, row=9)
+    _headers(ws1, [
+        "#", "Moneda", "Condición Jefe", "Aprobada", "Horizonte",
+        "Precio Actual ($)", "Piso ($)", "TP1 ($)", "Var 24h %", "Score"
+    ], row=10)
+
+    radar_10 = v1.get("radar_10_cazador_tactico") or []
+    if radar_10:
+        for idx_r, item in enumerate(radar_10[:10], 11):
+            _fila(
+                ws1,
+                idx_r,
+                [
+                    item.get("rank_cazador", idx_r - 10),
+                    item.get("ticker", ""),
+                    item.get("estado_seguimiento", ""),
+                    "SÍ" if item.get("aprobada_jefe", True) else "NO",
+                    item.get("horizonte", "2-5 días"),
+                    a_float(item.get("precio_actual"), 0.0),
+                    a_float(item.get("stop_loss"), 0.0),
+                    a_float(item.get("tp1"), 0.0),
+                    a_float(item.get("var_24h"), 0.0) / 100.0,
+                    a_float(item.get("blindaje"), 0.0),
+                ],
+                formatos={9: "+0.00%;-0.00%;0.00%"},
+                alineaciones={1: align_center, 2: align_center, 4: align_center},
+            )
+    else:
+        _fila(ws1, 11, ["Sin monedas verdes con pre-gatillo/compresión en este ciclo."] + [None] * 9)
+
+    _anchos(ws1, {
+        "A": 22, "B": 28, "C": 32, "D": 14, "E": 22,
+        "F": 16, "G": 15, "H": 16, "I": 14, "J": 52
+    })
+
+    # 2. 2_GRUPO_TRADER_ROJO
+    ws2 = wb.create_sheet("2_GRUPO_TRADER_ROJO")
+    ws2.views.sheetView[0].showGridLines = True
+    _banner(
+        ws2,
+        f"VIÑETA 2 • GRUPO TRADER ROJO (LISTO PARA ENTRADA/SALIDA • CORTE -{STOP_PERDIDA_AUTO_PCT:.2f}% • ESCALONADA 40/30/30) • {ts_art}",
+        15,
+        row=1,
+    )
+    _headers(ws2, [
+        "Trader", "Estado / Condición", "Moneda", "% Vivo", "Entrada ($)",
+        "Pico Subida ($)", "Max Subida %", "Retroceso Pico %", "Actual ($)",
+        "Stop / Corte ($)", "TP1 ($)", "TP2 ($)", "Atribución",
+        "Paso +1 (Relevo)", "Plan Salida Trader"
+    ], row=3)
+
+    v2 = est.get("vineta_2_grupo_trader_rojo") or {}
+    for idx_r, tr in enumerate(v2.get("traders") or [], 4):
+        _fila(
+            ws2,
+            idx_r,
+            [
+                tr.get("trader", ""),
+                tr.get("estado", ""),
+                tr.get("ticker", "—"),
+                tr.get("pct_vivo", "0%"),
+                a_float(tr.get("precio_entrada"), 0.0),
+                a_float(tr.get("pico_subida"), 0.0),
+                a_float(tr.get("max_subida_pct"), 0.0),
+                a_float(tr.get("retroceso_pico_pct"), 0.0),
+                a_float(tr.get("precio_actual"), 0.0),
+                a_float(tr.get("stop_loss"), 0.0),
+                a_float(tr.get("tp1"), 0.0),
+                a_float(tr.get("tp2"), 0.0),
+                tr.get("atribucion", "EN_REGLA"),
+                tr.get("siguiente_relevo", ""),
+                tr.get("plan_escalonado", ""),
+            ],
+            fill=fill_amarillo,
+            alineaciones={3: align_center, 4: align_center, 13: align_center},
+        )
+
+    _anchos(ws2, {
+        "A": 18, "B": 34, "C": 12, "D": 10, "E": 14,
+        "F": 16, "G": 14, "H": 16, "I": 14, "J": 16,
+        "K": 14, "L": 14, "M": 14, "N": 38, "O": 50
+    })
+
+    # 3. 3_MESA_LIMPIA_JEFE
+    ws3 = wb.create_sheet("3_MESA_LIMPIA_JEFE")
+    ws3.views.sheetView[0].showGridLines = True
+    _banner(ws3, "VIÑETA 3 • MESA ASISTENTE + JEFE (SOLO PRE-GATILLO Y COMPRIMIDAS PARA EL TRADER)", 6, row=1)
+    _headers(ws3, ["Rama", "Moneda", "Aprobada Jefe", "Precio Ref ($)", "Var 24h %", "Condición Pre-Gatillo / Comprimida"], row=3)
+
+    mesa_rojas = (est.get("vineta_3_mesa_limpia_jefe") or {}).get("rojas") or []
+    if mesa_rojas:
+        for idx_r, item in enumerate(mesa_rojas[:10], 4):
+            _fila(
+                ws3,
+                idx_r,
+                [
+                    item.get("rama", "ROJO_JEFE"),
+                    item.get("ticker", ""),
+                    "SÍ" if item.get("aprobada_jefe", True) else "NO",
+                    a_float(item.get("precio_ref"), 0.0),
+                    a_float(item.get("var_24h"), 0.0) / 100.0,
+                    item.get("motivo_jefe", ""),
+                ],
+                fill=fill_rojo,
+                formatos={5: "+0.00%;-0.00%;0.00%"},
+                alineaciones={2: align_center, 3: align_center},
+            )
+    else:
+        _fila(ws3, 4, ["ROJO_JEFE", "—", "NO", 0.0, 0.0, "Sin monedas con pre-gatillo ni compresión emitidas en este ciclo."], fill=fill_rojo)
+
+    _anchos(ws3, {"A": 20, "B": 13, "C": 16, "D": 16, "E": 13, "F": 70})
+
+    # 4. 4_APRENDIZAJE_CALCULADORA
+    ws4 = wb.create_sheet("4_APRENDIZAJE_CALCULADORA")
+    ws4.views.sheetView[0].showGridLines = True
+    _banner(ws4, f"VIÑETA 4 • CALCULADORA Y RESUMEN DE CADENA ASISTENTE + JEFE -> TRADER • {ts_art}", 2, row=1)
+    _headers(ws4, ["Métrica / Parámetro", "Valor"], row=3)
+
+    v4 = est.get("vineta_4_aprendizaje_y_calculadora") or {}
+    apr = v4.get("aprendizaje") or {}
+    calc = v4.get("calculadora_meta") or {}
+    paquete = est.get("paquete_asistente_jefe") or {}
+
+    filas_v4 = [
+        ("Versión Activa", apr.get("version_activa", VERSION_BOT)),
+        ("Filtro Asistente + Jefe", "PRE_GATILLO y/o COMPRIMIDA (Estricta)" if EXIGIR_PREGATILLO_O_COMPRIMIDA else "ABIERTA"),
+        ("Fuente Matriz Central", paquete.get("origen_matriz", "NO_DISPONIBLE")),
+        ("Fuente Pre-Explosión", paquete.get("origen_preexp", "NO_DISPONIBLE")),
+        ("Monedas Listas para Trader", ", ".join(paquete.get("habilitados") or []) or "NINGUNA"),
+        ("Descartadas (Sin Pre-Gatillo / Compresión)", ", ".join(paquete.get("descartadas") or []) or "NINGUNA"),
+        ("Corte Máximo / Blindaje", f"Corte -{STOP_PERDIDA_AUTO_PCT:.2f}% | Blindaje +{BLINDAJE_PISO_REAL_PCT:.2f}% | Veto {MAX_CORTES_VETO_MONEDA} cortes"),
+        ("Salida Trader", "ESCALONADA 40/30/30 + trailing pico"),
+        ("Capital Base Activo ($)", a_float(calc.get("capital_base_usd"), CAPITAL_BASE_USD)),
+        ("Capital por Trader ($)", a_float(calc.get("capital_por_trader_usd"), ASIGNACION_USD_DEFAULT)),
+        ("Meta Referencia Semanal ($)", a_float(calc.get("meta_semanal_usd"), META_SEMANAL_USD)),
+        ("Ganancia Neta Semana ($)", a_float(calc.get("pnl_neto_semana_usd"), 0.0)),
+        ("Faltante para Meta ($)", a_float(calc.get("faltante_para_meta_usd"), META_SEMANAL_USD)),
+        ("Sugerencia Principal IA", calc.get("sugerencia_principal_ia", "")),
+    ]
+    for idx_r, (k, v) in enumerate(filas_v4, 4):
+        _fila(ws4, idx_r, [k, v], fill=fill_amarillo, alineaciones={2: align_left})
+
+    _anchos(ws4, {"A": 44, "B": 78})
+
+    # 5. 5_EJECUCION_PRE_GATILLO
+    ws5 = wb.create_sheet("5_EJECUCION_PRE_GATILLO")
+    ws5.views.sheetView[0].showGridLines = True
+    _banner(ws5, "VIÑETA 5 • HISTORIAL DE ENTRADAS, SALIDAS Y ROTACIONES DEL TRADER", 12, row=1)
+    _headers(ws5, [
+        "Hora Cierre", "Trader", "Moneda", "Tipo Salida", "Atribución",
+        "Entrada ($)", "Pico Subida ($)", "Max Subida %", "Precio Salida ($)",
+        "Rend %", "PnL ($)", "Detalle y Relevo"
+    ], row=3)
+
+    historial = (est.get("vineta_5_ejecucion_pre_gatillo_y_ganancias") or {}).get("historial_cierres") or []
+    if historial:
+        for idx_r, op in enumerate(historial, 4):
+            pnl_op = a_float(op.get("pnl_usd"), 0.0)
+            _fila(
+                ws5,
+                idx_r,
+                [
+                    op.get("hora_cierre", ts_art),
+                    op.get("trader", ""),
+                    op.get("ticker", ""),
+                    op.get("tipo_salida", ""),
+                    op.get("atribucion", ""),
+                    a_float(op.get("precio_entrada"), 0.0),
+                    a_float(op.get("pico_subida"), 0.0),
+                    a_float(op.get("max_subida_pct"), 0.0),
+                    a_float(op.get("precio_salida"), 0.0),
+                    a_float(op.get("rend_pct"), 0.0),
+                    pnl_op,
+                    op.get("detalle", ""),
+                ],
+                fill=fill_verde if pnl_op > 0 else fill_rojo,
+                alineaciones={3: align_center},
+            )
+    else:
+        _fila(ws5, 4, ["Sin operaciones cerradas registradas en esta sesión."] + [None] * 11)
+
+    _anchos(ws5, {
+        "A": 24, "B": 16, "C": 12, "D": 20, "E": 19,
+        "F": 14, "G": 16, "H": 14, "I": 16, "J": 12, "K": 13, "L": 68
+    })
+
+    # 6. 6_OBSERVACION_POST_CIERRE
+    ws6 = wb.create_sheet("6_OBSERVACION_POST_CIERRE")
+    ws6.views.sheetView[0].showGridLines = True
+    _banner(ws6, "VIÑETA 6 • OBSERVACIÓN POST-CIERRE", 13, row=1)
+    _headers(ws6, [
+        "Hora Cierre", "Trader", "Moneda", "Entrada Op ($)", "Precio Cierre Final ($)",
+        "% Final", "Ganancia Total Op ($)", "Precio Vivo Post ($)", "Pico Post-Cierre ($)",
+        "Max Subida Post %", "Max Bajada Post %", "Tendencia Post-Cierre", "Veredicto IA de Mejora"
+    ], row=3)
+
+    obs_post = (est.get("vineta_6_observacion_post_cierre") or {}).get("registros") or []
+    if obs_post:
+        for idx_r, reg in enumerate(obs_post, 4):
+            _fila(
+                ws6,
+                idx_r,
+                [
+                    reg.get("hora_cierre", ""),
+                    reg.get("trader", ""),
+                    reg.get("ticker", ""),
+                    a_float(reg.get("precio_entrada"), 0.0),
+                    a_float(reg.get("precio_cierre"), 0.0),
+                    a_float(reg.get("pct_final"), 0.0),
+                    a_float(reg.get("ganancia_total_usd"), 0.0),
+                    a_float(reg.get("precio_vivo_post"), 0.0),
+                    a_float(reg.get("pico_post"), 0.0),
+                    a_float(reg.get("max_subida_post_pct"), 0.0),
+                    a_float(reg.get("max_bajada_post_pct"), 0.0),
+                    reg.get("tendencia_post", ""),
+                    reg.get("veredicto_ia", ""),
+                ],
+                fill=fill_azul,
+                alineaciones={3: align_center},
+            )
+    else:
+        _fila(ws6, 4, ["Sin monedas en observación post-cierre."] + [None] * 12)
+
+    _anchos(ws6, {
+        "A": 24, "B": 15, "C": 12, "D": 16, "E": 22, "F": 12,
+        "G": 20, "H": 20, "I": 20, "J": 18, "K": 18, "L": 24, "M": 42
+    })
+
+    # 7. 7_BITACORA_PERDIDAS_IA
+    ws7 = wb.create_sheet("7_BITACORA_PERDIDAS_IA")
+    ws7.views.sheetView[0].showGridLines = True
+    _banner(ws7, "VIÑETA 7 • BITÁCORA DE PÉRDIDAS Y APRENDIZAJE", 9, row=1)
+    _headers(ws7, [
+        "Hora", "Trader", "Moneda", "Entrada ($)", "Pico ($)",
+        "Corte ($)", "Var %", "PnL ($)", "Aprendizaje"
+    ], row=3)
+
+    bitacora = (est.get("vineta_7_bitacora_perdidas_ia") or {}).get("registros") or []
+    if bitacora:
+        for idx_r, reg in enumerate(bitacora, 4):
+            _fila(
+                ws7,
+                idx_r,
+                [
+                    reg.get("hora", ts_art),
+                    reg.get("trader", ""),
+                    reg.get("ticker", ""),
+                    a_float(reg.get("precio_entrada"), 0.0),
+                    a_float(reg.get("pico"), 0.0),
+                    a_float(reg.get("precio_corte"), 0.0),
+                    a_float(reg.get("var_pct"), 0.0),
+                    a_float(reg.get("pnl_usd"), 0.0),
+                    reg.get("aprendizaje", ""),
+                ],
+                fill=fill_rojo,
+                alineaciones={3: align_center},
+            )
+    else:
+        _fila(ws7, 4, ["Sin pérdidas registradas en esta sesión."] + [None] * 8)
+
+    _anchos(ws7, {
+        "A": 24, "B": 16, "C": 12, "D": 14, "E": 14,
+        "F": 14, "G": 12, "H": 13, "I": 68
+    })
+
+    # 8. 8_HISTORIAL_MEJORAS_IA
+    ws8 = wb.create_sheet("8_HISTORIAL_MEJORAS_IA")
+    ws8.views.sheetView[0].showGridLines = True
+    _banner(ws8, "VIÑETA 8 • HISTORIAL DE MEJORAS DEL SISTEMA", 4, row=1)
+    _headers(ws8, ["Fecha y Hora (ART)", "Versión", "Detalle de la Mejora Aplicada", "Reglas Activas"], row=3)
+
+    mejoras = (est.get("vineta_8_historial_mejoras_ia") or {}).get("registros") or []
+    if mejoras:
+        for idx_r, reg in enumerate(mejoras, 4):
+            reglas_str = reg.get("reglas_activas")
+            if isinstance(reglas_str, dict):
+                reglas_str = json.dumps(reglas_str, ensure_ascii=False)
+            _fila(
+                ws8,
+                idx_r,
+                [
+                    reg.get("ts_art", ts_art),
+                    reg.get("version", VERSION_BOT),
+                    reg.get("mejora_aplicada", ""),
+                    str(reglas_str or ""),
+                ],
+                fill=fill_azul,
+            )
+    else:
+        _fila(ws8, 4, [ts_art, VERSION_BOT, "Sin cambios adicionales registrados.", "{}"], fill=fill_azul)
+
+    _anchos(ws8, {"A": 26, "B": 40, "C": 68, "D": 56})
+
+    carpeta_xlsx = os.path.dirname(os.path.abspath(ruta_excel))
+    if carpeta_xlsx and not os.path.exists(carpeta_xlsx):
+        os.makedirs(carpeta_xlsx, exist_ok=True)
+    tmp_xlsx = f"{ruta_excel}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp.xlsx"
+    wb.save(tmp_xlsx)
+    os.replace(tmp_xlsx, ruta_excel)
+    return ruta_excel
 
 
 def registrar_en_excel_y_csv(
@@ -262,80 +942,12 @@ def registrar_en_excel_y_csv(
             ])
         w.writerow(fila_bitacora)
 
-    carpeta_xlsx = os.path.dirname(os.path.abspath(ARCHIVO_EXCEL_REGISTRO))
-    if carpeta_xlsx and not os.path.exists(carpeta_xlsx):
-        os.makedirs(carpeta_xlsx, exist_ok=True)
-
-    if os.path.isfile(ARCHIVO_EXCEL_REGISTRO):
-        try:
-            wb = load_workbook(ARCHIVO_EXCEL_REGISTRO)
-        except Exception:
-            wb = Workbook()
-    else:
-        wb = Workbook()
-
-    headers_bitacora = [
-        "Fecha ART", "Ciclo", "Versión", "Estado Mercado",
-        "Rojas Asignadas", "Verdes Asignadas", "Detalle Rojas",
-        "Detalle Verdes", "Telegram", "Qué Hizo el Bot"
-    ]
-    if "Bitacora_Ciclos" in wb.sheetnames:
-        ws_bit = wb["Bitacora_Ciclos"]
-    else:
-        ws_bit = wb.active
-        ws_bit.title = "Bitacora_Ciclos"
-        ws_bit.append(headers_bitacora)
-
-    if ws_bit.max_row == 1 and ws_bit.cell(1, 1).value is None:
-        ws_bit.append(headers_bitacora)
-
-    ws_bit.append(fila_bitacora)
-
-    if "Snapshot_Traders" in wb.sheetnames:
-        ws_snap = wb["Snapshot_Traders"]
-        ws_snap.delete_rows(1, ws_snap.max_row + 1)
-    else:
-        ws_snap = wb.create_sheet("Snapshot_Traders")
-
-    ws_snap.append([
-        "Actualizado ART", "Grupo", "Trader", "Ticker", "Estado",
-        "Precio Actual", "Var 24h %", "Stop Loss", "TP1", "Siguiente Relevo", "Asignación USD"
-    ])
-    for t in rojas:
-        ws_snap.append([
-            ahora_str, "ROJO", t.get("trader"), t.get("ticker"), t.get("estado"),
-            a_float(t.get("precio_actual")), a_float(t.get("var_24h")),
-            a_float(t.get("stop_loss")), a_float(t.get("tp1")),
-            t.get("siguiente_relevo"), a_float(t.get("asignacion_usd"))
-        ])
-    for t in verdes:
-        ws_snap.append([
-            ahora_str, "VERDE", t.get("trader"), t.get("ticker"), t.get("estado"),
-            a_float(t.get("precio_actual")), a_float(t.get("var_24h")),
-            a_float(t.get("stop_loss")), a_float(t.get("tp1")),
-            t.get("siguiente_relevo"), a_float(t.get("asignacion_usd"))
-        ])
-
-    header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
-    header_font = Font(color="FFFFFF", bold=True)
-    for ws in (ws_bit, ws_snap):
-        for col_idx in range(1, ws.max_column + 1):
-            c = ws.cell(1, col_idx)
-            c.fill = header_fill
-            c.font = header_font
-            c.alignment = Alignment(horizontal="center", vertical="center")
-        for col in ws.columns:
-            max_len = max(len(str(cell.value or "")) for cell in col)
-            ws.column_dimensions[col[0].column_letter].width = min(max(max_len + 4, 12), 48)
-
-    tmp_xlsx = f"{ARCHIVO_EXCEL_REGISTRO}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
-    wb.save(tmp_xlsx)
-    os.replace(tmp_xlsx, ARCHIVO_EXCEL_REGISTRO)
+    generar_excel_8_pestanas(est, ARCHIVO_EXCEL_REGISTRO)
 
     return {
         "excel": ARCHIVO_EXCEL_REGISTRO,
         "csv": ARCHIVO_CSV_BITACORA,
-        "fila_excel": ws_bit.max_row,
+        "fila_excel": ciclo,
     }
 
 
@@ -399,212 +1011,6 @@ def enviar_telegram_si_configurado(
         return False
 
 
-def obtener_mercado_vivo_binance(session: requests.Session) -> dict:
-    tickers = []
-    for base in BINANCE_BASE_URLS:
-        try:
-            r = session.get(f"{base}/api/v3/ticker/24hr", timeout=10)
-            if r.status_code == 200:
-                arr = r.json()
-                if isinstance(arr, list) and arr:
-                    tickers = arr
-                    break
-        except Exception:
-            continue
-
-    mapa = {}
-    ganadoras = []
-    for t in tickers:
-        if not isinstance(t, dict):
-            continue
-        sym = str(t.get("symbol") or "")
-        if not sym.endswith("USDT"):
-            continue
-        tk = normalizar_ticker(sym)
-        if not tk:
-            continue
-        precio = a_float(t.get("lastPrice"), 0.0)
-        if precio <= 0:
-            continue
-        bid = a_float(t.get("bidPrice"), precio)
-        ask = a_float(t.get("askPrice"), precio)
-        high_24h = a_float(t.get("highPrice"), precio)
-        low_24h = a_float(t.get("lowPrice"), precio)
-        spread_pct = round(((ask - bid) / ask) * 100.0, 3) if ask > 0 and ask >= bid else 0.0
-        pct_24h = round(a_float(t.get("priceChangePercent"), 0.0), 2)
-        vol_usdt = round(a_float(t.get("quoteVolume"), 0.0), 2)
-        rango_24h = max(high_24h - low_24h, 1e-12)
-        pos_rango = max(0.0, min(1.0, (precio - low_24h) / rango_24h))
-
-        item = {
-            "ticker": tk,
-            "symbol": sym,
-            "precio": precio,
-            "bid": bid,
-            "ask": ask,
-            "high_24h": high_24h,
-            "low_24h": low_24h,
-            "pos_rango_24h": round(pos_rango, 4),
-            "spread_pct": spread_pct,
-            "cambio_24h": pct_24h,
-            "vol_usdt": vol_usdt,
-        }
-        mapa[tk] = item
-        if pct_24h >= 8.0 and vol_usdt >= 100_000.0:
-            ganadoras.append(item)
-
-    ganadoras.sort(key=lambda x: (-x["cambio_24h"], -x["vol_usdt"]))
-    return {"mapa": mapa, "ganadoras_vivo": ganadoras[:12], "live_ok": bool(mapa)}
-
-
-def construir_candidatas_integradas(
-    mapa_mercado: dict,
-    datos_matriz: dict,
-    datos_preexp: dict,
-) -> dict:
-    externas_rojas = {}
-    externas_verdes = {}
-
-    if isinstance(datos_matriz, dict) and datos_matriz:
-        for it in (
-            (datos_matriz.get("etapa_4_mesa_trader_rojas") or {}).get("ordenes_listas_p1_p2")
-            or (datos_matriz.get("etapa_4_mesa_trader_rojas") or {}).get("top_10_priorizadas")
-            or []
-        ):
-            if isinstance(it, dict):
-                tk = normalizar_ticker(it.get("ticker") or it.get("symbol"))
-                if tk:
-                    externas_rojas[tk] = it
-        for it in (datos_matriz.get("etapa_3_mesa_trader_verdes") or []):
-            if isinstance(it, dict):
-                tk = normalizar_ticker(it.get("ticker") or it.get("symbol"))
-                if tk:
-                    externas_verdes[tk] = it
-
-    if isinstance(datos_preexp, dict) and datos_preexp:
-        for it in (
-            datos_preexp.get("top_10_potencial")
-            or datos_preexp.get("candidatas_pre_explosion")
-            or []
-        ):
-            if isinstance(it, dict):
-                tk = normalizar_ticker(it.get("ticker") or it.get("symbol"))
-                if tk and tk not in externas_rojas:
-                    externas_rojas[tk] = it
-
-    candidatas_verdes = []
-    candidatas_rojas = []
-
-    for tk, m in mapa_mercado.items():
-        precio = m["precio"]
-        pct_24h = m["cambio_24h"]
-        vol = m["vol_usdt"]
-        spread = m["spread_pct"]
-        pos_rango = m["pos_rango_24h"]
-
-        if vol < 250_000.0 or spread > 1.2:
-            continue
-
-        p_ent = precio
-        sl = round(p_ent * (1.0 - STOP_PERDIDA_AUTO_PCT / 100.0), 8)
-        tp1 = round(p_ent * 1.10, 8)
-        tp2 = round(p_ent * 1.18, 8)
-
-        if -1.5 <= pct_24h <= TECHO_CAMBIO_24H_ENTRADA_PCT and 0.35 <= pos_rango <= 0.92:
-            ext_r = externas_rojas.get(tk) or {}
-            score_r = a_float(ext_r.get("score"), 0.0)
-            if score_r <= 0:
-                score_r = round(
-                    min(99.0, 65.0 + max(0.0, pct_24h) * 2.2 + pos_rango * 18.0 - spread * 8.0),
-                    2,
-                )
-            en_pre = bool(ext_r.get("en_pre_gatillo", pos_rango >= 0.55 and pct_24h >= 0.8))
-            bb_1h = str(ext_r.get("bb_1h") or ("Pre-Explosión" if en_pre else "Compresión"))
-            alin_5m = str(ext_r.get("alineacion_5m") or ("3/4" if en_pre else "2/4"))
-            candidatas_rojas.append({
-                "ticker": tk,
-                "symbol": m["symbol"],
-                "fase": "ROJO",
-                "score": score_r,
-                "alineacion_5m": alin_5m,
-                "bb_1h": bb_1h,
-                "en_pre_gatillo": en_pre,
-                "precio_entrada": round(p_ent, 8),
-                "precio_actual": round(precio, 8),
-                "stop_loss": sl,
-                "tp1": tp1,
-                "tp2": tp2,
-                "spread_pct": spread,
-                "var_24h": pct_24h,
-                "vol_usdt": vol,
-                "horizonte": "Intradía / Relevo rápido",
-                "origen_senal": "UNIFICADO_MATRIZ_PREEXPLOSION_ROJO",
-            })
-
-        if 1.5 <= pct_24h <= 16.0 and pos_rango >= 0.45:
-            ext_v = externas_verdes.get(tk) or {}
-            score_v = a_float(ext_v.get("score"), 0.0)
-            if score_v <= 0:
-                score_v = round(
-                    min(99.5, 68.0 + pct_24h * 1.8 + pos_rango * 15.0 - spread * 6.0),
-                    2,
-                )
-            candidatas_verdes.append({
-                "ticker": tk,
-                "symbol": m["symbol"],
-                "fase": "VERDE",
-                "score": score_v,
-                "alineacion_5m": str(ext_v.get("alineacion_5m") or "4/4"),
-                "bb_1h": str(ext_v.get("bb_1h") or "Expansión Activa"),
-                "en_pre_gatillo": False,
-                "precio_entrada": round(p_ent, 8),
-                "precio_actual": round(precio, 8),
-                "stop_loss": sl,
-                "tp1": tp1,
-                "tp2": tp2,
-                "spread_pct": spread,
-                "var_24h": pct_24h,
-                "vol_usdt": vol,
-                "horizonte": "Zona Dorada / 2-5 días",
-                "origen_senal": "UNIFICADO_MATRIZ_PREEXPLOSION_VERDE",
-            })
-
-    candidatas_rojas.sort(key=lambda x: (-x["score"], -x["vol_usdt"]))
-    candidatas_verdes.sort(key=lambda x: (-x["score"], -x["vol_usdt"]))
-    return {"rojas": candidatas_rojas[:12], "verdes": candidatas_verdes[:12]}
-
-
-def evaluar_momento_entrada_asistente_jefe_trader(
-    cand: dict,
-    estado_aprendizaje: dict,
-    es_carril_rojo: bool,
-) -> tuple:
-    tk = cand["ticker"]
-    penalizaciones_moneda = (estado_aprendizaje.get("aprendizaje_por_moneda") or {}).get(tk) or {}
-    cortes_prev = int(a_float(penalizaciones_moneda.get("cortes_contra"), 0))
-    if cortes_prev >= MAX_CORTES_VETO_MONEDA or "VETADA" in str(
-        penalizaciones_moneda.get("regla_aprendida") or ""
-    ).upper():
-        return False, f"VETADA_POR_CORTES ({cortes_prev}/{MAX_CORTES_VETO_MONEDA})"
-
-    precio = a_float(cand.get("precio_actual"), 0.0)
-    if precio <= 0:
-        return False, "SIN_PRECIO_VIVO"
-
-    spread = a_float(cand.get("spread_pct"), 0.0)
-    if spread > 1.2:
-        return False, f"SPREAD_ALTO ({spread:.3f}%)"
-
-    var_24h = a_float(cand.get("var_24h"), 0.0)
-    if es_carril_rojo and var_24h > TECHO_CAMBIO_24H_ENTRADA_PCT:
-        return False, f"FUERA_TECHO_24H ({var_24h:+.2f}% > {TECHO_CAMBIO_24H_ENTRADA_PCT}%)"
-
-    if es_carril_rojo and not bool(cand.get("en_pre_gatillo", False)) and var_24h < 0.5:
-        return False, "ESPERANDO_CONFIRMACION_PRE_GATILLO"
-
-    return True, "MOMENTO_ENTRADA_APROBADO_JEFE"
-
-
 def formatear_resumen_operativo(
     est: dict,
     ciclo: int,
@@ -613,29 +1019,33 @@ def formatear_resumen_operativo(
 ) -> str:
     rojas = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
     verdes = (est.get("vineta_1_grupo_trader_verde") or {}).get("traders") or []
+    paquete = est.get("paquete_asistente_jefe") or {}
     lineas_r = [
-        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | 24h={a_float(t.get('var_24h')):+.2f}% | Rel={t.get('siguiente_relevo')}"
+        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | Ent={t.get('precio_entrada')} TP1={t.get('tp1')} SL={t.get('stop_loss')} | Rel={t.get('siguiente_relevo')}"
         for t in rojas
     ]
     lineas_v = [
-        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | 24h={a_float(t.get('var_24h')):+.2f}% | Rel={t.get('siguiente_relevo')}"
+        f"  • {t.get('trader')}: {t.get('ticker')} ({t.get('estado')}) | Ent={t.get('precio_entrada')} TP1={t.get('tp1')} Piso={t.get('stop_loss')} | Rel={t.get('siguiente_relevo')}"
         for t in verdes
     ]
     destino_tg = f"{TELEGRAM_CHAT_ID} (topic {TELEGRAM_TOPIC_ID})" if TELEGRAM_TOPIC_ID else TELEGRAM_CHAT_ID
+    habilitados_txt = ", ".join(paquete.get("habilitados") or []) or "ninguna"
     return (
         f"TRADER IA AUTÓNOMO [{est.get('version')}] • {est.get('actualizado_art')} • Ciclo #{ciclo}\n"
-        f"Acción: {detalle_accion or 'Ciclo de escaneo y registro'}\n"
-        f"Binance Live: {((est.get('fuentes_vivo') or {}).get('binance_live_ok'))} | "
+        f"Asistente+Jefe (Pre-Gatillo/Comprimidas): [{habilitados_txt}]\n"
+        f"Acción Trader: {detalle_accion or 'Listo para entrada/salida'}\n"
+        f"Binance Espejo: {((est.get('fuentes_vivo') or {}).get('binance_live_ok'))} | "
         f"Excel: {ARCHIVO_EXCEL_REGISTRO} | Telegram ({destino_tg}): {'OK' if tg_ok else 'NO_ENVIADO'}\n"
-        f"Rojas:\n" + ("\n".join(lineas_r) if lineas_r else "  • Sin asignaciones") + "\n"
-        f"Verdes:\n" + ("\n".join(lineas_v) if lineas_v else "  • Sin asignaciones")
+        f"Rojas para Trader:\n" + ("\n".join(lineas_r) if lineas_r else "  • Sin asignaciones") + "\n"
+        f"Verdes para Trader:\n" + ("\n".join(lineas_v) if lineas_v else "  • Sin asignaciones")
     )
 
 
 def construir_estado_trader_ia(
     estado_previo: dict,
-    senales: dict,
+    ordenes_trader: dict,
     mercado: dict,
+    paquete_jefe: dict,
     origen_matriz: str,
     origen_preexp: str,
 ) -> dict:
@@ -649,6 +1059,7 @@ def construir_estado_trader_ia(
         "version_activa": VERSION_BOT,
         "semana_activa": sem_iso,
         "modo_continuo_vivo": True,
+        "exigir_pregatillo_o_comprimida": EXIGIR_PREGATILLO_O_COMPRIMIDA,
         "operacion_continua_sin_parar_en_meta": OPERACION_CONTINUA_SIN_PARAR_EN_META,
         "poll_vivo_segundos": POLL_VIVO_SEGUNDOS,
         "intervalo_reporte_min": INTERVALO_REPORTE_MIN,
@@ -667,7 +1078,10 @@ def construir_estado_trader_ia(
     aprendizaje.setdefault("ganadoras", 0)
     aprendizaje.setdefault("perdedoras", 0)
     aprendizaje.setdefault("pnl_cerrado_sprint_usd", 0.0)
+    aprendizaje.setdefault("pnl_flotante_vivo_usd", 0.0)
     aprendizaje.setdefault("pnl_sprint_actual_usd", 0.0)
+    aprendizaje.setdefault("fallos_asistente_jefe", 0)
+    aprendizaje.setdefault("fallos_trader_ejecucion", 0)
     aprendizaje.setdefault("deuda_recuperacion_trader", {
         "TRADER_ROJO_1": 0.0,
         "TRADER_ROJO_2": 0.0,
@@ -675,17 +1089,36 @@ def construir_estado_trader_ia(
     })
     aprendizaje.setdefault("aprendizaje_pase_asistente_jefe", {})
     aprendizaje.setdefault("aprendizaje_por_moneda", {})
+    aprendizaje.setdefault("historial_cierres", [])
+    aprendizaje.setdefault("observacion_post_cierre", [])
     aprendizaje.setdefault("bitacora_perdidas_y_acciones", [])
+    aprendizaje.setdefault("historial_mejoras_sistema", [
+        {
+            "ts_art": ts_art,
+            "version": VERSION_BOT,
+            "mejora_aplicada": (
+                "Cadena Asistente+Jefe -> Trader cerrada: solo monedas pre-gatillo y/o comprimidas "
+                "desde Matriz Central y Bot Pre-Explosión; Trader listo para entrada/salida y Binance solo espejo."
+            ),
+            "reglas_activas": json.dumps({
+                "exigir_pregatillo_o_comprimida": EXIGIR_PREGATILLO_O_COMPRIMIDA,
+                "binance_solo_espejo": True,
+                "corte_maximo_perdida_pct": STOP_PERDIDA_AUTO_PCT,
+                "blindaje_breakeven_pct": BLINDAJE_PISO_REAL_PCT,
+                "salidas_escalonadas": "40/30/30",
+            }, ensure_ascii=False),
+        }
+    ])
 
-    verdes_cand = senales.get("verdes") or []
-    rojas_cand = senales.get("rojas") or []
+    verdes_cand = ordenes_trader.get("verdes") or []
+    rojas_cand = ordenes_trader.get("rojas") or []
 
     radar_10 = [
         {
             "rank_cazador": idx,
             "ticker": c["ticker"],
             "symbol": c["symbol"],
-            "estado_seguimiento": c["origen_senal"],
+            "estado_seguimiento": c["condicion_jefe"],
             "aprobada_jefe": True,
             "horizonte": c["horizonte"],
             "precio_actual": c["precio_actual"],
@@ -705,42 +1138,43 @@ def construir_estado_trader_ia(
         c = verdes_cand[i] if i < len(verdes_cand) else None
         sig_rel = verdes_cand[i + TRADERS_POR_GRUPO] if (i + TRADERS_POR_GRUPO) < len(verdes_cand) else None
         if c:
-            hab_v, motivo_v = evaluar_momento_entrada_asistente_jefe_trader(c, aprendizaje, False)
             traders_verdes.append({
                 "trader": f"TRADER_VERDE_{idx_t}",
-                "estado": "OPERANDO_ALZA_EN_VIVO" if hab_v else motivo_v,
+                "estado": f"LISTA_ENTRADA_SALIDA ({c['condicion_jefe']})",
                 "ticker": c["ticker"],
                 "symbol": c["symbol"],
                 "horizonte": c["horizonte"],
                 "precio_entrada": c["precio_entrada"],
                 "precio_actual": c["precio_actual"],
+                "pnl_vivo_usd": 0.0,
                 "stop_loss": c["stop_loss"],
                 "tp1": c["tp1"],
                 "tp2": c["tp2"],
                 "var_24h": c["var_24h"],
-                "plan_salida": f"Salidas escalonadas 40/30/30 + corte -{MAX_RETROCESO_PICO_PCT:.2f}% pico -> TP1 ${c['tp1']}",
-                "siguiente_relevo": f"{sig_rel['ticker']} @ ${sig_rel['precio_actual']}" if sig_rel else "Vigilando Matriz / Pre-Explosión",
+                "plan_salida": c["plan_salida_trader"],
+                "siguiente_relevo": f"{sig_rel['ticker']} @ ${sig_rel['precio_actual']}" if sig_rel else "Esperando relevo Jefe",
                 "asignacion_usd": ASIGNACION_USD_DEFAULT,
             })
         else:
             traders_verdes.append({
                 "trader": f"TRADER_VERDE_{idx_t}",
-                "estado": "ESPERANDO_SENAL_MATRIZ_VERDE",
+                "estado": "ESPERANDO_PREGATILLO_COMPRIMIDA_VERDE",
                 "ticker": "—",
                 "symbol": "—",
                 "precio_entrada": 0.0,
                 "precio_actual": 0.0,
+                "pnl_vivo_usd": 0.0,
                 "stop_loss": 0.0,
                 "tp1": 0.0,
                 "tp2": 0.0,
                 "var_24h": 0.0,
-                "siguiente_relevo": "Vigilando Matriz / Pre-Explosión",
+                "plan_salida": "Esperando señal verde desde Asistente + Jefe",
+                "siguiente_relevo": "Esperando relevo Jefe",
                 "asignacion_usd": ASIGNACION_USD_DEFAULT,
             })
 
     segunda_en_mira = []
     for c in rojas_cand[:3]:
-        hab, motivo_hab = evaluar_momento_entrada_asistente_jefe_trader(c, aprendizaje, True)
         segunda_en_mira.append({
             "ticker": c["ticker"],
             "symbol": c["symbol"],
@@ -749,13 +1183,14 @@ def construir_estado_trader_ia(
             "alineacion_5m": c["alineacion_5m"],
             "bb_1h": c["bb_1h"],
             "en_pre_gatillo": c["en_pre_gatillo"],
+            "es_comprimida": c["es_comprimida"],
             "precio_entrada": c["precio_entrada"],
             "precio_actual": c["precio_actual"],
             "spread_pct": c["spread_pct"],
             "var_24h": c["var_24h"],
             "vol_usdt": c["vol_usdt"],
-            "momento_entrada_ok": hab,
-            "motivo_momento_entrada": motivo_hab,
+            "momento_entrada_ok": True,
+            "motivo_momento_entrada": c["condicion_jefe"],
             "criterio_decision": c["origen_senal"],
         })
 
@@ -769,26 +1204,35 @@ def construir_estado_trader_ia(
         sig_asig = rojas_cand[i + 1] if (i + 1) < len(rojas_cand) else None
         deuda_tr = a_float(deudas.get(nombre_tr), 0.0)
         if cand_asig:
-            hab, motivo_hab = evaluar_momento_entrada_asistente_jefe_trader(cand_asig, aprendizaje, True)
+            relevo_txt = f"{sig_asig['ticker']} @ ${sig_asig['precio_actual']}" if sig_asig else "Esperando relevo Jefe"
+            if deuda_tr > 0 and sig_asig:
+                relevo_txt = f"{sig_asig['ticker']} @ ${sig_asig['precio_actual']} [Rec +{deuda_tr:.2f}$] (Paso +1)"
             traders_rojos.append({
                 "trader": nombre_tr,
                 "ranking_opcion": i + 1,
-                "estado": "LISTA_MOMENTO_ENTRADA" if hab else motivo_hab,
+                "estado": f"LISTA_ENTRADA_SALIDA ({cand_asig['condicion_jefe']})",
                 "ticker": cand_asig["ticker"],
                 "symbol": cand_asig["symbol"],
+                "pct_vivo": "100%",
                 "fase": cand_asig["fase"],
                 "score": cand_asig["score"],
                 "alineacion_5m": cand_asig["alineacion_5m"],
                 "bb_1h": cand_asig["bb_1h"],
-                "lectura_tecnica_5m": f"Pre-Explosión={cand_asig['en_pre_gatillo']} | BB1H={cand_asig['bb_1h']} | 5m={cand_asig['alineacion_5m']}",
-                "criterio_decision": f"{cand_asig['origen_senal']} ({motivo_hab})",
+                "lectura_tecnica_5m": f"PreGatillo={cand_asig['en_pre_gatillo']} | Comprimida={cand_asig['es_comprimida']} | BB1H={cand_asig['bb_1h']}",
+                "criterio_decision": cand_asig["origen_senal"],
                 "deuda_recuperacion_usd": deuda_tr,
                 "precio_entrada": cand_asig["precio_entrada"],
+                "pico_subida": cand_asig["precio_actual"],
+                "max_subida_pct": 0.0,
+                "retroceso_pico_pct": 0.0,
                 "precio_actual": cand_asig["precio_actual"],
                 "stop_loss": cand_asig["stop_loss"],
+                "pnl_vivo_usd": 0.0,
+                "atribucion": "EN_REGLA",
                 "tp1": cand_asig["tp1"],
                 "tp2": cand_asig["tp2"],
-                "siguiente_relevo": f"{sig_asig['ticker']} @ ${sig_asig['precio_actual']}" if sig_asig else "Vigilando Pre-Explosión / Matriz",
+                "siguiente_relevo": relevo_txt,
+                "plan_escalonado": cand_asig["plan_salida_trader"],
                 "asignacion_usd": ASIGNACION_USD_DEFAULT,
                 "var_24h": cand_asig["var_24h"],
             })
@@ -796,22 +1240,29 @@ def construir_estado_trader_ia(
             traders_rojos.append({
                 "trader": nombre_tr,
                 "ranking_opcion": i + 1,
-                "estado": "BUSCANDO_CANDIDATA_LISTA_MATRIZ",
+                "estado": "ESPERANDO_PREGATILLO_COMPRIMIDA_ROJA",
                 "ticker": "—",
                 "symbol": "—",
+                "pct_vivo": "0%",
                 "fase": "ROJO",
                 "score": 0.0,
                 "alineacion_5m": "—",
                 "bb_1h": "—",
-                "lectura_tecnica_5m": "Escaneando en vivo Matriz Central y Pre-Explosión",
-                "criterio_decision": "Esperando candidata habilitada por momento de entrada",
+                "lectura_tecnica_5m": "Esperando moneda pre-gatillo o comprimida desde Asistente + Jefe",
+                "criterio_decision": "Sin moneda aprobada en este ciclo",
                 "deuda_recuperacion_usd": deuda_tr,
                 "precio_entrada": 0.0,
+                "pico_subida": 0.0,
+                "max_subida_pct": 0.0,
+                "retroceso_pico_pct": 0.0,
                 "precio_actual": 0.0,
                 "stop_loss": 0.0,
+                "pnl_vivo_usd": 0.0,
+                "atribucion": "EN_REGLA",
                 "tp1": 0.0,
                 "tp2": 0.0,
-                "siguiente_relevo": "Vigilando Pre-Explosión / Matriz",
+                "siguiente_relevo": "Esperando relevo Jefe",
+                "plan_escalonado": "Sin asignación activa",
                 "asignacion_usd": ASIGNACION_USD_DEFAULT,
                 "var_24h": 0.0,
             })
@@ -822,7 +1273,7 @@ def construir_estado_trader_ia(
             "ticker": c["ticker"],
             "horizonte": c["horizonte"],
             "aprobada_jefe": True,
-            "motivo_jefe": c["origen_senal"],
+            "motivo_jefe": f"{c['condicion_jefe']} • {c['origen_senal']}",
             "precio_ref": c["precio_actual"],
             "sl": c["stop_loss"],
             "tp1": c["tp1"],
@@ -835,13 +1286,14 @@ def construir_estado_trader_ia(
         {
             "rank": idx,
             "ticker": c["ticker"],
+            "rama": "ROJO_JEFE",
             "fase": c["fase"],
             "score": c["score"],
             "alineacion_5m": c["alineacion_5m"],
             "bb_1h": c["bb_1h"],
             "en_pre_gatillo": c["en_pre_gatillo"],
             "aprobada_jefe": True,
-            "motivo_jefe": c["origen_senal"],
+            "motivo_jefe": f"{c['condicion_jefe']} • {c['origen_senal']} (Ent ${c['precio_entrada']} -> TP1 ${c['tp1']} / SL ${c['stop_loss']})",
             "precio_ref": c["precio_actual"],
             "var_24h": c["var_24h"],
         }
@@ -849,7 +1301,20 @@ def construir_estado_trader_ia(
     ]
 
     pnl_cerrado = a_float(aprendizaje.get("pnl_cerrado_sprint_usd"), 0.0)
-    faltante_meta = round(max(0.0, META_SEMANAL_USD - pnl_cerrado + deuda_total), 2)
+    pnl_flotante = round(
+        sum(a_float(t.get("pnl_vivo_usd"), 0.0) for t in traders_verdes)
+        + sum(a_float(t.get("pnl_vivo_usd"), 0.0) for t in traders_rojos),
+        2,
+    )
+    aprendizaje["pnl_flotante_vivo_usd"] = pnl_flotante
+    pnl_neto_semana = round(pnl_cerrado + pnl_flotante, 2)
+    faltante_meta = round(max(0.0, META_SEMANAL_USD - pnl_neto_semana + deuda_total), 2)
+
+    habilitados = paquete_jefe.get("habilitados") or []
+    sugerencia_ia = (
+        f"Asistente+Jefe entregó {len(habilitados)} monedas pre-gatillo/comprimidas ({', '.join(habilitados) if habilitados else 'ninguna'}) "
+        f"con entrada, stop y salida escalonada listas para el Trader."
+    )
 
     return {
         "bot": "TRADER IA AUTÓNOMO BETA",
@@ -867,10 +1332,16 @@ def construir_estado_trader_ia(
         "techo_cambio_24h_entrada_pct": TECHO_CAMBIO_24H_ENTRADA_PCT,
         "modo_rapido_2m": MODO_RAPIDO_2M,
         "duracion_rapida_segundos": DURACION_RAPIDA_SEGUNDOS,
+        "paquete_asistente_jefe": {
+            "origen_matriz": origen_matriz,
+            "origen_preexp": origen_preexp,
+            "habilitados": habilitados,
+            "descartadas": paquete_jefe.get("descartadas_sin_pregatillo_ni_compresion") or [],
+        },
         "fuentes_vivo": {
-            "modo": "ARCHIVO_UNICO_INTEGRADO_LIVE",
-            "override_matriz_central": origen_matriz or "CALCULADO_EN_VIVO_INTERNO",
-            "override_pre_explosion": origen_preexp or "CALCULADO_EN_VIVO_INTERNO",
+            "modo": "CADENA_ASISTENTE_JEFE_TRADER_ESPEJO",
+            "override_matriz_central": origen_matriz,
+            "override_pre_explosion": origen_preexp,
             "binance_live_ok": bool(mercado.get("live_ok")),
         },
         "monedas_ganadoras_vivo": mercado.get("ganadoras_vivo") or [],
@@ -898,16 +1369,29 @@ def construir_estado_trader_ia(
                 "meta_semanal_usd": META_SEMANAL_USD,
                 "dias_sprint": DIAS_SPRINT,
                 "pnl_cerrado_sprint_usd": pnl_cerrado,
+                "pnl_flotante_vivo_usd": pnl_flotante,
+                "pnl_neto_semana_usd": pnl_neto_semana,
                 "deuda_recuperacion_activa_usd": deuda_total,
                 "faltante_para_meta_usd": faltante_meta,
-                "meta_alcanzada": pnl_cerrado >= META_SEMANAL_USD,
+                "meta_alcanzada": pnl_neto_semana >= META_SEMANAL_USD,
                 "sigue_operando_tras_meta": OPERACION_CONTINUA_SIN_PARAR_EN_META,
+                "sugerencia_principal_ia": sugerencia_ia,
             },
         },
         "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
-            "rol_trader": f"{VERSION_BOT} • Unificado en vivo",
+            "rol_trader": f"{VERSION_BOT} • Cadena Asistente+Jefe -> Trader",
+            "historial_cierres": aprendizaje.get("historial_cierres") or [],
             "operaciones_rojas": traders_rojos,
             "operaciones_verdes": traders_verdes,
+        },
+        "vineta_6_observacion_post_cierre": {
+            "registros": aprendizaje.get("observacion_post_cierre") or [],
+        },
+        "vineta_7_bitacora_perdidas_ia": {
+            "registros": aprendizaje.get("bitacora_perdidas_y_acciones") or [],
+        },
+        "vineta_8_historial_mejoras_ia": {
+            "registros": aprendizaje.get("historial_mejoras_sistema") or [],
         },
     }
 
@@ -924,28 +1408,33 @@ def ejecutar_ciclo_trader_ia(session: requests.Session, ciclo: int = 1) -> tuple
         except Exception:
             estado_previo = {}
 
-    datos_matriz, origen_matriz = cargar_fuente_opcional(MATRIZ_CENTRAL_FUENTES, session)
-    datos_preexp, origen_preexp = cargar_fuente_opcional(PRE_EXPLOSION_FUENTES, session)
-    mercado = obtener_mercado_vivo_binance(session)
-    n_pares = len(mercado.get("mapa") or {})
-    senales = construir_candidatas_integradas(
-        mapa_mercado=mercado.get("mapa") or {},
-        datos_matriz=datos_matriz,
-        datos_preexp=datos_preexp,
-    )
+    datos_matriz, origen_matriz = cargar_fuente_espejo(MATRIZ_CENTRAL_FUENTES, session)
+    datos_preexp, origen_preexp = cargar_fuente_espejo(PRE_EXPLOSION_FUENTES, session)
+
+    # 1. Asistente + Jefe recopila y filtra solo pre-gatillo y/o comprimidas
+    paquete_jefe = recopilar_asistente_jefe(datos_matriz, datos_preexp)
+    habilitados = paquete_jefe.get("habilitados") or []
+
+    # 2. Espejo de precio en Binance solo para las monedas aprobadas por Asistente + Jefe
+    mercado = consultar_precios_espejo_binance(session, habilitados)
+
+    # 3. Trader recibe la información armada para entrada y salida
+    ordenes_trader = preparar_ordenes_trader(paquete_jefe, mercado.get("mapa") or {})
 
     estado_nuevo = construir_estado_trader_ia(
         estado_previo=estado_previo,
-        senales=senales,
+        ordenes_trader=ordenes_trader,
         mercado=mercado,
+        paquete_jefe=paquete_jefe,
         origen_matriz=origen_matriz,
         origen_preexp=origen_preexp,
     )
     escribir_json_atomico(ARCHIVO_SALIDA_TRADER, estado_nuevo)
 
     detalle_accion = (
-        f"Leyó {n_pares} pares en Binance; seleccionó {len(senales.get('rojas') or [])} rojas y "
-        f"{len(senales.get('verdes') or [])} verdes; guardó JSON, TXT, CSV y XLSX."
+        f"Asistente+Jefe filtró {len(habilitados)} monedas (pre-gatillo/comprimidas); "
+        f"Trader listo con {len(ordenes_trader.get('rojas') or [])} rojas y {len(ordenes_trader.get('verdes') or [])} verdes; "
+        f"guardó JSON, TXT, CSV y XLSX (8 hojas)."
     )
     reg_info = registrar_en_excel_y_csv(estado_nuevo, ciclo, detalle_accion, False)
 
@@ -972,7 +1461,7 @@ def main():
     duracion_max_s = DURACION_RAPIDA_SEGUNDOS
     inicio_mono = time.monotonic()
     session = requests.Session()
-    session.headers.update({"User-Agent": f"TraderIAUnificado/{VERSION_BOT}"})
+    session.headers.update({"User-Agent": f"TraderIACadena/{VERSION_BOT}"})
 
     ciclo = 0
     ultimo_estado = None
