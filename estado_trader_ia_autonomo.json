@@ -1,12 +1,12 @@
 {
   "bot": "TRADER IA AUTÓNOMO",
   "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
-  "actualizado_art": "2026-12-12 17:43:30 ART",
+  "actualizado_art": "2026-12-12 17:53:14 ART",
   "semana": "2026-W50",
   "firma_cadena": "bf14403b30ad7851",
   "fuentes_vivo": {
-    "pre_explosion": "reporte_ia_pre_explosion.json (17:41:23 ART)",
-    "matriz_central": "estado_matriz_central.json (17:41:23 ART)",
+    "pre_explosion": "reporte_ia_pre_explosion.json (17:51:19 ART)",
+    "matriz_central": "estado_matriz_central.json (17:51:18 ART)",
     "binance_live_ok": true
   },
   "vineta_1_grupo_trader_verde": {
@@ -112,8 +112,8 @@
         "fraccion_viva": 0.0,
         "fase": "ROJO",
         "score": 98.0,
-        "alineacion_5m": "0/4",
-        "lectura_tecnica_5m": "[COMPRESION] Alin=0/4 | Vol5m=0.00x | Taker=50% | RSI=31.5 | Ext=+0.13% | Cola: #1 BEL -> #2 BIO -> #3 NXPC",
+        "alineacion_5m": "2/4",
+        "lectura_tecnica_5m": "[COMPRESION] Alin=2/4 | Vol5m=0.00x | Taker=50% | RSI=52.4 | Ext=+0.39% | Cola: #1 BEL -> #2 BIO -> #3 NXPC",
         "deuda_recuperacion_usd": 11.31,
         "precio_entrada": 0.0,
         "soporte_compresion": 0.0739576,
@@ -121,7 +121,7 @@
         "max_subida_pct": 0.0,
         "retroceso_pico_pct": 0.0,
         "rend_actual_pct": 0.0,
-        "precio_actual": 0.0772,
+        "precio_actual": 0.0774,
         "stop_loss": 0.0,
         "pnl_vivo_usd": 0.0,
         "cola_cupo": [
@@ -131,7 +131,7 @@
         ],
         "siguiente_relevo": "#1 BEL -> #2 BIO -> #3 NXPC",
         "asignacion_usd": 1166.67,
-        "var_24h": -1.66
+        "var_24h": -1.4
       },
       {
         "trader": "TRADER_ROJO_2",
@@ -196,31 +196,31 @@
       {
         "ticker": "BEL",
         "estado_grafico": "COMPRESION",
-        "alineacion_5m": "0/4",
+        "alineacion_5m": "2/4",
         "vol_surge_5m": 0.0,
-        "rsi_5m": 31.5,
-        "precio_ref": 0.0772,
-        "var_24h": -1.66,
+        "rsi_5m": 52.35,
+        "precio_ref": 0.0774,
+        "var_24h": -1.4,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       },
       {
         "ticker": "BIO",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.8,
-        "rsi_5m": 40.65,
-        "precio_ref": 0.01231,
-        "var_24h": -0.24,
+        "vol_surge_5m": 0.34,
+        "rsi_5m": 48.88,
+        "precio_ref": 0.01235,
+        "var_24h": -0.08,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       },
       {
         "ticker": "NXPC",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.2,
-        "rsi_5m": 35.19,
+        "vol_surge_5m": 0.0,
+        "rsi_5m": 35.15,
         "precio_ref": 0.0996,
-        "var_24h": -1.09,
+        "var_24h": -1.58,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       }
     ],
@@ -611,23 +611,23 @@
         }
       ],
       "cerebro_ia_aprendiz": {
-        "actualizado_art": "2026-12-12 17:43:30 ART",
+        "actualizado_art": "2026-12-12 17:53:14 ART",
         "madurez_pct": 42.5,
         "etapa_ia": "APRENDIZ IA (Co-piloto validando entradas)",
         "autopsias_realizadas": 30.0,
         "ganadoras_dia_top": [
-          "PORTO (+49.4%)",
-          "CITY (+16.8%)",
-          "WIN (+15.3%)"
+          "PORTO (+51.4%)",
+          "TNSR (+18.5%)",
+          "CITY (+18.0%)"
         ],
         "coincidencias_preexp": [
           "PORTO",
+          "TNSR",
           "CITY",
           "WIN",
-          "TNSR",
-          "TFUEL"
+          "JOE"
         ],
-        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en NXPC). Pre-Explosión anticipó: PORTO, CITY, WIN, TNSR, TFUEL.",
+        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en NXPC). Pre-Explosión anticipó: PORTO, TNSR, CITY, WIN, JOE.",
         "nota_traders_hoy": "TRADER_ROJO_1 esperando gatillo limpio | TRADER_ROJO_2 esperando gatillo limpio | TRADER_ROJO_3 esperando gatillo limpio"
       }
     },
