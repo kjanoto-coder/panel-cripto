@@ -1,12 +1,12 @@
 {
   "bot": "TRADER IA AUTÓNOMO",
   "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
-  "actualizado_art": "2026-12-12 23:06:09 ART",
+  "actualizado_art": "2026-12-12 23:13:21 ART",
   "semana": "2026-W50",
   "firma_cadena": "bf14403b30ad7851",
   "fuentes_vivo": {
-    "pre_explosion": "reporte_ia_pre_explosion.json (23:03:52 ART)",
-    "matriz_central": "estado_matriz_central.json (23:03:52 ART)",
+    "pre_explosion": "reporte_ia_pre_explosion.json (23:11:15 ART)",
+    "matriz_central": "estado_matriz_central.json (23:11:15 ART)",
     "binance_live_ok": true
   },
   "vineta_1_grupo_trader_verde": {
@@ -112,8 +112,8 @@
         "fraccion_viva": 0.0,
         "fase": "ROJO",
         "score": 98.0,
-        "alineacion_5m": "2/4",
-        "lectura_tecnica_5m": "[COMPRESION] Alin=2/4 | Vol5m=0.00x | Taker=50% | RSI=65.1 | Ext=+0.13% | Cola: #1 BEL -> #2 BIO -> #3 NXPC",
+        "alineacion_5m": "0/4",
+        "lectura_tecnica_5m": "[COMPRESION] Alin=0/4 | Vol5m=0.00x | Taker=50% | RSI=47.2 | Ext=+0.00% | Cola: #1 BEL -> #2 BIO -> #3 NXPC",
         "deuda_recuperacion_usd": 26.52,
         "precio_entrada": 0.0,
         "soporte_compresion": 0.0748198,
@@ -121,7 +121,7 @@
         "max_subida_pct": 0.0,
         "retroceso_pico_pct": 0.0,
         "rend_actual_pct": 0.0,
-        "precio_actual": 0.0781,
+        "precio_actual": 0.0779,
         "stop_loss": 0.0,
         "pnl_vivo_usd": 0.0,
         "cola_cupo": [
@@ -131,7 +131,7 @@
         ],
         "siguiente_relevo": "#1 BEL -> #2 BIO -> #3 NXPC",
         "asignacion_usd": 1166.67,
-        "var_24h": 0.13
+        "var_24h": 0.0
       },
       {
         "trader": "TRADER_ROJO_2",
@@ -196,20 +196,20 @@
       {
         "ticker": "BEL",
         "estado_grafico": "COMPRESION",
-        "alineacion_5m": "2/4",
+        "alineacion_5m": "0/4",
         "vol_surge_5m": 0.0,
-        "rsi_5m": 65.08,
-        "precio_ref": 0.0781,
-        "var_24h": 0.13,
+        "rsi_5m": 47.16,
+        "precio_ref": 0.0779,
+        "var_24h": 0.0,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       },
       {
         "ticker": "BIO",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.18,
-        "rsi_5m": 41.57,
-        "precio_ref": 0.01229,
+        "vol_surge_5m": 0.92,
+        "rsi_5m": 44.16,
+        "precio_ref": 0.0123,
         "var_24h": -1.6,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       },
@@ -217,10 +217,10 @@
         "ticker": "NXPC",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.08,
-        "rsi_5m": 32.21,
-        "precio_ref": 0.0982,
-        "var_24h": -1.41,
+        "vol_surge_5m": 0.44,
+        "rsi_5m": 40.58,
+        "precio_ref": 0.0985,
+        "var_24h": -0.91,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       }
     ],
@@ -646,23 +646,23 @@
         }
       ],
       "cerebro_ia_aprendiz": {
-        "actualizado_art": "2026-12-12 23:06:09 ART",
+        "actualizado_art": "2026-12-12 23:13:21 ART",
         "madurez_pct": 45.0,
         "etapa_ia": "APRENDIZ IA (Co-piloto validando entradas)",
         "autopsias_realizadas": 30.0,
         "ganadoras_dia_top": [
-          "PORTO (+42.3%)",
-          "TNSR (+29.2%)",
-          "JOE (+16.3%)"
+          "PORTO (+41.1%)",
+          "TNSR (+28.6%)",
+          "JOE (+17.4%)"
         ],
         "coincidencias_preexp": [
           "PORTO",
           "TNSR",
           "JOE",
-          "MON",
-          "CITY"
+          "CITY",
+          "MON"
         ],
-        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en NXPC). Pre-Explosión anticipó: PORTO, TNSR, JOE, MON, CITY.",
+        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en NXPC). Pre-Explosión anticipó: PORTO, TNSR, JOE, CITY, MON.",
         "nota_traders_hoy": "TRADER_ROJO_1 esperando gatillo limpio | TRADER_ROJO_2 esperando gatillo limpio | TRADER_ROJO_3 esperando gatillo limpio"
       }
     },
