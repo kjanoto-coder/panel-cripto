@@ -86,6 +86,7 @@ jobs:
             echo "Sin cambios en archivos del repositorio."
           else
             git commit -m "chore(cadena): sincronizacion pre-explosion + matriz central [skip ci]"
-            git pull --rebase origin HEAD
-            git push
+            git fetch origin
+            git merge -s recursive -X ours origin/HEAD --no-edit -m "Merge remoto manteniendo estado vivo de cadena [skip ci]" || true
+            git push origin HEAD
           fi
