@@ -657,8 +657,10 @@ def reparar_formulas_motor_patrones(wb: openpyxl.Workbook) -> int:
     fixed = 0
     for row_idx, (col_letter, needle) in specs.items():
         cell = ws.cell(row_idx, 8)  # Columna H: Ventana Entrada Mediana (Min)
+        # En OpenXML (.xlsx) generado por openpyxl, AGGREGATE requiere prefijo _xlfn.
+        # Sin _xlfn., Excel lo interpreta como UDF (_xludf.AGGREGATE) y muestra #NAME?.
         target_formula = (
-            f'=IF(B{row_idx}>0, AGGREGATE(16, 6, '
+            f'=IF(B{row_idx}>0, _xlfn.AGGREGATE(16, 6, '
             f'$V$32:$V${last_data_row}/ISNUMBER(SEARCH("{needle}", ${col_letter}$32:${col_letter}${last_data_row})), 0.5), 0)'
         )
         if cell.value != target_formula:
