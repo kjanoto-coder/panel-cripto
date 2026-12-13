@@ -13,7 +13,7 @@ Rescata del pipeline anterior:
   - Cliente multi-endpoint Binance Spot con reintentos/backoff y caché/autodetección de modelo Gemini
   - Evaluación de candidatas Spot (datos completos, score, estado, qué falta para gatillo)
 
-Envío a Telegram cada 15 minutos por defecto (chat -1003937091631 / topic 2464 si aplica):
+Envío a Telegram cada 15 minutos por defecto (chat -1003937091631 / topic 2464 Pre explosion):
   1) Envía primero el archivo Excel actualizado (.xlsx)
   2) Envía luego el mensaje resumen en vivo con ganadoras + 2 monedas destacadas de cada color (VERDE, AMARILLA, ROJA).
 """
@@ -53,6 +53,8 @@ DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").st
 DEFAULT_STATE_JSON_FILE = os.getenv("STATE_JSON_PATH", "estado_alertas_cripto.json").strip()
 DEFAULT_INTERVAL_MIN = float(os.getenv("REPORT_INTERVAL_MIN", "15"))
 DEFAULT_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "-1003937091631").strip() or "-1003937091631"
+_raw_tid = os.getenv("TELEGRAM_THREAD_ID", os.getenv("TELEGRAM_TOPIC_ID", "2464")).strip()
+DEFAULT_THREAD_ID: Optional[int] = int(_raw_tid) if _raw_tid.isdigit() else 2464
 DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
@@ -103,14 +105,14 @@ def ahora_art() -> datetime:
 
 
 def parse_telegram_target(raw_target: str, raw_topic: Optional[int] = None) -> Tuple[str, Optional[int]]:
-    """Acepta un chat_id como -1003937091631 o un enlace t.me/c/3937091631/2464."""
+    """Acepta un chat_id como -1003937091631 o un enlace t.me/c/3937091631/2464 (Topic Pre explosion = 2464)."""
     s = (raw_target or DEFAULT_CHAT_ID).strip()
     m = re.search(r"t\.me/c/(\d+)(?:/(\d+))?", s)
     if m:
         cid = f"-100{m.group(1)}"
-        tid = raw_topic if raw_topic is not None else (int(m.group(2)) if m.group(2) else None)
+        tid = raw_topic if raw_topic is not None else (int(m.group(2)) if m.group(2) else DEFAULT_THREAD_ID)
         return cid, tid
-    return s, raw_topic
+    return s, (raw_topic if raw_topic is not None else DEFAULT_THREAD_ID)
 
 
 def construir_url_dashboard(symbol: str, price: float, change_24h: float) -> str:
@@ -641,9 +643,9 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
 
 
 class TelegramNotifier:
-    """Envía primero el archivo Excel y luego el mensaje resumen en vivo."""
+    """Envía primero el archivo Excel y luego el mensaje resumen en vivo al tópico 2464."""
 
-    def __init__(self, token: str, chat_id: str, thread_id: Optional[int] = None, timeout: int = 25):
+    def __init__(self, token: str, chat_id: str, thread_id: Optional[int] = DEFAULT_THREAD_ID, timeout: int = 25):
         self.token = token.strip()
         self.chat_id = chat_id.strip()
         self.thread_id = thread_id
@@ -986,7 +988,7 @@ def ejecutar_ciclo(
     use_telegram: bool = True,
     use_tech_scan: bool = False,
     chat_id: str = DEFAULT_CHAT_ID,
-    thread_id: Optional[int] = None,
+    thread_id: Optional[int] = DEFAULT_THREAD_ID,
     dry_run: bool = False,
 ) -> Path:
     if not excel_path.exists():
@@ -1066,7 +1068,7 @@ def ejecutar_ciclo(
             try:
                 notifier.send_document(target_file, caption=f"📊 {target_file.name} • {ahora_art().strftime(chr(37)+chr(89)+chr(45)+chr(37)+chr(109)+chr(45)+chr(37)+chr(100)+chr(32)+chr(37)+chr(72)+chr(58)+chr(37)+chr(77)+chr(32)+chr(65)+chr(82)+chr(84))}")
                 notifier.send_message(resumen_msg)
-                logger.info("Enviados Excel + resumen en vivo a Telegram (%s).", resolved_chat)
+                logger.info("Enviados Excel + resumen en vivo a Telegram (%s / topic %s).", resolved_chat, resolved_thread)
             except Exception as exc:
                 logger.warning("No se pudo enviar a Telegram en este ciclo: %s", exc)
         else:
@@ -1084,7 +1086,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--json-files", type=Path, nargs="*", default=[], help="Archivos JSON adicionales a conectar")
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
-    parser.add_argument("--thread-id", type=int, default=None)
+    parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
     parser.add_argument("--interval-min", type=float, default=DEFAULT_INTERVAL_MIN)
     parser.add_argument("--loop", type=int, default=0)
     parser.add_argument("--once", action="store_true")
@@ -1099,7 +1101,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parse_args(argv)
     sleep_seconds = args.loop if args.loop > 0 else (0 if args.once else int(max(1.0, args.interval_min) * 60))
     if sleep_seconds > 0:
-        logger.info("Iniciando %s en vivo cada %.1f min (%d s) -> chat_id=%s", BOT_NAME, sleep_seconds / 60.0, sleep_seconds, args.chat_id)
+        logger.info("Iniciando %s en vivo cada %.1f min (%d s) -> chat_id=%s / topic=%s", BOT_NAME, sleep_seconds / 60.0, sleep_seconds, args.chat_id, args.thread_id)
         while True:
             try:
                 ejecutar_ciclo(
