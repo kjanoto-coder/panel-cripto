@@ -119,9 +119,9 @@ def construir_url_dashboard(symbol: str, price: float, change_24h: float) -> str
     return f"{base}?coin={quote(coin)}&price={price}&change={change_24h}"
 
 
-# ==============================================================================
+# ============================================================================== 
 # INDICADORES TECNICOS, ORDENES Y CEBOS ESCALONADOS (RESCATADOS DEL BOT ANTERIOR)
-# ==============================================================================
+# ============================================================================== 
 def sma(values: List[float], period: int) -> Optional[float]:
     if len(values) < period or period <= 0:
         return None
@@ -361,9 +361,9 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
     return fallback
 
 
-# ==============================================================================
+# ============================================================================== 
 # CONEXION CON ARCHIVOS JSON (senales_en_vivo.json, estado_alertas_cripto.json, *.json)
-# ==============================================================================
+# ============================================================================== 
 def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons: Optional[List[Path]] = None) -> List[Path]:
     """Detecta todos los archivos JSON relevantes en el directorio de trabajo sin duplicados."""
     candidates: List[Path] = []
