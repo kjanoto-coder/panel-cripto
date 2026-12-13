@@ -1,12 +1,12 @@
 {
   "bot": "TRADER IA AUTÓNOMO",
   "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
-  "actualizado_art": "2026-12-12 22:23:34 ART",
+  "actualizado_art": "2026-12-12 22:33:53 ART",
   "semana": "2026-W50",
   "firma_cadena": "bf14403b30ad7851",
   "fuentes_vivo": {
-    "pre_explosion": "reporte_ia_pre_explosion.json (22:21:28 ART)",
-    "matriz_central": "estado_matriz_central.json (22:21:28 ART)",
+    "pre_explosion": "reporte_ia_pre_explosion.json (22:31:40 ART)",
+    "matriz_central": "estado_matriz_central.json (22:31:40 ART)",
     "binance_live_ok": true
   },
   "vineta_1_grupo_trader_verde": {
@@ -113,24 +113,24 @@
         "fase": "ROJO",
         "score": 98.0,
         "alineacion_5m": "4/4",
-        "lectura_tecnica_5m": "Máx=+0.00% | Retroceso=0.60% | Gatillo=-0.30%",
+        "lectura_tecnica_5m": "Máx=+0.00% | Retroceso=0.40% | Gatillo=-0.30%",
         "deuda_recuperacion_usd": 11.31,
         "precio_entrada": 0.0997,
         "soporte_compresion": 0.0949378,
         "pico_subida": 0.0997,
         "max_subida_pct": 0.0,
-        "retroceso_pico_pct": 0.6,
-        "rend_actual_pct": -0.6,
-        "precio_actual": 0.0991,
+        "retroceso_pico_pct": 0.4,
+        "rend_actual_pct": -0.4,
+        "precio_actual": 0.0993,
         "stop_loss": 0.098703,
-        "pnl_vivo_usd": -7.02,
+        "pnl_vivo_usd": -4.68,
         "cola_cupo": [
           "BEL",
           "BIO"
         ],
         "siguiente_relevo": "BEL @ $0.07810",
         "asignacion_usd": 1166.67,
-        "var_24h": -1.49
+        "var_24h": -1.1
       },
       {
         "trader": "TRADER_ROJO_2",
@@ -195,9 +195,9 @@
       {
         "ticker": "BEL",
         "estado_grafico": "COMPRESION",
-        "alineacion_5m": "2/4",
+        "alineacion_5m": "1/4",
         "vol_surge_5m": 0.0,
-        "rsi_5m": 68.81,
+        "rsi_5m": 65.38,
         "precio_ref": 0.0781,
         "var_24h": -0.76,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
@@ -205,21 +205,21 @@
       {
         "ticker": "BIO",
         "estado_grafico": "COMPRESION",
-        "alineacion_5m": "1/4",
-        "vol_surge_5m": 0.1,
-        "rsi_5m": 63.59,
-        "precio_ref": 0.0124,
-        "var_24h": -1.43,
+        "alineacion_5m": "0/4",
+        "vol_surge_5m": 0.0,
+        "rsi_5m": 60.81,
+        "precio_ref": 0.01239,
+        "var_24h": -1.67,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       },
       {
         "ticker": "NXPC",
         "estado_grafico": "COMPRESION",
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.16,
-        "rsi_5m": 43.8,
-        "precio_ref": 0.0991,
-        "var_24h": -1.49,
+        "vol_surge_5m": 0.21,
+        "rsi_5m": 50.96,
+        "precio_ref": 0.0993,
+        "var_24h": -1.1,
         "motivo_jefe": "[MATRIZ_CENTRAL] COMPRA_SOPORTE_DIAS"
       }
     ],
@@ -610,24 +610,24 @@
         }
       ],
       "cerebro_ia_aprendiz": {
-        "actualizado_art": "2026-12-12 22:23:34 ART",
+        "actualizado_art": "2026-12-12 22:33:53 ART",
         "madurez_pct": 42.5,
         "etapa_ia": "APRENDIZ IA (Co-piloto validando entradas)",
         "autopsias_realizadas": 30.0,
         "ganadoras_dia_top": [
-          "PORTO (+45.9%)",
-          "TNSR (+36.0%)",
-          "CITY (+15.2%)"
+          "PORTO (+43.9%)",
+          "TNSR (+29.9%)",
+          "JOE (+18.4%)"
         ],
         "coincidencias_preexp": [
           "PORTO",
           "TNSR",
-          "CITY",
           "JOE",
-          "MON"
+          "MON",
+          "CITY"
         ],
-        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en BEL). Pre-Explosión anticipó: PORTO, TNSR, CITY, JOE, MON.",
-        "nota_traders_hoy": "TRADER_ROJO_1 operando NXPC (-0.60%) | TRADER_ROJO_2 esperando gatillo limpio | TRADER_ROJO_3 esperando gatillo limpio"
+        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en BEL). Pre-Explosión anticipó: PORTO, TNSR, JOE, MON, CITY.",
+        "nota_traders_hoy": "TRADER_ROJO_1 operando NXPC (-0.40%) | TRADER_ROJO_2 esperando gatillo limpio | TRADER_ROJO_3 esperando gatillo limpio"
       }
     },
     "calculadora_meta": {
@@ -638,8 +638,8 @@
       "capital_por_trader_usd": 1166.67,
       "meta_semanal_usd": 600.0,
       "pnl_cerrado_sprint_usd": -109.82,
-      "pnl_flotante_vivo_usd": -7.02,
-      "pnl_neto_semana_usd": -116.84,
+      "pnl_flotante_vivo_usd": -4.68,
+      "pnl_neto_semana_usd": -114.5,
       "deuda_recuperacion_activa_usd": 109.82
     }
   },
