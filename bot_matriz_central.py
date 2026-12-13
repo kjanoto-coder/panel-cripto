@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """
-matriz_central_unificada_sincronizada.py (V6.4-SYNC)
-------------------------------------------------------
-- Mantiene la estructura de salida V6.4 (5 Etapas + MATRIZ_CENTRAL_MAESTRA.xlsx).
-- Consume estado_alertas_cripto.json (+ cadena_v12) y libros Excel/JSON disponibles.
-- Inyecta alineacion_5m, bb_1h, vol_5m_mult y taker_buy_pct en Etapa 4 cuando provienen del bot.
-- Actualiza historial_pool_verde.json y pase_trader_ia.json de forma atómica.
-- Envía el reporte V6.4 y el Excel MATRIZ_CENTRAL_MAESTRA.xlsx al tópico 33812.
+matriz_central_unificada_sincronizada.py (V6.5-CLEAN-SYNC)
+------------------------------------------------------------
+- Mantiene la estructura limpia de 5 hojas en MATRIZ_CENTRAL_MAESTRA.xlsx:
+  * 0_RESUMEN_EJECUTIVO
+  * 1_POOL_VERDE_ACUMULATIVO (activos con precio vivo arriba, sin precio al final, ordenados por Potencial de Subida)
+  * 2_ETAPA2_AMARILLAS_SEGUIMIENTO
+  * 3_ETAPA3_ROJAS_EXPANSION
+  * 4_ETAPA4_ROJAS_PREGATILLO (con cálculo de Potencial Pregatillo y Potencial de Subida, SL/TP1 y métricas 5m/1H)
+- Integra datos de estado_alertas_cripto.json, senales_en_vivo.json, libro v12 e HISTORICO_CAZADOR_TACTICO.xlsx.
+- Inyecta alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url en Etapa 4 cuando provienen del bot.
+- Actualiza historial_pool_verde.json y pase_trader_ia.json de forma atómica y segura.
+- Envía el reporte y el Excel MATRIZ_CENTRAL_MAESTRA.xlsx al tópico 33812 de Telegram.
 """
 
 from __future__ import annotations
@@ -30,13 +35,16 @@ import pandas as pd
 
 try:
     from zoneinfo import ZoneInfo
+
     ART_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 except Exception:
     ART_TZ = timezone.utc
 
 DEFAULT_STATE_JSON = Path(os.getenv("STATE_JSON_PATH", "estado_alertas_cripto.json").strip())
 DEFAULT_SIGNALS_JSON = Path(os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip())
-DEFAULT_V12_EXCEL = Path(os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip())
+DEFAULT_V12_EXCEL = Path(
+    os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
+)
 DEFAULT_CAZADOR_EXCEL = Path(os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip())
 DEFAULT_MATRIZ_XLSX = Path(os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip())
 DEFAULT_HIST_VERDE_JSON = Path(os.getenv("HISTORIAL_POOL_VERDE_PATH", "historial_pool_verde.json").strip())
@@ -49,10 +57,10 @@ EXCLUDED_HIGH_CAP = {"BTC", "ETH", "BNB", "SOL", "QNT", "MSTRB", "COMP"}
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v64] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v65] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v64")
+logger = logging.getLogger("matriz_central_v65")
 
 
 def ahora_art() -> datetime:
@@ -95,6 +103,76 @@ def fmt_price(p: float) -> str:
     return f"${p:.4f}"
 
 
+def parse_align_ratio(al_str: Any) -> float:
+    s = str(al_str or "").strip()
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$", s)
+    if m:
+        num = safe_float(m.group(1), 0.0)
+        den = max(1.0, safe_float(m.group(2), 4.0))
+        return num / den
+    return 0.25
+
+
+def calcular_potencial_subida(
+    precio: float,
+    var_24h: float,
+    al_5m: str,
+    bb_1h: float,
+    vol_5m: float,
+    taker: float,
+    max_sub_hist: float = 0.0,
+    wins_8pct: int = 0,
+    reps_caz: int = 0,
+) -> float:
+    comp_hist = min(15.0, wins_8pct * 3.0) + min(10.0, max(0.0, max_sub_hist) * 0.12)
+    taker_pts = max(0.0, min(10.0, (taker - 45.0) * 0.35))
+    vol_pts = max(0.0, min(8.0, (vol_5m - 0.5) * 2.0))
+    al_pts = parse_align_ratio(al_5m) * 7.0
+    comp_flow = taker_pts + vol_pts + al_pts
+
+    if 0.0 < bb_1h <= 6.5:
+        bb_pts = 12.0
+    elif 6.5 < bb_1h <= 12.0:
+        bb_pts = 7.0
+    else:
+        bb_pts = 3.0
+    var_pts = max(-4.0, min(8.0, var_24h * 0.45))
+    comp_struct = max(0.0, bb_pts + var_pts)
+
+    comp_radar = min(15.0, reps_caz * 0.45)
+    comp_exec = 15.0 if precio > 0 else 5.0
+    total = comp_hist + comp_flow + comp_struct + comp_radar + comp_exec
+    return round(max(5.0, min(99.5, total)), 1)
+
+
+def calcular_potencial_pregatillo(
+    al_5m: str,
+    bb_1h: float,
+    vol_5m: float,
+    taker: float,
+    riesgo_pct: float = -3.5,
+    tp1_pct: float = 15.5,
+    wins_8pct: int = 0,
+) -> float:
+    if 0.0 < bb_1h <= 5.0:
+        comp_pts = 24.0
+    elif 5.0 < bb_1h <= 8.5:
+        comp_pts = 18.0
+    elif 8.5 < bb_1h <= 12.0:
+        comp_pts = 12.0
+    else:
+        comp_pts = 6.0
+
+    al_pts = parse_align_ratio(al_5m) * 24.0
+    taker_pts = max(0.0, min(20.0, (taker - 45.0) * 0.65))
+    vol_pts = max(0.0, min(16.0, min(vol_5m, 20.0) * 1.1))
+    rr_ratio = abs(tp1_pct / riesgo_pct) if abs(riesgo_pct) > 0.1 else 2.5
+    rr_pts = min(10.0, max(2.0, rr_ratio * 2.0)) + min(6.0, wins_8pct * 2.0)
+
+    total = comp_pts + al_pts + taker_pts + vol_pts + rr_pts
+    return round(max(5.0, min(99.9, total)), 1)
+
+
 def construir_dashboard_url(coin: str, price: float, change_24h: float) -> str:
     c = normalize_coin(coin)
     base = DASHBOARD_BASE_URL if DASHBOARD_BASE_URL.endswith("/") else f"{DASHBOARD_BASE_URL}/"
@@ -131,10 +209,17 @@ def parse_telegram_target(raw_target: str, raw_topic: Optional[int] = None) -> T
     return s, (raw_topic if raw_topic is not None else DEFAULT_TOPIC_ID)
 
 
-def send_telegram_document(token: str, chat_id: str, topic_id: Optional[int], file_path: Path, caption: str = "", timeout: int = 25) -> bool:
+def send_telegram_document(
+    token: str,
+    chat_id: str,
+    topic_id: Optional[int],
+    file_path: Path,
+    caption: str = "",
+    timeout: int = 25,
+) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV64{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV65{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -161,7 +246,13 @@ def send_telegram_document(token: str, chat_id: str, topic_id: Optional[int], fi
     return True
 
 
-def send_telegram_message(token: str, chat_id: str, topic_id: Optional[int], text: str, timeout: int = 20) -> bool:
+def send_telegram_message(
+    token: str,
+    chat_id: str,
+    topic_id: Optional[int],
+    text: str,
+    timeout: int = 20,
+) -> bool:
     if not token or not chat_id or not text:
         return False
     payload: Dict[str, Any] = {
@@ -188,7 +279,9 @@ def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
     ob = item.get("libro_ordenes", {}) if isinstance(item.get("libro_ordenes"), dict) else {}
 
     precio = safe_float(item.get("precio") if item.get("precio") is not None else item.get("precio_inicial"), 0.0)
-    var_24h = safe_float(item.get("cambio_24h_pct") if item.get("cambio_24h_pct") is not None else item.get("var_24h"), 0.0)
+    var_24h = safe_float(
+        item.get("cambio_24h_pct") if item.get("cambio_24h_pct") is not None else item.get("var_24h"), 0.0
+    )
 
     bb_raw = item.get("bb_1h")
     if bb_raw is None:
@@ -235,7 +328,9 @@ def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def cargar_estado_y_cadena(state_path: Path, signals_path: Path) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
+def cargar_estado_y_cadena(
+    state_path: Path, signals_path: Path
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
     telemetria: Dict[str, Dict[str, Any]] = {}
     cadena: Dict[str, List[Dict[str, Any]]] = {
         "pregatillo_5m": [],
@@ -281,7 +376,14 @@ def cargar_estado_y_cadena(state_path: Path, signals_path: Path) -> Tuple[Dict[s
                             m_info = _extraer_metricas_item(entry)
                             m_info["coin"] = c
                             m_info["symbol"] = f"{c}USDT"
-                            for extra_k in ("stop_loss", "tp1", "estado_cazador", "precio_inicial", "subida_hoy_pct", "max_subida_hoy_pct"):
+                            for extra_k in (
+                                "stop_loss",
+                                "tp1",
+                                "estado_cazador",
+                                "precio_inicial",
+                                "subida_hoy_pct",
+                                "max_subida_hoy_pct",
+                            ):
                                 if extra_k in entry:
                                     m_info[extra_k] = entry[extra_k]
                             norm_lst.append(m_info)
@@ -289,7 +391,13 @@ def cargar_estado_y_cadena(state_path: Path, signals_path: Path) -> Tuple[Dict[s
                                 telemetria[c] = dict(m_info)
                             else:
                                 for mk in ("alineacion_5m", "bb_1h", "vol_5m_mult", "taker_buy_pct", "dashboard_url"):
-                                    if telemetria[c].get(mk) in (None, "", 0, 0.0, "0/4") and m_info.get(mk) not in (None, "", 0, 0.0, "0/4"):
+                                    if telemetria[c].get(mk) in (None, "", 0, 0.0, "0/4") and m_info.get(mk) not in (
+                                        None,
+                                        "",
+                                        0,
+                                        0.0,
+                                        "0/4",
+                                    ):
                                         telemetria[c][mk] = m_info[mk]
                         if norm_lst:
                             cadena[sec] = norm_lst
@@ -307,18 +415,26 @@ def cargar_etapa_1(
     for coin, tel in telemetria.items():
         if coin in EXCLUDED_HIGH_CAP:
             continue
+        p_val = safe_float(tel.get("precio"), 0.0)
+        var_val = safe_float(tel.get("cambio_24h_pct"), 0.0)
+        al_val = str(tel.get("alineacion_5m") or "1/4")
+        bb_val = safe_float(tel.get("bb_1h"), 0.0)
+        vol_val = safe_float(tel.get("vol_5m_mult"), 1.0)
+        tk_val = safe_float(tel.get("taker_buy_pct"), 50.0)
+        pot_sub = calcular_potencial_subida(p_val, var_val, al_val, bb_val, vol_val, tk_val)
         candidatos[coin] = {
             "moneda": coin,
             "symbol": f"{coin}USDT",
             "estado": "POOL_VERDE",
-            "score": round(min(99.0, 65.0 + safe_float(tel.get("vol_5m_mult"), 1.0) * 10.0), 0),
+            "score": round(min(99.0, 65.0 + vol_val * 10.0), 0),
+            "potencial_subida": pot_sub,
             "dias": 1,
-            "precio": tel["precio"],
-            "var_24h_pct": tel["cambio_24h_pct"],
-            "alineacion_5m": tel["alineacion_5m"],
-            "bb_1h": tel["bb_1h"],
-            "vol_5m_mult": tel["vol_5m_mult"],
-            "taker_buy_pct": tel["taker_buy_pct"],
+            "precio": p_val,
+            "var_24h_pct": var_val,
+            "alineacion_5m": al_val,
+            "bb_1h": bb_val,
+            "vol_5m_mult": vol_val,
+            "taker_buy_pct": tk_val,
             "dashboard_url": tel["dashboard_url"],
             "fuente": "estado_alertas_cripto.json",
         }
@@ -333,7 +449,7 @@ def cargar_etapa_1(
                     if not coin or coin in EXCLUDED_HIGH_CAP:
                         continue
                     p_val = safe_float(row.get("Precio_Actual"), 0.0)
-                    bb_val = safe_float(row.get("BB_Width_1H"), 0.0)
+                    bb_val = safe_float(row.get("BB_Width_1H_Pct"), safe_float(row.get("BB_Width_1H"), 0.0))
                     rec = candidatos.setdefault(
                         coin,
                         {
@@ -341,6 +457,7 @@ def cargar_etapa_1(
                             "symbol": f"{coin}USDT",
                             "estado": "COMPRIMIDA",
                             "score": 85.0,
+                            "potencial_subida": 0.0,
                             "dias": 2,
                             "precio": p_val,
                             "var_24h_pct": 0.0,
@@ -378,6 +495,7 @@ def cargar_etapa_1(
                             "symbol": f"{coin}USDT",
                             "estado": cat or "CAZADOR",
                             "score": 85.0,
+                            "potencial_subida": 0.0,
                             "dias": 2,
                             "precio": p_val,
                             "var_24h_pct": chg_val,
@@ -394,7 +512,28 @@ def cargar_etapa_1(
         except Exception as exc:
             logger.warning("Error leyendo HISTORICO_CAZADOR_TACTICO en cargar_etapa_1: %s", exc)
 
-    return sorted(candidatos.values(), key=lambda x: x["moneda"])
+    rows_list: List[Dict[str, Any]] = []
+    for rec in candidatos.values():
+        rec["potencial_subida"] = calcular_potencial_subida(
+            precio=safe_float(rec.get("precio"), 0.0),
+            var_24h=safe_float(rec.get("var_24h_pct"), 0.0),
+            al_5m=str(rec.get("alineacion_5m") or "1/4"),
+            bb_1h=safe_float(rec.get("bb_1h"), 0.0),
+            vol_5m=safe_float(rec.get("vol_5m_mult"), 1.0),
+            taker=safe_float(rec.get("taker_buy_pct"), 50.0),
+        )
+        rows_list.append(rec)
+
+    # Activos con precio vivo arriba, sin precio al final; ordenados por Potencial de Subida
+    rows_list.sort(
+        key=lambda x: (
+            0 if safe_float(x.get("precio"), 0.0) > 0 else 1,
+            -safe_float(x.get("potencial_subida"), 0.0),
+            -safe_float(x.get("var_24h_pct"), 0.0),
+            str(x.get("moneda") or ""),
+        )
+    )
+    return rows_list
 
 
 def cargar_etapa_2(
@@ -417,7 +556,7 @@ def cargar_etapa_2(
             xls = pd.ExcelFile(v12_xlsx)
             if "6_PREGATILLO_5M_CARRIL2" in xls.sheet_names:
                 df6 = pd.read_excel(xls, sheet_name="6_PREGATILLO_5M_CARRIL2", header=4)
-                for idx_r, row in df6.iterrows():
+                for _, row in df6.iterrows():
                     raw_m = str(row.iloc[0] if len(row) > 0 else "").strip()
                     if not raw_m or raw_m.upper().startswith("2.") or raw_m.upper() == "RANK":
                         break
@@ -438,7 +577,24 @@ def cargar_etapa_2(
                     precio = m_norm["precio"] or p_hoja
                     sl_val = safe_float(src.get("stop_loss"), sl_hoja or (round(precio * 0.965, 8) if precio > 0 else 0.0))
                     tp1_val = safe_float(src.get("tp1"), tp1_hoja or (round(precio * 1.155, 8) if precio > 0 else 0.0))
-                    score_calc = round(max(60.0, min(98.5, 65.0 + m_norm["vol_5m_mult"] * 8.0 + (m_norm["taker_buy_pct"] - 50.0) * 0.25)), 1)
+                    riesgo_pct = ((sl_val - precio) / precio * 100.0) if precio > 0 and sl_val > 0 else -3.5
+                    tp1_pct = ((tp1_val - precio) / precio * 100.0) if precio > 0 and tp1_val > 0 else 15.5
+                    pot_pg = calcular_potencial_pregatillo(
+                        al_5m=m_norm["alineacion_5m"],
+                        bb_1h=m_norm["bb_1h"],
+                        vol_5m=m_norm["vol_5m_mult"],
+                        taker=m_norm["taker_buy_pct"],
+                        riesgo_pct=riesgo_pct,
+                        tp1_pct=tp1_pct,
+                    )
+                    pot_sub = calcular_potencial_subida(
+                        precio=precio,
+                        var_24h=m_norm["cambio_24h_pct"],
+                        al_5m=m_norm["alineacion_5m"],
+                        bb_1h=m_norm["bb_1h"],
+                        vol_5m=m_norm["vol_5m_mult"],
+                        taker=m_norm["taker_buy_pct"],
+                    )
 
                     rojas_pregatillo.append({
                         "moneda": c,
@@ -449,7 +605,8 @@ def cargar_etapa_2(
                         "bb_1h": m_norm["bb_1h"],
                         "vol_5m_mult": m_norm["vol_5m_mult"],
                         "taker_buy_pct": m_norm["taker_buy_pct"],
-                        "score": score_calc,
+                        "score": pot_pg,
+                        "potencial_subida": pot_sub,
                         "gatillo": "P3 • VIGILAR GATILLO 5M",
                         "stop_loss": sl_val,
                         "tp1": tp1_val,
@@ -462,7 +619,26 @@ def cargar_etapa_2(
         for c, item in pregatillo_map.items():
             m_norm = _extraer_metricas_item(item)
             precio = m_norm["precio"]
-            score_calc = round(max(60.0, min(98.5, 65.0 + m_norm["vol_5m_mult"] * 8.0)), 1)
+            sl_val = safe_float(item.get("stop_loss"), round(precio * 0.965, 8) if precio > 0 else 0.0)
+            tp1_val = safe_float(item.get("tp1"), round(precio * 1.155, 8) if precio > 0 else 0.0)
+            riesgo_pct = ((sl_val - precio) / precio * 100.0) if precio > 0 and sl_val > 0 else -3.5
+            tp1_pct = ((tp1_val - precio) / precio * 100.0) if precio > 0 and tp1_val > 0 else 15.5
+            pot_pg = calcular_potencial_pregatillo(
+                al_5m=m_norm["alineacion_5m"],
+                bb_1h=m_norm["bb_1h"],
+                vol_5m=m_norm["vol_5m_mult"],
+                taker=m_norm["taker_buy_pct"],
+                riesgo_pct=riesgo_pct,
+                tp1_pct=tp1_pct,
+            )
+            pot_sub = calcular_potencial_subida(
+                precio=precio,
+                var_24h=m_norm["cambio_24h_pct"],
+                al_5m=m_norm["alineacion_5m"],
+                bb_1h=m_norm["bb_1h"],
+                vol_5m=m_norm["vol_5m_mult"],
+                taker=m_norm["taker_buy_pct"],
+            )
             rojas_pregatillo.append({
                 "moneda": c,
                 "symbol": f"{c}USDT",
@@ -472,10 +648,11 @@ def cargar_etapa_2(
                 "bb_1h": m_norm["bb_1h"],
                 "vol_5m_mult": m_norm["vol_5m_mult"],
                 "taker_buy_pct": m_norm["taker_buy_pct"],
-                "score": score_calc,
+                "score": pot_pg,
+                "potencial_subida": pot_sub,
                 "gatillo": "P3 • VIGILAR GATILLO 5M",
-                "stop_loss": safe_float(item.get("stop_loss"), round(precio * 0.965, 8) if precio > 0 else 0.0),
-                "tp1": safe_float(item.get("tp1"), round(precio * 1.155, 8) if precio > 0 else 0.0),
+                "stop_loss": sl_val,
+                "tp1": tp1_val,
                 "dashboard_url": m_norm["dashboard_url"],
             })
 
@@ -483,7 +660,14 @@ def cargar_etapa_2(
         if c in EXCLUDED_HIGH_CAP:
             continue
         m_norm = _extraer_metricas_item(tel)
-        score_e2 = round(max(55.0, min(100.0, 60.0 + abs(m_norm["cambio_24h_pct"]) * 1.2 + m_norm["vol_5m_mult"] * 6.0)), 0)
+        pot_sub = calcular_potencial_subida(
+            precio=m_norm["precio"],
+            var_24h=m_norm["cambio_24h_pct"],
+            al_5m=m_norm["alineacion_5m"],
+            bb_1h=m_norm["bb_1h"],
+            vol_5m=m_norm["vol_5m_mult"],
+            taker=m_norm["taker_buy_pct"],
+        )
         row_obj = {
             "moneda": c,
             "symbol": f"{c}USDT",
@@ -493,13 +677,17 @@ def cargar_etapa_2(
             "bb_1h": m_norm["bb_1h"],
             "vol_5m_mult": m_norm["vol_5m_mult"],
             "taker_buy_pct": m_norm["taker_buy_pct"],
-            "score": score_e2,
+            "score": pot_sub,
             "dashboard_url": m_norm["dashboard_url"],
         }
         if m_norm["cambio_24h_pct"] >= 15.0 or m_norm["vol_5m_mult"] >= 2.2:
             rojas_expansion.append(row_obj)
         else:
             amarillas.append(row_obj)
+
+    rojas_pregatillo.sort(key=lambda x: (-safe_float(x.get("score"), 0.0), str(x.get("moneda") or "")))
+    amarillas.sort(key=lambda x: (-safe_float(x.get("score"), 0.0), str(x.get("moneda") or "")))
+    rojas_expansion.sort(key=lambda x: (-safe_float(x.get("score"), 0.0), str(x.get("moneda") or "")))
 
     return amarillas[:25], rojas_expansion[:25], rojas_pregatillo[:25]
 
@@ -533,6 +721,7 @@ def actualizar_historial_pool_verde(hist_path: Path, etapa1_rows: List[Dict[str,
             "ultima_vista_art": ts_art,
             "ultimo_precio": r.get("precio", 0.0),
             "var_24h_pct": r.get("var_24h_pct", 0.0),
+            "potencial_subida": r.get("potencial_subida", 0.0),
             "alineacion_5m": r.get("alineacion_5m", "1/4"),
             "bb_1h": r.get("bb_1h", 0.0),
             "vol_5m_mult": r.get("vol_5m_mult", 1.0),
@@ -558,12 +747,12 @@ def construir_y_guardar_pase_trader_ia(
 ) -> Dict[str, Any]:
     pool_candidatas = rojas_pregatillo or rojas_expansion or etapa1_rows
 
-    def rank_key(item: Dict[str, Any]) -> Tuple[float, float, float]:
-        al_str = str(item.get("alineacion_5m") or "0/4")
-        al_num = safe_float(al_str.split("/")[0], 0.0)
+    def rank_key(item: Dict[str, Any]) -> Tuple[float, float, float, float]:
+        sc = safe_float(item.get("score"), 0.0)
+        al_num = parse_align_ratio(item.get("alineacion_5m") or "0/4")
         vol_m = safe_float(item.get("vol_5m_mult"), 1.0)
         taker = safe_float(item.get("taker_buy_pct"), 50.0)
-        return (al_num, vol_m, taker)
+        return (sc, al_num, vol_m, taker)
 
     ranked = sorted(pool_candidatas, key=rank_key, reverse=True)
     principal = ranked[0] if ranked else None
@@ -594,7 +783,7 @@ def escribir_matriz_excel_5_hojas(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
     ws0 = wb.create_sheet(title="0_RESUMEN_EJECUTIVO")
-    ws0.append(["MATRIZ CENTRAL V6.4 — RESUMEN EJECUTIVO", ts_art])
+    ws0.append(["MATRIZ CENTRAL V6.5 — RESUMEN EJECUTIVO", ts_art])
     ws0.append(["Métrica", "Valor"])
     ws0.append(["Candidatas Pool Verde / Etapa 1", len(etapa1_rows)])
     ws0.append(["Candidatas Etapa 2 Amarillas", len(amarillas)])
@@ -605,36 +794,48 @@ def escribir_matriz_excel_5_hojas(
     ws0.append(["Relevos Listos", ", ".join(str(x.get("moneda", "")) for x in pase_ia.get("relevos", [])) or "-"])
 
     ws1 = wb.create_sheet(title="1_POOL_VERDE_ACUMULATIVO")
-    ws1.append(["Moneda", "Symbol", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"])
+    ws1.append([
+        "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"
+    ])
     for r in etapa1_rows:
         ws1.append([
-            r["moneda"], r["symbol"], r["precio"], r["var_24h_pct"],
+            r["moneda"], r["symbol"], safe_float(r.get("potencial_subida"), 0.0), r["precio"], r["var_24h_pct"],
             r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
         ])
 
     ws2 = wb.create_sheet(title="2_ETAPA2_AMARILLAS_SEGUIMIENTO")
-    ws2.append(["Moneda", "Symbol", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"])
+    ws2.append([
+        "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"
+    ])
     for r in amarillas:
         ws2.append([
-            r["moneda"], r["symbol"], r["precio"], r["var_24h_pct"],
+            r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
             r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
         ])
 
     ws3 = wb.create_sheet(title="3_ETAPA3_ROJAS_EXPANSION")
-    ws3.append(["Moneda", "Symbol", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"])
+    ws3.append([
+        "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"
+    ])
     for r in rojas_expansion:
         ws3.append([
-            r["moneda"], r["symbol"], r["precio"], r["var_24h_pct"],
+            r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
             r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
         ])
 
     ws4 = wb.create_sheet(title="4_ETAPA4_ROJAS_PREGATILLO")
-    ws4.append(["Moneda", "Symbol", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Stop Loss", "TP1", "Dashboard URL"])
+    ws4.append([
+        "Moneda", "Symbol", "Potencial Pregatillo", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Stop Loss", "TP1", "Dashboard URL"
+    ])
     for r in rojas_pregatillo:
         ws4.append([
-            r["moneda"], r["symbol"], r["precio"], r["var_24h_pct"],
-            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"],
-            r.get("stop_loss", 0.0), r.get("tp1", 0.0), r["dashboard_url"]
+            r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), safe_float(r.get("potencial_subida"), 0.0),
+            r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"],
+            safe_float(r.get("stop_loss"), 0.0), safe_float(r.get("tp1"), 0.0), r["dashboard_url"]
         ])
 
     if default_ws is not None and default_ws.title in wb.sheetnames and len(wb.sheetnames) > 1:
@@ -658,23 +859,21 @@ def construir_mensaje_v64(
     verdes_ordenes = len([r for r in etapa1_rows if safe_float(r.get("precio")) > 0])
 
     lines: List[str] = [
-        f"🧭 MATRIZ CENTRAL V6.4 • TABLERO EJECUTIVO (5 ETAPAS)",
+        "🧭 MATRIZ CENTRAL V6.5 • TABLERO EJECUTIVO (5 ETAPAS)",
         f"🕒 {ts} | 🟢 LIVE | 🎯 Órdenes Spot listas: {ordenes_listas} (Rojas P1/P2: 0 + Verdes: {verdes_ordenes})",
         "",
     ]
 
-    # 1 ETAPA 1 • CAZADOR TÁCTICO
-    top_e1 = sorted(etapa1_rows, key=lambda x: safe_float(x.get("score"), 85.0), reverse=True)[:10]
+    top_e1 = sorted(etapa1_rows, key=lambda x: safe_float(x.get("potencial_subida"), x.get("score", 85.0)), reverse=True)[:10]
     lines.append("1️⃣ ETAPA 1 • CAZADOR TÁCTICO (Top 10 → ⭐ Top 5 a E2):")
     if top_e1:
-        e1_items = [f"⭐ {r['moneda']} ({int(safe_float(r.get('score'), 85))}%)" for r in top_e1]
+        e1_items = [f"⭐ {r['moneda']} ({safe_float(r.get('potencial_subida'), r.get('score', 85.0)):.1f}%)" for r in top_e1]
         lines.append("  " + " | ".join(e1_items))
     else:
         lines.append("  • Sin señales de Cazador en este corte")
 
     lines.append("")
 
-    # 2 ETAPA 2 • PRE-EXPLOSIÓN (Seguimiento Continuo)
     monedas_hist = hist_verde.get("monedas", {}) if isinstance(hist_verde.get("monedas"), dict) else {}
     pool_verde_cnt = max(len(monedas_hist), len(etapa1_rows))
     pool_items: List[str] = []
@@ -686,15 +885,14 @@ def construir_mensaje_v64(
     lines.append("2️⃣ ETAPA 2 • PRE-EXPLOSIÓN (Seguimiento Continuo):")
     lines.append(f"  🟢 Pool Verde ({pool_verde_cnt} activas): " + (", ".join(pool_items) if pool_items else "-"))
 
-    am_items = [f"⭐ {r['moneda']}({int(safe_float(r.get('score'), 75))}%)" for r in amarillas[:5]]
+    am_items = [f"⭐ {r['moneda']}({safe_float(r.get('score'), 75.0):.1f}%)" for r in amarillas[:5]]
     lines.append(f"  🟡 Amarillas ({len(amarillas)}): " + (", ".join(am_items) if am_items else "-"))
 
-    roj_items = [f"⭐ {r['moneda']}({int(safe_float(r.get('score'), 75))}%)" for r in rojas_expansion[:6]]
+    roj_items = [f"⭐ {r['moneda']}({safe_float(r.get('score'), 75.0):.1f}%)" for r in rojas_expansion[:6]]
     lines.append(f"  🔴 Rojas ({len(rojas_expansion)}): " + (", ".join(roj_items) if roj_items else "-"))
 
     lines.append("")
 
-    # 3 ETAPA 3 • TRADER VERDES (Compra Tranquila • Horizonte Días)
     lines.append("3️⃣ ETAPA 3 • TRADER VERDES (Compra Tranquila • Horizonte Días):")
     verdes_operables = [r for r in etapa1_rows if safe_float(r.get("precio")) > 0][:3]
     if verdes_operables:
@@ -709,7 +907,6 @@ def construir_mensaje_v64(
 
     lines.append("")
 
-    # 4 ETAPA 4 • TRADER ROJAS PRE-GATILLO (Horas / 1 Día Antes)
     lines.append("4️⃣ ETAPA 4 • TRADER ROJAS PRE-GATILLO (Horas / 1 Día Antes):")
     if rojas_pregatillo:
         for idx_p, p in enumerate(rojas_pregatillo[:8], start=1):
@@ -722,16 +919,21 @@ def construir_mensaje_v64(
 
     lines.append("")
 
-    # 5 ETAPA 5 • RESULTADOS GANADORAS BINANCE VS RADAR
     lines.append("5️⃣ ETAPA 5 • RESULTADOS GANADORAS BINANCE VS RADAR:")
     gan_sorted = sorted(
         ganadoras_hoy,
         key=lambda g: safe_float(g.get("max_subida_hoy_pct") or g.get("subida_hoy_pct") or g.get("cambio_24h_pct")),
         reverse=True,
     )
-    gan_8 = [g for g in gan_sorted if safe_float(g.get("max_subida_hoy_pct") or g.get("subida_hoy_pct") or g.get("cambio_24h_pct")) >= 8.0]
+    gan_8 = [
+        g
+        for g in gan_sorted
+        if safe_float(g.get("max_subida_hoy_pct") or g.get("subida_hoy_pct") or g.get("cambio_24h_pct")) >= 8.0
+    ]
     cobertura_total = max(len(gan_8), 10) if gan_8 else len(gan_sorted)
-    lines.append(f"  📊 Cobertura hoy (>=+8%): {len(gan_8)}/{cobertura_total} (Pre-Gatillo: 0 | Pool Verde: {min(3, len(etapa1_rows))} | E1: {min(7, len(top_e1))})")
+    lines.append(
+        f"  📊 Cobertura hoy (>=+8%): {len(gan_8)}/{cobertura_total} (Pre-Gatillo: 0 | Pool Verde: {min(3, len(etapa1_rows))} | E1: {min(7, len(top_e1))})"
+    )
     if gan_sorted:
         det_str = ", ".join(
             f"{normalize_coin(g.get('coin') or g.get('moneda'))}({safe_float(g.get('max_subida_hoy_pct') or g.get('subida_hoy_pct') or g.get('cambio_24h_pct')):+.1f}%)"
@@ -763,7 +965,7 @@ def ejecutar_ciclo(
     if dry_run:
         hist_preview = {"monedas": {r["moneda"]: {"dias_pool": 1} for r in etapa1_rows}}
         msg = construir_mensaje_v64(etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, ganadoras_hoy, hist_preview)
-        logger.info("[dry-run] Vista previa V6.4:\n%s", msg)
+        logger.info("[dry-run] Vista previa V6.5:\n%s", msg)
         return matriz_xlsx
 
     hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows)
@@ -783,17 +985,22 @@ def ejecutar_ciclo(
             try:
                 send_telegram_message(tg_token, resolved_chat, resolved_topic, msg)
                 send_telegram_document(tg_token, resolved_chat, resolved_topic, matriz_xlsx, caption=caption_xlsx)
-                logger.info("Enviados mensaje V6.4 + %s a Telegram (%s / topic %s).", matriz_xlsx.name, resolved_chat, resolved_topic)
+                logger.info(
+                    "Enviados mensaje V6.5 + %s a Telegram (%s / topic %s).",
+                    matriz_xlsx.name,
+                    resolved_chat,
+                    resolved_topic,
+                )
             except Exception as exc:
                 logger.warning("No se pudo enviar a Telegram en Matriz: %s", exc)
         else:
-            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V6.4:\n%s", msg)
+            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V6.5:\n%s", msg)
 
     return matriz_xlsx
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V6.4")
+    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V6.5")
     parser.add_argument("--state-json", type=Path, default=DEFAULT_STATE_JSON)
     parser.add_argument("--signals-json", type=Path, default=DEFAULT_SIGNALS_JSON)
     parser.add_argument("--v12-excel", type=Path, default=DEFAULT_V12_EXCEL)
@@ -844,7 +1051,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     dry_run=args.dry_run,
                 )
             except Exception as exc:
-                logger.error("Error en ciclo de Matriz Central V6.4: %s", exc)
+                logger.error("Error en ciclo de Matriz Central V6.5: %s", exc)
             time.sleep(sleep_s)
 
 
