@@ -155,13 +155,15 @@ def calcular_potencial_pregatillo(
     riesgo_pct: float = -3.5,
     tp1_pct: float = 15.5,
     wins_8pct: int = 0,
+    var_24h: float = 0.0,
 ) -> float:
+    # Compresión BB 1H: cuanto más comprimida (entre 0.5% y 12%), mayor potencial de ruptura
     if 0.0 < bb_1h <= 5.0:
-        comp_pts = 24.0
+        comp_pts = 22.0 + max(0.0, (5.0 - bb_1h) * 0.8)
     elif 5.0 < bb_1h <= 8.5:
-        comp_pts = 18.0
+        comp_pts = 16.0 + max(0.0, (8.5 - bb_1h) * 1.1)
     elif 8.5 < bb_1h <= 12.0:
-        comp_pts = 12.0
+        comp_pts = 11.0 + max(0.0, (12.0 - bb_1h) * 1.0)
     else:
         comp_pts = 6.0
 
@@ -170,8 +172,10 @@ def calcular_potencial_pregatillo(
     vol_pts = max(0.0, min(16.0, min(vol_5m, 20.0) * 1.1))
     rr_ratio = abs(tp1_pct / riesgo_pct) if abs(riesgo_pct) > 0.1 else 2.5
     rr_pts = min(10.0, max(2.0, rr_ratio * 2.0)) + min(6.0, wins_8pct * 2.0)
+    # Desempate fino por impulso moderado en 24h (evita empates idénticos en bloque)
+    mom_fine = max(-1.5, min(2.5, var_24h * 0.25))
 
-    total = comp_pts + al_pts + taker_pts + vol_pts + rr_pts
+    total = comp_pts + al_pts + taker_pts + vol_pts + rr_pts + mom_fine
     return round(max(5.0, min(99.9, total)), 1)
 
 
@@ -588,6 +592,7 @@ def cargar_etapa_2(
                         taker=m_norm["taker_buy_pct"],
                         riesgo_pct=riesgo_pct,
                         tp1_pct=tp1_pct,
+                        var_24h=m_norm["cambio_24h_pct"],
                     )
                     pot_sub = calcular_potencial_subida(
                         precio=precio,
@@ -632,6 +637,7 @@ def cargar_etapa_2(
                 taker=m_norm["taker_buy_pct"],
                 riesgo_pct=riesgo_pct,
                 tp1_pct=tp1_pct,
+                var_24h=m_norm["cambio_24h_pct"],
             )
             pot_sub = calcular_potencial_subida(
                 precio=precio,
@@ -784,14 +790,14 @@ def escribir_matriz_excel_5_hojas(
     default_ws = wb.active
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
-    # Paleta visual sobria y de alto contraste por etapa
     thin_side = Side(border_style="thin", color="CBD5E1")
-    med_header_side = Side(border_style="medium", color="1E293B")
+    med_header_side = Side(border_style="medium", color="0F172A")
     grid_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
     header_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=med_header_side)
+    banner_border = Border(bottom=med_header_side)
 
     font_title = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
-    font_sub = Font(name="Calibri", size=10, italic=True, color="E2E8F0")
+    font_sub = Font(name="Calibri", size=9, italic=True, color="E2E8F0")
     font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
     font_body = Font(name="Calibri", size=10, bold=False, color="0F172A")
     font_bold = Font(name="Calibri", size=10, bold=True, color="0F172A")
@@ -803,6 +809,7 @@ def escribir_matriz_excel_5_hojas(
 
     fill_zebra = PatternFill("solid", fgColor="F8FAFC")
     fill_white = PatternFill("solid", fgColor="FFFFFF")
+    fill_spacer = PatternFill("solid", fgColor="E2E8F0")
     fill_muted = PatternFill("solid", fgColor="F1F5F9")
     fill_pos_bg = PatternFill("solid", fgColor="DCFCE7")
     fill_neg_bg = PatternFill("solid", fgColor="FEE2E2")
@@ -841,29 +848,51 @@ def escribir_matriz_excel_5_hojas(
         },
     }
 
-    def _style_sheet(ws: Any, title_text: str, banner_hex: str, header_hex: str, tab_hex: str, num_cols: int, has_table: bool = True) -> None:
+    def _style_sheet(
+        ws: Any,
+        title_text: str,
+        banner_hex: str,
+        header_hex: str,
+        tab_hex: str,
+        num_cols: int,
+        has_table: bool = True,
+    ) -> None:
         ws.views.sheetView[0].showGridLines = True
         ws.sheet_properties.tabColor = tab_hex
 
-        # Fila 1: Banner de título
+        banner_fill = PatternFill("solid", fgColor=banner_hex)
+        # Fila 1: Banner de título completo
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=num_cols)
         c1 = ws.cell(1, 1, title_text)
         c1.font = font_title
-        c1.fill = PatternFill("solid", fgColor=banner_hex)
         c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
-        ws.row_dimensions[1].height = 24
+        ws.row_dimensions[1].height = 25
+        for col_i in range(1, num_cols + 1):
+            ws.cell(1, col_i).fill = banner_fill
 
-        # Fila 2: Subtítulo con fecha/hora ART y estado
+        # Fila 2: Subtítulo completo
         ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=num_cols)
-        c2 = ws.cell(2, 1, f"Actualizado: {ts_art}  |  Zona: America/Argentina/Buenos_Aires  |  Modo: SPOT SIN APALANCAMIENTO")
+        c2 = ws.cell(
+            2,
+            1,
+            f"Actualizado: {ts_art}  |  Zona: America/Argentina/Buenos_Aires  |  Modo: SPOT SIN APALANCAMIENTO",
+        )
         c2.font = font_sub
-        c2.fill = PatternFill("solid", fgColor=banner_hex)
         c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
         ws.row_dimensions[2].height = 18
+        for col_i in range(1, num_cols + 1):
+            cell_r2 = ws.cell(2, col_i)
+            cell_r2.fill = banner_fill
+            cell_r2.border = banner_border
+
+        # Fila 3: Separador limpio
+        ws.row_dimensions[3].height = 7
+        for col_i in range(1, num_cols + 1):
+            ws.cell(3, col_i).fill = fill_spacer
 
         # Fila 4: Encabezados de columna
         header_row = 4
-        ws.row_dimensions[header_row].height = 22
+        ws.row_dimensions[header_row].height = 23
         header_fill = PatternFill("solid", fgColor=header_hex)
         for col_idx in range(1, num_cols + 1):
             cell = ws.cell(header_row, col_idx)
@@ -871,6 +900,9 @@ def escribir_matriz_excel_5_hojas(
             cell.fill = header_fill
             cell.border = header_border
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+        headers_map = {str(ws.cell(header_row, c).value or "").strip(): c for c in range(1, num_cols + 1)}
+        precio_col = headers_map.get("Precio ($)")
 
         # Filas de datos (empiezan en fila 5)
         start_data = 5
@@ -880,9 +912,6 @@ def escribir_matriz_excel_5_hojas(
             is_even = ((r_idx - start_data) % 2 == 1)
             row_bg = fill_zebra if is_even else fill_white
 
-            # Detectar si fila tiene precio 0 en hojas de monedas
-            headers_map = {str(ws.cell(header_row, c).value or "").strip(): c for c in range(1, num_cols + 1)}
-            precio_col = headers_map.get("Precio ($)")
             sin_precio = False
             if precio_col is not None:
                 p_val_cell = safe_float(ws.cell(r_idx, precio_col).value, 0.0)
@@ -896,9 +925,15 @@ def escribir_matriz_excel_5_hojas(
                 cell.fill = fill_muted if sin_precio else row_bg
                 cell.font = font_muted if sin_precio else font_body
 
-                # Alineación y formato numérico
-                if col_name in ("Moneda", "Symbol", "Alineación 5m", "Métrica"):
-                    cell.alignment = Alignment(horizontal="center" if col_name != "Métrica" else "left", vertical="center")
+                if col_name == "#":
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.number_format = "0"
+                    if not sin_precio:
+                        cell.font = font_bold
+                elif col_name in ("Moneda", "Symbol", "Alineación 5m", "Métrica"):
+                    cell.alignment = Alignment(
+                        horizontal="center" if col_name != "Métrica" else "left", vertical="center"
+                    )
                     if col_name in ("Moneda", "Métrica") and not sin_precio:
                         cell.font = font_bold
                 elif col_name in ("Potencial Subida", "Potencial Pregatillo"):
@@ -947,17 +982,17 @@ def escribir_matriz_excel_5_hojas(
                         cell.hyperlink = url_str
                         cell.font = font_link
                 else:
-                    cell.alignment = Alignment(horizontal="left" if col_name == "Valor" else "center", vertical="center")
+                    cell.alignment = Alignment(
+                        horizontal="left" if col_name == "Valor" else "center", vertical="center"
+                    )
                     if col_name == "Valor":
                         cell.font = font_bold
 
-        # Inmovilizar debajo del encabezado y activar autofiltro
         ws.freeze_panes = f"A{header_row + 1}"
         if has_table and end_data >= header_row:
             last_col_letter = get_column_letter(num_cols)
             ws.auto_filter.ref = f"A{header_row}:{last_col_letter}{end_data}"
 
-        # Autoajuste de ancho de columnas con margen cómodo
         for col_idx in range(1, num_cols + 1):
             col_letter = get_column_letter(col_idx)
             max_len = 0
@@ -966,13 +1001,14 @@ def escribir_matriz_excel_5_hojas(
                 if v is not None:
                     s_v = str(v)
                     if col_idx == num_cols and s_v.startswith("http"):
-                        s_v = "Abrir Dashboard ↗"
+                        s_v = "https://gregarious-frangollo-0346c5.netlify.app/"
                     max_len = max(max_len, len(s_v))
-            ws.column_dimensions[col_letter].width = max(12, min(42, max_len + 4))
+            ws.column_dimensions[col_letter].width = max(7 if col_idx == 1 else 12, min(44, max_len + 4))
 
     # 0_RESUMEN_EJECUTIVO
     ws0 = wb.create_sheet(title="0_RESUMEN_EJECUTIVO")
-    ws0.append([])  # Fila 3 en blanco separadora tras banner fila 1-2
+    ws0.append([])
+    ws0.append([])
     ws0.append(["Métrica", "Valor"])
     mp = pase_ia.get("moneda_principal") or {}
     ws0.append(["Candidatas Pool Verde / Etapa 1", len(etapa1_rows)])
@@ -988,63 +1024,67 @@ def escribir_matriz_excel_5_hojas(
     # 1_POOL_VERDE_ACUMULATIVO
     ws1 = wb.create_sheet(title="1_POOL_VERDE_ACUMULATIVO")
     ws1.append([])
+    ws1.append([])
     ws1.append([
-        "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "#", "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
         "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"
     ])
-    for r in etapa1_rows:
+    for idx_1, r in enumerate(etapa1_rows, start=1):
         ws1.append([
-            r["moneda"], r["symbol"], safe_float(r.get("potencial_subida"), 0.0), r["precio"], r["var_24h_pct"],
+            idx_1, r["moneda"], r["symbol"], safe_float(r.get("potencial_subida"), 0.0), r["precio"], r["var_24h_pct"],
             r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
         ])
     t1 = sheet_themes["1_POOL_VERDE_ACUMULATIVO"]
-    _style_sheet(ws1, t1["title"], t1["banner"], t1["header"], t1["tab"], num_cols=10, has_table=True)
+    _style_sheet(ws1, t1["title"], t1["banner"], t1["header"], t1["tab"], num_cols=11, has_table=True)
 
     # 2_ETAPA2_AMARILLAS_SEGUIMIENTO
     ws2 = wb.create_sheet(title="2_ETAPA2_AMARILLAS_SEGUIMIENTO")
     ws2.append([])
+    ws2.append([])
     ws2.append([
-        "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "#", "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
         "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"
     ])
-    for r in amarillas:
+    for idx_2, r in enumerate(amarillas, start=1):
         ws2.append([
-            r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
+            idx_2, r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
             r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
         ])
     t2 = sheet_themes["2_ETAPA2_AMARILLAS_SEGUIMIENTO"]
-    _style_sheet(ws2, t2["title"], t2["banner"], t2["header"], t2["tab"], num_cols=10, has_table=True)
+    _style_sheet(ws2, t2["title"], t2["banner"], t2["header"], t2["tab"], num_cols=11, has_table=True)
 
     # 3_ETAPA3_ROJAS_EXPANSION
     ws3 = wb.create_sheet(title="3_ETAPA3_ROJAS_EXPANSION")
     ws3.append([])
+    ws3.append([])
     ws3.append([
-        "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "#", "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
         "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"
     ])
-    for r in rojas_expansion:
+    for idx_3, r in enumerate(rojas_expansion, start=1):
         ws3.append([
-            r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
+            idx_3, r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
             r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
         ])
     t3 = sheet_themes["3_ETAPA3_ROJAS_EXPANSION"]
-    _style_sheet(ws3, t3["title"], t3["banner"], t3["header"], t3["tab"], num_cols=10, has_table=True)
+    _style_sheet(ws3, t3["title"], t3["banner"], t3["header"], t3["tab"], num_cols=11, has_table=True)
 
     # 4_ETAPA4_ROJAS_PREGATILLO
     ws4 = wb.create_sheet(title="4_ETAPA4_ROJAS_PREGATILLO")
     ws4.append([])
+    ws4.append([])
     ws4.append([
-        "Moneda", "Symbol", "Potencial Pregatillo", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "#", "Moneda", "Symbol", "Potencial Pregatillo", "Potencial Subida", "Precio ($)", "Var 24h (%)",
         "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Stop Loss", "TP1", "Dashboard URL"
     ])
-    for r in rojas_pregatillo:
+    for idx_4, r in enumerate(rojas_pregatillo, start=1):
         ws4.append([
-            r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), safe_float(r.get("potencial_subida"), 0.0),
+            idx_4, r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), safe_float(r.get("potencial_subida"), 0.0),
             r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"],
             safe_float(r.get("stop_loss"), 0.0), safe_float(r.get("tp1"), 0.0), r["dashboard_url"]
         ])
     t4 = sheet_themes["4_ETAPA4_ROJAS_PREGATILLO"]
-    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=13, has_table=True)
+    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=14, has_table=True)
 
     if default_ws is not None and default_ws.title in wb.sheetnames and len(wb.sheetnames) > 1:
         wb.remove(default_ws)
