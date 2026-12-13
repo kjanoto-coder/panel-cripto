@@ -39,17 +39,17 @@ jobs:
           TELEGRAM_TOPIC_ID: "33812"
           DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
         run: |
-          SCRIPT_PATH=$(find . -maxdepth 4 -name "matriz_central_unificada_sincronizada*.py" | head -n 1)
-          echo "Script detectado: ${SCRIPT_PATH:-NO_ENCONTRADO}"
-          if [ -z "$SCRIPT_PATH" ]; then
-            echo "Archivos .py disponibles en el workspace:"
-            find . -maxdepth 4 -name "*.py"
-            exit 1
+          SCRIPT_PATH=$(find . -maxdepth 4 \( -name "matriz_central_v65*.py" -o -name "matriz_central_unificada_sincronizada*.py" \) | head -n 1)
+          if [ -n "$SCRIPT_PATH" ]; then
+            echo "Usando script actualizado: $SCRIPT_PATH"
+            SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
+            SCRIPT_FILE=$(basename "$SCRIPT_PATH")
+            cd "$SCRIPT_DIR"
+            python "$SCRIPT_FILE" --once
+          else
+            echo "Script nuevo no encontrado en el repo; ejecutando bot_matriz_central.py como respaldo..."
+            python bot_matriz_central.py --once
           fi
-          SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
-          SCRIPT_FILE=$(basename "$SCRIPT_PATH")
-          cd "$SCRIPT_DIR"
-          python "$SCRIPT_FILE" --once
 
       - name: Commit y Push sincronizado
         run: |
