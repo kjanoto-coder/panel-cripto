@@ -39,14 +39,24 @@ jobs:
           TELEGRAM_TOPIC_ID: "33812"
           DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
         run: |
-          python matriz_central_unificada_sincronizada.py --once
+          SCRIPT_PATH=$(find . -maxdepth 4 -name "matriz_central_unificada_sincronizada*.py" | head -n 1)
+          echo "Script detectado: ${SCRIPT_PATH:-NO_ENCONTRADO}"
+          if [ -z "$SCRIPT_PATH" ]; then
+            echo "Archivos .py disponibles en el workspace:"
+            find . -maxdepth 4 -name "*.py"
+            exit 1
+          fi
+          SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
+          SCRIPT_FILE=$(basename "$SCRIPT_PATH")
+          cd "$SCRIPT_DIR"
+          python "$SCRIPT_FILE" --once
 
       - name: Commit y Push sincronizado
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json
+          git add -A MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json 2>/dev/null || true
           git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]" || true
 
           git fetch origin main
