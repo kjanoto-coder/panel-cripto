@@ -1,4 +1,4 @@
-name: Bot Matriz Central (Independiente)
+name: Matriz Central (Independiente)
 
 on:
   schedule:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: bot-matriz-central-independiente
+  group: matriz-central-sync
   cancel-in-progress: false
 
 permissions:
@@ -15,52 +15,99 @@ permissions:
 jobs:
   run-matriz-central:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
 
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install numpy openpyxl pandas requests
-          if [ -f "requirements.txt" ]; then
-            pip install -r requirements.txt
-          fi
+          pip install openpyxl pandas pytz
 
       - name: Ejecutar Matriz Central -> Topic 33812
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOPIC_ID: "33812"
-          DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
+          DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
         run: |
-          if [ -f "matriz_central_unificada_sincronizada.py" ]; then
-            python matriz_central_unificada_sincronizada.py --once --topic-id 33812
-          elif [ -f "matriz_central_unificada.py" ]; then
-            python matriz_central_unificada.py --once --topic-id 33812
-          else
-            python bot_matriz_central.py --once --topic-id 33812
-          fi
+          python matriz_central_unificada_sincronizada.py --once
 
       - name: Commit y Push sincronizado
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --staged --quiet; then
-            echo "Sin cambios en archivos del repositorio."
-          else
-            git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]"
-            git pull --rebase origin HEAD
-            git push
-          fi
+
+          git add MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json
+          git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]" || true
+
+          git fetch origin main
+          git checkout --theirs MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json 2>/dev/null || true
+          git reset --soft origin/main
+          git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]" || true
+          git push origin HEAD:main
+YAML
+name: Matriz Central (Independiente)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: matriz-central-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run-matriz-central:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install openpyxl pandas pytz
+
+      - name: Ejecutar Matriz Central -> Topic 33812
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: "33812"
+          DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
+        run: |
+          python matriz_central_unificada_sincronizada.py --once
+
+      - name: Commit y Push sincronizado
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json
+          git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]" || true
+
+          git fetch origin main
+          git checkout --theirs MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json 2>/dev/null || true
+          git reset --soft origin/main
+          git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]" || true
+          git push origin HEAD:main
