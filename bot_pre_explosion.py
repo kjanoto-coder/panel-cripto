@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3.py (v3.8 - Libro v12 Principal + Espejo Cazador + JSONs + Escaneo Rápido)
+bot_pre_explosion_v3.py (v3.9 - Listo para GitHub Actions: Libro v12 + Espejo Cazador + JSONs + Sin FileNotFoundError)
 ----------------------------------------------------------------------------------------------------
 Conecta en vivo:
   - Libro maestro: AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx
