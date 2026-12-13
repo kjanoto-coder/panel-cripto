@@ -740,7 +740,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
     if master_xlsx and master_xlsx.exists():
         xls = pd.ExcelFile(master_xlsx)
         rows_synth: List[Dict[str, Any]] = []
-        if "10B_ESPEJO_CAZADOR_TACTICO" in xls.sheet_names:
+        if "10B_ESPEJO_CAZADOR_TACTICO" in xls.sheetnames:
             df_10b = pd.read_excel(xls, sheet_name="10B_ESPEJO_CAZADOR_TACTICO", header=3)
             for _, r in df_10b.iterrows():
                 m = str(r.get("Moneda") or "").strip().upper()
@@ -764,7 +764,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
                     "Precio Inicial ($)": 0.0,
                     "Var. 24h Detec. (%)": 0.0,
                 })
-        if "10_CAZADOR_Y_EMBUDO" in xls.sheet_names:
+        if "10_CAZADOR_Y_EMBUDO" in xls.sheetnames:
             df_10 = pd.read_excel(xls, sheet_name="10_CAZADOR_Y_EMBUDO", header=3)
             for _, r in df_10.iterrows():
                 m = str(r.get("Moneda") or "").strip().upper()
