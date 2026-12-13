@@ -1,13 +1,13 @@
 {
   "bot": "TRADER IA AUTÓNOMO",
   "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
-  "actualizado_art": "2026-12-13 06:23:19 ART",
+  "actualizado_art": "2026-12-13 06:33:48 ART",
   "semana": "2026-W50",
   "firma_cadena": "4f53cda18c2baa0c",
   "fuentes_vivo": {
-    "pre_explosion": "reporte_ia_pre_explosion.json (06:21:22 ART)",
-    "matriz_central": "pase_trader_ia.json (06:21:22 ART)",
-    "binance_live_ok": true
+    "pre_explosion": "reporte_ia_pre_explosion.json (06:31:41 ART)",
+    "matriz_central": "pase_trader_ia.json (06:31:41 ART)",
+    "binance_live_ok": false
   },
   "vineta_1_grupo_trader_verde": {
     "traders_count": 3,
@@ -25,7 +25,7 @@
         "score": 0.0,
         "alineacion_5m": "—",
         "lectura_tecnica_5m": "Esperando señales de Pre-Explosión / Matriz Central | Cola: Sin cola",
-        "deuda_recuperacion_usd": 63.16,
+        "deuda_recuperacion_usd": 64.06,
         "precio_entrada": 0.0,
         "soporte_compresion": 0.0,
         "pico_subida": 0.0,
@@ -71,30 +71,30 @@
       {
         "trader": "TRADER_VERDE_3",
         "ranking_opcion": 3,
-        "estado": "OPERANDO_SIN_TECHO (INICIO (stop máx -1.00% | tol.0 al +0.35%))",
-        "estado_grafico": "IGNICION_ACTIVA",
-        "ticker": "BEL",
-        "symbol": "BELUSDT",
-        "pct_vivo": "100%",
-        "fraccion_viva": 1.0,
+        "estado": "ESPERANDO_PREGATILLO_COMPRIMIDA",
+        "estado_grafico": "ESPERANDO_COLA",
+        "ticker": "—",
+        "symbol": "—",
+        "pct_vivo": "0%",
+        "fraccion_viva": 0.0,
         "fase": "VERDE",
-        "score": 80.0,
-        "alineacion_5m": "2/4+",
-        "lectura_tecnica_5m": "Máx=+0.00% | Retroceso=0.89% | Gatillo=-0.30%",
-        "deuda_recuperacion_usd": 0.0,
-        "precio_entrada": 0.0785,
+        "score": 0.0,
+        "alineacion_5m": "—",
+        "lectura_tecnica_5m": "Esperando señales de Pre-Explosión / Matriz Central | Cola: Sin cola",
+        "deuda_recuperacion_usd": 13.38,
+        "precio_entrada": 0.0,
         "soporte_compresion": 0.0,
-        "pico_subida": 0.0785,
+        "pico_subida": 0.0,
         "max_subida_pct": 0.0,
-        "retroceso_pico_pct": 0.89,
-        "rend_actual_pct": -0.89,
-        "precio_actual": 0.0778,
-        "stop_loss": 0.077715,
-        "pnl_vivo_usd": -10.4,
+        "retroceso_pico_pct": 0.0,
+        "rend_actual_pct": 0.0,
+        "precio_actual": 0.0,
+        "stop_loss": 0.0,
+        "pnl_vivo_usd": 0.0,
         "cola_cupo": [],
-        "siguiente_relevo": "Esperando cola Jefe",
+        "siguiente_relevo": "Sin cola",
         "asignacion_usd": 1166.67,
-        "var_24h": -0.64
+        "var_24h": 0.0
       }
     ]
   },
@@ -209,17 +209,18 @@
       "stop_perdida_auto_pct": 0.3,
       "blindaje_piso_real_pct": 0.2,
       "max_retroceso_pico_pct": 0.3,
-      "trades_cerrados": 4,
+      "trades_cerrados": 5,
       "ganadoras": 0,
-      "perdedoras": 4,
-      "pnl_cerrado_sprint_usd": -115.97,
+      "perdedoras": 5,
+      "pnl_cerrado_sprint_usd": -130.25,
       "pnl_sprint_actual_usd": -11.31,
       "deuda_recuperacion_trader": {
         "TRADER_ROJO_1": 11.31,
         "TRADER_ROJO_2": 0.0,
         "TRADER_ROJO_3": 0.0,
-        "TRADER_VERDE_1": 63.16,
-        "TRADER_VERDE_2": 41.5
+        "TRADER_VERDE_1": 64.06,
+        "TRADER_VERDE_2": 41.5,
+        "TRADER_VERDE_3": 13.38
       },
       "conteo_atribucion_errores": {
         "PASE_ASISTENTE_JEFE": 0,
@@ -227,7 +228,7 @@
       },
       "historial_mejoras_sistema": [
         {
-          "ts_art": "2026-12-13 06:21:33 ART",
+          "ts_art": "2026-12-13 06:31:53 ART",
           "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
           "mejora_aplicada": "Modo espejo en vivo continuo Pre-Explosión -> Matriz Central -> Trader IA + sincronización de 3_MESA_LIMPIA_JEFE y Cola Cupo (#1-#3) + fórmulas dinámicas en Excel.",
           "reglas_activas": "{\"modo_espejo_vivo\": true, \"perfil\": \"BALANCEADO\", \"min_alin_5m\": 2, \"min_vol_5m\": 1.5, \"rsi_max\": 78.0, \"retroceso_pico_salida_pct\": 0.3, \"stop_perdida_max_pct\": 1.0}"
@@ -274,18 +275,34 @@
         },
         "BIO": {
           "cortes_contra": 1,
-          "ultimo_corte_epoch": 1797153708.8057923,
+          "ultimo_corte_epoch": 1797154327.1821883,
           "regla_aprendida": "Enfriamiento 30m (1/2 cortes)"
         },
         "NXPC": {
           "cortes_contra": 1,
-          "ultimo_corte_epoch": 1797153708.8058157,
+          "ultimo_corte_epoch": 1797154327.1822126,
+          "regla_aprendida": "Enfriamiento 30m (1/2 cortes)"
+        },
+        "BEL": {
+          "cortes_contra": 1,
+          "ultimo_corte_epoch": 1797154327.1822307,
           "regla_aprendida": "Enfriamiento 30m (1/2 cortes)"
         }
       },
       "bitacora_perdidas_y_acciones": [
         {
-          "hora": "2026-12-13 06:21:33 ART",
+          "hora": "2026-12-13 06:31:53 ART",
+          "trader": "TRADER_VERDE_3",
+          "ticker": "BEL",
+          "precio_entrada": 0.0785,
+          "pico": 0.0785,
+          "precio_corte": 0.0776,
+          "var_pct": -1.15,
+          "pnl_usd": -13.38,
+          "aprendizaje": "Límite pérdida máx -1.00% (-1.15%) | Enfriamiento 30m (1/2 cortes)"
+        },
+        {
+          "hora": "2026-12-13 06:31:53 ART",
           "trader": "TRADER_VERDE_2",
           "ticker": "NXPC",
           "precio_entrada": 0.1012,
@@ -296,15 +313,15 @@
           "aprendizaje": "Límite pérdida máx -1.00% (-3.56%) | Enfriamiento 30m (1/2 cortes)"
         },
         {
-          "hora": "2026-12-13 06:21:33 ART",
+          "hora": "2026-12-13 06:31:53 ART",
           "trader": "TRADER_VERDE_1",
           "ticker": "BIO",
           "precio_entrada": 0.01293,
           "pico": 0.01293,
-          "precio_corte": 0.01223,
-          "var_pct": -5.41,
-          "pnl_usd": -63.16,
-          "aprendizaje": "Límite pérdida máx -1.00% (-5.41%) | Enfriamiento 30m (1/2 cortes)"
+          "precio_corte": 0.01222,
+          "var_pct": -5.49,
+          "pnl_usd": -64.06,
+          "aprendizaje": "Límite pérdida máx -1.00% (-5.49%) | Enfriamiento 30m (1/2 cortes)"
         },
         {
           "ts_art": "2026-12-11 13:03:05 ART",
@@ -478,13 +495,26 @@
         "TRADER_ROJO_1": 0.0,
         "TRADER_ROJO_2": 0.0,
         "TRADER_ROJO_3": 0.0,
-        "TRADER_VERDE_1": -63.16,
+        "TRADER_VERDE_1": -64.06,
         "TRADER_VERDE_2": -41.5,
-        "TRADER_VERDE_3": 0.0
+        "TRADER_VERDE_3": -13.38
       },
       "historial_cierres": [
         {
-          "hora_cierre": "2026-12-13 06:21:33 ART",
+          "hora_cierre": "2026-12-13 06:31:53 ART",
+          "trader": "TRADER_VERDE_3",
+          "ticker": "BEL",
+          "tipo_salida": "STOP_MAX_1PCT",
+          "precio_entrada": 0.0785,
+          "pico_subida": 0.0785,
+          "max_subida_pct": 0.0,
+          "precio_salida": 0.0776,
+          "rend_pct": -1.15,
+          "pnl_usd": -13.38,
+          "detalle": "Límite pérdida máx -1.00% (-1.15%)"
+        },
+        {
+          "hora_cierre": "2026-12-13 06:31:53 ART",
           "trader": "TRADER_VERDE_2",
           "ticker": "NXPC",
           "tipo_salida": "STOP_MAX_1PCT",
@@ -497,22 +527,33 @@
           "detalle": "Límite pérdida máx -1.00% (-3.56%)"
         },
         {
-          "hora_cierre": "2026-12-13 06:21:33 ART",
+          "hora_cierre": "2026-12-13 06:31:53 ART",
           "trader": "TRADER_VERDE_1",
           "ticker": "BIO",
           "tipo_salida": "STOP_MAX_1PCT",
           "precio_entrada": 0.01293,
           "pico_subida": 0.01293,
           "max_subida_pct": 0.0,
-          "precio_salida": 0.01223,
-          "rend_pct": -5.41,
-          "pnl_usd": -63.16,
-          "detalle": "Límite pérdida máx -1.00% (-5.41%)"
+          "precio_salida": 0.01222,
+          "rend_pct": -5.49,
+          "pnl_usd": -64.06,
+          "detalle": "Límite pérdida máx -1.00% (-5.49%)"
         }
       ],
       "observacion_post_cierre": [
         {
-          "hora_cierre": "2026-12-13 06:21:33 ART",
+          "hora_cierre": "2026-12-13 06:31:53 ART",
+          "trader": "TRADER_VERDE_3",
+          "ticker": "BEL",
+          "precio_entrada": 0.0785,
+          "precio_cierre": 0.0776,
+          "pct_final": -1.15,
+          "ganancia_total_usd": -13.38,
+          "precio_vivo_post": 0.0776,
+          "tendencia_post": "EN_OBSERVACION"
+        },
+        {
+          "hora_cierre": "2026-12-13 06:31:53 ART",
           "trader": "TRADER_VERDE_2",
           "ticker": "NXPC",
           "precio_entrada": 0.1012,
@@ -523,35 +564,34 @@
           "tendencia_post": "EN_OBSERVACION"
         },
         {
-          "hora_cierre": "2026-12-13 06:21:33 ART",
+          "hora_cierre": "2026-12-13 06:31:53 ART",
           "trader": "TRADER_VERDE_1",
           "ticker": "BIO",
           "precio_entrada": 0.01293,
-          "precio_cierre": 0.01223,
-          "pct_final": -5.41,
-          "ganancia_total_usd": -63.16,
-          "precio_vivo_post": 0.01223,
+          "precio_cierre": 0.01222,
+          "pct_final": -5.49,
+          "ganancia_total_usd": -64.06,
+          "precio_vivo_post": 0.01222,
           "tendencia_post": "EN_OBSERVACION"
         }
       ],
       "cerebro_ia_aprendiz": {
-        "actualizado_art": "2026-12-13 06:23:19 ART",
-        "madurez_pct": 31.0,
-        "etapa_ia": "BEBÉ IA (Observando y tomando nota)",
-        "autopsias_realizadas": 21.0,
+        "actualizado_art": "2026-12-13 06:33:48 ART",
+        "madurez_pct": 42.5,
+        "etapa_ia": "APRENDIZ IA (Co-piloto validando entradas)",
+        "autopsias_realizadas": 30.0,
         "ganadoras_dia_top": [
-          "PORTO (+51.5%)",
-          "ARK (+14.3%)",
-          "TNSR (+13.0%)"
+          "PORTO (+56.3%)",
+          "TNSR (+15.2%)",
+          "ARK (+11.9%)"
         ],
         "coincidencias_preexp": [
           "PORTO",
-          "ARK",
           "TNSR",
-          "DYM",
-          "MON"
+          "ARK",
+          "DYM"
         ],
-        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en NXPC). Pre-Explosión anticipó: PORTO, ARK, TNSR, DYM, MON.",
+        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en BEL). Pre-Explosión anticipó: PORTO, TNSR, ARK, DYM.",
         "nota_traders_hoy": "TRADER_ROJO_1 esperando gatillo limpio | TRADER_ROJO_2 esperando gatillo limpio | TRADER_ROJO_3 esperando gatillo limpio"
       }
     },
@@ -562,16 +602,29 @@
       "capital_base_usd": 3500.0,
       "capital_por_trader_usd": 1166.67,
       "meta_semanal_usd": 600.0,
-      "pnl_cerrado_sprint_usd": -115.97,
-      "pnl_flotante_vivo_usd": -10.4,
-      "pnl_neto_semana_usd": -126.37,
-      "deuda_recuperacion_activa_usd": 115.97
+      "pnl_cerrado_sprint_usd": -130.25,
+      "pnl_flotante_vivo_usd": 0.0,
+      "pnl_neto_semana_usd": -130.25,
+      "deuda_recuperacion_activa_usd": 130.25
     }
   },
   "vineta_5_ejecucion_pre_gatillo_y_ganancias": {
     "historial_cierres": [
       {
-        "hora_cierre": "2026-12-13 06:21:33 ART",
+        "hora_cierre": "2026-12-13 06:31:53 ART",
+        "trader": "TRADER_VERDE_3",
+        "ticker": "BEL",
+        "tipo_salida": "STOP_MAX_1PCT",
+        "precio_entrada": 0.0785,
+        "pico_subida": 0.0785,
+        "max_subida_pct": 0.0,
+        "precio_salida": 0.0776,
+        "rend_pct": -1.15,
+        "pnl_usd": -13.38,
+        "detalle": "Límite pérdida máx -1.00% (-1.15%)"
+      },
+      {
+        "hora_cierre": "2026-12-13 06:31:53 ART",
         "trader": "TRADER_VERDE_2",
         "ticker": "NXPC",
         "tipo_salida": "STOP_MAX_1PCT",
@@ -584,24 +637,35 @@
         "detalle": "Límite pérdida máx -1.00% (-3.56%)"
       },
       {
-        "hora_cierre": "2026-12-13 06:21:33 ART",
+        "hora_cierre": "2026-12-13 06:31:53 ART",
         "trader": "TRADER_VERDE_1",
         "ticker": "BIO",
         "tipo_salida": "STOP_MAX_1PCT",
         "precio_entrada": 0.01293,
         "pico_subida": 0.01293,
         "max_subida_pct": 0.0,
-        "precio_salida": 0.01223,
-        "rend_pct": -5.41,
-        "pnl_usd": -63.16,
-        "detalle": "Límite pérdida máx -1.00% (-5.41%)"
+        "precio_salida": 0.01222,
+        "rend_pct": -5.49,
+        "pnl_usd": -64.06,
+        "detalle": "Límite pérdida máx -1.00% (-5.49%)"
       }
     ]
   },
   "vineta_6_observacion_post_cierre": {
     "registros": [
       {
-        "hora_cierre": "2026-12-13 06:21:33 ART",
+        "hora_cierre": "2026-12-13 06:31:53 ART",
+        "trader": "TRADER_VERDE_3",
+        "ticker": "BEL",
+        "precio_entrada": 0.0785,
+        "precio_cierre": 0.0776,
+        "pct_final": -1.15,
+        "ganancia_total_usd": -13.38,
+        "precio_vivo_post": 0.0776,
+        "tendencia_post": "EN_OBSERVACION"
+      },
+      {
+        "hora_cierre": "2026-12-13 06:31:53 ART",
         "trader": "TRADER_VERDE_2",
         "ticker": "NXPC",
         "precio_entrada": 0.1012,
@@ -612,14 +676,14 @@
         "tendencia_post": "EN_OBSERVACION"
       },
       {
-        "hora_cierre": "2026-12-13 06:21:33 ART",
+        "hora_cierre": "2026-12-13 06:31:53 ART",
         "trader": "TRADER_VERDE_1",
         "ticker": "BIO",
         "precio_entrada": 0.01293,
-        "precio_cierre": 0.01223,
-        "pct_final": -5.41,
-        "ganancia_total_usd": -63.16,
-        "precio_vivo_post": 0.01223,
+        "precio_cierre": 0.01222,
+        "pct_final": -5.49,
+        "ganancia_total_usd": -64.06,
+        "precio_vivo_post": 0.01222,
         "tendencia_post": "EN_OBSERVACION"
       }
     ]
@@ -627,7 +691,18 @@
   "vineta_7_bitacora_perdidas_ia": {
     "registros": [
       {
-        "hora": "2026-12-13 06:21:33 ART",
+        "hora": "2026-12-13 06:31:53 ART",
+        "trader": "TRADER_VERDE_3",
+        "ticker": "BEL",
+        "precio_entrada": 0.0785,
+        "pico": 0.0785,
+        "precio_corte": 0.0776,
+        "var_pct": -1.15,
+        "pnl_usd": -13.38,
+        "aprendizaje": "Límite pérdida máx -1.00% (-1.15%) | Enfriamiento 30m (1/2 cortes)"
+      },
+      {
+        "hora": "2026-12-13 06:31:53 ART",
         "trader": "TRADER_VERDE_2",
         "ticker": "NXPC",
         "precio_entrada": 0.1012,
@@ -638,15 +713,15 @@
         "aprendizaje": "Límite pérdida máx -1.00% (-3.56%) | Enfriamiento 30m (1/2 cortes)"
       },
       {
-        "hora": "2026-12-13 06:21:33 ART",
+        "hora": "2026-12-13 06:31:53 ART",
         "trader": "TRADER_VERDE_1",
         "ticker": "BIO",
         "precio_entrada": 0.01293,
         "pico": 0.01293,
-        "precio_corte": 0.01223,
-        "var_pct": -5.41,
-        "pnl_usd": -63.16,
-        "aprendizaje": "Límite pérdida máx -1.00% (-5.41%) | Enfriamiento 30m (1/2 cortes)"
+        "precio_corte": 0.01222,
+        "var_pct": -5.49,
+        "pnl_usd": -64.06,
+        "aprendizaje": "Límite pérdida máx -1.00% (-5.49%) | Enfriamiento 30m (1/2 cortes)"
       },
       {
         "ts_art": "2026-12-11 13:03:05 ART",
@@ -683,7 +758,7 @@
   "vineta_8_historial_mejoras_ia": {
     "registros": [
       {
-        "ts_art": "2026-12-13 06:21:33 ART",
+        "ts_art": "2026-12-13 06:31:53 ART",
         "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
         "mejora_aplicada": "Modo espejo en vivo continuo Pre-Explosión -> Matriz Central -> Trader IA + sincronización de 3_MESA_LIMPIA_JEFE y Cola Cupo (#1-#3) + fórmulas dinámicas en Excel.",
         "reglas_activas": "{\"modo_espejo_vivo\": true, \"perfil\": \"BALANCEADO\", \"min_alin_5m\": 2, \"min_vol_5m\": 1.5, \"rsi_max\": 78.0, \"retroceso_pico_salida_pct\": 0.3, \"stop_perdida_max_pct\": 1.0}"
