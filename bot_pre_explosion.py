@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3.py (v3.4 - Integrado con JSONs, Indicadores Técnicos, IA/Gemini y Excel Maestro v12)
+bot_pre_explosion_v3.py (v3.8 - Libro v12 Principal + Espejo Cazador + JSONs + Escaneo Rápido)
 ----------------------------------------------------------------------------------------------------
 Conecta en vivo:
   - Libro maestro: AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx
@@ -328,7 +328,7 @@ def _descubrir_endpoint_gemini() -> Optional[str]:
     for api_ver in ("v1beta", "v1"):
         list_url = f"https://generativelanguage.googleapis.com/{api_ver}/models?key={quote(GEMINI_API_KEY)}"
         try:
-            with urllib.request.urlopen(urllib.request.Request(list_url), timeout=10) as resp:
+            with urllib.request.urlopen(urllib.request.Request(list_url), timeout=5) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 avail = [f"{api_ver}/{m.get(chr(110)+chr(97)+chr(109)+chr(101))}" for m in data.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
                 for pref in preferidos:
@@ -351,7 +351,7 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     try:
         req = urllib.request.Request(f"{ep}?key={quote(GEMINI_API_KEY)}", data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=6) as resp:
             res = json.loads(resp.read().decode("utf-8"))
             parts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
             if parts and parts[0].get("text"):
@@ -524,8 +524,8 @@ def cargar_y_sincronizar_jsons(
 class BinanceSpotClient:
     """Cliente Spot con soporte multi-endpoint, reintentos/backoff y tickers 24h + klines + depth."""
 
-    def __init__(self, base_url: str = "https://api.binance.com", retries: int = 2, backoff: float = 0.8, timeout: int = 12):
-        endpoints = [base_url.strip().rstrip("/"), "https://data-api.binance.vision", "https://api1.binance.com", "https://api2.binance.com", "https://api3.binance.com"]
+    def __init__(self, base_url: str = "https://api.binance.com", retries: int = 1, backoff: float = 0.3, timeout: int = 6):
+        endpoints = [base_url.strip().rstrip("/"), "https://data-api.binance.vision", "https://api1.binance.com"]
         self.endpoints: List[str] = []
         for ep in endpoints:
             if ep and ep not in self.endpoints:
@@ -791,6 +791,17 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
     return set(), {}, pd.DataFrame(columns=["Moneda_Norm", "Cat_Norm", "Fecha_dt", "Precio Inicial ($)", "Var. 24h Detec. (%)"])
 
 
+def resumir_fuentes_extra(cazador_path: Path, caz_coins: set, json_ctx: Dict[str, Any]) -> str:
+    """Resume qué archivos ya subidos aportaron datos extra junto al Excel maestro v12."""
+    partes: List[str] = []
+    if cazador_path.exists():
+        partes.append(f"{cazador_path.name} ({len(caz_coins)} monedas)")
+    js_list = json_ctx.get("archivos_json", [])
+    if js_list:
+        partes.append(f"JSONs: {', '.join(js_list)} ({json_ctx.get('total_items_json', 0)} items)")
+    return " | ".join(partes) if partes else "solo libro v12"
+
+
 def construir_resumen_telegram(
     wb: openpyxl.Workbook,
     caz_coins: set,
@@ -934,6 +945,7 @@ def actualizar_libro_en_vivo(
 
 
 def guardar_estado_json_vivo(state_path: Path, tickers_24h: Dict[str, Dict[str, float]], tech_map: Dict[str, Dict[str, Any]], json_ctx: Dict[str, Any], dry_run: bool = False) -> None:
+    logger.info("[4/4] Preparando reporte y envío a Telegram...")
     if dry_run:
         return
     activos = []
@@ -980,13 +992,22 @@ def ejecutar_ciclo(
     if not excel_path.exists():
         raise FileNotFoundError(f"No se encontro el Excel maestro: {excel_path}")
     if not cazador_path.exists():
-        logger.info("Archivo externo %s no presente; se usa el espejo Cazador integrado en %s.", cazador_path.name, excel_path.name)
+        for alt_caz in [Path("HISTORICO_CAZADOR_TACTICO.xlsx"), Path("CAZADOR_TACTICO_PRECISION_V3.xlsx")]:
+            if alt_caz.exists():
+                logger.info("Archivo %s no presente; usando %s ya subido en el repo.", cazador_path.name, alt_caz.name)
+                cazador_path = alt_caz
+                break
+        else:
+            logger.info("Archivo externo %s no presente; se usa el espejo Cazador integrado en %s.", cazador_path.name, excel_path.name)
 
+    logger.info("[1/4] Sincronizando JSONs y espejo Cazador...")
     json_ctx = cargar_y_sincronizar_jsons(signals_json, state_json, cazador_path, extra_jsons=extra_jsons, dry_run=dry_run)
     caz_coins, caz_stats, df_reg = cargar_espejo_cazador(cazador_path, master_xlsx=excel_path)
+    logger.info("Fuentes extra conectadas: %s", resumir_fuentes_extra(cazador_path, caz_coins, json_ctx))
 
     tickers_24h: Dict[str, Dict[str, float]] = {}
     client: Optional[BinanceSpotClient] = None
+    logger.info("[2/4] Consultando precios en vivo de Binance Spot...")
     if use_binance:
         try:
             client = BinanceSpotClient()
@@ -1009,9 +1030,10 @@ def ejecutar_ciclo(
                 logger.debug("Omisión análisis técnico %s: %s", sym, exc)
 
     target_file = output_path or excel_path
-    if not dry_run:
+    if not dry_run and not os.getenv("GITHUB_ACTIONS"):
         shutil.copy2(excel_path, excel_path.with_suffix(".bak.xlsx"))
 
+    logger.info("[3/4] Actualizando libro Excel %s y JSON de estado...", excel_path.name)
     wb = openpyxl.load_workbook(excel_path)
     actualizar_libro_en_vivo(wb, caz_coins, df_reg, tickers_24h, json_ctx)
 
