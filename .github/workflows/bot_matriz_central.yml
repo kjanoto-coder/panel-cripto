@@ -1,61 +1,66 @@
-name: Bot Matriz Central (Cada 15 min)
+name: Bot Matriz Central (Independiente)
 
 on:
   schedule:
-    # Desfasado 3 min para leer los Excel/JSON recién generados por E1, E2 y E3
-    - cron: '3,18,33,48 * * * *'
+    - cron: "*/15 * * * *"
   workflow_dispatch:
+
+concurrency:
+  group: bot-matriz-central-independiente
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
-concurrency:
-  group: matriz-central-sync
-  cancel-in-progress: true
-
 jobs:
-  ejecutar-matriz-central:
+  run-matriz-central:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
-      - name: Checkout repositorio actualizado
+      - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          fetch-depth: 1
 
-      - name: Configurar Python 3.11
+      - name: Configurar Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
+          python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install requests openpyxl google-genai
+          pip install numpy openpyxl pandas requests
+          if [ -f "requirements.txt" ]; then
+            pip install -r requirements.txt
+          fi
 
-      - name: Ejecutar Bot Matriz Central V5.2
+      - name: Ejecutar Matriz Central -> Topic 33812
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TOPIC_ID_MATRIZ_CENTRAL: ${{ secrets.TOPIC_ID_MATRIZ_CENTRAL }}
-          TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python bot_matriz_central.py
+          TELEGRAM_TOPIC_ID: "33812"
+          DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
+        run: |
+          if [ -f "matriz_central_unificada_sincronizada.py" ]; then
+            python matriz_central_unificada_sincronizada.py --once --topic-id 33812
+          elif [ -f "matriz_central_unificada.py" ]; then
+            python matriz_central_unificada.py --once --topic-id 33812
+          else
+            python bot_matriz_central.py --once --topic-id 33812
+          fi
 
-      - name: Guardar y subir salidas maestras (JSON + Excel)
+      - name: Commit y Push sincronizado
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add MATRIZ_CENTRAL_MAESTRA.xlsx cerebro_matriz_central.json estado_matriz_central.json historial_pool_verde.json || true
-          if ! git diff --staged --quiet; then
-            git commit -m "🧠 Matriz Central V5.2 • Actualización cada 15m"
-            for i in 1 2 3; do
-              git pull --rebase --autostash origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && break
-              echo "Reintentando sincronización con main ($i/3)..."
-              sleep 3
-            done
+          git add -A
+          if git diff --staged --quiet; then
+            echo "Sin cambios en archivos del repositorio."
           else
-            echo "Sin cambios nuevos para commitear."
+            git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]"
+            git pull --rebase origin HEAD
+            git push
           fi
