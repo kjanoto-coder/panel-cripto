@@ -22,7 +22,7 @@ on:
           - "false"
           - "true"
       thread_id:
-        description: "Topic ID de Telegram (Pre explosion = 2464)"
+        description: "Topic ID de Telegram (opcional, ej. 2464)"
         required: false
         default: "2464"
         type: string
@@ -42,6 +42,8 @@ jobs:
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -105,7 +107,17 @@ jobs:
           git add -A
           if ! git diff --staged --quiet; then
             git commit -m "chore: actualizar Excel v12, Cazador y JSONs en vivo [skip ci]"
-            git push
+            for i in 1 2 3 4; do
+              git pull --rebase --autostash origin main || true
+              if git push origin HEAD:main; then
+                echo "Push exitoso en intento $i"
+                exit 0
+              fi
+              echo "Choque concurrente al hacer push (intento $i), reintentando en 3s..."
+              sleep 3
+            done
+            echo "No se pudo completar git push tras 4 intentos."
+            exit 1
           else
             echo "Sin cambios en archivos rastreados para commitear."
           fi
