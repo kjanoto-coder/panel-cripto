@@ -45,10 +45,10 @@ jobs:
           if [ -f "bot_pre_explosion_v3_sincronizado.py" ]; then
             python bot_pre_explosion_v3_sincronizado.py --once --tech-scan --thread-id 2464
           elif [ -f "bot_pre_explosion_v3.py" ]; then
-            echo "Aviso: usando respaldo bot_pre_explosion_v3.py"
+            echo "Aviso: usando bot_pre_explosion_v3.py"
             python bot_pre_explosion_v3.py --once --tech-scan --thread-id 2464
           else
-            echo "ERROR: No se encontró bot_pre_explosion_v3_sincronizado.py ni bot_pre_explosion_v3.py en la raíz del repo."
+            echo "ERROR: No se encontró script de Pre-Explosión en la raíz del repo."
             ls -la
             exit 1
           fi
@@ -63,10 +63,13 @@ jobs:
           if [ -f "matriz_central_unificada_sincronizada.py" ]; then
             python matriz_central_unificada_sincronizada.py --once --topic-id 33812
           elif [ -f "matriz_central_unificada.py" ]; then
-            echo "Aviso: usando respaldo matriz_central_unificada.py"
+            echo "Aviso: usando matriz_central_unificada.py"
             python matriz_central_unificada.py --once --topic-id 33812
+          elif [ -f "bot_matriz_central.py" ]; then
+            echo "Aviso: usando bot_matriz_central.py"
+            python bot_matriz_central.py --once --topic-id 33812
           else
-            echo "ERROR: No se encontró matriz_central_unificada_sincronizada.py ni matriz_central_unificada.py en la raíz del repo."
+            echo "ERROR: No se encontró script de Matriz Central en la raíz del repo."
             ls -la
             exit 1
           fi
