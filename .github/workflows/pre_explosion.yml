@@ -42,7 +42,16 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
         run: |
-          python bot_pre_explosion_v3_sincronizado.py --once --tech-scan --thread-id 2464
+          if [ -f "bot_pre_explosion_v3_sincronizado.py" ]; then
+            python bot_pre_explosion_v3_sincronizado.py --once --tech-scan --thread-id 2464
+          elif [ -f "bot_pre_explosion_v3.py" ]; then
+            echo "Aviso: usando respaldo bot_pre_explosion_v3.py"
+            python bot_pre_explosion_v3.py --once --tech-scan --thread-id 2464
+          else
+            echo "ERROR: No se encontró bot_pre_explosion_v3_sincronizado.py ni bot_pre_explosion_v3.py en la raíz del repo."
+            ls -la
+            exit 1
+          fi
 
       - name: "Paso 2: Matriz Central Unificada Sincronizada -> Telegram Topic 33812"
         env:
@@ -51,7 +60,16 @@ jobs:
           TELEGRAM_TOPIC_ID: "33812"
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
         run: |
-          python matriz_central_unificada_sincronizada.py --once --topic-id 33812
+          if [ -f "matriz_central_unificada_sincronizada.py" ]; then
+            python matriz_central_unificada_sincronizada.py --once --topic-id 33812
+          elif [ -f "matriz_central_unificada.py" ]; then
+            echo "Aviso: usando respaldo matriz_central_unificada.py"
+            python matriz_central_unificada.py --once --topic-id 33812
+          else
+            echo "ERROR: No se encontró matriz_central_unificada_sincronizada.py ni matriz_central_unificada.py en la raíz del repo."
+            ls -la
+            exit 1
+          fi
 
       - name: "Commit y Push único al final del ciclo"
         run: |
