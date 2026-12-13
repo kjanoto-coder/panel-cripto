@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3.py (v3.9 - Listo para GitHub Actions: Libro v12 + Espejo Cazador + JSONs + Sin FileNotFoundError)
+bot_pre_explosion_v3.py (v3.8 - Libro v12 Principal + Espejo Cazador + JSONs + Escaneo Rápido)
 ----------------------------------------------------------------------------------------------------
 Conecta en vivo:
   - Libro maestro: AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx
@@ -46,7 +46,7 @@ try:
 except Exception:
     ART_TZ = timezone.utc
 
-BOT_NAME = "bot_pre_explosion_v3.py"
+BOT_NAME = "bot_pre_explosion_v3.py (v3.9.1)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
@@ -992,12 +992,14 @@ def ejecutar_ciclo(
     if not excel_path.exists():
         raise FileNotFoundError(f"No se encontro el Excel maestro: {excel_path}")
     if not cazador_path.exists():
+        found_alt = False
         for alt_caz in [Path("HISTORICO_CAZADOR_TACTICO.xlsx"), Path("CAZADOR_TACTICO_PRECISION_V3.xlsx")]:
             if alt_caz.exists():
                 logger.info("Archivo %s no presente; usando %s ya subido en el repo.", cazador_path.name, alt_caz.name)
                 cazador_path = alt_caz
+                found_alt = True
                 break
-        else:
+        if not found_alt:
             logger.info("Archivo externo %s no presente; se usa el espejo Cazador integrado en %s.", cazador_path.name, excel_path.name)
 
     logger.info("[1/4] Sincronizando JSONs y espejo Cazador...")
