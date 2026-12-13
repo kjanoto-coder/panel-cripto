@@ -22,9 +22,9 @@ on:
           - "false"
           - "true"
       thread_id:
-        description: "Topic ID de Telegram (opcional, ej. 2464)"
+        description: "Topic ID de Telegram (Pre explosion = 2464)"
         required: false
-        default: ""
+        default: "2464"
         type: string
 
 concurrency:
@@ -65,7 +65,7 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
-          TELEGRAM_TOPIC_ALERTAS_CRIPTO: ${{ vars.TELEGRAM_TOPIC_ALERTAS_CRIPTO || '' }}
+          TELEGRAM_TOPIC_ALERTAS_CRIPTO: ${{ vars.TELEGRAM_TOPIC_ALERTAS_CRIPTO || '2464' }}
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           AUDIT_EXCEL_PATH: AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx
           SIGNALS_JSON_PATH: senales_en_vivo.json
