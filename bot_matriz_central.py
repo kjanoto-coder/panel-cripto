@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """
-matriz_central_unificada_sincronizada.py (V6.5-CLEAN-SYNC)
+matriz_central_unificada_sincronizada.py (V6.6-CLEAN-SYNC)
 ------------------------------------------------------------
+- Evoluciona de V6.5 a V6.6 integrando el libro auditoría v13:
+  AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx
+- Consolida los dos bloques estratégicos en Etapa 4 y en el resumen de Telegram / pase_trader_ia.json:
+  - Bloque A (Asistente / Jefe): Rojas Comprimidas clasificadas por compresión BB 1H y urgencia.
+  - Bloque B (Trader): Puntería táctica en 5m con Stop Loss, TP1 y métricas en vivo.
 - Mantiene la estructura limpia de 5 hojas en MATRIZ_CENTRAL_MAESTRA.xlsx:
-  * 0_RESUMEN_EJECUTIVO
-  * 1_POOL_VERDE_ACUMULATIVO (activos con precio vivo arriba, sin precio al final, ordenados por Potencial de Subida)
-  * 2_ETAPA2_AMARILLAS_SEGUIMIENTO
-  * 3_ETAPA3_ROJAS_EXPANSION
-  * 4_ETAPA4_ROJAS_PREGATILLO (con cálculo de Potencial Pregatillo y Potencial de Subida, SL/TP1 y métricas 5m/1H)
-- Integra datos de estado_alertas_cripto.json, senales_en_vivo.json, libro v12 e HISTORICO_CAZADOR_TACTICO.xlsx.
-- Inyecta alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url en Etapa 4 cuando provienen del bot.
+  - 0_RESUMEN_EJECUTIVO
+  - 1_POOL_VERDE_ACUMULATIVO (activos con precio vivo arriba, sin precio al final, ordenados por Potencial de Subida)
+  - 2_ETAPA2_AMARILLAS_SEGUIMIENTO
+  - 3_ETAPA3_ROJAS_EXPANSION
+  - 4_ETAPA4_ROJAS_PREGATILLO (Bloque A Asistente/Jefe + Bloque B Trader 5m, SL/TP1 y métricas 5m/1H)
 - Actualiza historial_pool_verde.json y pase_trader_ia.json de forma atómica y segura.
-- Envía el reporte y el Excel MATRIZ_CENTRAL_MAESTRA.xlsx al tópico 33812 de Telegram.
+- Envía el reporte ejecutvo y el Excel MATRIZ_CENTRAL_MAESTRA.xlsx al tópico 33812 de Telegram.
 """
 
 from __future__ import annotations
@@ -44,8 +47,11 @@ except Exception:
 
 DEFAULT_STATE_JSON = Path(os.getenv("STATE_JSON_PATH", "estado_alertas_cripto.json").strip())
 DEFAULT_SIGNALS_JSON = Path(os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip())
-DEFAULT_V12_EXCEL = Path(
-    os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
+DEFAULT_V13_EXCEL = Path(
+    os.getenv(
+        "AUDIT_EXCEL_PATH",
+        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+    ).strip()
 )
 DEFAULT_CAZADOR_EXCEL = Path(os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip())
 DEFAULT_MATRIZ_XLSX = Path(os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip())
@@ -59,10 +65,10 @@ EXCLUDED_HIGH_CAP = {"BTC", "ETH", "BNB", "SOL", "QNT", "MSTRB", "COMP"}
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v65] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v66] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v65")
+logger = logging.getLogger("matriz_central_v66")
 
 
 def ahora_art() -> datetime:
@@ -172,11 +178,45 @@ def calcular_potencial_pregatillo(
     vol_pts = max(0.0, min(16.0, min(vol_5m, 20.0) * 1.1))
     rr_ratio = abs(tp1_pct / riesgo_pct) if abs(riesgo_pct) > 0.1 else 2.5
     rr_pts = min(10.0, max(2.0, rr_ratio * 2.0)) + min(6.0, wins_8pct * 2.0)
-    # Desempate fino por impulso moderado en 24h (evita empates idénticos en bloque)
     mom_fine = max(-1.5, min(2.5, var_24h * 0.25))
 
     total = comp_pts + al_pts + taker_pts + vol_pts + rr_pts + mom_fine
     return round(max(5.0, min(99.9, total)), 1)
+
+
+def clasificar_bloques_ab(
+    bb_1h: float,
+    al_5m: str,
+    vol_5m: float,
+    taker: float,
+    pot_pg: float,
+) -> Tuple[str, str, str]:
+    """
+    Clasifica cada candidata de Etapa 4 en los dos bloques operativos V6.6:
+    - Bloque A (Asistente/Jefe): estado de compresión y urgencia estructural.
+    - Bloque B (Trader 5m): puntería táctica de ejecución inmediata o espera de gatillo.
+    """
+    al_ratio = parse_align_ratio(al_5m)
+    if 0.0 < bb_1h <= 5.5:
+        comp_lbl = "COMPRESIÓN EXTREMA (P1)"
+    elif 5.5 < bb_1h <= 9.0:
+        comp_lbl = "COMPRESIÓN ALTA (P2)"
+    elif 9.0 < bb_1h <= 13.0:
+        comp_lbl = "COMPRESIÓN MEDIA (P3)"
+    else:
+        comp_lbl = "EXPANSIÓN / VIGILANCIA"
+
+    if al_ratio >= 0.75 and vol_5m >= 1.5 and taker >= 53.0 and pot_pg >= 68.0:
+        bloque_tag = "BLOQUE B • TRADER 5M (GATILLO ACTIVO)"
+        trader_lbl = "DISPARO SPOT 5M • SL/TP1 LISTOS"
+    elif (0.0 < bb_1h <= 8.5) or pot_pg >= 58.0:
+        bloque_tag = "BLOQUE A • JEFE/ASISTENTE (ROJA COMPRIMIDA)"
+        trader_lbl = "ESPERAR CONFIRMACIÓN 5M (3/4+)"
+    else:
+        bloque_tag = "BLOQUE A • SEGUIMIENTO COMPRESIÓN"
+        trader_lbl = "RADAR PASIVO • SIN GATILLO"
+
+    return bloque_tag, comp_lbl, trader_lbl
 
 
 def construir_dashboard_url(coin: str, price: float, change_24h: float) -> str:
@@ -225,7 +265,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV65{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV66{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -334,6 +374,17 @@ def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _resolver_libro_auditoria(v13_xlsx: Path) -> Optional[Path]:
+    """Busca primero el libro v13 y si no existe en disco intenta respaldo v12."""
+    if v13_xlsx and v13_xlsx.exists():
+        return v13_xlsx
+    fallback_v12 = Path("AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx")
+    if fallback_v12.exists():
+        logger.info("No se halló %s; usando respaldo %s.", v13_xlsx.name, fallback_v12.name)
+        return fallback_v12
+    return None
+
+
 def cargar_estado_y_cadena(
     state_path: Path, signals_path: Path
 ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
@@ -367,10 +418,11 @@ def cargar_estado_y_cadena(
                     m_info["symbol"] = f"{c}USDT"
                     telemetria[c] = m_info
 
-            c12 = data.get("cadena_v12")
-            if isinstance(c12, dict):
+            # Soporta tanto cadena_v13 como cadena_v12 en el JSON de estado
+            c_node = data.get("cadena_v13") if isinstance(data.get("cadena_v13"), dict) else data.get("cadena_v12")
+            if isinstance(c_node, dict):
                 for sec in ("pregatillo_5m", "comprimidas", "ganadoras_hoy"):
-                    lst = c12.get(sec)
+                    lst = c_node.get(sec)
                     if isinstance(lst, list):
                         norm_lst: List[Dict[str, Any]] = []
                         for entry in lst:
@@ -412,7 +464,7 @@ def cargar_estado_y_cadena(
 
 
 def cargar_etapa_1(
-    v12_xlsx: Path,
+    v13_xlsx: Path,
     cazador_xlsx: Path,
     telemetria: Dict[str, Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
@@ -445,17 +497,26 @@ def cargar_etapa_1(
             "fuente": "estado_alertas_cripto.json",
         }
 
-    if v12_xlsx.exists():
+    audit_path = _resolver_libro_auditoria(v13_xlsx)
+    if audit_path is not None:
         try:
-            xls = pd.ExcelFile(v12_xlsx)
-            if "5B_COMPRIMIDAS_TRADER" in xls.sheet_names:
-                df5b = pd.read_excel(xls, sheet_name="5B_COMPRIMIDAS_TRADER", header=3)
+            xls = pd.ExcelFile(audit_path)
+            target_sheet = None
+            for sname in ("5B_COMPRIMIDAS_TRADER", "1_POOL_VERDE_ACUMULATIVO", "5_COMPRIMIDAS"):
+                if sname in xls.sheet_names:
+                    target_sheet = sname
+                    break
+            if target_sheet:
+                df5b = pd.read_excel(xls, sheet_name=target_sheet, header=3)
                 for _, row in df5b.iterrows():
                     coin = normalize_coin(row.get("Moneda"))
                     if not coin or coin in EXCLUDED_HIGH_CAP:
                         continue
-                    p_val = safe_float(row.get("Precio_Actual"), 0.0)
-                    bb_val = safe_float(row.get("BB_Width_1H_Pct"), safe_float(row.get("BB_Width_1H"), 0.0))
+                    p_val = safe_float(row.get("Precio_Actual") or row.get("Precio ($)"), 0.0)
+                    bb_val = safe_float(
+                        row.get("BB_Width_1H_Pct") or row.get("BB_Width_1H") or row.get("BB 1H (%)"),
+                        0.0,
+                    )
                     rec = candidatos.setdefault(
                         coin,
                         {
@@ -472,7 +533,7 @@ def cargar_etapa_1(
                             "vol_5m_mult": 1.0,
                             "taker_buy_pct": 50.0,
                             "dashboard_url": construir_dashboard_url(coin, p_val, 0.0),
-                            "fuente": "5B_COMPRIMIDAS_TRADER",
+                            "fuente": audit_path.name,
                         },
                     )
                     if rec["precio"] <= 0 and p_val > 0:
@@ -480,7 +541,7 @@ def cargar_etapa_1(
                     if rec["bb_1h"] <= 0 and bb_val > 0:
                         rec["bb_1h"] = round(bb_val, 2)
         except Exception as exc:
-            logger.warning("Error leyendo 5B_COMPRIMIDAS_TRADER en cargar_etapa_1: %s", exc)
+            logger.warning("Error leyendo %s en cargar_etapa_1: %s", audit_path.name, exc)
 
     if cazador_xlsx.exists():
         try:
@@ -542,32 +603,99 @@ def cargar_etapa_1(
     return rows_list
 
 
+def _construir_item_pregatillo(
+    coin: str,
+    src: Dict[str, Any],
+    p_hoja: float = 0.0,
+    sl_hoja: float = 0.0,
+    tp1_hoja: float = 0.0,
+) -> Dict[str, Any]:
+    m_norm = _extraer_metricas_item({**src, "coin": coin, "precio": src.get("precio") or p_hoja})
+    precio = m_norm["precio"] or p_hoja
+    sl_val = safe_float(src.get("stop_loss"), sl_hoja or (round(precio * 0.965, 8) if precio > 0 else 0.0))
+    tp1_val = safe_float(src.get("tp1"), tp1_hoja or (round(precio * 1.155, 8) if precio > 0 else 0.0))
+    riesgo_pct = ((sl_val - precio) / precio * 100.0) if precio > 0 and sl_val > 0 else -3.5
+    tp1_pct = ((tp1_val - precio) / precio * 100.0) if precio > 0 and tp1_val > 0 else 15.5
+    pot_pg = calcular_potencial_pregatillo(
+        al_5m=m_norm["alineacion_5m"],
+        bb_1h=m_norm["bb_1h"],
+        vol_5m=m_norm["vol_5m_mult"],
+        taker=m_norm["taker_buy_pct"],
+        riesgo_pct=riesgo_pct,
+        tp1_pct=tp1_pct,
+        var_24h=m_norm["cambio_24h_pct"],
+    )
+    pot_sub = calcular_potencial_subida(
+        precio=precio,
+        var_24h=m_norm["cambio_24h_pct"],
+        al_5m=m_norm["alineacion_5m"],
+        bb_1h=m_norm["bb_1h"],
+        vol_5m=m_norm["vol_5m_mult"],
+        taker=m_norm["taker_buy_pct"],
+    )
+    bloque_ab, compresion_jefe, punteria_trader = clasificar_bloques_ab(
+        bb_1h=m_norm["bb_1h"],
+        al_5m=m_norm["alineacion_5m"],
+        vol_5m=m_norm["vol_5m_mult"],
+        taker=m_norm["taker_buy_pct"],
+        pot_pg=pot_pg,
+    )
+    return {
+        "moneda": coin,
+        "symbol": f"{coin}USDT",
+        "bloque_ab": bloque_ab,
+        "compresion_jefe": compresion_jefe,
+        "punteria_trader": punteria_trader,
+        "precio": precio,
+        "var_24h_pct": m_norm["cambio_24h_pct"],
+        "alineacion_5m": m_norm["alineacion_5m"],
+        "bb_1h": m_norm["bb_1h"],
+        "vol_5m_mult": m_norm["vol_5m_mult"],
+        "taker_buy_pct": m_norm["taker_buy_pct"],
+        "score": pot_pg,
+        "potencial_subida": pot_sub,
+        "gatillo": punteria_trader,
+        "stop_loss": sl_val,
+        "tp1": tp1_val,
+        "dashboard_url": m_norm["dashboard_url"],
+    }
+
+
 def cargar_etapa_2(
-    v12_xlsx: Path,
+    v13_xlsx: Path,
     telemetria: Dict[str, Dict[str, Any]],
-    cadena_v12: Dict[str, List[Dict[str, Any]]],
+    cadena_v13: Dict[str, List[Dict[str, Any]]],
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     amarillas: List[Dict[str, Any]] = []
     rojas_expansion: List[Dict[str, Any]] = []
     rojas_pregatillo: List[Dict[str, Any]] = []
+    seen_pg: set[str] = set()
 
     pregatillo_map: Dict[str, Dict[str, Any]] = {}
-    for item in cadena_v12.get("pregatillo_5m", []):
+    for item in cadena_v13.get("pregatillo_5m", []):
         c = normalize_coin(item.get("coin"))
         if c and c not in EXCLUDED_HIGH_CAP:
             pregatillo_map[c] = item
 
-    if v12_xlsx.exists():
+    audit_path = _resolver_libro_auditoria(v13_xlsx)
+    if audit_path is not None:
         try:
-            xls = pd.ExcelFile(v12_xlsx)
-            if "6_PREGATILLO_5M_CARRIL2" in xls.sheet_names:
-                df6 = pd.read_excel(xls, sheet_name="6_PREGATILLO_5M_CARRIL2", header=4)
+            xls = pd.ExcelFile(audit_path)
+            pg_sheet = None
+            for sname in ("6_PREGATILLO_5M_CARRIL2", "4_ETAPA4_ROJAS_PREGATILLO", "6_PREGATILLO_5M"):
+                if sname in xls.sheet_names:
+                    pg_sheet = sname
+                    break
+            if pg_sheet:
+                df6 = pd.read_excel(xls, sheet_name=pg_sheet, header=4)
                 for _, row in df6.iterrows():
                     raw_m = str(row.iloc[0] if len(row) > 0 else "").strip()
-                    if not raw_m or raw_m.upper().startswith("2.") or raw_m.upper() == "RANK":
-                        break
+                    if not raw_m or raw_m.upper().startswith("2.") or raw_m.upper() in ("RANK", "#"):
+                        if raw_m.upper().startswith("2."):
+                            break
+                        continue
                     c = normalize_coin(raw_m)
-                    if not c or c in EXCLUDED_HIGH_CAP:
+                    if not c or c in EXCLUDED_HIGH_CAP or c in seen_pg:
                         continue
                     p_hoja = safe_float(row.iloc[1] if len(row) > 1 else 0.0, 0.0)
                     sl_hoja = safe_float(row.iloc[12] if len(row) > 12 else 0.0, 0.0)
@@ -579,90 +707,22 @@ def cargar_etapa_2(
                             if src.get(k) in (None, "", 0, 0.0, "0/4") and v not in (None, "", 0, 0.0, "0/4"):
                                 src[k] = v
 
-                    m_norm = _extraer_metricas_item({**src, "coin": c, "precio": src.get("precio") or p_hoja})
-                    precio = m_norm["precio"] or p_hoja
-                    sl_val = safe_float(src.get("stop_loss"), sl_hoja or (round(precio * 0.965, 8) if precio > 0 else 0.0))
-                    tp1_val = safe_float(src.get("tp1"), tp1_hoja or (round(precio * 1.155, 8) if precio > 0 else 0.0))
-                    riesgo_pct = ((sl_val - precio) / precio * 100.0) if precio > 0 and sl_val > 0 else -3.5
-                    tp1_pct = ((tp1_val - precio) / precio * 100.0) if precio > 0 and tp1_val > 0 else 15.5
-                    pot_pg = calcular_potencial_pregatillo(
-                        al_5m=m_norm["alineacion_5m"],
-                        bb_1h=m_norm["bb_1h"],
-                        vol_5m=m_norm["vol_5m_mult"],
-                        taker=m_norm["taker_buy_pct"],
-                        riesgo_pct=riesgo_pct,
-                        tp1_pct=tp1_pct,
-                        var_24h=m_norm["cambio_24h_pct"],
-                    )
-                    pot_sub = calcular_potencial_subida(
-                        precio=precio,
-                        var_24h=m_norm["cambio_24h_pct"],
-                        al_5m=m_norm["alineacion_5m"],
-                        bb_1h=m_norm["bb_1h"],
-                        vol_5m=m_norm["vol_5m_mult"],
-                        taker=m_norm["taker_buy_pct"],
-                    )
-
-                    rojas_pregatillo.append({
-                        "moneda": c,
-                        "symbol": f"{c}USDT",
-                        "precio": precio,
-                        "var_24h_pct": m_norm["cambio_24h_pct"],
-                        "alineacion_5m": m_norm["alineacion_5m"],
-                        "bb_1h": m_norm["bb_1h"],
-                        "vol_5m_mult": m_norm["vol_5m_mult"],
-                        "taker_buy_pct": m_norm["taker_buy_pct"],
-                        "score": pot_pg,
-                        "potencial_subida": pot_sub,
-                        "gatillo": "P3 • VIGILAR GATILLO 5M",
-                        "stop_loss": sl_val,
-                        "tp1": tp1_val,
-                        "dashboard_url": m_norm["dashboard_url"],
-                    })
+                    rojas_pregatillo.append(_construir_item_pregatillo(c, src, p_hoja, sl_hoja, tp1_hoja))
+                    seen_pg.add(c)
         except Exception as exc:
-            logger.warning("Error leyendo 6_PREGATILLO_5M_CARRIL2 en cargar_etapa_2: %s", exc)
+            logger.warning("Error leyendo hoja pre-gatillo de %s: %s", audit_path.name, exc)
 
-    if not rojas_pregatillo and pregatillo_map:
-        for c, item in pregatillo_map.items():
-            m_norm = _extraer_metricas_item(item)
-            precio = m_norm["precio"]
-            sl_val = safe_float(item.get("stop_loss"), round(precio * 0.965, 8) if precio > 0 else 0.0)
-            tp1_val = safe_float(item.get("tp1"), round(precio * 1.155, 8) if precio > 0 else 0.0)
-            riesgo_pct = ((sl_val - precio) / precio * 100.0) if precio > 0 and sl_val > 0 else -3.5
-            tp1_pct = ((tp1_val - precio) / precio * 100.0) if precio > 0 and tp1_val > 0 else 15.5
-            pot_pg = calcular_potencial_pregatillo(
-                al_5m=m_norm["alineacion_5m"],
-                bb_1h=m_norm["bb_1h"],
-                vol_5m=m_norm["vol_5m_mult"],
-                taker=m_norm["taker_buy_pct"],
-                riesgo_pct=riesgo_pct,
-                tp1_pct=tp1_pct,
-                var_24h=m_norm["cambio_24h_pct"],
-            )
-            pot_sub = calcular_potencial_subida(
-                precio=precio,
-                var_24h=m_norm["cambio_24h_pct"],
-                al_5m=m_norm["alineacion_5m"],
-                bb_1h=m_norm["bb_1h"],
-                vol_5m=m_norm["vol_5m_mult"],
-                taker=m_norm["taker_buy_pct"],
-            )
-            rojas_pregatillo.append({
-                "moneda": c,
-                "symbol": f"{c}USDT",
-                "precio": precio,
-                "var_24h_pct": m_norm["cambio_24h_pct"],
-                "alineacion_5m": m_norm["alineacion_5m"],
-                "bb_1h": m_norm["bb_1h"],
-                "vol_5m_mult": m_norm["vol_5m_mult"],
-                "taker_buy_pct": m_norm["taker_buy_pct"],
-                "score": pot_pg,
-                "potencial_subida": pot_sub,
-                "gatillo": "P3 • VIGILAR GATILLO 5M",
-                "stop_loss": sl_val,
-                "tp1": tp1_val,
-                "dashboard_url": m_norm["dashboard_url"],
-            })
+    # Añade también las monedas de cadena_v13["pregatillo_5m"] no incluidas aún desde el Excel
+    for c, item in pregatillo_map.items():
+        if c in seen_pg or c in EXCLUDED_HIGH_CAP:
+            continue
+        src = dict(item)
+        if c in telemetria:
+            for k, v in telemetria[c].items():
+                if src.get(k) in (None, "", 0, 0.0, "0/4") and v not in (None, "", 0, 0.0, "0/4"):
+                    src[k] = v
+        rojas_pregatillo.append(_construir_item_pregatillo(c, src))
+        seen_pg.add(c)
 
     for c, tel in sorted(telemetria.items()):
         if c in EXCLUDED_HIGH_CAP:
@@ -766,12 +826,22 @@ def construir_y_guardar_pase_trader_ia(
     principal = ranked[0] if ranked else None
     relevos = ranked[1:5] if len(ranked) > 1 else []
 
+    bloque_a_jefe = [
+        r for r in rojas_pregatillo if "BLOQUE A" in str(r.get("bloque_ab") or "")
+    ]
+    bloque_b_trader = [
+        r for r in rojas_pregatillo if "BLOQUE B" in str(r.get("bloque_ab") or "")
+    ]
+
     payload = {
+        "version": "V6.6",
         "actualizado_utc": datetime.now(timezone.utc).isoformat(),
         "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
         "modo_operativo": "SPOT_SIN_APALANCAMIENTO",
         "moneda_principal": principal,
         "relevos": relevos,
+        "bloque_a_jefe_comprimidas": bloque_a_jefe[:10],
+        "bloque_b_trader_5m": bloque_b_trader[:10],
         "total_candidatas": len(ranked),
     }
     escribir_json_atomico(pase_path, payload)
@@ -805,6 +875,7 @@ def escribir_matriz_excel_5_hojas(
     font_pos = Font(name="Calibri", size=10, bold=True, color="15803D")
     font_neg = Font(name="Calibri", size=10, bold=True, color="B91C1C")
     font_hi = Font(name="Calibri", size=10, bold=True, color="1D4ED8")
+    font_warn = Font(name="Calibri", size=10, bold=True, color="B45309")
     font_link = Font(name="Calibri", size=9, underline="single", color="0369A1")
 
     fill_zebra = PatternFill("solid", fgColor="F8FAFC")
@@ -814,13 +885,14 @@ def escribir_matriz_excel_5_hojas(
     fill_pos_bg = PatternFill("solid", fgColor="DCFCE7")
     fill_neg_bg = PatternFill("solid", fgColor="FEE2E2")
     fill_hi_bg = PatternFill("solid", fgColor="DBEAFE")
+    fill_warn_bg = PatternFill("solid", fgColor="FEF3C7")
 
     sheet_themes = {
         "0_RESUMEN_EJECUTIVO": {
             "tab": "1E3A8A",
             "banner": "0F172A",
             "header": "1E3A8A",
-            "title": "MATRIZ CENTRAL V6.5 — RESUMEN EJECUTIVO",
+            "title": "MATRIZ CENTRAL V6.6 — RESUMEN EJECUTIVO (AUDITORÍA v13 • BLOQUES A & B)",
         },
         "1_POOL_VERDE_ACUMULATIVO": {
             "tab": "15803D",
@@ -844,7 +916,7 @@ def escribir_matriz_excel_5_hojas(
             "tab": "991B1B",
             "banner": "450A0A",
             "header": "991B1B",
-            "title": "ETAPA 4 • ROJAS PRE-GATILLO (GATILLO 5M • SL / TP1)",
+            "title": "ETAPA 4 • BLOQUE A (JEFE COMPRESIÓN) & BLOQUE B (TRADER 5M • SL / TP1)",
         },
     }
 
@@ -861,7 +933,6 @@ def escribir_matriz_excel_5_hojas(
         ws.sheet_properties.tabColor = tab_hex
 
         banner_fill = PatternFill("solid", fgColor=banner_hex)
-        # Fila 1: Banner de título completo
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=num_cols)
         c1 = ws.cell(1, 1, title_text)
         c1.font = font_title
@@ -870,12 +941,11 @@ def escribir_matriz_excel_5_hojas(
         for col_i in range(1, num_cols + 1):
             ws.cell(1, col_i).fill = banner_fill
 
-        # Fila 2: Subtítulo completo
         ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=num_cols)
         c2 = ws.cell(
             2,
             1,
-            f"Actualizado: {ts_art}  |  Zona: America/Argentina/Buenos_Aires  |  Modo: SPOT SIN APALANCAMIENTO",
+            f"Actualizado: {ts_art}  |  Libro: Auditoría v13  |  Zona: America/Argentina/Buenos_Aires  |  SPOT SIN APALANCAMIENTO",
         )
         c2.font = font_sub
         c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -885,12 +955,10 @@ def escribir_matriz_excel_5_hojas(
             cell_r2.fill = banner_fill
             cell_r2.border = banner_border
 
-        # Fila 3: Separador limpio
         ws.row_dimensions[3].height = 7
         for col_i in range(1, num_cols + 1):
             ws.cell(3, col_i).fill = fill_spacer
 
-        # Fila 4: Encabezados de columna
         header_row = 4
         ws.row_dimensions[header_row].height = 23
         header_fill = PatternFill("solid", fgColor=header_hex)
@@ -904,7 +972,6 @@ def escribir_matriz_excel_5_hojas(
         headers_map = {str(ws.cell(header_row, c).value or "").strip(): c for c in range(1, num_cols + 1)}
         precio_col = headers_map.get("Precio ($)")
 
-        # Filas de datos (empiezan en fila 5)
         start_data = 5
         end_data = ws.max_row
         for r_idx in range(start_data, end_data + 1):
@@ -935,6 +1002,19 @@ def escribir_matriz_excel_5_hojas(
                         horizontal="center" if col_name != "Métrica" else "left", vertical="center"
                     )
                     if col_name in ("Moneda", "Métrica") and not sin_precio:
+                        cell.font = font_bold
+                elif col_name == "Bloque A/B":
+                    cell.alignment = Alignment(horizontal="left", vertical="center")
+                    val_b = str(cell.value or "")
+                    if "BLOQUE B" in val_b:
+                        cell.font = font_pos
+                        cell.fill = fill_pos_bg
+                    elif "BLOQUE A" in val_b:
+                        cell.font = font_warn
+                        cell.fill = fill_warn_bg
+                elif col_name in ("Compresión Jefe", "Puntería Trader 5m"):
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    if not sin_precio:
                         cell.font = font_bold
                 elif col_name in ("Potencial Subida", "Potencial Pregatillo"):
                     cell.alignment = Alignment(horizontal="right", vertical="center")
@@ -1011,11 +1091,15 @@ def escribir_matriz_excel_5_hojas(
     ws0.append([])
     ws0.append(["Métrica", "Valor"])
     mp = pase_ia.get("moneda_principal") or {}
+    bloque_a_cnt = len(pase_ia.get("bloque_a_jefe_comprimidas", []))
+    bloque_b_cnt = len(pase_ia.get("bloque_b_trader_5m", []))
     ws0.append(["Candidatas Pool Verde / Etapa 1", len(etapa1_rows)])
     ws0.append(["Activos con Precio Vivo en Pool Verde", sum(1 for r in etapa1_rows if safe_float(r.get("precio"), 0.0) > 0)])
     ws0.append(["Candidatas Etapa 2 Amarillas", len(amarillas)])
     ws0.append(["Candidatas Etapa 3 Rojas Expansión", len(rojas_expansion)])
-    ws0.append(["Candidatas Etapa 4 Rojas Pregatillo", len(rojas_pregatillo)])
+    ws0.append(["Candidatas Etapa 4 Rojas Pregatillo (Total)", len(rojas_pregatillo)])
+    ws0.append(["Bloque A • Asistente/Jefe (Rojas Comprimidas)", bloque_a_cnt])
+    ws0.append(["Bloque B • Trader 5m (Gatillo Activo SL/TP1)", bloque_b_cnt])
     ws0.append(["Moneda Principal Pase IA", mp.get("moneda", "-")])
     ws0.append(["Relevos Listos", ", ".join(str(x.get("moneda", "")) for x in pase_ia.get("relevos", [])) or "-"])
     t0 = sheet_themes["0_RESUMEN_EJECUTIVO"]
@@ -1069,22 +1153,37 @@ def escribir_matriz_excel_5_hojas(
     t3 = sheet_themes["3_ETAPA3_ROJAS_EXPANSION"]
     _style_sheet(ws3, t3["title"], t3["banner"], t3["header"], t3["tab"], num_cols=11, has_table=True)
 
-    # 4_ETAPA4_ROJAS_PREGATILLO
+    # 4_ETAPA4_ROJAS_PREGATILLO (Bloque A Asistente/Jefe + Bloque B Trader 5m)
     ws4 = wb.create_sheet(title="4_ETAPA4_ROJAS_PREGATILLO")
     ws4.append([])
     ws4.append([])
     ws4.append([
-        "#", "Moneda", "Symbol", "Potencial Pregatillo", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "#", "Moneda", "Symbol", "Bloque A/B", "Compresión Jefe", "Puntería Trader 5m",
+        "Potencial Pregatillo", "Potencial Subida", "Precio ($)", "Var 24h (%)",
         "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Stop Loss", "TP1", "Dashboard URL"
     ])
     for idx_4, r in enumerate(rojas_pregatillo, start=1):
         ws4.append([
-            idx_4, r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), safe_float(r.get("potencial_subida"), 0.0),
-            r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"],
-            safe_float(r.get("stop_loss"), 0.0), safe_float(r.get("tp1"), 0.0), r["dashboard_url"]
+            idx_4,
+            r["moneda"],
+            r["symbol"],
+            r.get("bloque_ab", "BLOQUE A • JEFE/ASISTENTE (ROJA COMPRIMIDA)"),
+            r.get("compresion_jefe", "COMPRESIÓN ALTA (P2)"),
+            r.get("punteria_trader", "ESPERAR CONFIRMACIÓN 5M (3/4+)"),
+            safe_float(r.get("score"), 0.0),
+            safe_float(r.get("potencial_subida"), 0.0),
+            r["precio"],
+            r["var_24h_pct"],
+            r["alineacion_5m"],
+            r["bb_1h"],
+            r["vol_5m_mult"],
+            r["taker_buy_pct"],
+            safe_float(r.get("stop_loss"), 0.0),
+            safe_float(r.get("tp1"), 0.0),
+            r["dashboard_url"],
         ])
     t4 = sheet_themes["4_ETAPA4_ROJAS_PREGATILLO"]
-    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=14, has_table=True)
+    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=17, has_table=True)
 
     if default_ws is not None and default_ws.title in wb.sheetnames and len(wb.sheetnames) > 1:
         wb.remove(default_ws)
@@ -1094,7 +1193,7 @@ def escribir_matriz_excel_5_hojas(
     return matriz_path
 
 
-def construir_mensaje_v64(
+def construir_mensaje_v66(
     etapa1_rows: List[Dict[str, Any]],
     amarillas: List[Dict[str, Any]],
     rojas_expansion: List[Dict[str, Any]],
@@ -1103,12 +1202,13 @@ def construir_mensaje_v64(
     hist_verde: Dict[str, Any],
 ) -> str:
     ts = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
-    ordenes_listas = len(rojas_pregatillo)
+    bloque_b_list = [r for r in rojas_pregatillo if "BLOQUE B" in str(r.get("bloque_ab") or "")]
+    bloque_a_list = [r for r in rojas_pregatillo if "BLOQUE A" in str(r.get("bloque_ab") or "")]
     verdes_ordenes = len([r for r in etapa1_rows if safe_float(r.get("precio")) > 0])
 
     lines: List[str] = [
-        "🧭 MATRIZ CENTRAL V6.5 • TABLERO EJECUTIVO (5 ETAPAS)",
-        f"🕒 {ts} | 🟢 LIVE | 🎯 Órdenes Spot listas: {ordenes_listas} (Rojas P1/P2: 0 + Verdes: {verdes_ordenes})",
+        "🧭 MATRIZ CENTRAL V6.6 • TABLERO EJECUTIVO (5 ETAPAS • AUDITORÍA v13)",
+        f"🕒 {ts} | 🟢 LIVE | 🎯 Órdenes Spot listas: {len(rojas_pregatillo)} (Bloque B 5m: {len(bloque_b_list)} | Bloque A Comp: {len(bloque_a_list)} | Verdes: {verdes_ordenes})",
         "",
     ]
 
@@ -1155,14 +1255,29 @@ def construir_mensaje_v64(
 
     lines.append("")
 
-    lines.append("4️⃣ ETAPA 4 • TRADER ROJAS PRE-GATILLO (Horas / 1 Día Antes):")
-    if rojas_pregatillo:
-        for idx_p, p in enumerate(rojas_pregatillo[:8], start=1):
-            p_ent = safe_float(p.get("precio"))
-            sc = safe_float(p.get("score"), 75.0)
-            al_5m = str(p.get("alineacion_5m") or "0/4")
-            lines.append(f"  {idx_p}. {p['moneda']} [P3 • VIGILAR GATILLO 5M] | Score: {sc:.1f}% | Ent: {fmt_price(p_ent)} | 5m: {al_5m}")
-    else:
+    lines.append("4️⃣ ETAPA 4 • BLOQUE A (ASISTENTE/JEFE COMPRESIÓN) & BLOQUE B (TRADER 5M):")
+    if bloque_b_list:
+        lines.append("  🎯 BLOQUE B • TRADER 5M (Gatillo Activo SL/TP1):")
+        for idx_b, b in enumerate(bloque_b_list[:5], start=1):
+            p_ent = safe_float(b.get("precio"))
+            sl_b = safe_float(b.get("stop_loss"))
+            tp1_b = safe_float(b.get("tp1"))
+            sc = safe_float(b.get("score"), 75.0)
+            al_5m = str(b.get("alineacion_5m") or "3/4")
+            lines.append(
+                f"    {idx_b}. {b['moneda']} | PG: {sc:.1f}% | 5m: {al_5m} | Ent: {fmt_price(p_ent)} | SL: {fmt_price(sl_b)} | TP1: {fmt_price(tp1_b)}"
+            )
+    if bloque_a_list:
+        lines.append("  🧠 BLOQUE A • ASISTENTE/JEFE (Rojas Comprimidas):")
+        for idx_a, a in enumerate(bloque_a_list[:6], start=1):
+            p_ent = safe_float(a.get("precio"))
+            sc = safe_float(a.get("score"), 70.0)
+            bb_v = safe_float(a.get("bb_1h"), 0.0)
+            al_5m = str(a.get("alineacion_5m") or "1/4")
+            lines.append(
+                f"    {idx_a}. {a['moneda']} [{a.get('compresion_jefe', 'COMPRESIÓN')}] | PG: {sc:.1f}% | BB1H: {bb_v:.1f}% | 5m: {al_5m} | Ref: {fmt_price(p_ent)}"
+            )
+    if not bloque_b_list and not bloque_a_list:
         lines.append("  • Sin candidatas pre-gatillo en este corte")
 
     lines.append("")
@@ -1180,7 +1295,7 @@ def construir_mensaje_v64(
     ]
     cobertura_total = max(len(gan_8), 10) if gan_8 else len(gan_sorted)
     lines.append(
-        f"  📊 Cobertura hoy (>=+8%): {len(gan_8)}/{cobertura_total} (Pre-Gatillo: 0 | Pool Verde: {min(3, len(etapa1_rows))} | E1: {min(7, len(top_e1))})"
+        f"  📊 Cobertura hoy (>=+8%): {len(gan_8)}/{cobertura_total} (Bloque B: {len(bloque_b_list)} | Pool Verde: {min(3, len(etapa1_rows))} | E1: {min(7, len(top_e1))})"
     )
     if gan_sorted:
         det_str = ", ".join(
@@ -1195,7 +1310,7 @@ def construir_mensaje_v64(
 def ejecutar_ciclo(
     state_json: Path = DEFAULT_STATE_JSON,
     signals_json: Path = DEFAULT_SIGNALS_JSON,
-    v12_xlsx: Path = DEFAULT_V12_EXCEL,
+    v13_xlsx: Path = DEFAULT_V13_EXCEL,
     cazador_xlsx: Path = DEFAULT_CAZADOR_EXCEL,
     matriz_xlsx: Path = DEFAULT_MATRIZ_XLSX,
     hist_verde_json: Path = DEFAULT_HIST_VERDE_JSON,
@@ -1205,25 +1320,25 @@ def ejecutar_ciclo(
     use_telegram: bool = True,
     dry_run: bool = False,
 ) -> Path:
-    telemetria, cadena_v12 = cargar_estado_y_cadena(state_json, signals_json)
-    etapa1_rows = cargar_etapa_1(v12_xlsx, cazador_xlsx, telemetria)
-    amarillas, rojas_expansion, rojas_pregatillo = cargar_etapa_2(v12_xlsx, telemetria, cadena_v12)
-    ganadoras_hoy = cadena_v12.get("ganadoras_hoy", [])
+    telemetria, cadena_v13 = cargar_estado_y_cadena(state_json, signals_json)
+    etapa1_rows = cargar_etapa_1(v13_xlsx, cazador_xlsx, telemetria)
+    amarillas, rojas_expansion, rojas_pregatillo = cargar_etapa_2(v13_xlsx, telemetria, cadena_v13)
+    ganadoras_hoy = cadena_v13.get("ganadoras_hoy", [])
 
     if dry_run:
         hist_preview = {"monedas": {r["moneda"]: {"dias_pool": 1} for r in etapa1_rows}}
-        msg = construir_mensaje_v64(etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, ganadoras_hoy, hist_preview)
-        logger.info("[dry-run] Vista previa V6.5:\n%s", msg)
+        msg = construir_mensaje_v66(etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, ganadoras_hoy, hist_preview)
+        logger.info("[dry-run] Vista previa V6.6:\n%s", msg)
         return matriz_xlsx
 
     hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows)
     pase_ia = construir_y_guardar_pase_trader_ia(pase_ia_json, rojas_pregatillo, rojas_expansion, etapa1_rows)
     escribir_matriz_excel_5_hojas(matriz_xlsx, etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, pase_ia)
-    logger.info("Actualizados %s, %s y %s (5 hojas limpias).", matriz_xlsx.name, hist_verde_json.name, pase_ia_json.name)
+    logger.info("Actualizados %s, %s y %s (V6.6 • 5 hojas limpias).", matriz_xlsx.name, hist_verde_json.name, pase_ia_json.name)
 
-    msg = construir_mensaje_v64(etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, ganadoras_hoy, hist_verde)
+    msg = construir_mensaje_v66(etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, ganadoras_hoy, hist_verde)
     ts_art_short = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
-    caption_xlsx = f"📊 {matriz_xlsx.name} • 5 Etapas Limpias • Órdenes listas: {len(rojas_pregatillo)} ({ts_art_short})."
+    caption_xlsx = f"📊 {matriz_xlsx.name} • V6.6 (Auditoría v13 • Bloques A & B) • Órdenes listas: {len(rojas_pregatillo)} ({ts_art_short})."
 
     if use_telegram:
         tg_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -1234,7 +1349,7 @@ def ejecutar_ciclo(
                 send_telegram_message(tg_token, resolved_chat, resolved_topic, msg)
                 send_telegram_document(tg_token, resolved_chat, resolved_topic, matriz_xlsx, caption=caption_xlsx)
                 logger.info(
-                    "Enviados mensaje V6.5 + %s a Telegram (%s / topic %s).",
+                    "Enviados mensaje V6.6 + %s a Telegram (%s / topic %s).",
                     matriz_xlsx.name,
                     resolved_chat,
                     resolved_topic,
@@ -1242,16 +1357,16 @@ def ejecutar_ciclo(
             except Exception as exc:
                 logger.warning("No se pudo enviar a Telegram en Matriz: %s", exc)
         else:
-            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V6.5:\n%s", msg)
+            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V6.6:\n%s", msg)
 
     return matriz_xlsx
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V6.5")
+    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V6.6")
     parser.add_argument("--state-json", type=Path, default=DEFAULT_STATE_JSON)
     parser.add_argument("--signals-json", type=Path, default=DEFAULT_SIGNALS_JSON)
-    parser.add_argument("--v12-excel", type=Path, default=DEFAULT_V12_EXCEL)
+    parser.add_argument("--v13-excel", "--v12-excel", dest="v13_excel", type=Path, default=DEFAULT_V13_EXCEL)
     parser.add_argument("--cazador-excel", type=Path, default=DEFAULT_CAZADOR_EXCEL)
     parser.add_argument("--matriz-excel", type=Path, default=DEFAULT_MATRIZ_XLSX)
     parser.add_argument("--hist-verde", type=Path, default=DEFAULT_HIST_VERDE_JSON)
@@ -1271,7 +1386,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         ejecutar_ciclo(
             state_json=args.state_json,
             signals_json=args.signals_json,
-            v12_xlsx=args.v12_excel,
+            v13_xlsx=args.v13_excel,
             cazador_xlsx=args.cazador_excel,
             matriz_xlsx=args.matriz_excel,
             hist_verde_json=args.hist_verde,
@@ -1288,7 +1403,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                 ejecutar_ciclo(
                     state_json=args.state_json,
                     signals_json=args.signals_json,
-                    v12_xlsx=args.v12_excel,
+                    v13_xlsx=args.v13_excel,
                     cazador_xlsx=args.cazador_excel,
                     matriz_xlsx=args.matriz_excel,
                     hist_verde_json=args.hist_verde,
@@ -1299,7 +1414,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     dry_run=args.dry_run,
                 )
             except Exception as exc:
-                logger.error("Error en ciclo de Matriz Central V6.5: %s", exc)
+                logger.error("Error en ciclo de Matriz Central V6.6: %s", exc)
             time.sleep(sleep_s)
 
 
