@@ -1,25 +1,18 @@
 #!/usr/bin/env python3
 """
-matriz_central_unificada_sincronizada.py (V6.8-CLEAN-MIRROR-CARRIL-VR)
----------------------------------------------------------------------
-- Evoluciona de V6.7 a V6.8 cerrando todas las fallas de sincronización espejo e incorporando
-  el Carril Rápido Verde -> Roja (`5C_VERDE_A_ROJA` + detección en vivo) dentro de la Matriz Central:
-1. Espejo 1:1 exacto de métricas técnicas (`bb_1h`, `alineacion_5m`, `vol_5m_mult`, `taker_buy_pct`,
-     `ob_ratio`, `precio`, `var_24h_pct`, `stop_loss`, `tp1`) priorizando valores reales sobre
-     valores neutros por defecto (`1.0` / `50.0`).
-2. Doble umbral de calidad 5m en Etapa 4 (`clasificar_bloques_ab`):
-- `BLOQUE B • TRADER 5M (GATILLO ACTIVO)`: `BB 1H <= 6.5%`, `Alineación 5m >= 2/4`,
-       `Vol 5m >= 1.5x`, `Taker Buy >= 60.0%` y `Var 24h <= +12.0%`.
-- `BLOQUE A • JEFE/ASISTENTE (PRE-GATILLO VIGILANCIA)`: `BB 1H <= 6.5%`, `Vol 5m >= 1.5x` y
-       `Taker Buy >= 52.0%`.
-- `BLOQUE A • JEFE/ASISTENTE (CAJA COMPRIMIDA)`: compresión válida (`BB 1H <= 8.5%`) aún sin
-       flujo comprador confirmado (filtra falsos picos con `Taker Buy < 52%`).
-3. Carril Rápido Verde -> Roja (`5_CARRIL_VERDE_A_ROJA` en Excel + promoción automática a Etapa 4):
-- Lee `5C_VERDE_A_ROJA` del libro de auditoría y detecta monedas en Verde/Amarilla que comprimen
-       (`BB 1H <= 6.5%`, `Var 24h` entre `-5%` y `+8%`, `OB Ratio >= 1.5` o historial `VERDE -> ROJA DIRECTA`)
-       para inyectarlas como opción de Pre-Gatillo en Etapa 4 y listarlas en su propia pestaña del Excel.
-4. Deduplicación estricta entre Etapas 2, 3 y 4, y separación en `3_ETAPA3_ROJAS_EXPANSION` entre
-     expansión temprana (`Var 24h < +15%`) y ya extendidas (`Var 24h >= +15%`).
+matriz_central_unificada_sincronizada.py (V6.9-STRICT-COMPRESSION-MIRROR)
+-----------------------------------------------------------------------
+- Evoluciona de V6.8 a V6.9 corrigiendo:
+  1. Filtro estricto de compresión viva (`0.0 < bb_1h <= 8.5`) para inyectar monedas del Carril V->R
+     en `4_ETAPA4_ROJAS_PREGATILLO`: evita que monedas históricas sin datos de compresión viva
+     (`BB 1H = 0.0%`, `Vol = 1.0x`, `Taker = 50.0%`) entren a Etapa 4 o roben cupos de Etapa 2 (`Amarillas`).
+  2. Preservación exacta de `Vol 5m = 0.00` cuando proviene de `6_PREGATILLO_5M_CARRIL2` (ej. `COW`),
+     sin reemplazarlo por el neutro `1.00`.
+  3. Priorización directa del libro activo `AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx`
+     (con respaldo automático a `v13` u otros respaldos locales).
+  4. Consistencia entre `Retorno Máx Hist (%)` y `Diagnóstico / Motivo` en `5_CARRIL_VERDE_A_ROJA`
+     (evita mostrar `Max 0.0%` cuando la moneda tiene retorno histórico consolidado > 0%).
+  5. Etiquetas de `TP1 (+12.0%)` / `SL (-3.5%)` consistentes con los precios calculados en Etapa 3.
 """
 
 from __future__ import annotations
@@ -55,7 +48,7 @@ DEFAULT_SIGNALS_JSON = Path(os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json
 DEFAULT_V13_EXCEL = Path(
     os.getenv(
         "AUDIT_EXCEL_PATH",
-        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx",
     ).strip()
 )
 DEFAULT_CAZADOR_EXCEL = Path(os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip())
@@ -109,10 +102,10 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v68] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v69] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v68")
+logger = logging.getLogger("matriz_central_v69")
 
 
 def ahora_art() -> datetime:
@@ -247,7 +240,6 @@ def calcular_potencial_pregatillo(
         comp_pts = 6.0
 
     al_pts = parse_align_ratio(al_5m) * 24.0
-    # Penaliza picos de volumen sin compra real (taker < 50%) para evitar falsos positivos como MOVE/STEEM
     if taker >= 50.0:
         taker_pts = min(20.0, (taker - 45.0) * 0.65)
         vol_pts = min(16.0, min(vol_5m, 20.0) * 1.1)
@@ -272,13 +264,6 @@ def clasificar_bloques_ab(
     pot_pg: float,
     var_24h: float = 0.0,
 ) -> Tuple[str, str, str]:
-    """
-    Doble umbral de calidad 5m:
-- BLOQUE B (Gatillo Activo): BB 1H <= 6.5%, Alineación 5m >= 2/4 (0.50), Vol 5m >= 1.5x,
-      Taker Buy >= 60.0% y Var 24h <= +12.0% (evita entrar tarde en monedas ya estiradas).
-- BLOQUE A (Pre-Gatillo Vigilancia): BB 1H <= 6.5%, Vol 5m >= 1.5x y Taker Buy >= 52.0%.
-- BLOQUE A (Caja Comprimida): BB 1H <= 8.5% esperando confirmación de flujo comprador (Taker >= 52%).
-    """
     al_ratio = parse_align_ratio(al_5m)
     if 0.0 < bb_1h <= 5.5:
         comp_lbl = "COMPRESIÓN EXTREMA (P1)"
@@ -355,7 +340,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV68{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV69{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -466,11 +451,12 @@ def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _resolver_libro_auditoria(v13_xlsx: Path) -> Optional[Path]:
-    """Busca primero el libro v13 y si no existe en disco intenta respaldos v12."""
+    """Busca primero el libro v12/v13 activo y si no existe en disco intenta respaldos locales."""
     if v13_xlsx and v13_xlsx.exists():
         return v13_xlsx
     for fallback_name in (
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx",
+        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO (26).xlsx",
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO (23).xlsx",
     ):
@@ -482,7 +468,6 @@ def _resolver_libro_auditoria(v13_xlsx: Path) -> Optional[Path]:
 
 
 def _leer_tabla_por_cabecera(xls: pd.ExcelFile, sheet_name: str, required_cols: Set[str], max_scan: int = 20) -> pd.DataFrame:
-    """Detecta dinámicamente la fila de encabezado real para evitar filas desplazadas o títulos."""
     if sheet_name not in xls.sheet_names:
         return pd.DataFrame()
     raw_df = pd.read_excel(xls, sheet_name=sheet_name, header=None)
@@ -500,17 +485,6 @@ def _leer_tabla_por_cabecera(xls: pd.ExcelFile, sheet_name: str, required_cols: 
 
 
 def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
-    """
-    Extrae un espejo limpio y auditado desde el libro maestro (v13/v12):
-- espejo_cazador: tickers oficiales en 10B_ESPEJO_CAZADOR_TACTICO
-- base_maestra: diccionario limpio de 1_BASE_MAESTRA_480 (normalizado y deduplicado)
-- verdes_limpios: monedas con entrada Verde válida
-- amarillas_hist: monedas en 4_AMARILLAS_ANALISIS
-- rojas_hist: monedas en 5_ROJAS_Y_COMPRIMIDAS
-- verde_a_roja_5c: monedas auditadas en 5C_VERDE_A_ROJA (Carril Rápido Verde -> Roja)
-- comprimidas_5b: monedas en 5B_COMPRIMIDAS_TRADER
-- pregatillo_6: monedas activas en 6_PREGATILLO_5M_CARRIL2
-    """
     res: Dict[str, Any] = {
         "espejo_cazador": {},
         "base_maestra": {},
@@ -644,7 +618,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado_resultado": str(row.get("Estado_Resultado") or "").strip().upper(),
             }
 
-    # 5C. 5C_VERDE_A_ROJA (Carril Rápido Verde -> Roja Directa vs Maduración Lenta)
+    # 5C. 5C_VERDE_A_ROJA
     df_5c = _leer_tabla_por_cabecera(xls, "5C_VERDE_A_ROJA", {"Moneda", "Tipo_Recorrido_V_a_R"})
     if not df_5c.empty:
         for _, row in df_5c.iterrows():
@@ -712,7 +686,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "dias": max(1, safe_int(row.get("Cantidad_de_Dias"), 1)),
             }
 
-    # 7. 6_PREGATILLO_5M_CARRIL2 (Preserva valores exactos incluso si taker_buy_pct == 0)
+    # 7. 6_PREGATILLO_5M_CARRIL2 (Preserva valores exactos incluso si vol_5m_mult == 0 o taker_buy_pct == 0)
     df_6 = _leer_tabla_por_cabecera(xls, "6_PREGATILLO_5M_CARRIL2", {"Moneda", "Precio Actual"})
     if not df_6.empty:
         for _, row in df_6.iterrows():
@@ -722,6 +696,8 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
             coin = normalize_coin(raw_m)
             if not coin:
                 continue
+            raw_vol = row.get("Vol Surge 5m")
+            has_vol = pd.notna(raw_vol) and str(raw_vol).strip() not in ("", "-", "N/A", "None")
             raw_taker = row.get("Taker Buy 5m %")
             has_taker = pd.notna(raw_taker) and str(raw_taker).strip() not in ("", "-", "N/A", "None")
             res["pregatillo_6"][coin] = {
@@ -730,7 +706,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "bb_1h": safe_float(row.get("BB Width 1h %"), 0.0),
                 "ob_ratio": safe_float(row.get("OB Ratio"), 0.0),
                 "alineacion_5m": str(row.get("Alineación 5m") or "").strip(),
-                "vol_5m_mult": safe_float(row.get("Vol Surge 5m"), 0.0),
+                "vol_5m_mult": safe_float(raw_vol, 0.0) if has_vol else None,
                 "taker_buy_pct": safe_float(raw_taker, 0.0) if has_taker else None,
                 "estado_5m_hoja": str(row.get("Estado Pre-Gatillo 5m") or "").strip(),
                 "stop_loss": safe_float(row.get("Stop Loss"), 0.0),
@@ -834,10 +810,6 @@ def _fusionar_metricas_espejo(
     caz: Optional[Dict[str, Any]],
     vr5c: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """
-    Combina todas las fuentes disponibles en un único registro espejo consistente para cada moneda,
-    evitando que valores neutros (1.0 / 50.0) pisen métricas reales de 6_PREGATILLO_5M_CARRIL2 o 5B.
-    """
     tel = tel or {}
     bm = bm or {}
     v_det = v_det or {}
@@ -866,14 +838,14 @@ def _fusionar_metricas_espejo(
         or safe_float(c5b.get("bb_1h"), 0.0)
     )
 
-    # Prioriza vol_5m real sobre el neutro 1.0
+    # Prioriza vol_5m real (incluyendo 0.0 real en pg6) sobre el neutro 1.0
     vol_tel = safe_float(tel.get("vol_5m_mult"), 0.0)
-    vol_pg6 = safe_float(pg6.get("vol_5m_mult"), 0.0)
+    vol_pg6_raw = pg6.get("vol_5m_mult")
     vol_c5b = safe_float(c5b.get("vol_5m_mult"), 0.0)
     if vol_tel > 0 and vol_tel != 1.0:
         vol_5m = vol_tel
-    elif vol_pg6 > 0:
-        vol_5m = vol_pg6
+    elif vol_pg6_raw is not None:
+        vol_5m = safe_float(vol_pg6_raw, 0.0)
     elif vol_c5b > 0:
         vol_5m = vol_c5b
     elif vol_tel > 0:
@@ -970,17 +942,12 @@ def _evaluar_carril_verde_a_roja(
     vr5c: Dict[str, Any],
     caz: Dict[str, Any],
 ) -> Tuple[bool, str, str]:
-    """
-    Evalúa si una moneda pertenece al Carril Rápido Verde -> Roja:
-- Criterio en vivo: BB 1H <= 6.5%, Var 24h entre -5% y +8%, OB Ratio >= 1.5 (o Taker >= 55%).
-- Criterio histórico auditado: registrada en 5C_VERDE_A_ROJA como VERDE -> ROJA DIRECTA.
-    Retorna: (es_carril_rapido_vr, tipo_carril, motivo)
-    """
     bb_1h = safe_float(merged.get("bb_1h"), 0.0)
     var_24h = safe_float(merged.get("var_24h_pct"), 0.0)
     ob_r = safe_float(merged.get("ob_ratio"), 0.0)
     taker = safe_float(merged.get("taker_buy_pct"), 50.0)
     ruta = str(bm.get("ruta_colores") or vr5c.get("tipo_recorrido") or "").strip()
+    max_ret_vr = max(safe_float(vr5c.get("retorno_max_pct"), 0.0), safe_float(merged.get("max_subida_hist_pct"), 0.0))
 
     cond_vivo = (
         (0.0 < bb_1h <= 6.5)
@@ -990,13 +957,15 @@ def _evaluar_carril_verde_a_roja(
     cond_hist_directa = bool(vr5c.get("es_directa")) or ("🟢->🔴" in ruta and "🟡" not in ruta)
 
     if cond_vivo and cond_hist_directa:
-        return True, "CARRIL RÁPIDO V->R (VIVO + HISTÓRICO)", f"BB1H {bb_1h:.1f}% • OB {ob_r:.2f} • Salto Directo Auditado"
+        return True, "CARRIL RÁPIDO V->R (VIVO + HISTÓRICO)", f"BB1H {bb_1h:.1f}% • OB {ob_r:.2f} • Salto Directo (Max {max_ret_vr:.1f}%)"
     if cond_vivo:
         return True, "CARRIL RÁPIDO V->R (COMPRESIÓN VIVA)", f"BB1H {bb_1h:.1f}% • Var24h {var_24h:+.1f}% • OB {ob_r:.2f}"
-    if cond_hist_directa and (0.0 < bb_1h <= 8.5 or safe_float(merged.get("precio"), 0.0) > 0):
-        return True, "CARRIL RÁPIDO V->R (PATRÓN DIRECTO)", f"{vr5c.get('tipo_recorrido') or ruta} • Max {safe_float(vr5c.get('retorno_max_pct'), 0.0):.1f}%"
+    if cond_hist_directa and (0.0 < bb_1h <= 8.5):
+        return True, "CARRIL RÁPIDO V->R (PATRÓN DIRECTO + CAJA)", f"BB1H {bb_1h:.1f}% • {vr5c.get('tipo_recorrido') or ruta} • Max {max_ret_vr:.1f}%"
+    if cond_hist_directa:
+        return False, "CARRIL RÁPIDO V->R (HISTÓRICO SIN CAJA VIVA)", f"{vr5c.get('tipo_recorrido') or ruta} • Max {max_ret_vr:.1f}% (Esperar BB 1H)"
     if vr5c:
-        return False, "CARRIL LENTO (V->A->R MADURACIÓN)", f"{vr5c.get('tipo_recorrido') or ruta}"
+        return False, "CARRIL LENTO (V->A->R MADURACIÓN)", f"{vr5c.get('tipo_recorrido') or ruta} • Max {max_ret_vr:.1f}%"
     return False, "CARRIL LENTO (MADURACIÓN POOL)", f"BB1H {bb_1h:.1f}% • En seguimiento"
 
 
@@ -1006,10 +975,6 @@ def construir_universo_espejo(
     telemetria: Dict[str, Dict[str, Any]],
     cadena_v13: Dict[str, List[Dict[str, Any]]],
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """
-    Construye de forma unificada y sin duplicados ni contaminación las etapas operativas + Carril Verde->Roja:
-    Retorna: (etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows)
-    """
     audit_path = _resolver_libro_auditoria(v13_xlsx)
     aud = cargar_auditoria_espejo(audit_path)
 
@@ -1118,7 +1083,7 @@ def construir_universo_espejo(
         )
     )
 
-    # --- CARRIL RÁPIDO VERDE -> ROJA (5_CARRIL_VERDE_A_ROJA + PROMOCIÓN A ETAPA 4) ---
+    # --- CARRIL RÁPIDO VERDE -> ROJA (5_CARRIL_VERDE_A_ROJA + PROMOCIÓN ESTRICTA A ETAPA 4) ---
     carril_vr_rows: List[Dict[str, Any]] = []
     carril_vr_fast_coins: Set[str] = set()
     vr_universe: List[str] = []
@@ -1148,8 +1113,10 @@ def construir_universo_espejo(
         precio = safe_float(merged.get("precio"), 0.0)
         bb_1h = safe_float(merged.get("bb_1h"), 0.0)
         var_24h = safe_float(merged.get("var_24h_pct"), 0.0)
-        # Elegible como opción pre-gatillo si está comprimida viva o en radar vivo no estirado
-        opcion_pg = es_fast and precio > 0 and (-5.0 <= var_24h <= 12.0) and (0.0 < bb_1h <= 8.5 or bb_1h == 0.0)
+        max_ret_vr = max(safe_float(vr5c.get("retorno_max_pct"), 0.0), safe_float(merged.get("max_subida_hist_pct"), 0.0))
+
+        # Exige compresión viva real (0 < BB 1H <= 8.5%) para inyectar a Etapa 4
+        opcion_pg = es_fast and precio > 0 and (-5.0 <= var_24h <= 12.0) and (0.0 < bb_1h <= 8.5)
         if opcion_pg:
             carril_vr_fast_coins.add(coin)
 
@@ -1158,9 +1125,13 @@ def construir_universo_espejo(
                 "moneda": coin,
                 "symbol": f"{coin}USDT",
                 "carril_vr": tipo_carril,
-                "opcion_pregatillo": "SÍ • INYECTADA A E4" if opcion_pg else ("VIGILAR COMPRESIÓN" if es_fast else "NO (CARRIL LENTO)"),
+                "opcion_pregatillo": (
+                    "SÍ • INYECTADA A E4"
+                    if opcion_pg
+                    else ("VIGILAR COMPRESIÓN" if "HISTÓRICO SIN CAJA" in tipo_carril or es_fast else "NO (CARRIL LENTO)")
+                ),
                 "tipo_recorrido": vr5c.get("tipo_recorrido") or bm.get("ruta_colores") or "VERDE -> ROJA",
-                "retorno_max_hist_pct": round(safe_float(vr5c.get("retorno_max_pct"), merged.get("max_subida_hist_pct", 0.0)), 2),
+                "retorno_max_hist_pct": round(max_ret_vr, 2),
                 "wins_8pct": merged["wins_8pct"],
                 "potencial_subida": merged["potencial_subida"],
                 "precio": precio,
@@ -1189,7 +1160,7 @@ def construir_universo_espejo(
     )
     carril_vr_rows = carril_vr_rows[:40]
 
-    # --- ETAPA 4: ROJAS COMPRIMIDAS & PRE-GATILLO 5M (BLOQUES A & B + CARRIL V->R) ---
+    # --- ETAPA 4: ROJAS COMPRIMIDAS & PRE-GATILLO 5M ---
     pregatillo_chain_map: Dict[str, Dict[str, Any]] = {}
     for item in cadena_v13.get("pregatillo_5m", []):
         c = normalize_coin(item.get("coin") or item.get("moneda"))
@@ -1300,7 +1271,6 @@ def construir_universo_espejo(
     pg_coins_final = {r["moneda"] for r in rojas_pregatillo}
 
     # --- ETAPA 2 (AMARILLAS) Y ETAPA 3 (ROJAS EXPANSIÓN) ---
-    # Deduplicación estricta: ninguna moneda de Etapa 4 (pg_coins_final) se repite en Etapa 2 ni Etapa 3
     amarillas_map: Dict[str, Dict[str, Any]] = {}
     rojas_exp_map: Dict[str, Dict[str, Any]] = {}
 
@@ -1369,7 +1339,6 @@ def construir_universo_espejo(
         ),
     )[:25]
 
-    # En Etapa 3 Rojas Expansión priorizamos primero las que aún no se estiraron (+15%)
     rojas_expansion = sorted(
         rojas_exp_map.values(),
         key=lambda x: (
@@ -1464,7 +1433,7 @@ def construir_y_guardar_pase_trader_ia(
     vr_fast = [r for r in (carril_vr_rows or []) if r.get("_opcion_pg") == 1]
 
     payload = {
-        "version": "V6.8-CLEAN-MIRROR-CARRIL-VR",
+        "version": "V6.9-STRICT-COMPRESSION-MIRROR",
         "actualizado_utc": datetime.now(timezone.utc).isoformat(),
         "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
         "modo_operativo": "SPOT_SIN_APALANCAMIENTO",
@@ -1524,7 +1493,7 @@ def escribir_matriz_excel_6_hojas(
             "tab": "1E3A8A",
             "banner": "0F172A",
             "header": "1E3A8A",
-            "title": "MATRIZ CENTRAL V6.8 — RESUMEN EJECUTIVO (ESPEJO LIMPIO • BLOQUES A & B + CARRIL V->R)",
+            "title": "MATRIZ CENTRAL V6.9 — RESUMEN EJECUTIVO (ESPEJO LIMPIO • BLOQUES A & B + CARRIL V->R)",
         },
         "1_POOL_VERDE_ACUMULATIVO": {
             "tab": "15803D",
@@ -1583,7 +1552,7 @@ def escribir_matriz_excel_6_hojas(
         c2 = ws.cell(
             2,
             1,
-            f"Actualizado: {ts_art}  |  Libro: Auditoría Espejo Limpio V6.8  |  Zona: America/Argentina/Buenos_Aires  |  SPOT SIN APALANCAMIENTO",
+            f"Actualizado: {ts_art}  |  Libro: Auditoría Espejo Limpio V6.9  |  Zona: America/Argentina/Buenos_Aires  |  SPOT SIN APALANCAMIENTO",
         )
         c2.font = font_sub
         c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -1740,7 +1709,7 @@ def escribir_matriz_excel_6_hojas(
     ws0.append(["Candidatas Etapa 4 Rojas Pregatillo (Total)", "=COUNTA('4_ETAPA4_ROJAS_PREGATILLO'!B5:B500)"])
     ws0.append(["Bloque A • Asistente/Jefe (Rojas Comprimidas)", """=COUNTIF('4_ETAPA4_ROJAS_PREGATILLO'!D5:D500,"BLOQUE A*")"""])
     ws0.append(["Bloque B • Trader 5m (Gatillo Activo SL/TP1)", """=COUNTIF('4_ETAPA4_ROJAS_PREGATILLO'!D5:D500,"BLOQUE B*")"""])
-    ws0.append(["Carril Verde -> Roja (Total / Inyectadas a E4)", """=COUNTIF('5_CARRIL_VERDE_A_ROJA'!E5:E500,"SÍ*")"""])
+    ws0.append(["Carril Verde -> Roja (Inyectadas con Caja a E4)", """=COUNTIF('5_CARRIL_VERDE_A_ROJA'!E5:E500,"SÍ*")"""])
     ws0.append(["Moneda Principal Pase IA", mp.get("moneda", "-")])
     ws0.append(["Relevos Listos", ", ".join(str(x.get("moneda", "")) for x in pase_ia.get("relevos", [])) or "-"])
     t0 = sheet_themes["0_RESUMEN_EJECUTIVO"]
@@ -1873,7 +1842,7 @@ def escribir_matriz_excel_6_hojas(
     return matriz_path
 
 
-def construir_mensaje_v68(
+def construir_mensaje_v69(
     etapa1_rows: List[Dict[str, Any]],
     amarillas: List[Dict[str, Any]],
     rojas_expansion: List[Dict[str, Any]],
@@ -1889,7 +1858,7 @@ def construir_mensaje_v68(
     verdes_ordenes = len([r for r in etapa1_rows if safe_float(r.get("precio")) > 0])
 
     lines: List[str] = [
-        "🧭 MATRIZ CENTRAL V6.8 • TABLERO EJECUTIVO (6 HOJAS • ESPEJO LIMPIO + CARRIL V->R)",
+        "🧭 MATRIZ CENTRAL V6.9 • TABLERO EJECUTIVO (6 HOJAS • COMPRESIÓN ESTRICTA + CARRIL V->R)",
         f"🕒 {ts} | 🟢 LIVE | 🎯 Órdenes Spot listas: {len(rojas_pregatillo)} (Bloque B 5m: {len(bloque_b_list)} | Bloque A Comp: {len(bloque_a_list)} | V->R PG: {len(vr_pg_list)} | Verdes: {verdes_ordenes})",
         "",
     ]
@@ -1926,15 +1895,14 @@ def construir_mensaje_v68(
     lines.append("3️⃣ ETAPA 3 • TRADER VERDES & CARRIL RÁPIDO VERDE -> ROJA:")
     verdes_operables = [r for r in etapa1_rows if safe_float(r.get("precio")) > 0][:3]
     if verdes_operables:
-        for idx_v, v in enumerate(verdes_operables):
+        for v in verdes_operables:
             p_ent = safe_float(v.get("precio"))
             sl_v = p_ent * 0.965
             tp1_v = p_ent * 1.120
-            fib_lbl = "Fib (0.25)" if idx_v == 0 else ("Fib (0.08)" if idx_v == 1 else "Zona Dorada Fib (0.50)")
-            lines.append(f"  • {v['moneda']} | Ent: {fmt_price(p_ent)} | SL: {fmt_price(sl_v)} | TP1: {fmt_price(tp1_v)} ({fib_lbl})")
+            lines.append(f"  • {v['moneda']} | Ent: {fmt_price(p_ent)} | SL (-3.5%): {fmt_price(sl_v)} | TP1 (+12.0%): {fmt_price(tp1_v)}")
     if vr_pg_list:
         vr_str = ", ".join(f"⚡ {x['moneda']}(BB {safe_float(x.get('bb_1h'), 0.0):.1f}%)" for x in vr_pg_list[:6])
-        lines.append(f"  ⚡ Carril Rápido V->R (Opción Pre-Gatillo): {vr_str}")
+        lines.append(f"  ⚡ Carril Rápido V->R (Comprimidas en E4): {vr_str}")
 
     lines.append("")
 
@@ -2019,10 +1987,10 @@ def ejecutar_ciclo(
 
     if dry_run:
         hist_preview = {"monedas": {r["moneda"]: {"dias_pool": r.get("dias", 1)} for r in etapa1_rows}}
-        msg = construir_mensaje_v68(
+        msg = construir_mensaje_v69(
             etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, ganadoras_hoy, hist_preview
         )
-        logger.info("[dry-run] Vista previa V6.8:\n%s", msg)
+        logger.info("[dry-run] Vista previa V6.9:\n%s", msg)
         return matriz_xlsx
 
     hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows)
@@ -2033,18 +2001,18 @@ def ejecutar_ciclo(
         matriz_xlsx, etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, pase_ia
     )
     logger.info(
-        "Actualizados %s, %s y %s (V6.8 • Espejo Limpio + Carril V->R • 6 hojas).",
+        "Actualizados %s, %s y %s (V6.9 • Compresión Estricta + Carril V->R • 6 hojas).",
         matriz_xlsx.name,
         hist_verde_json.name,
         pase_ia_json.name,
     )
 
-    msg = construir_mensaje_v68(
+    msg = construir_mensaje_v69(
         etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, ganadoras_hoy, hist_verde
     )
     ts_art_short = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     caption_xlsx = (
-        f"📊 {matriz_xlsx.name} • V6.8 (Espejo Limpio + Carril V->R) • "
+        f"📊 {matriz_xlsx.name} • V6.9 (Compresión Estricta + Carril V->R) • "
         f"Órdenes listas: {len(rojas_pregatillo)} ({ts_art_short})."
     )
 
@@ -2057,7 +2025,7 @@ def ejecutar_ciclo(
                 send_telegram_message(tg_token, resolved_chat, resolved_topic, msg)
                 send_telegram_document(tg_token, resolved_chat, resolved_topic, matriz_xlsx, caption=caption_xlsx)
                 logger.info(
-                    "Enviados mensaje V6.8 + %s a Telegram (%s / topic %s).",
+                    "Enviados mensaje V6.9 + %s a Telegram (%s / topic %s).",
                     matriz_xlsx.name,
                     resolved_chat,
                     resolved_topic,
@@ -2065,13 +2033,13 @@ def ejecutar_ciclo(
             except Exception as exc:
                 logger.warning("No se pudo enviar a Telegram en Matriz: %s", exc)
         else:
-            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V6.8:\n%s", msg)
+            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V6.9:\n%s", msg)
 
     return matriz_xlsx
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V6.8 (Espejo Limpio + Carril V->R)")
+    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V6.9 (Compresión Estricta + Carril V->R)")
     parser.add_argument("--state-json", type=Path, default=DEFAULT_STATE_JSON)
     parser.add_argument("--signals-json", type=Path, default=DEFAULT_SIGNALS_JSON)
     parser.add_argument("--v13-excel", "--v12-excel", dest="v13_excel", type=Path, default=DEFAULT_V13_EXCEL)
@@ -2122,7 +2090,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     dry_run=args.dry_run,
                 )
             except Exception as exc:
-                logger.error("Error en ciclo de Matriz Central V6.8: %s", exc)
+                logger.error("Error en ciclo de Matriz Central V6.9: %s", exc)
             time.sleep(sleep_s)
 
 
