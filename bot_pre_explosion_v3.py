@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v4.1 - Cadena Completa Unificada: JSONs -> Cazador -> Excel v12 -> Estado JSON Atómico -> Telegram 2464)
+bot_pre_explosion_v3_sincronizado.py (v4.2 - Cadena Completa Unificada: JSONs -> Cazador -> Excel v12 -> Estado JSON Atómico -> Telegram 2464)
 ----------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada:
   1) Eslabón 1 (JSONs -> Cazador & Espejo v12):
-       - Lee senales_en_vivo.json, estado_alertas_cripto.json y todos los *.json locales de alertas/estado.
-       - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y recalcula 10B_ESPEJO_CAZADOR_TACTICO
-         (además de HISTORICO_CAZADOR_TACTICO.xlsx si está presente).
+     - Lee senales_en_vivo.json, estado_alertas_cripto.json y todos los *.json locales de alertas/estado.
+     - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y recalcula 10B_ESPEJO_CAZADOR_TACTICO
+       (además de HISTORICO_CAZADOR_TACTICO.xlsx si está presente).
   2) Eslabón 2 (Reparación y Fórmulas Motor Patrones):
-       - Corrige automáticamente las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13)
-         usando _xlfn.AGGREGATE(16, 6, .../ISNUMBER(SEARCH(...)), 0.5) para eliminar #VALUE! en Excel.
+     - Corrige automáticamente las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13)
+       usando _xlfn.AGGREGATE(16, 6, .../ISNUMBER(SEARCH(...)), 0.5) para eliminar #VALUE! en Excel.
   3) Eslabón 3 (Binance Spot Vivo -> Hojas Operativas en Cadena):
-       - 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A): actualiza Precio_Actual, Subida_Hoy_% y Max_Subida_Hoy_Pct.
-       - 5B_COMPRIMIDAS_TRADER: actualiza Precio_Actual, conteo Cazador (XV/YA/ZR) y métricas técnicas.
-       - 6_PREGATILLO_5M_CARRIL2 (Bloque 1): actualiza Precio Actual, Stop Loss (-3.5%) y TP1 (+15.5%).
-       - 7_AUTOPSIA_1_CORTE_345: actualiza Precio Actual ($), Retorno Desde Verde (%) y Var 24h (%).
-       - 0_DASHBOARD_EJECUTIVO: actualiza cabecera A2, corte A18 y precios/SL/TP1/Var24h del Top 10 (filas 20:29).
+     - 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A): actualiza Precio_Actual, Subida_Hoy_% y Max_Subida_Hoy_Pct.
+     - 5B_COMPRIMIDAS_TRADER: actualiza Precio_Actual, conteo Cazador (XV/YA/ZR) y métricas técnicas.
+     - 6_PREGATILLO_5M_CARRIL2 (Bloque 1): actualiza Precio Actual, Stop Loss (-3.5%) y TP1 (+15.5%).
+     - 7_AUTOPSIA_1_CORTE_345: actualiza Precio Actual ($), Retorno Desde Verde (%) y Var 24h (%).
+     - 0_DASHBOARD_EJECUTIVO: actualiza cabecera A2, corte A18 y precios/SL/TP1/Var24h del Top 10 (filas 20:29).
   4) Eslabón 4 (Estado JSON Atómico con cadena_v12 + Telegram Topic 2464 Pre explosion):
-       - Guarda estado_alertas_cripto.json de forma atómica (tmp + os.replace) con activos completos y cadena_v12
-         (pregatillo_5m, comprimidas, ganadoras_hoy con alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url).
-       - Envía primero el Excel v12 y luego el resumen ejecutivo directo al tópico 2464 (t.me/c/3937091631/2464).
+     - Guarda estado_alertas_cripto.json de forma atómica (tmp + os.replace) con activos completos y cadena_v12
+       (pregatillo_5m, comprimidas, ganadoras_hoy con alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url).
+     - Envía primero el Excel v12 y luego el resumen ejecutivo directo al tópico 2464 (t.me/c/3937091631/2464).
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ try:
 except Exception:
     ART_TZ = timezone.utc
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.1-CADENA-SYNC)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.2-CADENA-SYNC)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
@@ -778,7 +778,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.1", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.2", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -908,8 +908,22 @@ class TelegramNotifier:
     def _base_payload(self) -> Dict[str, Any]:
         p: Dict[str, Any] = {"chat_id": self.chat_id}
         if self.thread_id is not None:
-            p["message_thread_id"] = self.thread_id
+            p["message_thread_id"] = int(self.thread_id)
         return p
+
+    def _post_json(self, method: str, payload: Dict[str, Any]) -> None:
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{self.token}/{method}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                resp.read()
+        except HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Telegram {method} HTTPError {exc.code}: {err_body}") from exc
 
     def send_document(self, file_path: Path, caption: str = "") -> bool:
         if not self.enabled or not file_path.exists():
@@ -931,8 +945,12 @@ class TelegramNotifier:
             headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            resp.read()
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                resp.read()
+        except HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Telegram sendDocument HTTPError {exc.code}: {err_body}") from exc
         return True
 
     def send_message(self, text: str) -> bool:
@@ -941,22 +959,15 @@ class TelegramNotifier:
         payload = dict(self._base_payload())
         payload["text"] = text[:4096]
         payload["disable_web_page_preview"] = True
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{self.token}/sendMessage",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            resp.read()
+        self._post_json("sendMessage", payload)
         return True
 
 
 def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Path] = None) -> Tuple[set, Dict[str, Dict[str, Any]], pd.DataFrame]:
     """
     Lee el espejo de Cazador Tactico:
-      - Si existe cazador_xlsx y tiene 3_REGISTRO_MAESTRO, lo usa.
-      - Si no existe, lee 10B_ESPEJO_CAZADOR_TACTICO y 10_CAZADOR_Y_EMBUDO directamente desde master_xlsx (v12).
+    - Si existe cazador_xlsx y tiene 3_REGISTRO_MAESTRO, lo usa.
+    - Si no existe, lee 10B_ESPEJO_CAZADOR_TACTICO y 10_CAZADOR_Y_EMBUDO directamente desde master_xlsx (v12).
     """
     stats: Dict[str, Dict[str, Any]] = {}
     candidate_cazador: Optional[Path] = None
@@ -1560,8 +1571,13 @@ def guardar_estado_json_vivo(
     }
 
     if dry_run:
-        logger.info("Modo --dry-run: estado JSON listo con %d activos y cadena_v12 (%d pregatillo / %d comprimidas / %d ganadoras).",
-                    len(activos), len(cadena_v12["pregatillo_5m"]), len(cadena_v12["comprimidas"]), len(cadena_v12["ganadoras_hoy"]))
+        logger.info(
+            "Modo --dry-run: estado JSON listo con %d activos y cadena_v12 (%d pregatillo / %d comprimidas / %d ganadoras).",
+            len(activos),
+            len(cadena_v12["pregatillo_5m"]),
+            len(cadena_v12["comprimidas"]),
+            len(cadena_v12["ganadoras_hoy"]),
+        )
         return
 
     escribir_json_atomico(state_path, payload)
@@ -1670,7 +1686,8 @@ def ejecutar_ciclo(
                 notifier.send_message(resumen_msg)
                 logger.info("Enviados Excel + resumen en vivo a Telegram (%s / topic %s).", resolved_chat, resolved_thread)
             except Exception as exc:
-                logger.warning("No se pudo enviar a Telegram en este ciclo: %s", exc)
+                logger.error("Error enviando a Telegram (%s / topic %s): %s", resolved_chat, resolved_thread, exc)
+                raise
         else:
             logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje listo:\n%s", resumen_msg)
 
