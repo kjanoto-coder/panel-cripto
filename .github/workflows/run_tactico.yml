@@ -33,25 +33,26 @@ jobs:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CHAT_ID: ${{ secrets.CHAT_ID }}
-          TOPIC_ID_TACTICO: ${{ secrets.TOPIC_ID_TACTICO || '4' }}
+          TELEGRAM_CHAT_ID: "-1003937091631"
+          CHAT_ID: "-1003937091631"
+          TOPIC_ID_TACTICO: "4"
+          TOPIC_ID_CAZADOR: "4"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_tactico.py
 
       - name: Normalizar umbrales y recalcular Excel
         run: |
           if [ -f "HISTORICO_CAZADOR_TACTICO.xlsx" ]; then
-            python -c '
+            python - << 'EOF'
           import openpyxl
           wb = openpyxl.load_workbook("HISTORICO_CAZADOR_TACTICO.xlsx")
           for ws in wb.worksheets:
               for row in ws.iter_rows():
                   for c in row:
                       if isinstance(c.value, str) and c.value.startswith("="):
-                          c.value = c.value.replace("\">=0.08\"", "\">=\"&0.08").replace("\">=0.06\"", "\">=\"&0.06")
+                          c.value = c.value.replace('">=0.08"', '">="&0.08').replace('">=0.06"', '">="&0.06')
           wb.save("HISTORICO_CAZADOR_TACTICO.xlsx")
-          '
+          EOF
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
             libreoffice --headless --convert-to xlsx --outdir /tmp HISTORICO_CAZADOR_TACTICO.xlsx
