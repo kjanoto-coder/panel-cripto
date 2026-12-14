@@ -80,7 +80,7 @@ PRECISION_V3_FILE = "CAZADOR_TACTICO_PRECISION_V3.xlsx"
 EXCEL_TACTICO_FILE = "HISTORICO_CAZADOR_TACTICO.xlsx"
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 
-DIAS_SEGUIMIENTO = 25  # Ventana de maduración calibrada (mediana aciertos ~41d en auditoría)
+DIAS_SEGUIMIENTO = 25
 MODELOS_GEMINI_TACTICO = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
 
 # ==============================================================================
@@ -1269,10 +1269,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
           else float(t.get("openPrice", p))
       )
       pres = (vol / 1_000_000) / max(((hi - lo) / p) * 100, 1.0)
-      es_conocida = bool(
-          base in mapa_pre
-          or rep_historica_map.get(base, 0) >= 2
-      )
+      es_conocida = bool(base in mapa_pre or rep_historica_map.get(base, 0) >= 2)
       it = {
           "symbol": sym,
           "base": base,
@@ -1515,7 +1512,6 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
     })
     posta[sym] = info
 
-  # Priorizar monedas de repesca/confluencia + mayor presión
   cand_ord = sorted(
       cand,
       key=lambda x: (x.get("es_repesca", False), x["presion"]),
@@ -2197,10 +2193,85 @@ def actualizar_historial_completo_tactico(
 
 
 # ==============================================================================
+# AUDITORÍA DE ESCAPADAS VS GANADORAS DE PRE-EXPLOSIÓN
+# ==============================================================================
+def auditar_escapadas_ganadoras(hist_comp, mapa_pre=None, mapa_mkt=None):
+  mapa_pre = mapa_pre or {}
+  mapa_mkt = mapa_mkt or {}
+  monedas_capturadas = {
+      str(r.get("ticker") or "").strip().upper()
+      for r in (hist_comp or {}).values()
+      if r.get("ticker")
+  }
+
+  ganadoras_unicas = {}
+  for tk, info in mapa_pre.items():
+    tk_u = str(tk or "").strip().upper()
+    if not tk_u or re.match(r"^\d+(\.\d+)?$", tk_u):
+      continue
+    ganadoras_unicas[tk_u] = info
+
+  total_gan = len(ganadoras_unicas)
+  capturadas = sum(1 for tk in ganadoras_unicas if tk in monedas_capturadas)
+  tasa_captura = round((capturadas / total_gan) * 100, 1) if total_gan > 0 else 100.0
+
+  escapadas = []
+  motivos_cnt = Counter()
+  for tk, info in sorted(ganadoras_unicas.items()):
+    if tk in monedas_capturadas:
+      continue
+    sym = f"{tk}USDT"
+    mkt = mapa_mkt.get(sym, {})
+    p = float(mkt.get("precio_f") or 0.0)
+    vol = float(mkt.get("vol_f") or 0.0)
+    chg = float(mkt.get("cambio_f") or 0.0)
+
+    if tk in EXCL_RADAR:
+      motivo = "EXCLUIDA_EN_RADAR"
+    elif p > 0 and (
+        not (0.0000001 <= p < 5000.0)
+        or not (50_000 <= vol <= 300_000_000)
+        or not (-10.0 <= chg <= 25.0)
+    ):
+      motivo = "FUERA_RANGO_PRECIO_VOL_CHG"
+    else:
+      motivo = "PENDIENTE_EVALUACION_EN_CICLO"
+
+    motivos_cnt[motivo] += 1
+    escapadas.append({
+        "ticker": tk,
+        "symbol": sym,
+        "fecha_ref": info.get("fecha_verde", ""),
+        "subida_real_pct": round(float(info.get("subida_real_pct") or 0.0), 2),
+        "precio_actual": p,
+        "vol_24h_usdt": round(vol, 2),
+        "chg_24h_pct": round(chg, 2),
+        "motivo_escapada": motivo,
+        "accion_sugerida": (
+            "Revisar exclusión si es Spot ganadora"
+            if motivo == "EXCLUIDA_EN_RADAR"
+            else "Activar repesca / revisar umbral de volumen o 24h"
+        ),
+    })
+
+  return {
+      "total_ganadoras_auditadas": total_gan,
+      "capturadas_en_cazador": capturadas,
+      "escapadas_count": len(escapadas),
+      "tasa_captura_pct": tasa_captura,
+      "motivos_resumen": dict(motivos_cnt),
+      "escapadas": escapadas,
+  }
+
+
+# ==============================================================================
 # ASISTENTE IA DEDICADO: CAZADOR TÁCTICO (CALIBRACIÓN DE SETUPS Y STOPS)
 # ==============================================================================
-def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
+def ejecutar_asistente_ia_tactico(
+    hist_comp, grupos, mapa_pre=None, mapa_mkt=None
+):
   mapa_pre = mapa_pre or {}
+  mapa_mkt = mapa_mkt or {}
   registros = list(hist_comp.values())
   total = len(registros)
   hoy_iso = ahora_art().strftime("%Y-%m-%d")
@@ -2348,13 +2419,13 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
           ),
       })
 
+  aud_escapadas = auditar_escapadas_ganadoras(hist_comp, mapa_pre, mapa_mkt)
+
   diagnostico_global = (
-      f"Base histórica de {total} señales tácticas auditadas con filtro"
-      " quirúrgico y repesca de reincidentes (Rep>=3 + escalada ="
-      f" {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% conv.; Escalada"
-      f" SÍ = {BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}%; Confluencia Pre-Exp"
-      f" = {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%). Stop óptimo"
-      f" calibrado en -{stop_sugerido_global}%."
+      f"Base histórica de {total} señales tácticas auditadas con captura"
+      f" {aud_escapadas['tasa_captura_pct']}% sobre ganadoras"
+      f" ({aud_escapadas['escapadas_count']} escapadas detectadas). Stop"
+      f" óptimo calibrado en -{stop_sugerido_global}%."
   )
 
   if GEMINI_API_KEY and genai is not None and (activas_eval or stats_etapas):
@@ -2430,6 +2501,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre=None):
       "stop_optimo_sugerido_pct": -stop_sugerido_global,
       "benchmark_conversion_filtros": BENCHMARK_CONVERSION,
       "diagnostico_global": diagnostico_global,
+      "auditoria_escapadas": aud_escapadas,
       "auditoria_por_etapa": stats_etapas,
       "auditoria_por_estructura": stats_estructuras,
       "senales_activas_evaluadas": activas_eval,
@@ -2465,6 +2537,7 @@ def _crear_libro_base_desde_cero():
   ws4 = wb.create_sheet("4_RANKING_MONEDAS")
   ws5 = wb.create_sheet("5_AUDITORIA_SETUPS")
   ws6 = wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
+  ws7 = wb.create_sheet("7_AUDITORIA_ESCAPADAS")
 
   HDR_FILL = PatternFill("solid", fgColor="1E293B")
   SUBHDR_FILL = PatternFill("solid", fgColor="334155")
@@ -2480,6 +2553,7 @@ def _crear_libro_base_desde_cero():
       (ws3, "CAZADOR TÁCTICO • REGISTRO MAESTRO CONSOLIDADO"),
       (ws4, "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS"),
       (ws5, "CAZADOR TÁCTICO • AUDITORÍA DE SETUPS Y CALIBRACIÓN"),
+      (ws7, "CAZADOR TÁCTICO • AUDITORÍA DE ESCAPADAS VS GANADORAS"),
   ]:
     ws.merge_cells("A1:K1")
     ws.merge_cells("A2:K2")
@@ -2769,14 +2843,12 @@ def _aplicar_formulas_leyes_excel(wb):
         3,
         f'=IF(B{r}="","",COUNTIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}))',
     )
-
     c_rep_mes = ws_mon.cell(
         r,
         4,
         f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$C$5:$C${max_r_dyn},"{mes_actual_str}"))',
     )
     c_rep_mes.number_format = "#,##0"
-
     ws_mon.cell(
         r,
         5,
@@ -2792,38 +2864,32 @@ def _aplicar_formulas_leyes_excel(wb):
         7,
         f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"ROJA"))',
     )
-
     c_pct_v = ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",E{r}/C{r})')
     c_pct_v.number_format = "0.0%"
-
     c_f_ini = ws_mon.cell(
         r,
         9,
         f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))',
     )
     c_f_ini.number_format = "dd/mm/yyyy"
-
     c_f_ult = ws_mon.cell(
         r,
         10,
         f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))',
     )
     c_f_ult.number_format = "dd/mm/yyyy"
-
     c_max_sub = ws_mon.cell(
         r,
         11,
         f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))',
     )
     c_max_sub.number_format = "+0.00%;-0.00%;0.00%"
-
     c_min_dd = ws_mon.cell(
         r,
         12,
         f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))',
     )
     c_min_dd.number_format = "+0.00%;-0.00%;0.00%"
-
     ws_mon.cell(
         r,
         13,
@@ -2839,7 +2905,6 @@ def _aplicar_formulas_leyes_excel(wb):
         15,
         f'=IF(OR(B{r}="",C{r}=0),"",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08"))',
     )
-
     ws_mon.cell(r, 18, f'=IF(B{r}="","",IF(C{r}>=3,"SI","NO"))')
     ws_mon.cell(
         r,
@@ -2987,6 +3052,107 @@ def _aplicar_formulas_leyes_excel(wb):
   ).number_format = "0.0%"
   ws6.cell(11, 5, "=B11/B5").number_format = "0.0%"
   ws6.cell(11, 6, "Suma excluyente 100% sobre Verde")
+
+
+def _poblar_hoja_escapadas(wb, reporte_ia):
+  if "7_AUDITORIA_ESCAPADAS" not in wb.sheetnames:
+    ws7 = wb.create_sheet("7_AUDITORIA_ESCAPADAS")
+  else:
+    ws7 = wb["7_AUDITORIA_ESCAPADAS"]
+
+  HDR_FILL = PatternFill("solid", fgColor="1E293B")
+  SUBHDR_FILL = PatternFill("solid", fgColor="334155")
+  GREEN_SOFT = PatternFill("solid", fgColor="DCFCE7")
+  RED_SOFT = PatternFill("solid", fgColor="FEE2E2")
+  AMBER_SOFT = PatternFill("solid", fgColor="FEF3C7")
+  FONT_TITLE = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
+  FONT_SUB = Font(name="Calibri", size=10, italic=True, color="E2E8F0")
+  FONT_HDR = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+  FONT_BODY = Font(name="Calibri", size=10, color="0F172A")
+  FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="0F172A")
+  THIN = Side(style="thin", color="CBD5E1")
+  BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+
+  ws7.delete_rows(1, ws7.max_row + 10)
+  ws7.merge_cells("A1:H1")
+  ws7.merge_cells("A2:H2")
+  ws7["A1"] = "CAZADOR TÁCTICO • AUDITORÍA DE ESCAPADAS VS GANADORAS"
+  ws7["A2"] = (
+      "Control diario de cobertura (meta 98%) y diagnóstico de ganadoras no"
+      " capturadas previamente"
+  )
+  for rb in (1, 2):
+    for cb in range(1, 9):
+      ws7.cell(rb, cb).fill = HDR_FILL if rb == 1 else SUBHDR_FILL
+  ws7["A1"].font = FONT_TITLE
+  ws7["A2"].font = FONT_SUB
+
+  aud = reporte_ia.get("auditoria_escapadas") or {}
+  resumen_kpis = [
+      ("Ganadoras Auditadas", aud.get("total_ganadoras_auditadas", 0), "#,##0"),
+      ("Capturadas en Cazador", aud.get("capturadas_en_cazador", 0), "#,##0"),
+      ("Escapadas Detectadas", aud.get("escapadas_count", 0), "#,##0"),
+      (
+          "Tasa de Captura Real",
+          round(float(aud.get("tasa_captura_pct", 0.0)) / 100.0, 4),
+          "0.0%",
+      ),
+  ]
+  for idx, (lbl, val, num_fmt) in enumerate(resumen_kpis):
+    col_start = idx * 2 + 1
+    c_l = ws7.cell(4, col_start, lbl)
+    c_l.font = FONT_BOLD
+    c_l.fill = SUBHDR_FILL
+    c_l.font = FONT_HDR
+    c_l.border = BORDER
+    c_v = ws7.cell(4, col_start + 1, val)
+    c_v.font = FONT_BOLD
+    c_v.fill = GREEN_SOFT if idx in (1, 3) else AMBER_SOFT
+    c_v.number_format = num_fmt
+    c_v.border = BORDER
+
+  hdrs7 = [
+      "N°",
+      "MONEDA",
+      "FECHA REF.",
+      "SUBIDA REAL (%)",
+      "PRECIO ACTUAL",
+      "VOLUMEN 24H",
+      "MOTIVO ESCAPADA",
+      "ACCIÓN SUGERIDA",
+  ]
+  for ci, ht in enumerate(hdrs7, 1):
+    c = ws7.cell(6, ci, ht)
+    c.font = FONT_HDR
+    c.fill = HDR_FILL
+    c.border = BORDER
+    c.alignment = Alignment(horizontal="center", vertical="center")
+
+  escapadas = aud.get("escapadas") or []
+  for idx, esc in enumerate(escapadas, start=7):
+    ws7.cell(idx, 1, idx - 6).border = BORDER
+    c_tk = ws7.cell(idx, 2, esc.get("ticker", ""))
+    c_tk.font = FONT_BOLD
+    c_tk.fill = RED_SOFT
+    c_tk.border = BORDER
+    ws7.cell(idx, 3, esc.get("fecha_ref", "")).border = BORDER
+    c_sub = ws7.cell(
+        idx, 4, round(float(esc.get("subida_real_pct") or 0.0) / 100.0, 4)
+    )
+    c_sub.number_format = "+0.00%;-0.00%;0.00%"
+    c_sub.border = BORDER
+    c_p = ws7.cell(idx, 5, float(esc.get("precio_actual") or 0.0))
+    c_p.number_format = "$#,##0.00000"
+    c_p.border = BORDER
+    c_v = ws7.cell(idx, 6, float(esc.get("vol_24h_usdt") or 0.0))
+    c_v.number_format = "$#,##0"
+    c_v.border = BORDER
+    c_m = ws7.cell(idx, 7, esc.get("motivo_escapada", ""))
+    c_m.font = FONT_BODY
+    c_m.border = BORDER
+    c_a = ws7.cell(idx, 8, esc.get("accion_sugerida", ""))
+    c_a.font = FONT_BODY
+    c_a.border = BORDER
 
 
 def _autoajustar_columnas_excel(wb):
@@ -3214,6 +3380,7 @@ def generar_excel_tactico(hist_comp, reporte_ia):
     )
 
   _aplicar_formulas_leyes_excel(wb)
+  _poblar_hoja_escapadas(wb, reporte_ia)
 
   total_unif = len(claves_ord)
   total_fmt = f"{total_unif:,}".replace(",", ".")
@@ -3682,7 +3849,9 @@ if __name__ == "__main__":
     hist_comp = actualizar_historial_completo_tactico(
         s, hist, mapa_mkt, mapa_pre, grupos
     )
-    reporte_ia = ejecutar_asistente_ia_tactico(hist_comp, grupos, mapa_pre)
+    reporte_ia = ejecutar_asistente_ia_tactico(
+        hist_comp, grupos, mapa_pre, mapa_mkt
+    )
     generar_excel_tactico(hist_comp, reporte_ia)
 
     print(
@@ -3728,11 +3897,17 @@ if __name__ == "__main__":
     )
     if es_cierre or es_manual:
       time.sleep(1.5)
+      aud_esc = reporte_ia.get("auditoria_escapadas") or {}
+      esc_list = aud_esc.get("escapadas") or []
+      esc_preview = (
+          ", ".join(x["ticker"] for x in esc_list[:8]) if esc_list else "ninguna"
+      )
       cap_xls = (
           f"📊 <b>Excel Histórico Cazador Táctico + 6 Leyes ({hoy_str}):</b>"
-          f" {reporte_ia['total_senales_historicas']} señales auditadas | Stop"
-          " óptimo calibrado:"
-          f" <code>{reporte_ia['stop_optimo_sugerido_pct']}%</code>."
+          f" {reporte_ia['total_senales_historicas']} señales auditadas | Captura"
+          f" ganadoras: <code>{aud_esc.get('tasa_captura_pct', 0)}%</code>"
+          f" ({aud_esc.get('escapadas_count', 0)} escapadas: {esc_preview}) |"
+          f" Stop óptimo: <code>{reporte_ia['stop_optimo_sugerido_pct']}%</code>."
       )
       if (
           enviar_telegram_documento(EXCEL_TACTICO_FILE, cap_xls)
