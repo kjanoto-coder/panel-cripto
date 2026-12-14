@@ -1,12 +1,12 @@
 {
   "bot": "TRADER IA AUTÓNOMO",
   "version": "V6.9-ESPEJO-VIVO-CADENA-UNIFICADA",
-  "actualizado_art": "2026-12-14 00:43:36 ART",
+  "actualizado_art": "2026-12-14 00:53:18 ART",
   "semana": "2026-W51",
   "firma_cadena": "4f53cda18c2baa0c",
   "fuentes_vivo": {
-    "pre_explosion": "reporte_ia_pre_explosion.json (00:41:24 ART)",
-    "matriz_central": "pase_trader_ia.json (00:41:24 ART)",
+    "pre_explosion": "reporte_ia_pre_explosion.json (00:51:23 ART)",
+    "matriz_central": "pase_trader_ia.json (00:51:23 ART)",
     "binance_live_ok": true
   },
   "vineta_1_grupo_trader_verde": {
@@ -52,21 +52,21 @@
         "fase": "VERDE",
         "score": 80.0,
         "alineacion_5m": "2/4+",
-        "lectura_tecnica_5m": "Máx=+0.00% | Retroceso=0.89% | Gatillo=-0.30%",
+        "lectura_tecnica_5m": "Máx=+0.00% | Retroceso=0.59% | Gatillo=-0.30%",
         "deuda_recuperacion_usd": 0.0,
         "precio_entrada": 0.1012,
         "soporte_compresion": 0.0,
         "pico_subida": 0.1012,
         "max_subida_pct": 0.0,
-        "retroceso_pico_pct": 0.89,
-        "rend_actual_pct": -0.89,
-        "precio_actual": 0.1003,
+        "retroceso_pico_pct": 0.59,
+        "rend_actual_pct": -0.59,
+        "precio_actual": 0.1006,
         "stop_loss": 0.100188,
-        "pnl_vivo_usd": -10.38,
+        "pnl_vivo_usd": -6.92,
         "cola_cupo": [],
         "siguiente_relevo": "Esperando cola Jefe",
         "asignacion_usd": 1166.67,
-        "var_24h": 2.14
+        "var_24h": 2.76
       },
       {
         "trader": "TRADER_VERDE_3",
@@ -535,22 +535,21 @@
         }
       ],
       "cerebro_ia_aprendiz": {
-        "actualizado_art": "2026-12-14 00:43:36 ART",
-        "madurez_pct": 34.0,
-        "etapa_ia": "BEBÉ IA (Observando y tomando nota)",
-        "autopsias_realizadas": 24.0,
+        "actualizado_art": "2026-12-14 00:53:18 ART",
+        "madurez_pct": 40.0,
+        "etapa_ia": "APRENDIZ IA (Co-piloto validando entradas)",
+        "autopsias_realizadas": 30.0,
         "ganadoras_dia_top": [
-          "EDEN (+39.8%)",
-          "SAPIEN (+21.1%)",
-          "SHELL (+14.8%)"
+          "EDEN (+69.5%)",
+          "SAPIEN (+25.8%)",
+          "SHELL (+15.9%)"
         ],
         "coincidencias_preexp": [
           "EDEN",
           "SAPIEN",
-          "SHELL",
-          "CFX"
+          "SHELL"
         ],
-        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en BEL). Pre-Explosión anticipó: EDEN, SAPIEN, SHELL, CFX.",
+        "leccion_del_dia": "Evitar entradas sin volumen 5m >= 1.5x (corte detectado en BEL). Pre-Explosión anticipó: EDEN, SAPIEN, SHELL.",
         "nota_traders_hoy": "TRADER_ROJO_1 esperando gatillo limpio | TRADER_ROJO_2 esperando gatillo limpio | TRADER_ROJO_3 esperando gatillo limpio"
       }
     },
@@ -562,8 +561,8 @@
       "capital_por_trader_usd": 1166.67,
       "meta_semanal_usd": 600.0,
       "pnl_cerrado_sprint_usd": -88.54,
-      "pnl_flotante_vivo_usd": -10.38,
-      "pnl_neto_semana_usd": -98.92,
+      "pnl_flotante_vivo_usd": -6.92,
+      "pnl_neto_semana_usd": -95.46,
       "deuda_recuperacion_activa_usd": 88.54
     }
   },
