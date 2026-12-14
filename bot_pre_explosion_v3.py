@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v4.2 - Cadena Completa Unificada: JSONs -> Cazador -> Excel v12 -> Estado JSON Atómico -> Telegram 2464)
-----------------------------------------------------------------------------------------------------------------------------------------------
-Ejecución en cadena 100% sincronizada:
+bot_pre_explosion_v3_sincronizado.py (v4.3 - Cadena Completa Unificada 100% Cazador Táctico: JSONs -> Cazador -> Excel v12 -> Estado JSON Atómico -> Telegram 2464)
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Cazador & Espejo v12):
      - Lee senales_en_vivo.json, estado_alertas_cripto.json y todos los *.json locales de alertas/estado.
-     - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y recalcula 10B_ESPEJO_CAZADOR_TACTICO
+     - Excluye estrictamente High-Caps (BTC, ETH, BNB, SOL, QNT, COMP) y tokens sintéticos terminados en B
+       (MSTRB, SNDKB, SOXLB, NVDAB, QQQB, TSLAB, TSMB, EWYB, BNCB, ANTB, etc.).
+     - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y recalcula/depura 10B_ESPEJO_CAZADOR_TACTICO
        (además de HISTORICO_CAZADOR_TACTICO.xlsx si está presente).
   2) Eslabón 2 (Reparación y Fórmulas Motor Patrones):
      - Corrige automáticamente las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13)
        usando _xlfn.AGGREGATE(16, 6, .../ISNUMBER(SEARCH(...)), 0.5) para eliminar #VALUE! en Excel.
-  3) Eslabón 3 (Binance Spot Vivo -> Hojas Operativas en Cadena):
+  3) Eslabón 3 (Binance Spot Vivo + Filtro Estricto 100% Cazador Táctico):
      - 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A): actualiza Precio_Actual, Subida_Hoy_% y Max_Subida_Hoy_Pct.
-     - 5B_COMPRIMIDAS_TRADER: actualiza Precio_Actual, conteo Cazador (XV/YA/ZR) y métricas técnicas.
-     - 6_PREGATILLO_5M_CARRIL2 (Bloque 1): actualiza Precio Actual, Stop Loss (-3.5%) y TP1 (+15.5%).
+     - 5_ROJAS_Y_COMPRIMIDAS (Bloque B): depura monedas ajenas a Cazador Táctico o excluidas (BTC, SOL, COMP, MSTRB, SNDKB)
+       y actualiza conteos/cabeceras.
+     - 6_PREGATILLO_5M_CARRIL2 (Bloque 1): garantiza que 100% de las monedas pertenezcan a Cazador Táctico (elimina BTC, MSTRB
+       u otras ajenas), compacta filas y actualiza Precio Actual, Stop Loss (-3.5%) y TP1 (+15.5%).
+     - 5B_COMPRIMIDAS_TRADER: valida origen Cazador Táctico, actualiza Precio_Actual, conteo (XV/YA/ZR), métricas técnicas y
+       recalcula dinámicamente la referencia de fila hacia 6_PREGATILLO_5M_CARRIL2.
      - 7_AUTOPSIA_1_CORTE_345: actualiza Precio Actual ($), Retorno Desde Verde (%) y Var 24h (%).
-     - 0_DASHBOARD_EJECUTIVO: actualiza cabecera A2, corte A18 y precios/SL/TP1/Var24h del Top 10 (filas 20:29).
+     - 0_DASHBOARD_EJECUTIVO: actualiza cabecera A2, rangos dinámicos B10/B11, corte A18 y precios/SL/TP1/Var24h del Top 10 (filas 20:29).
   4) Eslabón 4 (Estado JSON Atómico con cadena_v12 + Telegram Topic 2464 Pre explosion):
      - Guarda estado_alertas_cripto.json de forma atómica (tmp + os.replace) con activos completos y cadena_v12
        (pregatillo_5m, comprimidas, ganadoras_hoy con alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url).
@@ -51,7 +57,7 @@ try:
 except Exception:
     ART_TZ = timezone.utc
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.2-CADENA-SYNC)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.3-CAZADOR-100-SYNC)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
@@ -64,7 +70,39 @@ DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangol
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
-EXCLUDED_HIGH_CAP = {"BTC", "ETH", "BNB", "SOL", "QNT", "MSTRB", "COMP"}
+EXCLUDED_HIGH_CAP: Set[str] = {
+    "BTC",
+    "ETH",
+    "BNB",
+    "SOL",
+    "QNT",
+    "MSTRB",
+    "COMP",
+    "USDT",
+    "USDC",
+    "FDUSD",
+    "TUSD",
+    "BUSD",
+    "DAI",
+    "USDE",
+    "XUSD",
+    "EUR",
+}
+
+EXCLUDED_SYNTHETIC_B: Set[str] = {
+    "SOXLB",
+    "NVDAB",
+    "QQQB",
+    "TSLAB",
+    "TSMB",
+    "EWYB",
+    "BNCB",
+    "ANTB",
+    "SNDKB",
+}
+
+EXCLUDED_ALL: Set[str] = EXCLUDED_HIGH_CAP | EXCLUDED_SYNTHETIC_B
+
 WATCHLIST_DEFAULT = [
     "LUNCUSDT", "HMSTRUSDT", "ONDOUSDT", "STOUSDT", "TOWNSUSDT",
     "ACEUSDT", "NEIROUSDT", "PUMPUSDT", "ZAMAUSDT", "COSUSDT", "TUTUSDT"
@@ -109,11 +147,21 @@ def safe_float(val: Any, default: float = 0.0) -> float:
 
 def normalize_coin(raw: Any) -> str:
     s = str(raw or "").strip().upper()
-    if not s or s in ("NAN", "NONE", "NULL", "-"):
+    if not s or s in ("NAN", "NONE", "NULL", "-", "0", "MONEDA", "TICKER", "SYMBOL"):
         return ""
     if s.endswith("USDT") and len(s) > 4:
         s = s[:-4]
-    return s.strip()
+    s = s.strip()
+    if s in EXCLUDED_ALL:
+        return ""
+    return s
+
+
+def is_excluded_coin(raw: Any) -> bool:
+    s = str(raw or "").strip().upper()
+    if s.endswith("USDT") and len(s) > 4:
+        s = s[:-4]
+    return s in EXCLUDED_ALL
 
 
 def ahora_art() -> datetime:
@@ -499,9 +547,8 @@ def _extraer_items_desde_json(obj: Any, source_name: str) -> List[Dict[str, Any]
     for item in raw_list:
         if not isinstance(item, dict):
             continue
-        sym_raw = str(item.get("moneda") or item.get("coin") or item.get("symbol") or "").strip().upper()
-        mon = sym_raw[:-4] if sym_raw.endswith("USDT") else sym_raw
-        if not mon or mon in EXCLUDED_HIGH_CAP:
+        mon = normalize_coin(item.get("moneda") or item.get("coin") or item.get("symbol"))
+        if not mon:
             continue
         cat_raw = str(item.get("catalogacion") or item.get("catalogación") or item.get("color") or "").strip().upper()
         if not cat_raw:
@@ -583,13 +630,16 @@ def cargar_y_sincronizar_jsons(
                     last_id = row_id
                 f_val = str(ws_reg.cell(r, 2).value or "")[:10]
                 h_val = str(ws_reg.cell(r, 5).value or "")
-                m_val = str(ws_reg.cell(r, 6).value or "").strip().upper()
+                m_val = normalize_coin(ws_reg.cell(r, 6).value)
                 c_val = str(ws_reg.cell(r, 7).value or "").strip().upper()
                 if m_val:
                     existing_keys.add((f_val, h_val, m_val, c_val))
 
             for item in collected_items:
-                key = (item["fecha"], item["hora"], item["moneda"], item["catalogacion"])
+                mon = normalize_coin(item["moneda"])
+                if not mon:
+                    continue
+                key = (item["fecha"], item["hora"], mon, item["catalogacion"])
                 if key in existing_keys:
                     continue
                 last_id += 1
@@ -599,7 +649,7 @@ def cargar_y_sincronizar_jsons(
                 ws_reg.cell(nr, 3, item["fecha"][:7])
                 ws_reg.cell(nr, 4, f"{item['fecha'][:7]} • JSON ({item['origen_json']})")
                 ws_reg.cell(nr, 5, item["hora"])
-                ws_reg.cell(nr, 6, item["moneda"])
+                ws_reg.cell(nr, 6, mon)
                 ws_reg.cell(nr, 7, item["catalogacion"])
                 ws_reg.cell(nr, 8, item["etapa"])
                 ws_reg.cell(nr, 9, item["precio_inicial"])
@@ -624,6 +674,40 @@ def cargar_y_sincronizar_jsons(
     }
 
 
+def depurar_espejo_cazador_v12(wb: openpyxl.Workbook) -> int:
+    """Elimina tokens excluidos/sintéticos (MSTRB, SNDKB, SOXLB, BNCB, BTC, etc.) de 10B_ESPEJO_CAZADOR_TACTICO y renumera Rank."""
+    if "10B_ESPEJO_CAZADOR_TACTICO" not in wb.sheetnames:
+        return 0
+    ws10b = wb["10B_ESPEJO_CAZADOR_TACTICO"]
+    max_c = ws10b.max_column
+    kept_rows: List[List[Any]] = []
+    removed = 0
+    for r in range(5, ws10b.max_row + 1):
+        raw_m = ws10b.cell(r, 2).value
+        if raw_m is None or str(raw_m).strip() == "":
+            continue
+        mon = normalize_coin(raw_m)
+        if not mon:
+            removed += 1
+            continue
+        row_vals = [ws10b.cell(r, c).value for c in range(1, max_c + 1)]
+        row_vals[0] = len(kept_rows) + 1
+        row_vals[1] = mon
+        kept_rows.append(row_vals)
+
+    old_count = ws10b.max_row - 4
+    if removed > 0:
+        for idx, row_vals in enumerate(kept_rows):
+            target_r = 5 + idx
+            for c, val in enumerate(row_vals, start=1):
+                ws10b.cell(target_r, c).value = val
+        if old_count > len(kept_rows):
+            ws10b.delete_rows(5 + len(kept_rows), old_count - len(kept_rows))
+        ws10b["A1"].value = re.sub(r"\(\d+\s+MONEDAS", f"({len(kept_rows)} MONEDAS", str(ws10b["A1"].value or ""))
+        logger.info("Depuradas %d filas excluidas/sintéticas en 10B_ESPEJO_CAZADOR_TACTICO (quedan %d).", removed, len(kept_rows))
+    return removed
+
+
 def sincronizar_cazador_en_libro_v12(
     wb: openpyxl.Workbook,
     json_ctx: Dict[str, Any],
@@ -631,8 +715,9 @@ def sincronizar_cazador_en_libro_v12(
 ) -> int:
     """
     Encadena señales nuevas de los JSONs hacia 10_CAZADOR_Y_EMBUDO (sin duplicar por Fecha+Moneda+Catalogación)
-    y actualiza las estadísticas del espejo en 10B_ESPEJO_CAZADOR_TACTICO.
+    y actualiza/depura las estadísticas del espejo en 10B_ESPEJO_CAZADOR_TACTICO.
     """
+    depurar_espejo_cazador_v12(wb)
     items = json_ctx.get("items_lista", [])
     agregados_10 = 0
     if "10_CAZADOR_Y_EMBUDO" in wb.sheetnames and items:
@@ -640,16 +725,16 @@ def sincronizar_cazador_en_libro_v12(
         existing_10: Set[Tuple[str, str, str]] = set()
         for r in range(5, ws10.max_row + 1):
             f_s = str(ws10.cell(r, 1).value or "")[:10]
-            m_s = str(ws10.cell(r, 2).value or "").strip().upper()
+            m_s = normalize_coin(ws10.cell(r, 2).value)
             c_s = str(ws10.cell(r, 3).value or "").strip().upper()
             if m_s:
                 existing_10.add((f_s, m_s, c_s))
 
         for it in items:
-            m = it["moneda"]
+            m = normalize_coin(it["moneda"])
             cat = it["catalogacion"]
             f_str = it["fecha"]
-            if not m or m in EXCLUDED_HIGH_CAP or cat not in ("VERDE", "AMARILLA", "ROJA"):
+            if not m or cat not in ("VERDE", "AMARILLA", "ROJA"):
                 continue
             key10 = (f_str, m, cat)
             if key10 in existing_10:
@@ -676,8 +761,8 @@ def sincronizar_cazador_en_libro_v12(
         ws10b = wb["10B_ESPEJO_CAZADOR_TACTICO"]
         agg: Dict[str, Dict[str, Any]] = {}
         for r in range(5, ws10.max_row + 1):
-            m = str(ws10.cell(r, 2).value or "").strip().upper()
-            if not m or m in EXCLUDED_HIGH_CAP:
+            m = normalize_coin(ws10.cell(r, 2).value)
+            if not m:
                 continue
             cat = str(ws10.cell(r, 3).value or "").strip().upper()
             f_s = str(ws10.cell(r, 1).value or "")[:10]
@@ -694,7 +779,7 @@ def sincronizar_cazador_en_libro_v12(
                 rec["f2"] = f_s
 
         for r in range(5, ws10b.max_row + 1):
-            m = str(ws10b.cell(r, 2).value or "").strip().upper()
+            m = normalize_coin(ws10b.cell(r, 2).value)
             if not m:
                 continue
             if m in agg:
@@ -778,7 +863,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.2", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.3", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -965,9 +1050,9 @@ class TelegramNotifier:
 
 def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Path] = None) -> Tuple[set, Dict[str, Dict[str, Any]], pd.DataFrame]:
     """
-    Lee el espejo de Cazador Tactico:
-    - Si existe cazador_xlsx y tiene 3_REGISTRO_MAESTRO, lo usa.
-    - Si no existe, lee 10B_ESPEJO_CAZADOR_TACTICO y 10_CAZADOR_Y_EMBUDO directamente desde master_xlsx (v12).
+    Lee el espejo oficial de Cazador Tactico (filtrando strictly EXCLUDED_ALL):
+      - Si existe cazador_xlsx y tiene 3_REGISTRO_MAESTRO, lo usa.
+      - Si no existe, lee 10B_ESPEJO_CAZADOR_TACTICO y 10_CAZADOR_Y_EMBUDO directamente desde master_xlsx (v12).
     """
     stats: Dict[str, Dict[str, Any]] = {}
     candidate_cazador: Optional[Path] = None
@@ -982,10 +1067,10 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
     if cazador_xlsx and cazador_xlsx.exists():
         try:
             df_reg = pd.read_excel(cazador_xlsx, sheet_name="3_REGISTRO_MAESTRO", header=3)
-            df_reg["Moneda_Norm"] = df_reg["Moneda"].astype(str).str.strip().str.upper()
+            df_reg["Moneda_Norm"] = df_reg["Moneda"].apply(normalize_coin)
             df_reg["Cat_Norm"] = df_reg["Catalogación"].astype(str).str.strip().str.upper()
             df_reg["Fecha_dt"] = pd.to_datetime(df_reg["Fecha"], errors="coerce")
-            valid = df_reg[df_reg["Moneda_Norm"].notna() & (~df_reg["Moneda_Norm"].isin(["", "NAN", "NONE"]))]
+            valid = df_reg[df_reg["Moneda_Norm"] != ""]
             cazador_coins = set(valid["Moneda_Norm"].unique())
             for m, grp in valid.groupby("Moneda_Norm"):
                 grp_s = grp.sort_values("Fecha_dt")
@@ -1005,8 +1090,8 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
         if "10B_ESPEJO_CAZADOR_TACTICO" in xls.sheet_names:
             df_10b = pd.read_excel(xls, sheet_name="10B_ESPEJO_CAZADOR_TACTICO", header=3)
             for _, r in df_10b.iterrows():
-                m = str(r.get("Moneda") or "").strip().upper()
-                if not m or m in ("NAN", "NONE", "MONEDA"):
+                m = normalize_coin(r.get("Moneda"))
+                if not m:
                     continue
                 v_cnt = int(safe_float(r.get("Veces_VERDE"), 0))
                 a_cnt = int(safe_float(r.get("Veces_AMARILLA"), 0))
@@ -1029,8 +1114,8 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
         if "10_CAZADOR_Y_EMBUDO" in xls.sheet_names:
             df_10 = pd.read_excel(xls, sheet_name="10_CAZADOR_Y_EMBUDO", header=3)
             for _, r in df_10.iterrows():
-                m = str(r.get("Moneda") or "").strip().upper()
-                if not m or m in ("NAN", "NONE", "MONEDA"):
+                m = normalize_coin(r.get("Moneda"))
+                if not m:
                     continue
                 cat_s = str(r.get("Catalogación") or "VERDE").strip().upper()
                 rows_synth.append({
@@ -1076,17 +1161,27 @@ def actualizar_libro_en_vivo(
     tech_map: Dict[str, Dict[str, Any]],
 ) -> Dict[str, int]:
     """
-    Actualiza en cadena todas las pestañas operativas del libro v12 sin alterar fórmulas dinámicas.
+    Actualiza en cadena todas las pestañas operativas del libro v12 manteniendo relación 100%
+    con las monedas del universo oficial de Cazador Táctico.
     """
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     ts_short = ahora_art().strftime("%Y-%m-%d %H:%M ART")
-    metrics = {"formulas_reparadas": 0, "ganadoras_act": 0, "comprimidas_act": 0, "pregatillo_act": 0, "autopsia1_act": 0, "top10_act": 0}
+    metrics = {
+        "formulas_reparadas": 0,
+        "ganadoras_act": 0,
+        "rojas_depuradas": 0,
+        "comprimidas_act": 0,
+        "pregatillo_depuradas": 0,
+        "pregatillo_act": 0,
+        "autopsia1_act": 0,
+        "top10_act": 0,
+    }
 
     metrics["formulas_reparadas"] = reparar_formulas_motor_patrones(wb)
 
     roja_coins = sorted([
         m for m in df_reg[df_reg["Cat_Norm"] == "ROJA"]["Moneda_Norm"].unique()
-        if m and m not in EXCLUDED_HIGH_CAP
+        if m and m in caz_coins
     ])
 
     # 1) 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A)
@@ -1094,7 +1189,7 @@ def actualizar_libro_en_vivo(
         ws8 = wb["8_AUTOPSIA_2_GANADORAS_HOY"]
         for r in range(6, ws8.max_row + 1):
             c1 = str(ws8.cell(r, 1).value or "").strip().upper()
-            mon = str(ws8.cell(r, 2).value or "").strip().upper()
+            mon = normalize_coin(ws8.cell(r, 2).value)
             if not c1 or c1.startswith("BLOQUE B") or not mon:
                 break
             if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
@@ -1109,55 +1204,159 @@ def actualizar_libro_en_vivo(
                         ws8.cell(r, 7, sub_pct)
                 metrics["ganadoras_act"] += 1
 
-    # 2) 5B_COMPRIMIDAS_TRADER
+    # 2) 5_ROJAS_Y_COMPRIMIDAS (Bloque B: 100% alineado con Cazador Táctico)
+    rojas_activas_count = 0
+    if "5_ROJAS_Y_COMPRIMIDAS" in wb.sheetnames:
+        ws5 = wb["5_ROJAS_Y_COMPRIMIDAS"]
+        hdr_row_b = None
+        for r in range(250, ws5.max_row + 1):
+            if str(ws5.cell(r, 1).value or "").strip().upper() == "MONEDA":
+                hdr_row_b = r
+                break
+        if hdr_row_b is not None:
+            start_b = hdr_row_b + 1
+            total_b = ws5.max_row - start_b + 1
+            max_c5 = ws5.max_column
+            kept_b: List[List[Any]] = []
+            for r in range(start_b, ws5.max_row + 1):
+                raw_m = ws5.cell(r, 1).value
+                if raw_m is None or str(raw_m).strip() == "":
+                    continue
+                mon = normalize_coin(raw_m)
+                if not mon or (caz_coins and mon not in caz_coins):
+                    metrics["rojas_depuradas"] += 1
+                    continue
+                row_vals = [ws5.cell(r, c).value for c in range(1, max_c5 + 1)]
+                row_vals[0] = mon
+                if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
+                    p_act = tickers_24h[mon]["lastPrice"]
+                    row_vals[4] = p_act
+                    row_vals[5] = round(tickers_24h[mon]["priceChangePercent"], 2)
+                    if len(row_vals) > 12:
+                        row_vals[12] = round(p_act * 0.965, 8)
+                    if len(row_vals) > 13:
+                        row_vals[13] = round(p_act * 1.155, 8)
+                kept_b.append(row_vals)
+
+            rojas_activas_count = len(kept_b)
+            if metrics["rojas_depuradas"] > 0 or rojas_activas_count > 0:
+                for idx, row_vals in enumerate(kept_b):
+                    target_r = start_b + idx
+                    for c, val in enumerate(row_vals, start=1):
+                        ws5.cell(target_r, c).value = val
+                if total_b > rojas_activas_count:
+                    ws5.delete_rows(start_b + rojas_activas_count, total_b - rojas_activas_count)
+                ws5["A1"].value = re.sub(r"\+\s*\d+\s+ACTIVAS", f"+ {rojas_activas_count} ACTIVAS", str(ws5["A1"].value or ""))
+                ws5["A11"].value = re.sub(r"\(\d+\s+monedas\)", f"({rojas_activas_count} monedas)", str(ws5["A11"].value or ""))
+                ws5["B11"].value = rojas_activas_count
+                title_b_r = hdr_row_b - 1
+                ws5.cell(title_b_r, 1).value = re.sub(r"\d+\s+MONEDAS", f"{rojas_activas_count} MONEDAS", str(ws5.cell(title_b_r, 1).value or ""))
+
+    # 3) 6_PREGATILLO_5M_CARRIL2 (Bloque 1: 100% monedas comprimidas en Roja de Cazador Táctico)
+    coin_to_row_6: Dict[str, int] = {}
+    pregatillo_activas_count = 0
+    if "6_PREGATILLO_5M_CARRIL2" in wb.sheetnames:
+        ws6 = wb["6_PREGATILLO_5M_CARRIL2"]
+        end_b1 = 6
+        for r in range(6, ws6.max_row + 1):
+            raw_c1 = str(ws6.cell(r, 1).value or "").strip().upper()
+            if not raw_c1 or raw_c1.startswith("2.") or raw_c1 == "RANK":
+                break
+            end_b1 = r
+        total_b1 = (end_b1 - 6 + 1) if end_b1 >= 6 else 0
+        max_c6 = ws6.max_column
+
+        kept_6: List[List[Any]] = []
+        for r in range(6, end_b1 + 1):
+            raw_m = ws6.cell(r, 1).value
+            mon = normalize_coin(raw_m)
+            if not mon or (caz_coins and mon not in caz_coins):
+                metrics["pregatillo_depuradas"] += 1
+                continue
+            row_vals = [ws6.cell(r, c).value for c in range(1, max_c6 + 1)]
+            row_vals[0] = mon
+            if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
+                p_act = tickers_24h[mon]["lastPrice"]
+                row_vals[1] = p_act
+                if len(row_vals) > 12 and not (isinstance(row_vals[12], str) and str(row_vals[12]).startswith("=")):
+                    row_vals[12] = round(p_act * 0.965, 8)
+                if len(row_vals) > 13 and not (isinstance(row_vals[13], str) and str(row_vals[13]).startswith("=")):
+                    row_vals[13] = round(p_act * 1.155, 8)
+                metrics["pregatillo_act"] += 1
+            kept_6.append(row_vals)
+
+        pregatillo_activas_count = len(kept_6)
+        for idx, row_vals in enumerate(kept_6):
+            target_r = 6 + idx
+            coin_to_row_6[str(row_vals[0]).strip().upper()] = target_r
+            for c, val in enumerate(row_vals, start=1):
+                ws6.cell(target_r, c).value = val
+
+        if total_b1 > pregatillo_activas_count:
+            ws6.delete_rows(6 + pregatillo_activas_count, total_b1 - pregatillo_activas_count)
+
+        hdr6 = str(ws6.cell(4, 1).value or "")
+        if "CORTE VIVO" in hdr6:
+            hdr6_new = re.sub(r"CORTE VIVO [^•]+•", f"CORTE VIVO {ts_short} •", hdr6)
+            hdr6_new = re.sub(r"\d+\s+MONEDAS", f"{pregatillo_activas_count} MONEDAS", hdr6_new)
+            ws6.cell(4, 1, hdr6_new)
+
+    # 4) 5B_COMPRIMIDAS_TRADER (100% monedas comprimidas en Roja de Cazador Táctico + enlace fila exacto)
     if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
         ws5b = wb["5B_COMPRIMIDAS_TRADER"]
+        end_5b = 4
         for r in range(5, ws5b.max_row + 1):
-            mon = str(ws5b.cell(r, 2).value or "").strip().upper()
-            if not mon:
+            raw_m = str(ws5b.cell(r, 2).value or "").strip().upper()
+            if not raw_m or raw_m.startswith("2.") or raw_m == "MONEDA":
                 break
+            end_5b = r
+        total_5b = (end_5b - 5 + 1) if end_5b >= 5 else 0
+        max_c5b = ws5b.max_column
+
+        kept_5b: List[List[Any]] = []
+        for r in range(5, end_5b + 1):
+            mon = normalize_coin(ws5b.cell(r, 2).value)
+            if not mon or (caz_coins and mon not in caz_coins):
+                continue
+            row_vals = [ws5b.cell(r, c).value for c in range(1, max_c5b + 1)]
+            row_vals[0] = len(kept_5b) + 1
+            row_vals[1] = mon
             if mon in caz_stats:
                 st = caz_stats[mon]
-                ws5b.cell(r, 3, f"SÍ • CAZADOR ({st.get('veces_verde', 0)}V/{st.get('veces_amarilla', 0)}A/{st.get('veces_roja', 0)}R)")
-            if mon not in EXCLUDED_HIGH_CAP and mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
-                ws5b.cell(r, 7, tickers_24h[mon]["lastPrice"])
+                row_vals[2] = f"SÍ • CAZADOR ({st.get('veces_verde', 0)}V/{st.get('veces_amarilla', 0)}A/{st.get('veces_roja', 0)}R)"
+            if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
+                row_vals[6] = tickers_24h[mon]["lastPrice"]
                 metrics["comprimidas_act"] += 1
             if mon in tech_map:
                 t_info = tech_map[mon]
                 bb_w = t_info.get("timeframes", {}).get("1h", {}).get("bollinger", {}).get("width_pct")
                 ob_r = t_info.get("libro_ordenes", {}).get("imbalance_bid_ask")
                 if bb_w is not None:
-                    ws5b.cell(r, 4, bb_w)
+                    row_vals[3] = bb_w
                 if ob_r is not None:
-                    ws5b.cell(r, 9, ob_r)
+                    row_vals[8] = ob_r
+            if len(row_vals) >= 21 and mon in coin_to_row_6:
+                txt_link = str(row_vals[20] or "")
+                if "6_PREGATILLO_5M_CARRIL2 (Fila " in txt_link:
+                    row_vals[20] = re.sub(r"\(Fila \d+\)", f"(Fila {coin_to_row_6[mon]})", txt_link)
+            kept_5b.append(row_vals)
 
-    # 3) 6_PREGATILLO_5M_CARRIL2 (Bloque 1)
-    if "6_PREGATILLO_5M_CARRIL2" in wb.sheetnames:
-        ws6 = wb["6_PREGATILLO_5M_CARRIL2"]
-        hdr6 = str(ws6.cell(4, 1).value or "")
-        if "CORTE VIVO" in hdr6:
-            ws6.cell(4, 1, re.sub(r"CORTE VIVO [^•]+•", f"CORTE VIVO {ts_short} •", hdr6))
-        for r in range(6, ws6.max_row + 1):
-            mon = str(ws6.cell(r, 1).value or "").strip().upper()
-            if not mon or mon.startswith("2.") or mon == "RANK":
-                break
-            if mon not in EXCLUDED_HIGH_CAP and mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
-                p_act = tickers_24h[mon]["lastPrice"]
-                ws6.cell(r, 2, p_act)
-                if not (isinstance(ws6.cell(r, 13).value, str) and str(ws6.cell(r, 13).value).startswith("=")):
-                    ws6.cell(r, 13, round(p_act * 0.965, 8))
-                if not (isinstance(ws6.cell(r, 14).value, str) and str(ws6.cell(r, 14).value).startswith("=")):
-                    ws6.cell(r, 14, round(p_act * 1.155, 8))
-                metrics["pregatillo_act"] += 1
+        for idx, row_vals in enumerate(kept_5b):
+            target_r = 5 + idx
+            for c, val in enumerate(row_vals, start=1):
+                ws5b.cell(target_r, c).value = val
+        if total_5b > len(kept_5b):
+            ws5b.delete_rows(5 + len(kept_5b), total_5b - len(kept_5b))
 
-    # 4) 7_AUTOPSIA_1_CORTE_345 (Bloque A)
+    # 5) 7_AUTOPSIA_1_CORTE_345 (Bloque A)
     if "7_AUTOPSIA_1_CORTE_345" in wb.sheetnames:
         ws7 = wb["7_AUTOPSIA_1_CORTE_345"]
         for r in range(6, ws7.max_row + 1):
-            mon = str(ws7.cell(r, 1).value or "").strip().upper()
-            if not mon or mon.startswith("BLOQUE"):
+            raw_m = str(ws7.cell(r, 1).value or "").strip().upper()
+            if not raw_m or raw_m.startswith("BLOQUE"):
                 break
-            if mon not in EXCLUDED_HIGH_CAP and mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
+            mon = normalize_coin(raw_m)
+            if mon and mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
                 p_act = tickers_24h[mon]["lastPrice"]
                 p_v = safe_float(ws7.cell(r, 5).value, 0.0)
                 ws7.cell(r, 6, p_act)
@@ -1166,7 +1365,7 @@ def actualizar_libro_en_vivo(
                 ws7.cell(r, 8, round(tickers_24h[mon]["priceChangePercent"] / 100.0, 4))
                 metrics["autopsia1_act"] += 1
 
-    # 5) 0_DASHBOARD_EJECUTIVO
+    # 6) 0_DASHBOARD_EJECUTIVO
     if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames:
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
         js_cnt = len(json_ctx.get("archivos_json", []))
@@ -1174,9 +1373,15 @@ def actualizar_libro_en_vivo(
             f"Motor {BOT_NAME} • Vivo: {ts_art} "
             f"• Libro: {DEFAULT_EXCEL_FILE} • JSONs: {js_cnt} • Espejo Cazador: {len(caz_coins)} • Tesoros Rojos: {len(roja_coins)}"
         )
+        if rojas_activas_count > 0:
+            ws0["C10"] = f"Pestaña 5_ROJAS_Y_COMPRIMIDAS (252 Rojas + {rojas_activas_count} activas Cazador)"
+        if pregatillo_activas_count > 0:
+            last_r6 = 6 + pregatillo_activas_count - 1
+            ws0["B11"] = f"=COUNTA('6_PREGATILLO_5M_CARRIL2'!A6:A{last_r6})"
+            ws0["C11"] = f"Pestaña 6_PREGATILLO_5M_CARRIL2 ({pregatillo_activas_count} vivas Cazador + 10 corte 09/12)"
         ws0["A18"] = f"3. TOP 10 OPERATIVO EN VIVO (CORTE {ts_short})"
         for r in range(20, 30):
-            mon = str(ws0.cell(r, 2).value or "").strip().upper()
+            mon = normalize_coin(ws0.cell(r, 2).value)
             if not mon:
                 continue
             if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
@@ -1199,13 +1404,14 @@ def actualizar_libro_en_vivo(
 
 def _extraer_cadena_v12_desde_libro(
     wb: openpyxl.Workbook,
+    caz_coins: set,
     tickers_24h: Dict[str, Dict[str, float]],
     tech_map: Dict[str, Dict[str, Any]],
     json_ctx: Dict[str, Any],
 ) -> Dict[str, List[Dict[str, Any]]]:
     """
     Construye el bloque cadena_v12 (pregatillo_5m, comprimidas, ganadoras_hoy)
-    con alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url.
+    con relación 100% con Cazador Táctico, alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url.
     """
     por_json = json_ctx.get("por_moneda", {})
 
@@ -1278,11 +1484,11 @@ def _extraer_cadena_v12_desde_libro(
     if "6_PREGATILLO_5M_CARRIL2" in wb.sheetnames:
         ws6 = wb["6_PREGATILLO_5M_CARRIL2"]
         for r in range(6, ws6.max_row + 1):
-            mon = normalize_coin(ws6.cell(r, 1).value)
             raw_c1 = str(ws6.cell(r, 1).value or "").strip().upper()
-            if not raw_c1 or raw_c1.startswith("2.") or raw_c1 == "RANK" or not mon:
+            if not raw_c1 or raw_c1.startswith("2.") or raw_c1 == "RANK":
                 break
-            if mon in EXCLUDED_HIGH_CAP:
+            mon = normalize_coin(raw_c1)
+            if not mon or (caz_coins and mon not in caz_coins):
                 continue
             p_hoja = safe_float(ws6.cell(r, 2).value, 0.0)
             sl_hoja = safe_float(ws6.cell(r, 13).value, 0.0)
@@ -1305,7 +1511,7 @@ def _extraer_cadena_v12_desde_libro(
             mon = normalize_coin(ws5b.cell(r, 2).value)
             if not mon:
                 break
-            if mon in EXCLUDED_HIGH_CAP:
+            if caz_coins and mon not in caz_coins:
                 continue
             estado_caz = str(ws5b.cell(r, 3).value or "").strip()
             bb_hoja = safe_float(ws5b.cell(r, 4).value, 0.0)
@@ -1330,8 +1536,6 @@ def _extraer_cadena_v12_desde_libro(
             mon = normalize_coin(ws8.cell(r, 2).value)
             if not c1 or c1.startswith("BLOQUE B") or not mon:
                 break
-            if mon in EXCLUDED_HIGH_CAP:
-                continue
             p_ini = safe_float(ws8.cell(r, 3).value, 0.0)
             p_act = safe_float(ws8.cell(r, 4).value, 0.0)
             sub_hoy = safe_float(ws8.cell(r, 5).value, 0.0)
@@ -1373,11 +1577,9 @@ def construir_resumen_telegram(
         ws8 = wb["8_AUTOPSIA_2_GANADORAS_HOY"]
         for r in range(6, min(ws8.max_row + 1, 50)):
             c1 = str(ws8.cell(r, 1).value or "").strip().upper()
-            mon = str(ws8.cell(r, 2).value or "").strip().upper()
+            mon = normalize_coin(ws8.cell(r, 2).value)
             if not c1 or c1.startswith("BLOQUE B") or not mon:
                 break
-            if mon in EXCLUDED_HIGH_CAP:
-                continue
             p_act = safe_float(ws8.cell(r, 4).value, 0.0)
             if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
                 p_act = tickers_24h[mon]["lastPrice"]
@@ -1386,7 +1588,7 @@ def construir_resumen_telegram(
     ganadoras.sort(key=lambda x: -x[1])
     top_winners = ganadoras[:4]
 
-    valid_reg = df_reg[df_reg["Moneda_Norm"].isin(caz_coins) & (~df_reg["Moneda_Norm"].isin(EXCLUDED_HIGH_CAP))].copy()
+    valid_reg = df_reg[df_reg["Moneda_Norm"].isin(caz_coins)].copy()
     valid_reg = valid_reg.sort_values("Fecha_dt", ascending=False)
 
     def pick_two_by_color(cat_name: str) -> List[Tuple[str, float, float, str]]:
@@ -1394,7 +1596,7 @@ def construir_resumen_telegram(
         picked: List[Tuple[str, float, float, str]] = []
         seen = set()
         for _, row in sub_df.iterrows():
-            m = str(row["Moneda_Norm"]).strip().upper()
+            m = normalize_coin(row["Moneda_Norm"])
             if not m or m in seen:
                 continue
             seen.add(m)
@@ -1464,6 +1666,7 @@ def construir_resumen_telegram(
 def guardar_estado_json_vivo(
     state_path: Path,
     wb: openpyxl.Workbook,
+    caz_coins: set,
     tickers_24h: Dict[str, Dict[str, float]],
     tech_map: Dict[str, Dict[str, Any]],
     json_ctx: Dict[str, Any],
@@ -1472,16 +1675,16 @@ def guardar_estado_json_vivo(
 ) -> None:
     """
     Guarda estado_alertas_cripto.json de forma atómica con todos los activos (nunca vacío si hay fuentes)
-    y el bloque cadena_v12 (pregatillo_5m, comprimidas, ganadoras_hoy).
+    y el bloque cadena_v12 (pregatillo_5m, comprimidas, ganadoras_hoy) 100% alineado con Cazador Táctico.
     """
     logger.info("[4/4] Guardando estado JSON atómico y enviando a Telegram...")
-    cadena_v12 = _extraer_cadena_v12_desde_libro(wb, tickers_24h, tech_map, json_ctx)
+    cadena_v12 = _extraer_cadena_v12_desde_libro(wb, caz_coins, tickers_24h, tech_map, json_ctx)
 
     activos_map: Dict[str, Dict[str, Any]] = {}
 
     for coin, tm in tech_map.items():
         c = normalize_coin(coin)
-        if not c or c in EXCLUDED_HIGH_CAP:
+        if not c:
             continue
         item = dict(tm)
         item["coin"] = c
@@ -1492,7 +1695,7 @@ def guardar_estado_json_vivo(
     for section_key in ("pregatillo_5m", "comprimidas", "ganadoras_hoy"):
         for entry in cadena_v12.get(section_key, []):
             c = normalize_coin(entry.get("coin"))
-            if not c or c in EXCLUDED_HIGH_CAP:
+            if not c:
                 continue
             if c not in activos_map:
                 activos_map[c] = {
@@ -1516,7 +1719,7 @@ def guardar_estado_json_vivo(
 
     for coin, info in json_ctx.get("por_moneda", {}).items():
         c = normalize_coin(coin)
-        if not c or c in EXCLUDED_HIGH_CAP or c in activos_map:
+        if not c or c in activos_map:
             continue
         p_val = safe_float(info.get("precio_inicial"))
         chg_val = safe_float(info.get("var_24h"))
@@ -1539,7 +1742,7 @@ def guardar_estado_json_vivo(
     if not activos_map and tickers_24h:
         for coin in WATCHLIST_DEFAULT:
             c = normalize_coin(coin)
-            if c in tickers_24h and c not in EXCLUDED_HIGH_CAP:
+            if c in tickers_24h:
                 t = tickers_24h[c]
                 p_val = safe_float(t.get("lastPrice"))
                 chg_val = safe_float(t.get("priceChangePercent"))
@@ -1629,8 +1832,8 @@ def ejecutar_ciclo(
     if use_tech_scan and client is not None:
         target_syms = list(dict.fromkeys(WATCHLIST_DEFAULT + [f"{c}USDT" for c in json_ctx.get("por_moneda", {}).keys()]))[:15]
         for sym in target_syms:
-            coin = sym.replace("USDT", "")
-            if coin in EXCLUDED_HIGH_CAP:
+            coin = normalize_coin(sym)
+            if not coin:
                 continue
             try:
                 tech_map[coin] = analizar_simbolo_tecnico(client, sym, tickers_24h.get(coin))
@@ -1642,7 +1845,7 @@ def ejecutar_ciclo(
     if not dry_run and not os.getenv("GITHUB_ACTIONS"):
         shutil.copy2(excel_path, excel_path.with_suffix(".bak.xlsx"))
 
-    logger.info("[3/4] Eslabón 3: Encadenando JSONs -> Cazador -> Hojas Operativas en %s...", excel_path.name)
+    logger.info("[3/4] Eslabón 3: Encadenando JSONs -> Cazador -> Hojas Operativas (100%% Cazador Táctico) en %s...", excel_path.name)
     wb = openpyxl.load_workbook(excel_path)
     sincronizar_cazador_en_libro_v12(wb, json_ctx, tickers_24h)
 
@@ -1658,9 +1861,9 @@ def ejecutar_ciclo(
     if not dry_run:
         wb.save(target_file)
         logger.info("Libro maestro guardado en: %s", target_file)
-        guardar_estado_json_vivo(state_json, wb, tickers_24h, tech_map, json_ctx, chain_metrics, dry_run=dry_run)
+        guardar_estado_json_vivo(state_json, wb, caz_coins, tickers_24h, tech_map, json_ctx, chain_metrics, dry_run=dry_run)
     else:
-        guardar_estado_json_vivo(state_json, wb, tickers_24h, tech_map, json_ctx, chain_metrics, dry_run=True)
+        guardar_estado_json_vivo(state_json, wb, caz_coins, tickers_24h, tech_map, json_ctx, chain_metrics, dry_run=True)
 
     resumen_msg = construir_resumen_telegram(
         wb=wb,
