@@ -86,7 +86,13 @@ jobs:
             echo "Sin cambios en archivos del repositorio."
           else
             git commit -m "chore(cadena): sincronizacion pre-explosion + matriz central [skip ci]"
-            git fetch origin
-            git merge -s recursive -X ours origin/HEAD --no-edit -m "Merge remoto manteniendo estado vivo de cadena [skip ci]" || true
-            git push origin HEAD
+            CURRENT_BRANCH="$(git branch --show-current)"
+            if [ -n "$CURRENT_BRANCH" ]; then
+              git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
+              git push origin "$CURRENT_BRANCH"
+            else
+              git fetch origin
+              git merge -s recursive -X ours origin/HEAD --no-edit -m "Merge remoto manteniendo estado vivo de cadena [skip ci]" || true
+              git push origin HEAD:main
+            fi
           fi
