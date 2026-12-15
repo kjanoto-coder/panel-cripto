@@ -69,7 +69,7 @@ jobs:
       - name: Guardar historial, Excel táctico V6 y reporte IA sin conflictos
         run: |
           git config --local user.name "github-actions[bot]"
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
           ARCHIVOS="historial_perlas.json historial_ganadoras.json HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json"
           HEREDADOS=("HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx" "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx" "HISTORICO_CAZADOR_TACTICO .xlsx")
           for f in $ARCHIVOS; do
