@@ -2866,24 +2866,24 @@ def _crear_libro_base_desde_cero():
           "Cantidad de detecciones en el período",
       ),
       (
-          "Aprobadas a Pre-Explosión (Ley 1)",
-          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"APROBADA_A_PRE_EXPLOSION\")",
-          "Cumplen potencial limpio + Rep>=3 + Escalada (69.8%)",
+          "Señales en Roja (Ley 1 & 3)",
+          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"ROJA\")",
+          "Graduadas a Rojo Certificado en el período",
       ),
       (
-          "Confluencia Cazador + Pre-Exp",
-          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$AI$5:$AI$5000,\"SÍ*\")",
-          "Detectadas en ambos radares (65.5% conv.)",
+          "Confluencia / Paso Pre-Exp",
+          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$W$5:$W$5000,\"SÍ*\")",
+          "Detectadas en ambos radares o graduadas",
       ),
       (
           "Rebotes Exitosos (>= +8%)",
-          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$O$5:$O$5000,\">=0.08\")",
+          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$N$5:$N$5000,\">=0.08\")",
           "Señales que alcanzaron +8% o más",
       ),
       (
-          "Descartadas Maleza / Caída Libre",
-          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$AH$5:$AH$5000,\"DESCARTADA_MALEZA\")",
-          "Bloqueadas por Filtro Ley 1",
+          "Invalidadas (< -7%)",
+          "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$V$5:$V$5000,\"INVALIDADA*\")",
+          "Señales cerradas por stop de invalidación",
       ),
   ]
   for idx, (m, f_val, det) in enumerate(kpis1, 7):
@@ -2938,14 +2938,3 @@ def _crear_libro_base_desde_cero():
       "RSI 1H",
       "Resultado Real",
       "Paso Pre-Exp",
-      "Operada Trader",
-      "Origen Dato",
-      "Motivo / Dictamen IA",
-  ]
-  for ci, ht in enumerate(hdrs3, 1):
-    c = ws3.cell(4, ci, ht)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.border = BORDER
-
-  return wb
