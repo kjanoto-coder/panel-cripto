@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
 
@@ -193,10 +194,12 @@ def es_token_accion_o_estancado(base, precio_f, cambio_f, vol_f, es_confluencia)
 
 
 # ==============================================================================
-# CONEXIÓN BINANCE Y ANÁLISIS TÉCNICO
+# CONEXIÓN BINANCE Y ANÁLISIS TÉCNICO (PARALELIZADO PARA MÁXIMA VELOCIDAD)
 # ==============================================================================
 def crear_sesion_binance():
   s = requests.Session()
+  adapter = requests.adapters.HTTPAdapter(pool_connections=16, pool_maxsize=16)
+  s.mount("https://", adapter)
   s.headers.update({
       "User-Agent": "Mozilla/5.0",
       "Accept": "application/json",
@@ -212,7 +215,7 @@ def obtener_datos_binance(session):
       "https://data-api.binance.vision/api/v3/exchangeInfo",
   ]:
     try:
-      r = session.get(url, timeout=12)
+      r = session.get(url, timeout=10)
       if r.status_code == 200:
         for s in r.json().get("symbols", []):
           if (
@@ -256,7 +259,7 @@ def obtener_datos_binance(session):
       "https://data-api.binance.vision/api/v3/ticker/24hr",
   ]:
     try:
-      r = session.get(url, timeout=15)
+      r = session.get(url, timeout=12)
       if r.status_code == 200 and isinstance(r.json(), list) and r.json():
         tickers = r.json()
         break
@@ -296,25 +299,27 @@ def analizar_historia_y_tecnico(session, symbol):
     try:
       r1d = session.get(
           f"{base_url}/api/v3/klines",
-          params={"symbol": symbol, "interval": "1d", "limit": 120},
-          timeout=8,
+          params={"symbol": symbol, "interval": "1d", "limit": 90},
+          timeout=5,
       )
+      if r1d.status_code != 200:
+        continue
       r4h = session.get(
           f"{base_url}/api/v3/klines",
-          params={"symbol": symbol, "interval": "4h", "limit": 36},
-          timeout=7,
+          params={"symbol": symbol, "interval": "4h", "limit": 30},
+          timeout=5,
       )
       r1h = session.get(
           f"{base_url}/api/v3/klines",
           params={"symbol": symbol, "interval": "1h", "limit": 25},
-          timeout=7,
+          timeout=5,
       )
       r15m = session.get(
           f"{base_url}/api/v3/klines",
-          params={"symbol": symbol, "interval": "15m", "limit": 10},
-          timeout=7,
+          params={"symbol": symbol, "interval": "15m", "limit": 8},
+          timeout=5,
       )
-      if r1d.status_code == 200 and r1h.status_code == 200 and r15m.status_code == 200:
+      if r1h.status_code == 200 and r15m.status_code == 200:
         k1d, k1h, k15m = r1d.json(), r1h.json(), r15m.json()
         k4h = r4h.json() if r4h.status_code == 200 else []
         if len(k1d) < 15 or len(k1h) < 12:
@@ -424,6 +429,26 @@ def analizar_historia_y_tecnico(session, symbol):
     except Exception:
       continue
   return {"ok": False, "probabilidad_pct": 0}
+
+
+def analizar_lote_paralelo(session, simbolos, max_workers=8):
+  """Analiza múltiples pares en paralelo para reducir el tiempo total de minutos a segundos."""
+  resultados = {}
+  unicos = list(dict.fromkeys(simbolos))
+  if not unicos:
+    return resultados
+  with ThreadPoolExecutor(max_workers=max_workers) as ex:
+    fut_map = {
+        ex.submit(analizar_historia_y_tecnico, session, sym): sym
+        for sym in unicos
+    }
+    for fut in as_completed(fut_map):
+      sym = fut_map[fut]
+      try:
+        resultados[sym] = fut.result()
+      except Exception:
+        resultados[sym] = {"ok": False, "probabilidad_pct": 0}
+  return resultados
 
 
 # ==============================================================================
@@ -614,12 +639,19 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre, rep_e
   hoy_corta = ahora_art().strftime("%d/%m")
   alertas = []
 
+  cand_ord = sorted(cand, key=lambda x: (x["es_repesca"], x["presion"]), reverse=True)[:30]
+  simbolos_a_analizar = [s for s in posta.keys() if s in mapa] + [
+      it["symbol"] for it in cand_ord if it["symbol"] not in posta
+  ]
+  print(f"⚡ Analizando {len(set(simbolos_a_analizar))} pares en paralelo...")
+  tec_cache = analizar_lote_paralelo(session, simbolos_a_analizar, max_workers=8)
+
   for sym in list(posta.keys()):
     info = posta[sym]
     mkt = mapa.get(sym)
     if not mkt:
       continue
-    tec = analizar_historia_y_tecnico(session, sym)
+    tec = tec_cache.get(sym) or {"ok": False}
     if not tec["ok"]:
       continue
     p_act = float(mkt["precio_f"])
@@ -674,13 +706,12 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre, rep_e
     })
     posta[sym] = info
 
-  cand_ord = sorted(cand, key=lambda x: (x["es_repesca"], x["presion"]), reverse=True)[:35]
   verdes_fmt = []
   for it in cand_ord:
     sym, base = it["symbol"], it["base"]
     if sym in posta:
       continue
-    tec = analizar_historia_y_tecnico(session, sym)
+    tec = tec_cache.get(sym) or {"ok": False}
     if not tec["ok"] or tec.get("estructura_1d") == "Caída Libre 1d":
       continue
     rep_ef = rep_map.get(base, 0) + 1
@@ -891,7 +922,6 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
 # EXCEL MAESTRO V6 (11 HOJAS CONECTADAS + TRÁNSITO LENTO + BITÁCORA GANADORAS)
 # ==============================================================================
 def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
-  """Sincroniza en 11_BITACORA_GANADORAS_VIVO las ganadoras nuevas desde el libro del bot si existe."""
   if "11_BITACORA_GANADORAS_VIVO" not in wb.sheetnames:
     return 0
   ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
@@ -957,7 +987,6 @@ def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
 
 
 def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
-  """Registra nuevas monedas graduadas a ROJO en 7_SEGUIMIENTO_GRADUADAS_30D y 10_VERDES_TRANSITO_LENTO."""
   hoy_date = hoy_dt.date()
   hoy_str = hoy_date.strftime("%Y-%m-%d")
 
@@ -1061,7 +1090,6 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
 
 
 def _actualizar_registro_diario_hoja_9(wb, ws3, grupos, hoy_dt):
-  """Actualiza o agrega el resumen de la jornada de hoy en 9_REGISTRO_DIARIO_HISTORICO."""
   if "9_REGISTRO_DIARIO_HISTORICO" not in wb.sheetnames:
     return
   ws9 = wb["9_REGISTRO_DIARIO_HISTORICO"]
@@ -1137,7 +1165,6 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
 
   hoy_dt = datetime.combine(ahora_art().date(), datetime.min.time())
 
-  # 1. Actualizar 2_RADAR_ACTIVO_IA manteniendo estructura de 11 columnas
   ws2["A2"] = (
       f"Diagnóstico Global IA ({ahora_art().strftime('%Y-%m-%d %H:%M:%S ART')}): "
       f"Base histórica auditada ({reporte_ia.get('total_senales_historicas', 0)} señales • "
@@ -1178,7 +1205,6 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
       elif ci in (4, 5):
         c.number_format = "$#,##0.000000"
 
-  # 2. Upsert incremental en 3_REGISTRO_MAESTRO (conservando histórico A:AK)
   existentes = {}
   for r in range(5, ws3.max_row + 1):
     f_val = ws3.cell(r, 2).value
@@ -1253,7 +1279,6 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
       ws3.cell(row_idx, 35, conf_s)
       existentes[clave] = row_idx
 
-  # 3. Actualizar rango dinámico SOLO sobre referencias a '3_REGISTRO_MAESTRO'
   max_r_dyn = ws3.max_row + 600
   for ws in wb.worksheets:
     for r_i in range(1, ws.max_row + 1):
@@ -1277,7 +1302,6 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
       ws3.cell(r_f, 34, f'=IF(G{r_f}="","",IF(G{r_f}<>"VERDE","NO_APLICA_ETAPA",IF(LEFT(AG{r_f},11)="FALSO_VERDE","DESCARTADA_MALEZA",IF(AND(AD{r_f}>=3,LEFT(AF{r_f},2)="SI"),"APROBADA_A_PRE_EXPLOSION","RETENER_EN_CAZADOR"))))')
       ws3.cell(r_f, 36, f'=IF(G{r_f}="","",IF(G{r_f}<>"VERDE","Etapa "&G{r_f}&" en embudo interno Cazador",IF(AH{r_f}="DESCARTADA_MALEZA","Bloqueada: "&AC{r_f},IF(AH{r_f}="RETENER_EN_CAZADOR","Potencial limpio pero falta Recurrencia >=3 o confirmación ROJA","Cumple Ley 1 completa (Potencial + Rep>=3 + Escalada ROJA 69.8% conv.) -> Pasar a Pre-Explosión"))))')
 
-  # 4. Actualizar 8_AUDITORIA_ESCAPADAS preservando banner y encabezados de V6 (filas 1..4)
   if "8_AUDITORIA_ESCAPADAS" in wb.sheetnames:
     ws8 = wb["8_AUDITORIA_ESCAPADAS"]
     ws8["A2"] = f"Actualizado: {ahora_art().strftime('%Y-%m-%d %H:%M ART')} • Señales validadas con ganancia positiva real sin precios $0."
@@ -1310,7 +1334,6 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
         elif ci == 5:
           c.number_format = "+0.00%;-0.00%;0.00%"
 
-  # 5. Actualizar Hojas 7, 9, 10 (Tránsito Lento) y 11 (Bitácora Ganadoras Vivo)
   _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt or {}, hoy_dt)
   _actualizar_registro_diario_hoja_9(wb, ws3, grupos, hoy_dt)
   nuevas_bitacora = _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt)
