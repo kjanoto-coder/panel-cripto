@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
 """
-matriz_central_unificada_sincronizada.py (V7.1-SINCRONIZACION-EXACTA-CAZADOR-V6)
+bot_matriz_central.py / matriz_central_unificada_sincronizada.py
+(V7.1-SINCRONIZACION-EXACTA-CAZADOR-V6)
 ------------------------------------------------------------------------------
 - Evoluciona de V7.0 a V7.1 corrigiendo y sincronizando al 100% los datos con
   Cazador Táctico V6 (`HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx` + `reporte_ia_tactico.json`):
 1. Ingesta directa y exacta de `2_RADAR_ACTIVO_IA`, `3_REGISTRO_MAESTRO` (último corte real,
-     sin quedarse con precios viejos de octubre), `7_SEGUIMIENTO_GRADUADAS_30D` y
-     `11_BITACORA_GANADORAS_VIVO` de Cazador Táctico V6, además de `reporte_ia_tactico.json`.
+   sin quedarse con precios viejos de octubre), `7_SEGUIMIENTO_GRADUADAS_30D` y
+   `11_BITACORA_GANADORAS_VIVO` de Cazador Táctico V6, además de `reporte_ia_tactico.json`.
 2. Normalización estricta de porcentajes (`Blindaje %` 0.96 -> 96.0%, `Var 24h`, `BB 1H %`)
-     evitando errores de escala decimal vs porcentaje.
+   evitando errores de escala decimal vs porcentaje.
 3. Consulta paralela (`ThreadPoolExecutor`) en vivo a Binance (`data-api.binance.vision` +
-     respaldo `api.binance.com`) para calcular microflujo 5m (`Alineación 5m`, `Vol 5m Mult`,
-     `Taker Buy %`), compresión real en velas 1H (`BB 1H %`) y profundidad de libro (`OB Ratio`)
-     para TODAS las Rojas graduadas, Pre-Gatillo, Amarillas y Pool Verde prioritario,
-     eliminando los valores neutros falsos (`BB=0`, `Vol=1.0`, `Taker=50%`).
+   respaldo `api.binance.com`) para calcular microflujo 5m (`Alineación 5m`, `Vol 5m Mult`,
+   `Taker Buy %`), compresión real en velas 1H (`BB 1H %`) y profundidad de libro (`OB Ratio`)
+   para TODAS las Rojas graduadas, Pre-Gatillo, Amarillas y Pool Verde prioritario,
+   eliminando los valores neutros falsos (`BB=0`, `Vol=1.0`, `Taker=50%`).
 4. Inyección garantizada de las monedas graduadas a ROJO (`3⭐⭐⭐`) en Cazador Táctico V6
-     (`✅ PASA A PRE-EXPLOSIÓN`) dentro de `3_ETAPA3_ROJAS_EXPANSION`,
-     `4_ETAPA4_ROJAS_PREGATILLO` y `5_CARRIL_VERDE_A_ROJA` con su Blindaje IA real.
+   (`✅ PASA A PRE-EXPLOSIÓN`) dentro de `3_ETAPA3_ROJAS_EXPANSION`,
+   `4_ETAPA4_ROJAS_PREGATILLO` y `5_CARRIL_VERDE_A_ROJA` con su Blindaje IA real.
 5. Ranking unificado de mayor a menor `% Prioridad` (`Prioridad (%)`), separación operativa
-     (`🎯 LISTA TRADER • ENTRADA ACTIVA`, `🔥 RELEVO URGENTE • POR EXPLOTAR`,
-     `🧠 EN CAJA • VIGILANCIA`) y consejos calibrados con patrones ganadores reales.
+   (`🎯 LISTA TRADER • ENTRADA ACTIVA`, `🔥 RELEVO URGENTE • POR EXPLOTAR`,
+   `🧠 EN CAJA • VIGILANCIA`) y consejos calibrados con patrones ganadores reales.
 """
 
 from __future__ import annotations
@@ -2421,4 +2422,4 @@ def escribir_matriz_excel_6_hojas(
                 elif col_name in ("BB 1H (%)", "Vol 5m (x)", "Taker Buy (%)", "OB Ratio"):
                     cell.alignment = Alignment(horizontal="right", vertical="center")
                     cell.number_format = "0.00"
-                    val_num = safe_float(cell.value
+                    val_num = safe_float(cell.val
