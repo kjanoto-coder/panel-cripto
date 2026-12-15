@@ -4,20 +4,20 @@ matriz_central_unificada_sincronizada.py (V7.1-SINCRONIZACION-EXACTA-CAZADOR-V6)
 ------------------------------------------------------------------------------
 - Evoluciona de V7.0 a V7.1 corrigiendo y sincronizando al 100% los datos con
   Cazador Táctico V6 (`HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx` + `reporte_ia_tactico.json`):
-  1. Ingesta directa y exacta de `2_RADAR_ACTIVO_IA`, `3_REGISTRO_MAESTRO` (último corte real,
+1. Ingesta directa y exacta de `2_RADAR_ACTIVO_IA`, `3_REGISTRO_MAESTRO` (último corte real,
      sin quedarse con precios viejos de octubre), `7_SEGUIMIENTO_GRADUADAS_30D` y
      `11_BITACORA_GANADORAS_VIVO` de Cazador Táctico V6, además de `reporte_ia_tactico.json`.
-  2. Normalización estricta de porcentajes (`Blindaje %` 0.96 -> 96.0%, `Var 24h`, `BB 1H %`)
+2. Normalización estricta de porcentajes (`Blindaje %` 0.96 -> 96.0%, `Var 24h`, `BB 1H %`)
      evitando errores de escala decimal vs porcentaje.
-  3. Consulta paralela (`ThreadPoolExecutor`) en vivo a Binance (`data-api.binance.vision` +
+3. Consulta paralela (`ThreadPoolExecutor`) en vivo a Binance (`data-api.binance.vision` +
      respaldo `api.binance.com`) para calcular microflujo 5m (`Alineación 5m`, `Vol 5m Mult`,
      `Taker Buy %`), compresión real en velas 1H (`BB 1H %`) y profundidad de libro (`OB Ratio`)
      para TODAS las Rojas graduadas, Pre-Gatillo, Amarillas y Pool Verde prioritario,
      eliminando los valores neutros falsos (`BB=0`, `Vol=1.0`, `Taker=50%`).
-  4. Inyección garantizada de las monedas graduadas a ROJO (`3⭐⭐⭐`) en Cazador Táctico V6
+4. Inyección garantizada de las monedas graduadas a ROJO (`3⭐⭐⭐`) en Cazador Táctico V6
      (`✅ PASA A PRE-EXPLOSIÓN`) dentro de `3_ETAPA3_ROJAS_EXPANSION`,
      `4_ETAPA4_ROJAS_PREGATILLO` y `5_CARRIL_VERDE_A_ROJA` con su Blindaje IA real.
-  5. Ranking unificado de mayor a menor `% Prioridad` (`Prioridad (%)`), separación operativa
+5. Ranking unificado de mayor a menor `% Prioridad` (`Prioridad (%)`), separación operativa
      (`🎯 LISTA TRADER • ENTRADA ACTIVA`, `🔥 RELEVO URGENTE • POR EXPLOTAR`,
      `🧠 EN CAJA • VIGILANCIA`) y consejos calibrados con patrones ganadores reales.
 """
@@ -879,7 +879,6 @@ def cargar_cazador_tactico_v6(
         logger.warning("No se pudo abrir %s: %s", resolved_caz, exc)
         return out
 
-    # 1. Leer 2_RADAR_ACTIVO_IA (universo activo completo de Cazador V6)
     df_r2 = _leer_tabla_por_cabecera(xls_c, "2_RADAR_ACTIVO_IA", {"MONEDA", "ETAPA"})
     if not df_r2.empty:
         for _, row in df_r2.iterrows():
@@ -922,7 +921,6 @@ def cargar_cazador_tactico_v6(
         else:
             out["verdes_radar"].append(coin)
 
-    # 2. Leer 3_REGISTRO_MAESTRO (tomando ÚLTIMA detección real, recurrencia total y máximo histórico)
     df_c = _leer_tabla_por_cabecera(xls_c, "3_REGISTRO_MAESTRO", {"Moneda"})
     if not df_c.empty:
         for _, row in df_c.iterrows():
@@ -967,7 +965,6 @@ def cargar_cazador_tactico_v6(
                 if max_gain_row > prev["max_subida_pct"]:
                     prev["max_subida_pct"] = round(max_gain_row, 2)
 
-    # 3. Leer 7_SEGUIMIENTO_GRADUADAS_30D
     df_g30 = _leer_tabla_por_cabecera(xls_c, "7_SEGUIMIENTO_GRADUADAS_30D", {"Moneda"})
     if not df_g30.empty:
         for _, row in df_g30.iterrows():
@@ -986,7 +983,6 @@ def cargar_cazador_tactico_v6(
                 "estado": str(row.get("Estado Objetivo (Seguimiento 30d)") or "").strip(),
             }
 
-    # 4. Leer 11_BITACORA_GANADORAS_VIVO (ganadoras más recientes)
     if "11_BITACORA_GANADORAS_VIVO" in xls_c.sheet_names:
         try:
             raw_11 = pd.read_excel(xls_c, sheet_name="11_BITACORA_GANADORAS_VIVO", header=None)
@@ -1375,7 +1371,7 @@ def _fusionar_metricas_espejo(
     )
     var_24h = (
         safe_float(live_t.get("var_24h_pct"), 0.0)
-        if live_t.get("var_24h_pct") is not None
+        if "var_24h_pct" in live_t
         else (
             safe_float(tel.get("cambio_24h_pct"), 0.0)
             if tel.get("cambio_24h_pct") not in (None, 0, 0.0)
@@ -1585,7 +1581,6 @@ def construir_universo_espejo(
     if live_tickers:
         logger.info("Precios Spot en vivo sincronizados desde Binance: %d pares.", len(live_tickers))
 
-    # Seleccionar todas las monedas prioritarias para microestructura real en vivo (5m + BB 1H + OB)
     live_micro: Dict[str, Dict[str, Any]] = {}
     if live_prices and live_tickers:
         priority_micro_coins: List[str] = []
@@ -1630,7 +1625,6 @@ def construir_universo_espejo(
 
     pool_verde_map: Dict[str, Dict[str, Any]] = {}
 
-    # 1. Incorporar universo activo completo de Cazador Táctico V6 (2_RADAR_ACTIVO_IA)
     for coin, r_info in caz_radar_map.items():
         if not coin:
             continue
@@ -1652,7 +1646,6 @@ def construir_universo_espejo(
         merged["fuente"] = "CAZADOR_V6_RADAR"
         pool_verde_map[coin] = merged
 
-    # 2. Incorporar telemetría en vivo (estado_alertas_cripto / senales_en_vivo)
     for coin, tel in telemetria.items():
         if not coin or coin in pool_verde_map:
             continue
@@ -1674,7 +1667,6 @@ def construir_universo_espejo(
         merged["fuente"] = "LIVE_JSON+AUDITORIA"
         pool_verde_map[coin] = merged
 
-    # 3. Incorporar Verdes limpias de Base Maestra
     for coin, bm in base_maestra.items():
         if coin in pool_verde_map:
             continue
@@ -1698,7 +1690,6 @@ def construir_universo_espejo(
         merged["fuente"] = "BASE_MAESTRA_VERDE"
         pool_verde_map[coin] = merged
 
-    # 4. Incorporar Comprimidas / Pre-Gatillo auditadas
     for coin in list(comprimidas_5b.keys()) + list(pregatillo_6.keys()):
         if coin in pool_verde_map:
             continue
@@ -1732,7 +1723,6 @@ def construir_universo_espejo(
         )
     )
 
-    # 5. Etapa 5: Carril Rápido Verde -> Roja (incluyendo Rojas graduadas de Cazador V6)
     carril_vr_rows: List[Dict[str, Any]] = []
     carril_vr_fast_coins: Set[str] = set()
     vr_universe: List[str] = []
@@ -1821,7 +1811,6 @@ def construir_universo_espejo(
     )
     carril_vr_rows = carril_vr_rows[:45]
 
-    # 6. Etapa 4: Pre-Gatillo en vivo (priorizando Rojas graduadas de Cazador Táctico V6 + Pre-Gatillo + Comprimidas)
     pregatillo_chain_map: Dict[str, Dict[str, Any]] = {}
     for item in cadena_v13.get("pregatillo_5m", []):
         c = normalize_coin(item.get("coin") or item.get("moneda"))
@@ -1985,7 +1974,6 @@ def construir_universo_espejo(
     rojas_pregatillo = rojas_pregatillo[:30]
     pg_map_by_coin = {r["moneda"]: r for r in rojas_pregatillo}
 
-    # 7. Etapa 2 Amarillas y Etapa 3 Rojas Expansión
     amarillas_map: Dict[str, Dict[str, Any]] = {}
     rojas_exp_map: Dict[str, Dict[str, Any]] = {}
 
@@ -2228,7 +2216,6 @@ def construir_y_guardar_pase_trader_ia(
     escribir_json_atomico(pase_path, payload)
     return payload
 
-
 def escribir_matriz_excel_6_hojas(
     matriz_path: Path,
     etapa1_rows: List[Dict[str, Any]],
@@ -2417,4 +2404,19 @@ def escribir_matriz_excel_6_hojas(
                     elif not sin_precio:
                         cell.font = font_bold
                 elif col_name in ("Precio ($)", "Stop Loss", "TP1"):
-                    cell.alignment = Alignment(horizontal="right", vertical="center
+                    cell.alignment = Alignment(horizontal="right", vertical="center")
+                    val_num = safe_float(cell.value, 0.0)
+                    cell.number_format = "$#,##0.000000" if (0 < val_num < 0.01) else "$#,##0.0000"
+                elif col_name in ("Var 24h (%)", "Retorno Máx Hist (%)"):
+                    cell.alignment = Alignment(horizontal="right", vertical="center")
+                    cell.number_format = "+0.00;-0.00;0.00"
+                    val_num = safe_float(cell.value, 0.0)
+                    if not sin_precio:
+                        if val_num > 0:
+                            cell.font = font_pos
+                        elif val_num < 0:
+                            cell.font = font_neg
+                elif col_name in ("BB 1H (%)", "Vol 5m (x)", "Taker Buy (%)", "OB Ratio"):
+                    cell.alignment = Alignment(horizontal="right", vertical="center")
+                    cell.number_format = "0.00"
+                    val_num = safe_float(cell.value, 0.0)
