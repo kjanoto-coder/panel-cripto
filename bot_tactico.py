@@ -944,7 +944,6 @@ def calcular_plan_ejecucion_tactica(
 
   muro_bid, muro_ask = _analizar_muros_profundidad(session, symbol, precio)
 
-  # 1. Limit Cebo: 1 tick arriba del bloque comprador si hay muro >= 400 USDT, sino -2.0%
   if muro_bid and muro_bid[2] >= 400.0:
     p_cebo_raw = muro_bid[0] + float(tick_size)
     origen_cebo = f"Sobre muro Bid (${muro_bid[2]:,.0f})"
@@ -957,7 +956,6 @@ def calcular_plan_ejecucion_tactica(
     precio_cebo = _redondear_precio_binance(precio * 0.98, tick_size, arriba=False)
   pct_cebo = round(((precio_cebo - precio) / precio) * 100.0, 2)
 
-  # 2. Entrada por Confirmación: 1 tick arriba de MA7 (5m) y del primer muro Ask inmediato
   resistencia_base = max(ma7_5m, precio * 1.005)
   if muro_ask and muro_ask[0] <= precio * 1.015 and muro_ask[2] >= 400.0:
     resistencia_base = max(resistencia_base, muro_ask[0])
@@ -970,7 +968,6 @@ def calcular_plan_ejecucion_tactica(
   )
   pct_conf = round(((precio_conf - precio) / precio) * 100.0, 2)
 
-  # 3. Reparto exacto de capital y cantidad de monedas según stepSize
   usdt_cebo = round(capital_usdt * PCT_CEBO, 2)
   qty_cebo = _redondear_cantidad_binance(usdt_cebo / precio_cebo, step_size)
 
@@ -2926,4 +2923,29 @@ def _crear_libro_base_desde_cero():
       "Moneda",
       "Catalogación",
       "Etapa / Blindaje",
-      "Pr
+      "Precio Inicio",
+      "Precio Actual",
+      "Var %",
+      "Precio Máx",
+      "Precio Mín",
+      "Máx Ganancia %",
+      "Máx DD %",
+      "Ret 24h %",
+      "Ret 48h %",
+      "Ret 72h %",
+      "Estructura 1D",
+      "Fibonacci 4H",
+      "RSI 1H",
+      "Resultado Real",
+      "Paso Pre-Exp",
+      "Operada Trader",
+      "Origen Dato",
+      "Motivo / Dictamen IA",
+  ]
+  for ci, ht in enumerate(hdrs3, 1):
+    c = ws3.cell(4, ci, ht)
+    c.font = FONT_HDR
+    c.fill = HDR_FILL
+    c.border = BORDER
+
+  return wb
