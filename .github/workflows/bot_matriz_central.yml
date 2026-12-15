@@ -30,7 +30,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install openpyxl pandas pytz
+          pip install openpyxl pandas pytz requests
 
       - name: Ejecutar Matriz Central -> Topic 33812
         env:
@@ -56,11 +56,13 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json 2>/dev/null || true
-          git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]" || true
+          # Busca los archivos tanto en la raíz como en subcarpetas por si hubo cd "$SCRIPT_DIR"
+          find . -maxdepth 4 \( -name "MATRIZ_CENTRAL_MAESTRA.xlsx" -o -name "historial_pool_verde.json" -o -name "pase_trader_ia.json" \) -exec git add {} +
 
-          git fetch origin main
-          git checkout --theirs MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json 2>/dev/null || true
-          git reset --soft origin/main
-          git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]" || true
-          git push origin HEAD:main
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]"
+            git pull --rebase -X ours origin main
+            git push origin HEAD:main
+          else
+            echo "Sin cambios nuevos para subir."
+          fi
