@@ -1,39 +1,10 @@
-import copy
-import html
-import json
-import os
-import re
-import subprocess
-import sys
-import time
-from collections import Counter
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_DOWN
-
-# ==============================================================================
-# AUTO-INSTALACIÓN BLINDADA DE DEPENDENCIAS (CON FALLBACK SIN CORTE)
-# ==============================================================================
-for mod, pkg in [
-    ("requests", "requests"),
-    ("matplotlib", "matplotlib"),
-    ("openpyxl", "openpyxl"),
-    ("google.genai", "google-genai"),
-]:
-  try:
-    __import__(mod)
-  except ImportError:
-    try:
-      subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
-    except Exception:
-      pass
-
 import requests
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import openpyxl
-from openpyxl.styles import Font, PatternFill, Border, Side
+from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
 from openpyxl.utils import get_column_letter
 
 try:
@@ -167,6 +138,19 @@ def formatear_precio(p):
   if p >= 0.0001:
     return f"${p:.6f}"
   return f"${p:.8f}"
+
+
+def es_token_accion_o_estancado(base, precio_f, cambio_f, vol_f, es_confluencia):
+  b = (base or "").upper()
+  # Excluir acciones tokenizadas / xStocks (suelen terminar en B o X y cotizar alto sin movimiento real)
+  if re.match(r"^[A-Z]{2,6}[BX]$", b) and precio_f >= 20.0:
+    return True
+  # En radar verde nuevo (sin confluencia), evitar precios altos o variación exactamente 0.00% sin movimiento
+  if not es_confluencia and precio_f >= 25.0:
+    return True
+  if not es_confluencia and abs(cambio_f) < 0.05 and vol_f < 2_500_000:
+    return True
+  return False
 
 
 # ==============================================================================
@@ -470,6 +454,18 @@ def guardar_historial(historial):
     print(f"⚠️ Error guardando historial: {e}")
 
 
+def _conv_historica_estimada(rep_ef, etapa, en_confluencia):
+  if rep_ef >= 3 and etapa >= 2:
+    return BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"]
+  if etapa >= 2:
+    return BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"]
+  if en_confluencia:
+    return BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"]
+  if rep_ef >= 2:
+    return BENCHMARK_CONVERSION["VERDE_INICIAL_TODAS"]
+  return BENCHMARK_CONVERSION["APARICION_SOLA_1"]
+
+
 def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre):
   menc = historial.get("mencionadas", {})
   for sym in list(menc.keys()):
@@ -515,8 +511,10 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre):
           "es_repesca": es_con,
       }
       mapa[sym] = it
+      if es_token_accion_o_estancado(base, p, chg, vol, es_con):
+        continue
       if sym not in menc and (
-          (0.0000001 <= p < 50.0 and 250_000 <= vol <= 120_000_000 and -6.5 <= chg <= 16.0)
+          (0.0000001 <= p < 25.0 and 300_000 <= vol <= 120_000_000 and -6.5 <= chg <= 16.0)
           or (es_con and 50_000 <= vol <= 300_000_000 and -10.0 <= chg <= 25.0)
       ):
         cand.append(it)
@@ -572,12 +570,15 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre):
             "motivo": f"Escalada a 3⭐⭐⭐ ROJO ({var_seq:+.1f}% vs base)",
         })
 
+    rep_ef = int(info.get("rep_efectiva", rep_map.get(sym[:-4], 0) + 1))
+    en_conf = bool(info.get("en_confluencia", sym[:-4] in mapa_pre))
     info.update({
         "etapa": etapa,
         "estrellas": etapa,
         "precio_actual": p_act,
         "var_seq": round(var_seq, 2),
         "prob_actual": tec["probabilidad_pct"],
+        "conv_hist": _conv_historica_estimada(rep_ef, etapa, en_conf),
         "tec": tec,
     })
     posta[sym] = info
@@ -593,6 +594,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre):
       continue
     rep_ef = rep_map.get(base, 0) + 1
     en_conf = base in mapa_pre
+    conv_h = _conv_historica_estimada(rep_ef, 1, en_conf)
     posta[sym] = {
         "symbol": sym,
         "base": base,
@@ -602,6 +604,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre):
         "precio_actual": it["precio_f"],
         "prob_inicio": tec["probabilidad_pct"],
         "prob_actual": tec["probabilidad_pct"],
+        "conv_hist": conv_h,
         "var_seq": 0.0,
         "etapa": 1,
         "estrellas": 1,
@@ -618,6 +621,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre):
         "base": base,
         "estrellas": 1,
         "probabilidad_pct": tec["probabilidad_pct"],
+        "conv_hist": conv_h,
         "rep_efectiva": rep_ef,
         "en_confluencia": en_conf,
         "precio_inicio": it["precio_f"],
@@ -641,13 +645,16 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre):
       continue
     tec = d.get("tec") or {}
     et = int(d.get("etapa", 1))
+    rep_ef = int(d.get("rep_efectiva", 1))
+    en_conf = bool(d.get("en_confluencia", False))
     item_p = {
         "symbol": sym,
         "base": sym[:-4],
         "estrellas": et,
         "probabilidad_pct": int(d.get("prob_actual", 50)),
-        "rep_efectiva": int(d.get("rep_efectiva", 1)),
-        "en_confluencia": bool(d.get("en_confluencia", False)),
+        "conv_hist": float(d.get("conv_hist", _conv_historica_estimada(rep_ef, et, en_conf))),
+        "rep_efectiva": rep_ef,
+        "en_confluencia": en_conf,
         "precio_inicio": float(d.get("precio_inicio", mkt["precio_f"])),
         "precio_f": float(mkt["precio_f"]),
         "cambio_f": float(mkt["cambio_f"]),
@@ -762,7 +769,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
 
 
 # ==============================================================================
-# EXCEL MAESTRO (SIN ERRORES DE SINTAXIS NI DESFASAJE DE COLUMNAS)
+# EXCEL MAESTRO COMPLETO (7 PESTAÑAS CON FÓRMULAS, ESTILOS Y AUDITORÍA)
 # ==============================================================================
 def _crear_libro_base_desde_cero():
   wb = openpyxl.Workbook()
@@ -770,89 +777,140 @@ def _crear_libro_base_desde_cero():
   ws1.title = "1_RESUMEN_MENSUAL_IA"
   ws2 = wb.create_sheet("2_RADAR_ACTIVO_IA")
   ws3 = wb.create_sheet("3_REGISTRO_MAESTRO")
-  wb.create_sheet("4_RANKING_MONEDAS")
-  wb.create_sheet("5_AUDITORIA_SETUPS")
-  wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
-  wb.create_sheet("7_AUDITORIA_ESCAPADAS")
+  ws4 = wb.create_sheet("4_RANKING_MONEDAS")
+  ws5 = wb.create_sheet("5_AUDITORIA_SETUPS")
+  ws6 = wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
+  ws7 = wb.create_sheet("7_AUDITORIA_ESCAPADAS")
 
   HDR_FILL = PatternFill("solid", fgColor="1E293B")
+  SUB_FILL = PatternFill("solid", fgColor="334155")
+  ZEBRA_FILL = PatternFill("solid", fgColor="F8FAFC")
+  FONT_TITLE = Font(name="Calibri", size=13, bold=True, color="0F172A")
   FONT_HDR = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+  FONT_BODY = Font(name="Calibri", size=10, bold=False, color="1E293B")
+  FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="0F172A")
   THIN = Side(style="thin", color="CBD5E1")
   BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
+  for ws, titulo in [
+      (ws1, "RESUMEN MENSUAL IA — CAZADOR TÁCTICO"),
+      (ws2, "RADAR ACTIVO IA — SEÑALES EN SEGUIMIENTO"),
+      (ws3, "REGISTRO MAESTRO — HISTORIAL DE DETECCIONES"),
+      (ws4, "RANKING DE MONEDAS — RECURRENCIA Y DESEMPEÑO"),
+      (ws5, "AUDITORÍA DE SETUPS — ESTRUCTURA 1D, FIBONACCI Y RSI"),
+      (ws6, "FILTRO POTENCIAL VERDE — PRE-SELECCIÓN RADAR"),
+      (ws7, "AUDITORÍA DE ESCAPADAS — CONFLUENCIA Y REBOTES"),
+  ]:
+    ws["A1"] = titulo
+    ws["A1"].font = FONT_TITLE
+    ws["A2"] = f"Actualizado: {ahora_art().strftime('%Y-%m-%d %H:%M ART')}"
+    ws["A2"].font = Font(name="Calibri", size=9, italic=True, color="475569")
+    ws.freeze_panes = "A5"
+
   ws1["A4"] = "PERÍODO (AAAA-MM)"
+  ws1["A4"].font = FONT_BOLD
   ws1["B4"] = ahora_art().strftime("%Y-%m")
+  ws1["B4"].font = FONT_BOLD
+  ws1["B4"].border = BORDER
+
   for ci, ht in enumerate(["MÉTRICA", "VALOR", "DETALLE"], 1):
     c = ws1.cell(6, ci, ht)
     c.font = FONT_HDR
     c.fill = HDR_FILL
     c.border = BORDER
+    c.alignment = Alignment(horizontal="center" if ci == 2 else "left", vertical="center")
 
   kpis1 = [
-      ("Señales Totales del Mes", "=COUNTIF('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4)", "Detecciones en el período"),
-      ("Señales en Roja", "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$G$5:$G$5000,\"ROJA\")", "Graduadas a Rojo"),
-      ("Confluencia / Paso Pre-Exp", "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$W$5:$W$5000,\"SÍ*\")", "Confluencia o graduadas"),
-      ("Rebotes Exitosos (>= +8%)", "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$N$5:$N$5000,\">=0.08\")", "Máx ganancia >= +8%"),
-      ("Invalidadas (< -7%)", "=COUNTIFS('3_REGISTRO_MAESTRO'!$C$5:$C$5000,B4,'3_REGISTRO_MAESTRO'!$V$5:$V$5000,\"INVALIDADA*\")", "Invalidadas"),
+      ("Señales Totales del Mes", '=COUNTIF(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4)', "Detecciones registradas en el período"),
+      ("Señales en Roja", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$G$5:$G$5000,"ROJA")', "Señales graduadas a etapa ROJA (3⭐⭐⭐)"),
+      ("Señales en Amarillo", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$G$5:$G$5000,"AMARILLA")', "Señales en escalada AMARILLA (2⭐⭐)"),
+      ("Señales en Verde", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$G$5:$G$5000,"VERDE")', "Detecciones iniciales VERDE (1⭐)"),
+      ("Confluencia / Paso Pre-Exp", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$W$5:$W$5000,"SÍ*")', "Confluencia con ganadoras o graduadas"),
+      ("Rebotes Exitosos (>= +8%)", '=COUNTIFS(\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4,\'3_REGISTRO_MAESTRO\'!$N$5:$N$5000,">=0.08")', "Máxima ganancia registrada >= +8%"),
+      ("Ganancia Máxima Promedio", '=IFERROR(AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$N$5:$N$5000,\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4),0)', "Promedio de Máx Ganancia % del período"),
+      ("Drawdown Máximo Promedio", '=IFERROR(AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$O$5:$O$5000,\'3_REGISTRO_MAESTRO\'!$C$5:$C$5000,B4),0)', "Promedio de Máx DD % del período"),
   ]
   for idx, (m, f_val, det) in enumerate(kpis1, 7):
-    ws1.cell(idx, 1, m).border = BORDER
-    c_v = ws1.cell(idx, 2, f_val)
-    c_v.border = BORDER
-    c_v.number_format = "#,##0"
-    ws1.cell(idx, 3, det).border = BORDER
+    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
+    c1 = ws1.cell(idx, 1, m)
+    c2 = ws1.cell(idx, 2, f_val)
+    c3 = ws1.cell(idx, 3, det)
+    for c in (c1, c2, c3):
+      c.font = FONT_BODY
+      c.border = BORDER
+      if fill.fill_type:
+        c.fill = fill
+    if "Promedio" in m:
+      c2.number_format = "+0.00%;-0.00%;0.00%"
+    else:
+      c2.number_format = "#,##0"
+    c2.alignment = Alignment(horizontal="right", vertical="center")
 
   hdrs2 = [
-      "MONEDA",
-      "ETAPA ACTUAL",
-      "BLINDAJE IA",
-      "PRECIO INICIO",
-      "PRECIO ACTUAL",
-      "VAR %",
-      "ESTRUCTURA 1D",
-      "FIBONACCI 4H",
-      "STOP ÓPTIMO",
-      "ACCIÓN",
-      "DICTAMEN IA",
+      "MONEDA", "ETAPA ACTUAL", "BLINDAJE IA", "PRECIO INICIO",
+      "PRECIO ACTUAL", "VAR %", "ESTRUCTURA 1D", "FIBONACCI 4H",
+      "STOP ÓPTIMO", "ACCIÓN", "DICTAMEN IA",
   ]
   for ci, ht in enumerate(hdrs2, 1):
     c = ws2.cell(4, ci, ht)
     c.font = FONT_HDR
     c.fill = HDR_FILL
     c.border = BORDER
+    c.alignment = Alignment(horizontal="center", vertical="center")
 
   hdrs3 = [
-      "ID",
-      "Fecha",
-      "Período (AAAA-MM)",
-      "Nombre Mes",
-      "Hora",
-      "Moneda",
-      "Catalogación",
-      "Etapa / Blindaje",
-      "Precio Inicio",
-      "Precio Actual",
-      "Var %",
-      "Precio Máx",
-      "Precio Mín",
-      "Máx Ganancia %",
-      "Máx DD %",
-      "Ret 24h %",
-      "Ret 48h %",
-      "Ret 72h %",
-      "Estructura 1D",
-      "Fibonacci 4H",
-      "RSI 1H",
-      "Resultado Real",
-      "Paso Pre-Exp",
-      "Operada Trader",
-      "Origen Dato",
-      "Motivo / Dictamen IA",
+      "ID", "Fecha", "Período (AAAA-MM)", "Nombre Mes", "Hora", "Moneda",
+      "Catalogación", "Etapa / Blindaje", "Precio Inicio", "Precio Actual",
+      "Var %", "Precio Máx", "Precio Mín", "Máx Ganancia %", "Máx DD %",
+      "Ret 24h %", "Ret 48h %", "Ret 72h %", "Estructura 1D",
+      "Fibonacci 4H", "RSI 1H", "Resultado Real", "Paso Pre-Exp",
+      "Operada Trader", "Origen Dato", "Motivo / Dictamen IA",
   ]
   for ci, ht in enumerate(hdrs3, 1):
     c = ws3.cell(4, ci, ht)
     c.font = FONT_HDR
     c.fill = HDR_FILL
+    c.border = BORDER
+    c.alignment = Alignment(horizontal="center", vertical="center")
+
+  hdrs4 = [
+      "MONEDA", "APARICIONES", "ETAPA MÁXIMA", "MÁX GANANCIA %",
+      "MÁX DD %", "CONFLUENCIA", "ESTADO",
+  ]
+  for ci, ht in enumerate(hdrs4, 1):
+    c = ws4.cell(4, ci, ht)
+    c.font = FONT_HDR
+    c.fill = SUB_FILL
+    c.border = BORDER
+
+  hdrs5 = [
+      "MONEDA", "FECHA", "ETAPA", "ESTRUCTURA 1D", "FIBONACCI 4H",
+      "RSI 1H", "MÁX GANANCIA %", "DICTAMEN / MOTIVO",
+  ]
+  for ci, ht in enumerate(hdrs5, 1):
+    c = ws5.cell(4, ci, ht)
+    c.font = FONT_HDR
+    c.fill = SUB_FILL
+    c.border = BORDER
+
+  hdrs6 = [
+      "MONEDA", "BLINDAJE IA", "PRECIO ACTUAL", "VAR 24H %",
+      "ESTRUCTURA 1D", "FIBONACCI 4H", "MOTIVO IA",
+  ]
+  for ci, ht in enumerate(hdrs6, 1):
+    c = ws6.cell(4, ci, ht)
+    c.font = FONT_HDR
+    c.fill = SUB_FILL
+    c.border = BORDER
+
+  hdrs7 = [
+      "MONEDA", "FECHA", "PRECIO INICIO", "PRECIO MÁX",
+      "MÁX GANANCIA %", "CONFLUENCIA", "RESULTADO REAL",
+  ]
+  for ci, ht in enumerate(hdrs7, 1):
+    c = ws7.cell(4, ci, ht)
+    c.font = FONT_HDR
+    c.fill = SUB_FILL
     c.border = BORDER
 
   return wb
@@ -862,12 +920,18 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia):
   wb = _crear_libro_base_desde_cero()
   ws2 = wb["2_RADAR_ACTIVO_IA"]
   ws3 = wb["3_REGISTRO_MAESTRO"]
+  ws4 = wb["4_RANKING_MONEDAS"]
+  ws5 = wb["5_AUDITORIA_SETUPS"]
   ws6 = wb["6_FILTRO_POTENCIAL_VERDE"]
+  ws7 = wb["7_AUDITORIA_ESCAPADAS"]
 
   THIN = Side(style="thin", color="CBD5E1")
   BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+  FONT_BODY = Font(name="Calibri", size=10, bold=False, color="1E293B")
+  ZEBRA_FILL = PatternFill("solid", fgColor="F8FAFC")
 
   for idx, a in enumerate(reporte_ia.get("senales_activas_evaluadas") or [], 5):
+    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
     vals2 = [
         a.get("ticker", ""),
         a.get("etapa_actual", ""),
@@ -883,7 +947,10 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia):
     ]
     for ci, v in enumerate(vals2, 1):
       c = ws2.cell(idx, ci, v)
+      c.font = FONT_BODY
       c.border = BORDER
+      if fill.fill_type:
+        c.fill = fill
       if ci in (4, 5):
         c.number_format = "$#,##0.000000"
       elif ci == 6:
@@ -896,6 +963,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia):
       reverse=True,
   )
   for idx, r in enumerate(regs_ord, 5):
+    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
     f_str = str(r.get("fecha_deteccion") or ahora_art().strftime("%Y-%m-%d"))[:10]
     f_dt = _parsear_fecha_excel(f_str)
     moneda = str(r.get("ticker") or r.get("symbol", "")[:-4]).upper()
@@ -934,30 +1002,152 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia):
     ]
     for ci, v in enumerate(vals3, 1):
       c = ws3.cell(idx, ci, v)
+      c.font = FONT_BODY
       c.border = BORDER
+      if fill.fill_type:
+        c.fill = fill
       if ci in (9, 10, 12, 13):
         c.number_format = "$#,##0.000000"
       elif ci in (11, 14, 15) and v is not None:
         c.number_format = "+0.00%;-0.00%;0.00%"
 
-  for idx, it_v in enumerate(grupos.get("VERDE", []), 2):
-    ws6.cell(idx, 1, it_v.get("base", "")).border = BORDER
-    ws6.cell(idx, 2, int(it_v.get("probabilidad_pct", 0)) / 100.0).number_format = "0%"
-    ws6.cell(idx, 3, it_v.get("estructura_1d", "")).border = BORDER
-    ws6.cell(idx, 4, it_v.get("motivo_ia", "")).border = BORDER
+  # Hoja 4: Ranking por moneda
+  por_moneda = {}
+  for r in regs_ord:
+    tk = str(r.get("ticker") or r.get("symbol", "")[:-4]).upper()
+    if not tk:
+      continue
+    entry = por_moneda.setdefault(
+        tk,
+        {
+            "apariciones": 0,
+            "etapa_max": 1,
+            "max_g": 0.0,
+            "max_dd": 0.0,
+            "confluencia": False,
+        },
+    )
+    entry["apariciones"] += 1
+    entry["etapa_max"] = max(entry["etapa_max"], int(r.get("etapa_max", 1)))
+    entry["max_g"] = max(entry["max_g"], float(r.get("max_gain_pct") or 0.0))
+    entry["max_dd"] = min(entry["max_dd"], float(r.get("max_dd_pct") or 0.0))
+    entry["confluencia"] = entry["confluencia"] or bool(r.get("en_confluencia"))
+
+  rank_ord = sorted(
+      por_moneda.items(),
+      key=lambda kv: (kv[1]["apariciones"], kv[1]["etapa_max"], kv[1]["max_g"]),
+      reverse=True,
+  )
+  for idx, (tk, st) in enumerate(rank_ord, 5):
+    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
+    vals4 = [
+        tk,
+        st["apariciones"],
+        f"Etapa {st['etapa_max']}",
+        st["max_g"] / 100.0,
+        st["max_dd"] / 100.0,
+        "SÍ" if st["confluencia"] else "NO",
+        "RECURRENTE" if st["apariciones"] >= 3 else "SEGUIMIENTO",
+    ]
+    for ci, v in enumerate(vals4, 1):
+      c = ws4.cell(idx, ci, v)
+      c.font = FONT_BODY
+      c.border = BORDER
+      if fill.fill_type:
+        c.fill = fill
+      if ci in (4, 5):
+        c.number_format = "+0.00%;-0.00%;0.00%"
+
+  # Hoja 5: Auditoría de setups
+  for idx, r in enumerate(regs_ord[:120], 5):
+    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
+    et_m = int(r.get("etapa_max", 1))
+    vals5 = [
+        str(r.get("ticker") or ""),
+        str(r.get("fecha_deteccion") or "")[:10],
+        "ROJA" if et_m == 3 else ("AMARILLA" if et_m == 2 else "VERDE"),
+        str(r.get("estructura_1d") or ""),
+        str(r.get("fib_tag") or ""),
+        float(r.get("rsi_1h") or 50.0),
+        float(r.get("max_gain_pct") or 0.0) / 100.0,
+        str(r.get("motivo") or ""),
+    ]
+    for ci, v in enumerate(vals5, 1):
+      c = ws5.cell(idx, ci, v)
+      c.font = FONT_BODY
+      c.border = BORDER
+      if fill.fill_type:
+        c.fill = fill
+      if ci == 7:
+        c.number_format = "+0.00%;-0.00%;0.00%"
+
+  # Hoja 6: Filtro potencial verde (empieza en fila 5 bajo cabecera en fila 4)
+  for idx, it_v in enumerate(grupos.get("VERDE", []), 5):
+    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
+    vals6 = [
+        it_v.get("base", ""),
+        int(it_v.get("probabilidad_pct", 0)) / 100.0,
+        float(it_v.get("precio_f") or 0.0),
+        float(it_v.get("cambio_f") or 0.0) / 100.0,
+        it_v.get("estructura_1d", ""),
+        it_v.get("fib_tag", ""),
+        it_v.get("motivo_ia", ""),
+    ]
+    for ci, v in enumerate(vals6, 1):
+      c = ws6.cell(idx, ci, v)
+      c.font = FONT_BODY
+      c.border = BORDER
+      if fill.fill_type:
+        c.fill = fill
+      if ci == 2:
+        c.number_format = "0%"
+      elif ci == 3:
+        c.number_format = "$#,##0.000000"
+      elif ci == 4:
+        c.number_format = "+0.00%;-0.00%;0.00%"
+
+  # Hoja 7: Auditoría de escapadas / confluencias
+  escapadas = [
+      r for r in regs_ord
+      if bool(r.get("en_confluencia")) or float(r.get("max_gain_pct") or 0.0) >= 8.0
+  ]
+  for idx, r in enumerate(escapadas[:100], 5):
+    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
+    vals7 = [
+        str(r.get("ticker") or ""),
+        str(r.get("fecha_deteccion") or "")[:10],
+        float(r.get("precio_inicio") or 0.0),
+        float(r.get("precio_max") or r.get("precio_inicio") or 0.0),
+        float(r.get("max_gain_pct") or 0.0) / 100.0,
+        "SÍ" if r.get("en_confluencia") else "NO",
+        str(r.get("resultado_real") or ""),
+    ]
+    for ci, v in enumerate(vals7, 1):
+      c = ws7.cell(idx, ci, v)
+      c.font = FONT_BODY
+      c.border = BORDER
+      if fill.fill_type:
+        c.fill = fill
+      if ci in (3, 4):
+        c.number_format = "$#,##0.000000"
+      elif ci == 5:
+        c.number_format = "+0.00%;-0.00%;0.00%"
 
   for ws in wb.worksheets:
     for col in ws.columns:
       col_letter = get_column_letter(col[0].column)
-      max_len = max((len(str(c.value or "")) for c in col if not str(c.value or "").startswith("=")), default=10)
-      ws.column_dimensions[col_letter].width = min(44, max(12, max_len + 3))
+      max_len = max(
+          (len(str(c.value or "")) for c in col if not str(c.value or "").startswith("=")),
+          default=10,
+      )
+      ws.column_dimensions[col_letter].width = min(46, max(12, max_len + 3))
 
   wb.save(EXCEL_TACTICO_FILE)
-  print(f"✅ Excel guardado sin errores: {EXCEL_TACTICO_FILE}")
+  print(f"✅ Excel completo guardado sin errores: {EXCEL_TACTICO_FILE}")
 
 
 # ==============================================================================
-# ENVÍO A TELEGRAM
+# ENVÍO A TELEGRAM (FORMATO EXTENDIDO Y DETALLADO)
 # ==============================================================================
 def _tg_post(endpoint, data=None, files=None):
   if not TELEGRAM_BOT_TOKEN:
@@ -979,46 +1169,93 @@ def _tg_post(endpoint, data=None, files=None):
   return False
 
 
+def _formatear_bloque_moneda(it, emoji_etapa, etiqueta_etapa):
+  base = html.escape(str(it.get("base", "")))
+  estrellas = int(it.get("estrellas", 1))
+  stars_txt = "⭐" * max(1, min(3, estrellas))
+  blindaje = int(it.get("probabilidad_pct", 50))
+  conv_hist = float(it.get("conv_hist", 43.2))
+  rep_ef = int(it.get("rep_efectiva", 1))
+  en_conf = bool(it.get("en_confluencia", False))
+  conf_tag = " | 🔥 <b>CONFLUENCIA</b>" if en_conf else ""
+  f_ini = html.escape(str(it.get("fecha_corta") or ahora_art().strftime("%d/%m")))
+  p_ini = formatear_precio(it.get("precio_inicio") or it.get("precio_f"))
+  p_act = formatear_precio(it.get("precio_f"))
+  v_seq = float(it.get("var_seq", 0.0))
+  est_1d = html.escape(str(it.get("estructura_1d", "1d")))
+  fib_t = html.escape(str(it.get("fib_tag", "Fib N/D")))
+  v_1h = float(it.get("var_1h", 0.0))
+  rsi_1h = float(it.get("rsi_1h", 50.0))
+  motivo = html.escape(str(it.get("motivo_ia", "")))
+  url_web = f"{BASE_URL_NETLIFY}/?coin={base}"
+
+  return (
+      f"{emoji_etapa} <b>{base}</b> {stars_txt} [{etiqueta_etapa}] "
+      f"[Blindaje: <b>{blindaje}%</b> | Conv.Hist: <b>{conv_hist:.1f}%</b> | Rep: <b>{rep_ef}</b>{conf_tag}]\n"
+      f"   • Inicio ({f_ini}): {p_ini} ➔ Actual: <b>{p_act}</b> (<b>{v_seq:+.2f}%</b>)\n"
+      f"   • {est_1d} | {fib_t} | 1h: <b>{v_1h:+.2f}%</b> | RSI: <b>{rsi_1h:.1f}</b>\n"
+      f"   • 💡 <i>{motivo}</i>\n"
+      f"   • <a href=\"{url_web}\">Ver Panel Web</a>"
+  )
+
+
 def enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, historial):
   ts_art = ahora_art().strftime("%Y-%m-%d %H:%M ART")
   for al in alertas:
     msg_al = (
         f"🚨 <b>ESCALADA • {html.escape(al['base'])} (Etapa {al['etapa']})</b>\n"
         f"Inicio ({html.escape(al['fecha_corta'])}): {formatear_precio(al['p_ini'])} "
-        f"➔ Actual: <b>{formatear_precio(al['p_act'])}</b> ({al['var_seq']:+.2f}%)"
+        f"➔ Actual: <b>{formatear_precio(al['p_act'])}</b> (<b>{al['var_seq']:+.2f}%</b>)\n"
+        f"💡 {html.escape(str(al.get('motivo', '')))}"
     )
-    _tg_post("sendMessage", {"text": msg_al, "parse_mode": "HTML"})
+    _tg_post("sendMessage", {"text": msg_al, "parse_mode": "HTML", "disable_web_page_preview": True})
 
-  lineas = [
-      f"🔥 <b>CAZADOR TÁCTICO • 6 LEYES IA</b>",
-      f"🗓 <code>{ts_art}</code>",
-      f"🔴 Rojo: {len(grupos['ROJO'])} | 🟡 Amarillo: {len(grupos['AMARILLO'])} | 🟢 Verde: {len(grupos['VERDE'])}",
-      f"🧠 <i>{html.escape(dictamen)}</i>",
-  ]
-  for titulo, items in [
-      ("🔴 ROJO", grupos.get("ROJO", [])),
-      ("🟡 AMARILLO", grupos.get("AMARILLO", [])),
-      ("🟢 VERDE TOP", grupos.get("VERDE", [])),
+  cabecera = (
+      f"🔥 <b>CAZADOR TÁCTICO • 6 LEYES IA</b>\n"
+      f"🗓 <code>{ts_art}</code>\n"
+      f"📊 Activas: 🔴 Rojo: <b>{len(grupos['ROJO'])}</b> | "
+      f"🟡 Amarillo: <b>{len(grupos['AMARILLO'])}</b> | "
+      f"🟢 Verde: <b>{len(grupos['VERDE'])}</b>\n"
+      f"🧠 <i>{html.escape(dictamen)}</i>\n"
+      f"📈 Histórico: <b>{reporte_ia.get('total_senales_historicas', 0)}</b> señales | "
+      f"Tasa +6%: <b>{reporte_ia.get('tasa_exito_6pct', 0.0):.1f}%</b>"
+  )
+
+  secciones = [cabecera]
+  for titulo, items, em, et_lbl in [
+      ("🔴 ROJO (3⭐⭐⭐ CERTIFICADO)", grupos.get("ROJO", []), "🔴", "ROJO_CERTIFICADO"),
+      ("🟡 AMARILLO (2⭐⭐ ESCALANDO)", grupos.get("AMARILLO", []), "🟡", "AMARILLO_ESCALADA"),
+      ("🟢 VERDE TOP (1⭐ RADAR)", grupos.get("VERDE", []), "🟢", "VERDE_RADAR"),
   ]:
     if items:
-      lineas.append(f"\n<b>{titulo}</b>")
+      bloque = [f"\n<b>{titulo}</b>"]
       for it in items[:5]:
-        base = html.escape(str(it.get("base", "")))
-        p_act = formatear_precio(it.get("precio_f"))
-        v_seq = float(it.get("var_seq", 0.0))
-        lineas.append(f"• <b>{base}</b>: {p_act} ({v_seq:+.2f}%) | {html.escape(str(it.get('estructura_1d', '')))}")
+        bloque.append(_formatear_bloque_moneda(it, em, et_lbl))
+      secciones.append("\n".join(bloque))
 
-  texto = "\n".join(lineas)
-  if len(texto) > 4000:
-    texto = texto[:3980] + "\n..."
-  _tg_post("sendMessage", {"text": texto, "parse_mode": "HTML", "disable_web_page_preview": True})
+  # Enviar en mensajes separados si supera el límite de Telegram para que nunca se corte a la mitad
+  mensaje_actual = ""
+  for sec in secciones:
+    candidato = f"{mensaje_actual}\n{sec}".strip() if mensaje_actual else sec
+    if len(candidato) > 3950:
+      if mensaje_actual:
+        _tg_post("sendMessage", {"text": mensaje_actual, "parse_mode": "HTML", "disable_web_page_preview": True})
+      mensaje_actual = sec[:3950]
+    else:
+      mensaje_actual = candidato
+  if mensaje_actual:
+    _tg_post("sendMessage", {"text": mensaje_actual, "parse_mode": "HTML", "disable_web_page_preview": True})
 
   if os.path.exists(EXCEL_TACTICO_FILE):
     with open(EXCEL_TACTICO_FILE, "rb") as f_xls:
       if _tg_post(
           "sendDocument",
           {
-              "caption": f"📊 Histórico Cazador Táctico ({ahora_art().strftime('%Y-%m-%d')}) | {reporte_ia.get('total_senales_historicas', 0)} señales",
+              "caption": (
+                  f"📊 <b>Excel Histórico Cazador Táctico</b> ({ahora_art().strftime('%Y-%m-%d')})\n"
+                  f"Señales auditadas: <b>{reporte_ia.get('total_senales_historicas', 0)}</b> | "
+                  f"Tasa +6%: <b>{reporte_ia.get('tasa_exito_6pct', 0.0):.1f}%</b>"
+              ),
               "parse_mode": "HTML",
           },
           files={"document": f_xls},
