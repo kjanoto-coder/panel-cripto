@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: etapa1-cazador-tactico
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -15,18 +15,21 @@ permissions:
 jobs:
   run-tactico:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: Instalar dependencias Python
-        run: pip install --upgrade pip && pip install requests matplotlib openpyxl google-genai
+        run: pip install --disable-pip-version-check requests matplotlib openpyxl google-genai
 
       - name: Ejecutar Cazador Táctico IA
         env:
@@ -53,8 +56,9 @@ jobs:
                           c.value = c.value.replace('">=0.08"', '">="&0.08').replace('">=0.06"', '">="&0.06')
           wb.save("HISTORICO_CAZADOR_TACTICO.xlsx")
           EOF
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
+            if ! command -v libreoffice >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
+            fi
             libreoffice --headless --convert-to xlsx --outdir /tmp HISTORICO_CAZADOR_TACTICO.xlsx
             mv -f /tmp/HISTORICO_CAZADOR_TACTICO.xlsx HISTORICO_CAZADOR_TACTICO.xlsx
           fi
@@ -76,16 +80,10 @@ jobs:
           if ! git diff --staged --quiet; then
             git commit -m "chore: actualizar historial, excel tactico y reporte IA [skip ci]"
             for i in 1 2 3; do
-              if git pull --rebase -X ours origin main; then
-                if git push origin main; then
-                  break
-                fi
-              else
-                for f in $ARCHIVOS; do
-                  [ -f "$f" ] && git checkout --ours "$f" && git add -f "$f" || true
-                done
-                git rebase --continue || git rebase --abort || true
+              git pull --rebase --autostash -X ours origin main || true
+              if git push origin main; then
+                break
               fi
-              sleep 3
+              sleep 2
             done
           fi
