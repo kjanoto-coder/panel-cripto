@@ -32,6 +32,7 @@ import logging
 import math
 import os
 import re
+import sys
 import tempfile
 import time
 import urllib.request
@@ -2216,6 +2217,7 @@ def construir_y_guardar_pase_trader_ia(
     escribir_json_atomico(pase_path, payload)
     return payload
 
+
 def escribir_matriz_excel_6_hojas(
     matriz_path: Path,
     etapa1_rows: List[Dict[str, Any]],
@@ -2419,4 +2421,4 @@ def escribir_matriz_excel_6_hojas(
                 elif col_name in ("BB 1H (%)", "Vol 5m (x)", "Taker Buy (%)", "OB Ratio"):
                     cell.alignment = Alignment(horizontal="right", vertical="center")
                     cell.number_format = "0.00"
-                    val_num = safe_float(cell.value, 0.0)
+                    val_num = safe_float(cell.value
