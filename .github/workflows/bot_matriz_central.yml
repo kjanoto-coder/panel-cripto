@@ -1,67 +1,88 @@
-name: Matriz Central (Independiente)
+name: Etapa 2 - Matriz Central V7.1 (Encadenada)
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
+  workflow_run:
+    workflows: ["Etapa 1 - Cazador Tactico"]
+    types:
+      - completed
   workflow_dispatch:
 
 concurrency:
   group: matriz-central-sync
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   run-matriz-central:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
 
     steps:
-      - name: Checkout repositorio
+      - name: Checkout repositorio actualizado
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
           pip install openpyxl pandas pytz requests
 
-      - name: Ejecutar Matriz Central -> Topic 33812
+      - name: Ejecutar Matriz Central V7.1 -> Topic 33812
         env:
+          PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: "-1003937091631"
           TELEGRAM_TOPIC_ID: "33812"
           DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
+          CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+          REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
+          MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
+          HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
+          PASE_TRADER_IA_PATH: "pase_trader_ia.json"
         run: |
           if [ -f "matriz_central_unificada_sincronizada.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada.py..."
+            echo "Ejecutando matriz_central_unificada_sincronizada.py (V7.1)..."
             python matriz_central_unificada_sincronizada.py --once
-          elif [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py..."
-            python bot_matriz_central.py --once
+          elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
+            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
+            python matriz_central_unificada_sincronizada_v7_1.py --once
           else
-            echo "ERROR: No se encontró el script de Matriz Central en la raíz."
+            echo "ERROR: No se encontró matriz_central_unificada_sincronizada.py en la raíz."
             exit 1
           fi
 
       - name: Commit y Push sincronizado
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          find . -maxdepth 4 \( -name "MATRIZ_CENTRAL_MAESTRA.xlsx" -o -name "historial_pool_verde.json" -o -name "pase_trader_ia.json" \) -exec git add {} +
+          ARCHIVOS="MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json"
+          for f in $ARCHIVOS; do
+            if [ -f "$f" ]; then
+              git add -f "$f"
+            fi
+          done
 
           if ! git diff --cached --quiet; then
-            git commit -m "chore(matriz-central): actualizar matriz, pool verde y pase ia [skip ci]"
-            git pull --rebase --autostash -X theirs origin main
-            git push origin HEAD:main
+            git commit -m "chore(matriz-central-v7.1): actualizar matriz, pool verde y pase ia [skip ci]"
+            for i in 1 2 3; do
+              git pull --rebase --autostash -X ours origin main || true
+              if git push origin main; then
+                break
+              fi
+              sleep 2
+            done
           else
             echo "Sin cambios nuevos para subir."
           fi
