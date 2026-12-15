@@ -40,16 +40,11 @@ jobs:
           TELEGRAM_TOPIC_ID: "33812"
           DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
         run: |
-          SCRIPT_PATH=$(find . -maxdepth 4 \( -name "matriz_central_v65*.py" -o -name "matriz_central_unificada_sincronizada*.py" \) | head -n 1)
-          if [ -n "$SCRIPT_PATH" ]; then
-            echo "Usando script actualizado: $SCRIPT_PATH"
-            SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
-            SCRIPT_FILE=$(basename "$SCRIPT_PATH")
-            cd "$SCRIPT_DIR"
-            python "$SCRIPT_FILE" --once
+          if [ -f "bot_matriz_central.py" ]; then
+            echo "Ejecutando bot_matriz_central.py..."
+            python bot_matriz_central.py --once
           else
-            echo "ERROR: No se encontró el script esperado. Archivos .py disponibles en el repo:"
-            find . -maxdepth 4 -name "*.py"
+            echo "ERROR: No se encontró bot_matriz_central.py en la raíz."
             exit 1
           fi
 
