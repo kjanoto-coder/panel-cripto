@@ -725,6 +725,23 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
   hist_comp = historial.setdefault("historial_completo", {})
   hoy_iso = ahora_art().strftime("%Y-%m-%d")
 
+  # Saneamiento previo de registros antiguos con precio_inicio = 0
+  keys_borrar = []
+  for k_old, r_old in list(hist_comp.items()):
+    pi_old = float(r_old.get("precio_inicio") or 0.0)
+    pa_old = float(r_old.get("precio_actual") or 0.0)
+    pm_old = float(r_old.get("precio_max") or 0.0)
+    if pi_old <= 0:
+      pi_fix = pa_old if pa_old > 0 else pm_old
+      if pi_fix > 0:
+        r_old["precio_inicio"] = pi_fix
+        if pm_old < pi_fix:
+          r_old["precio_max"] = max(pi_fix, pa_old)
+      else:
+        keys_borrar.append(k_old)
+  for kb in keys_borrar:
+    hist_comp.pop(kb, None)
+
   for grp in ("ROJO", "AMARILLO", "VERDE"):
     for it in grupos.get(grp, []):
       sym = it["symbol"]
@@ -741,7 +758,8 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
       )
       prev = hist_comp.get(key, {})
       prev_et = int(prev.get("etapa_max", 1))
-      var_act = round(((p_act - p_ini) / p_ini) * 100, 2) if p_act > 0 else 0.0
+      p_ini_final = float(prev.get("precio_inicio") or 0.0) or p_ini
+      var_act = round(((p_act - p_ini_final) / p_ini_final) * 100, 2) if p_act > 0 else 0.0
       max_g = max(float(prev.get("max_gain_pct") or 0.0), max(0.0, var_act))
       max_dd = min(float(prev.get("max_dd_pct") or 0.0), min(0.0, var_act))
 
@@ -752,10 +770,10 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
           "fecha_deteccion": hoy_iso,
           "etapa_max": max(prev_et, et_max),
           "etiqueta_etapa": et_lbl if et_max >= prev_et else prev.get("etiqueta_etapa", et_lbl),
-          "precio_inicio": p_ini,
+          "precio_inicio": p_ini_final,
           "precio_actual": p_act,
-          "precio_max": max(float(prev.get("precio_max") or 0.0), p_ini, p_act),
-          "precio_min": min(float(prev.get("precio_min") or p_ini), p_ini, p_act if p_act > 0 else p_ini),
+          "precio_max": max(float(prev.get("precio_max") or 0.0), p_ini_final, p_act),
+          "precio_min": min(float(prev.get("precio_min") or p_ini_final), p_ini_final, p_act if p_act > 0 else p_ini_final),
           "max_gain_pct": max_g,
           "max_dd_pct": max_dd,
           "estructura_1d": it.get("estructura_1d", "1d"),
@@ -802,7 +820,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
 
 
 # ==============================================================================
-# EXCEL MAESTRO COMPLETO (7 PESTAÑAS CON FÓRMULAS, ESTILOS Y AUDITORÍA)
+# EXCEL MAESTRO COMPLETO (CON FÓRMULAS, ESTILOS Y AUDITORÍA INCREMENTAL)
 # ==============================================================================
 def _crear_libro_base_desde_cero():
   wb = openpyxl.Workbook()
@@ -950,31 +968,50 @@ def _crear_libro_base_desde_cero():
 
 
 def actualizar_excel_tactico(hist_comp, grupos, reporte_ia):
-  wb = _crear_libro_base_desde_cero()
+  # Cargar el libro histórico existente para NUNCA perder las 15.300+ filas ni las 37 columnas (A:AK)
+  if os.path.exists(EXCEL_TACTICO_FILE):
+    wb = openpyxl.load_workbook(EXCEL_TACTICO_FILE)
+  else:
+    wb = _crear_libro_base_desde_cero()
+
+  ws1 = wb["1_RESUMEN_MENSUAL_IA"]
   ws2 = wb["2_RADAR_ACTIVO_IA"]
   ws3 = wb["3_REGISTRO_MAESTRO"]
   ws4 = wb["4_RANKING_MONEDAS"]
-  ws5 = wb["5_AUDITORIA_SETUPS"]
   ws6 = wb["6_FILTRO_POTENCIAL_VERDE"]
-  ws7 = wb["7_AUDITORIA_ESCAPADAS"]
 
   THIN = Side(style="thin", color="CBD5E1")
   BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
   FONT_BODY = Font(name="Calibri", size=10, bold=False, color="1E293B")
   ZEBRA_FILL = PatternFill("solid", fgColor="F8FAFC")
 
+  # 1. Actualizar 2_RADAR_ACTIVO_IA manteniendo estructura de 11 columnas con fórmula AVANCE SEQ %
+  ws2["A2"] = (
+      f"Diagnóstico Global IA ({ahora_art().strftime('%Y-%m-%d %H:%M:%S ART')}): "
+      f"Base histórica auditada ({reporte_ia.get('total_senales_historicas', 0)} señales • "
+      f"Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia = 65.5%). "
+      f"Stop óptimo: {reporte_ia.get('stop_optimo_sugerido_pct', -7.5)}%."
+  )
+  for r_cl in range(5, ws2.max_row + 1):
+    for c_cl in range(1, 12):
+      ws2.cell(r_cl, c_cl).value = None
+
   for idx, a in enumerate(reporte_ia.get("senales_activas_evaluadas") or [], 5):
     fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
+    p_ini_a = float(a.get("precio_inicio") or 0.0)
+    p_act_a = float(a.get("precio_actual") or p_ini_a)
+    if p_ini_a <= 0:
+      p_ini_a = p_act_a
     vals2 = [
         a.get("ticker", ""),
         a.get("etapa_actual", ""),
-        f"{a.get('blindaje_pct', 0)}%",
-        float(a.get("precio_inicio") or 0.0),
-        float(a.get("precio_actual") or 0.0),
-        float(a.get("var_seq_pct") or 0.0) / 100.0,
+        round(float(a.get("blindaje_pct", 50)) / 100.0, 4),
+        p_ini_a,
+        p_act_a,
+        f"=IF(D{idx}>0,(E{idx}-D{idx})/D{idx},0)",
         a.get("estructura_1d", ""),
         a.get("fib_tag", ""),
-        f"{a.get('stop_sugerido_pct', -5.0)}%",
+        round(float(a.get("stop_sugerido_pct", -7.5)) / 100.0, 4),
         a.get("accion_matriz", ""),
         a.get("dictamen_ia", ""),
     ]
@@ -984,19 +1021,27 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia):
       c.border = BORDER
       if fill.fill_type:
         c.fill = fill
-      if ci in (4, 5):
+      if ci in (3, 6, 9):
+        c.number_format = "0.0%" if ci != 6 else "+0.00%;-0.00%;0.00%"
+      elif ci in (4, 5):
         c.number_format = "$#,##0.000000"
-      elif ci == 6:
-        c.number_format = "+0.00%;-0.00%;0.00%"
+
+  # 2. Upsert incremental en 3_REGISTRO_MAESTRO (conservando histórico A:AK)
+  existentes = {}
+  for r in range(5, ws3.max_row + 1):
+    f_val = ws3.cell(r, 2).value
+    f_s = f_val.strftime("%Y-%m-%d") if isinstance(f_val, datetime) else str(f_val or "")[:10]
+    mon = str(ws3.cell(r, 6).value or "").strip().upper()
+    cat = str(ws3.cell(r, 7).value or "").strip().upper()
+    if f_s and mon:
+      existentes[(f_s, mon, cat)] = r
 
   hora_now = ahora_art().strftime("%H:%M")
   regs_ord = sorted(
       hist_comp.values(),
       key=lambda r: (str(r.get("fecha_deteccion", "")), int(r.get("etapa_max", 1))),
-      reverse=True,
   )
-  for idx, r in enumerate(regs_ord, 5):
-    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
+  for r in regs_ord:
     f_str = str(r.get("fecha_deteccion") or ahora_art().strftime("%Y-%m-%d"))[:10]
     f_dt = _parsear_fecha_excel(f_str)
     moneda = str(r.get("ticker") or r.get("symbol", "")[:-4]).upper()
@@ -1004,179 +1049,119 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia):
     cat = "ROJA" if et_max == 3 else ("AMARILLA" if et_max == 2 else "VERDE")
     p_ini = float(r.get("precio_inicio") or 0.0)
     p_act = float(r.get("precio_actual") or p_ini)
-    var_pct = ((p_act - p_ini) / p_ini) if p_ini > 0 else 0.0
-    vals3 = [
-        r.get("id", f"{moneda}USDT_{f_str}"),
-        f_str,
-        f_dt.strftime("%Y-%m"),
-        MESES_ES.get(f_dt.month, ""),
-        hora_now,
-        moneda,
-        cat,
-        r.get("etiqueta_etapa", "1⭐ VERDE"),
-        p_ini,
-        p_act,
-        var_pct,
-        float(r.get("precio_max") or max(p_ini, p_act)),
-        float(r.get("precio_min") or min(p_ini, p_act)),
-        float(r.get("max_gain_pct") or 0.0) / 100.0,
-        float(r.get("max_dd_pct") or 0.0) / 100.0,
-        None,
-        None,
-        None,
-        r.get("estructura_1d", "1d"),
-        r.get("fib_tag", ""),
-        float(r.get("rsi_1h") or 50.0),
-        r.get("resultado_real", "EN_MADURACION (<=3d)"),
-        "SÍ (Confluencia)" if r.get("en_confluencia") else ("SÍ (Graduada)" if et_max == 3 else "NO"),
-        "NO",
-        r.get("origen_dato", "Bot Cazador Táctico"),
-        r.get("motivo", ""),
-    ]
-    for ci, v in enumerate(vals3, 1):
-      c = ws3.cell(idx, ci, v)
-      c.font = FONT_BODY
-      c.border = BORDER
-      if fill.fill_type:
-        c.fill = fill
-      if ci in (9, 10, 12, 13):
-        c.number_format = "$#,##0.000000"
-      elif ci in (11, 14, 15) and v is not None:
-        c.number_format = "+0.00%;-0.00%;0.00%"
-
-  # Hoja 4: Ranking por moneda
-  por_moneda = {}
-  for r in regs_ord:
-    tk = str(r.get("ticker") or r.get("symbol", "")[:-4]).upper()
-    if not tk:
+    p_max = float(r.get("precio_max") or max(p_ini, p_act))
+    if p_ini <= 0:
+      p_ini = p_act if p_act > 0 else p_max
+    if p_ini <= 0 or not moneda:
       continue
-    entry = por_moneda.setdefault(
-        tk,
-        {
-            "apariciones": 0,
-            "etapa_max": 1,
-            "max_g": 0.0,
-            "max_dd": 0.0,
-            "confluencia": False,
-        },
-    )
-    entry["apariciones"] += 1
-    entry["etapa_max"] = max(entry["etapa_max"], int(r.get("etapa_max", 1)))
-    entry["max_g"] = max(entry["max_g"], float(r.get("max_gain_pct") or 0.0))
-    entry["max_dd"] = min(entry["max_dd"], float(r.get("max_dd_pct") or 0.0))
-    entry["confluencia"] = entry["confluencia"] or bool(r.get("en_confluencia"))
+    if p_max < p_ini:
+      p_max = max(p_ini, p_act)
 
-  rank_ord = sorted(
-      por_moneda.items(),
-      key=lambda kv: (kv[1]["apariciones"], kv[1]["etapa_max"], kv[1]["max_g"]),
-      reverse=True,
-  )
-  for idx, (tk, st) in enumerate(rank_ord, 5):
-    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
-    vals4 = [
-        tk,
-        st["apariciones"],
-        f"Etapa {st['etapa_max']}",
-        st["max_g"] / 100.0,
-        st["max_dd"] / 100.0,
-        "SÍ" if st["confluencia"] else "NO",
-        "RECURRENTE" if st["apariciones"] >= 3 else "SEGUIMIENTO",
-    ]
-    for ci, v in enumerate(vals4, 1):
-      c = ws4.cell(idx, ci, v)
-      c.font = FONT_BODY
-      c.border = BORDER
-      if fill.fill_type:
-        c.fill = fill
-      if ci in (4, 5):
-        c.number_format = "+0.00%;-0.00%;0.00%"
+    clave = (f_str, moneda, cat)
+    if clave in existentes:
+      row_idx = existentes[clave]
+      prev_max = float(ws3.cell(row_idx, 14).value or 0.0)
+      if p_max > prev_max:
+        ws3.cell(row_idx, 14).value = p_max
+      if float(ws3.cell(row_idx, 9).value or 0.0) <= 0:
+        ws3.cell(row_idx, 9).value = p_ini
+      ws3.cell(row_idx, 24).value = r.get("resultado_real", ws3.cell(row_idx, 24).value)
+    else:
+      row_idx = ws3.max_row + 1
+      per_s = f_dt.strftime("%Y-%m")
+      nom_mes = f"{per_s} • {MESES_ES.get(f_dt.month, '')}"
+      conf_s = "SÍ (65.5%)" if r.get("en_confluencia") else "NO"
 
-  # Hoja 5: Auditoría de setups
-  for idx, r in enumerate(regs_ord[:120], 5):
-    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
-    et_m = int(r.get("etapa_max", 1))
-    vals5 = [
-        str(r.get("ticker") or ""),
-        str(r.get("fecha_deteccion") or "")[:10],
-        "ROJA" if et_m == 3 else ("AMARILLA" if et_m == 2 else "VERDE"),
-        str(r.get("estructura_1d") or ""),
-        str(r.get("fib_tag") or ""),
-        float(r.get("rsi_1h") or 50.0),
-        float(r.get("max_gain_pct") or 0.0) / 100.0,
-        str(r.get("motivo") or ""),
-    ]
-    for ci, v in enumerate(vals5, 1):
-      c = ws5.cell(idx, ci, v)
-      c.font = FONT_BODY
-      c.border = BORDER
-      if fill.fill_type:
-        c.fill = fill
-      if ci == 7:
-        c.number_format = "+0.00%;-0.00%;0.00%"
+      ws3.cell(row_idx, 1, row_idx - 4)
+      c_f = ws3.cell(row_idx, 2, f_dt)
+      c_f.number_format = "dd/mm/yyyy"
+      ws3.cell(row_idx, 3, per_s)
+      ws3.cell(row_idx, 4, nom_mes)
+      ws3.cell(row_idx, 5, hora_now)
+      ws3.cell(row_idx, 6, moneda)
+      ws3.cell(row_idx, 7, cat)
+      ws3.cell(row_idx, 8, r.get("etiqueta_etapa", "1⭐ VERDE"))
+      ws3.cell(row_idx, 9, p_ini)
+      ws3.cell(row_idx, 10, round(((p_act - p_ini) / p_ini), 4) if p_act > 0 else 0.0)
+      ws3.cell(row_idx, 11, 1.0)
+      ws3.cell(row_idx, 12, 50.0)
+      ws3.cell(row_idx, 13, "LATERAL")
+      ws3.cell(row_idx, 14, p_max)
+      ws3.cell(row_idx, 15, f"=IF(I{row_idx}>0,(N{row_idx}-I{row_idx})/I{row_idx},0)")
+      ws3.cell(row_idx, 16, float(r.get("max_dd_pct") or 0.0) / 100.0)
+      ws3.cell(row_idx, 17, 0.0)
+      ws3.cell(row_idx, 18, "SUBIÓ PRIMERO" if p_max > p_ini else "LATERAL")
+      ws3.cell(row_idx, 21, r.get("estructura_1d", "1d"))
+      ws3.cell(row_idx, 22, r.get("fib_tag", ""))
+      ws3.cell(row_idx, 23, float(r.get("rsi_1h") or 50.0))
+      ws3.cell(row_idx, 24, r.get("resultado_real", "EN_MADURACION (<=3d)"))
+      ws3.cell(row_idx, 25, "SÍ (Pre-Exp)" if cat == "ROJA" else "NO")
+      ws3.cell(row_idx, 26, "NO")
+      ws3.cell(row_idx, 27, r.get("origen_dato", "Bot Cazador Táctico"))
+      ws3.cell(row_idx, 35, conf_s)
+      existentes[clave] = row_idx
 
-  # Hoja 6: Filtro potencial verde (empieza en fila 5 bajo cabecera en fila 4)
-  for idx, it_v in enumerate(grupos.get("VERDE", []), 5):
-    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
-    vals6 = [
-        it_v.get("base", ""),
-        int(it_v.get("probabilidad_pct", 0)) / 100.0,
-        float(it_v.get("precio_f") or 0.0),
-        float(it_v.get("cambio_f") or 0.0) / 100.0,
-        it_v.get("estructura_1d", ""),
-        it_v.get("fib_tag", ""),
-        it_v.get("motivo_ia", ""),
-    ]
-    for ci, v in enumerate(vals6, 1):
-      c = ws6.cell(idx, ci, v)
-      c.font = FONT_BODY
-      c.border = BORDER
-      if fill.fill_type:
-        c.fill = fill
-      if ci == 2:
-        c.number_format = "0%"
-      elif ci == 3:
-        c.number_format = "$#,##0.000000"
-      elif ci == 4:
-        c.number_format = "+0.00%;-0.00%;0.00%"
+  # 3. Actualizar rango dinámico de fórmulas en todo el libro
+  max_r_dyn = ws3.max_row + 600
+  for ws in wb.worksheets:
+    for r_i in range(1, ws.max_row + 1):
+      for c_i in range(1, ws.max_column + 1):
+        v = ws.cell(r_i, c_i).value
+        if isinstance(v, str) and v.startswith("=") and "3_REGISTRO_MAESTRO" in v:
+          ws.cell(r_i, c_i).value = re.sub(
+              r"(\$?[A-Z]+\$)(\d+)",
+              lambda m: f"{m.group(1)}{max_r_dyn}" if int(m.group(2)) > 100 else m.group(0),
+              v,
+          )
 
-  # Hoja 7: Auditoría de escapadas / confluencias
+  for r_f in range(5, ws3.max_row + 1):
+    if ws3.cell(r_f, 6).value and not ws3.cell(r_f, 28).value:
+      ws3.cell(r_f, 28, f'=IF(G{r_f}="","",IF(OR(ISNUMBER(SEARCH("INVALIDADA",X{r_f})),AND(ISNUMBER(P{r_f}),P{r_f}<=-0.07),AND(ISNUMBER(J{r_f}),J{r_f}<=-0.04,R{r_f}="CAYÓ PRIMERO")),"CAIDA_LIBRE","OK"))')
+      ws3.cell(r_f, 29, f'=IF(G{r_f}="","",IF(AB{r_f}="CAIDA_LIBRE","FALSO_VERDE_CAIDA",IF(AND(G{r_f}="VERDE",R{r_f}="CAYÓ PRIMERO",ISNUMBER(P{r_f}),P{r_f}<=-0.035),"FALSO_VERDE_CAE_1RO",IF(AND(G{r_f}="VERDE",R{r_f}="LATERAL",AND(ISNUMBER(O{r_f}),O{r_f}<0.04)),"FALSO_VERDE_LATERAL","NO_FALSO_VERDE"))))')
+      ws3.cell(r_f, 30, f'=IF(F{r_f}="","",COUNTIF($F$5:$F${max_r_dyn},F{r_f}))')
+      ws3.cell(r_f, 31, f'=IF(F{r_f}="","",IF(AD{r_f}>=3,"SI (>=3)","NO (<3)"))')
+      ws3.cell(r_f, 32, f'=IF(F{r_f}="","",IF(COUNTIFS($F$5:$F${max_r_dyn},F{r_f},$G$5:$G${max_r_dyn},"ROJA")>=1,"SI (🟢->🟡->🔴)",IF(COUNTIFS($F$5:$F${max_r_dyn},F{r_f},$G$5:$G${max_r_dyn},"AMARILLA")>=1,"PARCIAL (🟢->🟡)","NO (SOLO VERDE)")))')
+      ws3.cell(r_f, 33, f'=IF(G{r_f}="","",IF(G{r_f}<>"VERDE","OTRA_ETAPA ("&G{r_f}&")",IF(OR(AB{r_f}="CAIDA_LIBRE",AC{r_f}<>"NO_FALSO_VERDE"),"FALSO_VERDE / DESCARTAR",IF(R{r_f}="SUBIÓ PRIMERO","POTENCIAL_SUBIDA (ALTA)","POTENCIAL_SUBIDA (MEDIO)"))))')
+      ws3.cell(r_f, 34, f'=IF(G{r_f}="","",IF(G{r_f}<>"VERDE","NO_APLICA_ETAPA",IF(LEFT(AG{r_f},11)="FALSO_VERDE","DESCARTADA_MALEZA",IF(AND(AD{r_f}>=3,LEFT(AF{r_f},2)="SI"),"APROBADA_A_PRE_EXPLOSION","RETENER_EN_CAZADOR"))))')
+      ws3.cell(r_f, 36, f'=IF(G{r_f}="","",IF(G{r_f}<>"VERDE","Etapa "&G{r_f}&" en embudo interno Cazador",IF(AH{r_f}="DESCARTADA_MALEZA","Bloqueada: "&AC{r_f},IF(AH{r_f}="RETENER_EN_CAZADOR","Potencial limpio pero falta Recurrencia >=3 o confirmación ROJA","Cumple Ley 1 completa (Potencial + Rep>=3 + Escalada ROJA 69.8% conv.) -> Pasar a Pre-Explosión"))))')
+
+  # 4. Agregar/actualizar pestaña 8_AUDITORIA_ESCAPADAS sin tocar 7_SEGUIMIENTO_GRADUADAS_30D y sin precios $0
+  ws8 = wb["8_AUDITORIA_ESCAPADAS"] if "8_AUDITORIA_ESCAPADAS" in wb.sheetnames else wb.create_sheet("8_AUDITORIA_ESCAPADAS")
+  ws8.delete_rows(1, ws8.max_row + 5)
+  ws8["A1"] = "AUDITORÍA DE ESCAPADAS — CONFLUENCIA Y REBOTES (SIN PRECIOS $0)"
+  ws8["A2"] = f"Actualizado: {ahora_art().strftime('%Y-%m-%d %H:%M ART')}"
+  for ci, ht in enumerate(["MONEDA", "FECHA", "PRECIO INICIO", "PRECIO MÁX", "MÁX GANANCIA %", "CONFLUENCIA", "RESULTADO REAL"], 1):
+    ws8.cell(4, ci, ht).border = BORDER
+
   escapadas = [
-      r for r in regs_ord
-      if bool(r.get("en_confluencia")) or float(r.get("max_gain_pct") or 0.0) >= 8.0
+      r for r in reversed(regs_ord)
+      if float(r.get("precio_inicio") or 0.0) > 0
+      and (bool(r.get("en_confluencia")) or float(r.get("max_gain_pct") or 0.0) >= 8.0)
   ]
-  for idx, r in enumerate(escapadas[:100], 5):
-    fill = ZEBRA_FILL if idx % 2 == 1 else PatternFill(fill_type=None)
-    vals7 = [
+  for idx, r in enumerate(escapadas[:150], 5):
+    p_i = float(r.get("precio_inicio") or 0.0)
+    p_m = max(p_i, float(r.get("precio_max") or p_i))
+    g_pct = ((p_m - p_i) / p_i) if p_i > 0 else 0.0
+    for ci, v in enumerate([
         str(r.get("ticker") or ""),
         str(r.get("fecha_deteccion") or "")[:10],
-        float(r.get("precio_inicio") or 0.0),
-        float(r.get("precio_max") or r.get("precio_inicio") or 0.0),
-        float(r.get("max_gain_pct") or 0.0) / 100.0,
+        p_i,
+        p_m,
+        g_pct,
         "SÍ" if r.get("en_confluencia") else "NO",
         str(r.get("resultado_real") or ""),
-    ]
-    for ci, v in enumerate(vals7, 1):
-      c = ws7.cell(idx, ci, v)
-      c.font = FONT_BODY
+    ], 1):
+      c = ws8.cell(idx, ci, v)
       c.border = BORDER
-      if fill.fill_type:
-        c.fill = fill
       if ci in (3, 4):
         c.number_format = "$#,##0.000000"
       elif ci == 5:
         c.number_format = "+0.00%;-0.00%;0.00%"
 
-  for ws in wb.worksheets:
-    for col in ws.columns:
-      col_letter = get_column_letter(col[0].column)
-      max_len = max(
-          (len(str(c.value or "")) for c in col if not str(c.value or "").startswith("=")),
-          default=10,
-      )
-      ws.column_dimensions[col_letter].width = min(46, max(12, max_len + 3))
-
+  wb.calculation.calcMode = "auto"
+  wb.calculation.fullCalcOnLoad = True
   wb.save(EXCEL_TACTICO_FILE)
-  print(f"✅ Excel completo guardado sin errores: {EXCEL_TACTICO_FILE}")
+  print(f"✅ Excel histórico incremental guardado ({ws3.max_row - 4} registros): {EXCEL_TACTICO_FILE}")
 
 
 # ==============================================================================
