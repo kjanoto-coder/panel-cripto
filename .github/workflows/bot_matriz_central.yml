@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: matriz-central-sync
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -15,6 +15,7 @@ permissions:
 jobs:
   run-matriz-central:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
 
     steps:
       - name: Checkout repositorio
@@ -47,8 +48,9 @@ jobs:
             cd "$SCRIPT_DIR"
             python "$SCRIPT_FILE" --once
           else
-            echo "Script nuevo no encontrado en el repo; ejecutando bot_matriz_central.py como respaldo..."
-            python bot_matriz_central.py --once
+            echo "ERROR: No se encontró el script esperado. Archivos .py disponibles en el repo:"
+            find . -maxdepth 4 -name "*.py"
+            exit 1
           fi
 
       - name: Commit y Push sincronizado
@@ -56,7 +58,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Busca los archivos tanto en la raíz como en subcarpetas por si hubo cd "$SCRIPT_DIR"
           find . -maxdepth 4 \( -name "MATRIZ_CENTRAL_MAESTRA.xlsx" -o -name "historial_pool_verde.json" -o -name "pase_trader_ia.json" \) -exec git add {} +
 
           if ! git diff --cached --quiet; then
