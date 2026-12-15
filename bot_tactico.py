@@ -9,6 +9,7 @@ import sys
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_DOWN, ROUND_UP
 
 # ==============================================================================
 # AUTO-INSTALACIÓN BLINDADA DE DEPENDENCIAS (CON FALLBACK SIN CORTE)
@@ -72,6 +73,14 @@ TELEGRAM_TOPIC_ID = (
 
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 BASE_URL_NETLIFY = "https://gregarious-frangollo-0346c5.netlify.app"
+
+# ==============================================================================
+# PARÁMETROS AUTOMÁTICOS DE EJECUCIÓN TÁCTICA (LIMIT CEBO + CONFIRMACIÓN)
+# ==============================================================================
+CAPITAL_OPERACION_USDT = float(os.getenv("CAPITAL_OPERACION_USDT") or "100.0")
+PCT_CEBO = float(os.getenv("PCT_CEBO") or "0.40")
+PCT_CONFIRMACION = float(os.getenv("PCT_CONFIRMACION") or "0.60")
+_EXCHANGE_FILTERS_CACHE = {}
 
 HISTORIAL_FILE = "historial_perlas.json"
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
@@ -736,13 +745,38 @@ def obtener_datos_binance(session):
     try:
       r = session.get(url, timeout=12)
       if r.status_code == 200:
-        activos = {
-            s["symbol"]
-            for s in r.json().get("symbols", [])
-            if s.get("status") == "TRADING"
-            and s.get("isSpotTradingAllowed", True)
-            and s.get("quoteAsset") == "USDT"
-        }
+        for s in r.json().get("symbols", []):
+          if (
+              s.get("status") == "TRADING"
+              and s.get("isSpotTradingAllowed", True)
+              and s.get("quoteAsset") == "USDT"
+          ):
+            sym = s["symbol"]
+            activos.add(sym)
+            try:
+              filtros = s.get("filters", [])
+              tk_sz = next(
+                  (
+                      f["tickSize"]
+                      for f in filtros
+                      if f.get("filterType") == "PRICE_FILTER"
+                  ),
+                  "0.00001",
+              )
+              st_sz = next(
+                  (
+                      f["stepSize"]
+                      for f in filtros
+                      if f.get("filterType") == "LOT_SIZE"
+                  ),
+                  "0.1",
+              )
+              _EXCHANGE_FILTERS_CACHE[sym] = (
+                  Decimal(tk_sz).normalize(),
+                  Decimal(st_sz).normalize(),
+              )
+            except Exception:
+              pass
         if activos:
           break
     except Exception:
@@ -759,6 +793,239 @@ def obtener_datos_binance(session):
     except Exception:
       continue
   return activos, tickers
+
+
+# ==============================================================================
+# MOTOR AUTOMÁTICO DE PLAN DE EJECUCIÓN (LIMIT CEBO + ENTRADA CONFIRMACIÓN)
+# ==============================================================================
+def obtener_filtros_simbolo(session, symbol):
+  if symbol in _EXCHANGE_FILTERS_CACHE:
+    return _EXCHANGE_FILTERS_CACHE[symbol]
+  for base_url in [
+      "https://api.binance.com",
+      "https://data-api.binance.vision",
+  ]:
+    try:
+      r = session.get(
+          f"{base_url}/api/v3/exchangeInfo",
+          params={"symbol": symbol},
+          timeout=8,
+      )
+      if r.status_code == 200:
+        filtros = r.json()["symbols"][0]["filters"]
+        tk_sz = next(
+            f["tickSize"] for f in filtros if f["filterType"] == "PRICE_FILTER"
+        )
+        st_sz = next(
+            f["stepSize"] for f in filtros if f["filterType"] == "LOT_SIZE"
+        )
+        res = (Decimal(tk_sz).normalize(), Decimal(st_sz).normalize())
+        _EXCHANGE_FILTERS_CACHE[symbol] = res
+        return res
+    except Exception:
+      continue
+  return Decimal("0.00001"), Decimal("0.1")
+
+
+def _redondear_precio_binance(valor, tick_size, arriba=False):
+  modo = ROUND_UP if arriba else ROUND_DOWN
+  return float(Decimal(str(valor)).quantize(tick_size, rounding=modo))
+
+
+def _redondear_cantidad_binance(valor, step_size):
+  return float(Decimal(str(valor)).quantize(step_size, rounding=ROUND_DOWN))
+
+
+def _fmt_decimal_binance(valor, dec_unit):
+  q = Decimal(str(valor)).quantize(dec_unit, rounding=ROUND_DOWN)
+  s = format(q, "f")
+  return s.rstrip("0").rstrip(".") if "." in s else s
+
+
+def _obtener_metricas_corto_plazo(session, symbol, interval="5m", limit=100):
+  for base_url in [
+      "https://api.binance.com",
+      "https://data-api.binance.vision",
+  ]:
+    try:
+      r = session.get(
+          f"{base_url}/api/v3/klines",
+          params={"symbol": symbol, "interval": interval, "limit": limit},
+          timeout=7,
+      )
+      if r.status_code == 200:
+        kl = r.json()
+        if not kl or len(kl) < 10:
+          continue
+        opens = [float(k[1]) for k in kl]
+        lows = [float(k[3]) for k in kl[-24:]]
+        closes = [float(k[4]) for k in kl]
+        p = closes[-1]
+        ma7 = sum(closes[-7:]) / min(len(closes), 7)
+        ma25 = sum(closes[-25:]) / min(len(closes), 25)
+        ma99 = sum(closes[-99:]) / min(len(closes), 99)
+        var_vela = (
+            ((p - opens[-1]) / opens[-1]) * 100.0 if opens[-1] > 0 else 0.0
+        )
+        alineacion = (
+            int(p > ma7)
+            + int(p > ma25)
+            + int(ma7 > ma25)
+            + int(var_vela >= 0.0)
+        )
+        return {
+            "ok": True,
+            "precio": p,
+            "ma7": ma7,
+            "ma25": ma25,
+            "ma99": ma99,
+            "min_reciente": min(lows),
+            "alineacion_4": alineacion,
+        }
+    except Exception:
+      continue
+  return {"ok": False}
+
+
+def _analizar_muros_profundidad(session, symbol, precio_actual):
+  for base_url in [
+      "https://api.binance.com",
+      "https://data-api.binance.vision",
+  ]:
+    try:
+      r = session.get(
+          f"{base_url}/api/v3/depth",
+          params={"symbol": symbol, "limit": 100},
+          timeout=6,
+      )
+      if r.status_code == 200:
+        book = r.json()
+        bids_zona = [
+            (float(p), float(q), float(p) * float(q))
+            for p, q in book.get("bids", [])
+            if precio_actual * 0.965 <= float(p) <= precio_actual * 0.995
+        ]
+        muro_bid = max(bids_zona, key=lambda x: x[2]) if bids_zona else None
+
+        asks_zona = [
+            (float(p), float(q), float(p) * float(q))
+            for p, q in book.get("asks", [])
+            if precio_actual < float(p) <= precio_actual * 1.025
+        ]
+        muro_ask = max(asks_zona, key=lambda x: x[2]) if asks_zona else None
+        return muro_bid, muro_ask
+    except Exception:
+      continue
+  return None, None
+
+
+def calcular_plan_ejecucion_tactica(
+    session, symbol, precio_ref=None, capital_usdt=CAPITAL_OPERACION_USDT
+):
+  """Calcula automáticamente Limit Cebo + Entrada por Confirmación con Order Book y 5m/15m."""
+  tick_size, step_size = obtener_filtros_simbolo(session, symbol)
+  m5 = _obtener_metricas_corto_plazo(session, symbol, "5m", 100)
+  m15 = _obtener_metricas_corto_plazo(session, symbol, "15m", 100)
+
+  precio = float(
+      m5.get("precio")
+      or m15.get("precio")
+      or precio_ref
+      or 0.0
+  )
+  if precio <= 0:
+    return None
+
+  ma7_5m = float(m5.get("ma7") or precio)
+  ma25_5m = float(m5.get("ma25") or precio)
+  ma7_15m = float(m15.get("ma7") or precio)
+  min_5m = float(m5.get("min_reciente") or precio * 0.99)
+  alin_5m = int(m5.get("alineacion_4") or 0)
+
+  muro_bid, muro_ask = _analizar_muros_profundidad(session, symbol, precio)
+
+  # 1. Limit Cebo: 1 tick arriba del bloque comprador si hay muro >= 400 USDT, sino -2.0%
+  if muro_bid and muro_bid[2] >= 400.0:
+    p_cebo_raw = muro_bid[0] + float(tick_size)
+    origen_cebo = f"Sobre muro Bid (${muro_bid[2]:,.0f})"
+  else:
+    p_cebo_raw = min(precio * 0.98, min_5m - float(tick_size))
+    origen_cebo = "Piso técnico -2.0% (libro fino)"
+
+  precio_cebo = _redondear_precio_binance(p_cebo_raw, tick_size, arriba=False)
+  if precio_cebo <= 0:
+    precio_cebo = _redondear_precio_binance(precio * 0.98, tick_size, arriba=False)
+  pct_cebo = round(((precio_cebo - precio) / precio) * 100.0, 2)
+
+  # 2. Entrada por Confirmación: 1 tick arriba de MA7 (5m) y del primer muro Ask inmediato
+  resistencia_base = max(ma7_5m, precio * 1.005)
+  if muro_ask and muro_ask[0] <= precio * 1.015 and muro_ask[2] >= 400.0:
+    resistencia_base = max(resistencia_base, muro_ask[0])
+    origen_conf = f"Rompe MA7 5m + muro Ask (${muro_ask[2]:,.0f})"
+  else:
+    origen_conf = "Reclama MA7 5m (Alin. > 2/4)"
+
+  precio_conf = _redondear_precio_binance(
+      resistencia_base + float(tick_size), tick_size, arriba=True
+  )
+  pct_conf = round(((precio_conf - precio) / precio) * 100.0, 2)
+
+  # 3. Reparto exacto de capital y cantidad de monedas según stepSize
+  usdt_cebo = round(capital_usdt * PCT_CEBO, 2)
+  qty_cebo = _redondear_cantidad_binance(usdt_cebo / precio_cebo, step_size)
+
+  usdt_conf = round(capital_usdt * PCT_CONFIRMACION, 2)
+  qty_conf = _redondear_cantidad_binance(usdt_conf / precio_conf, step_size)
+
+  moneda = symbol[:-4] if symbol.endswith("USDT") else symbol
+  p_cebo_str = _fmt_decimal_binance(precio_cebo, tick_size)
+  p_conf_str = _fmt_decimal_binance(precio_conf, tick_size)
+  q_cebo_str = _fmt_decimal_binance(qty_cebo, step_size)
+  q_conf_str = _fmt_decimal_binance(qty_conf, step_size)
+  ma7_5m_str = _fmt_decimal_binance(ma7_5m, tick_size)
+  ma25_5m_str = _fmt_decimal_binance(ma25_5m, tick_size)
+  ma7_15m_str = _fmt_decimal_binance(ma7_15m, tick_size)
+
+  estado_gatillo = (
+      f"ACTIVA ({alin_5m}/4)" if alin_5m > 2 else f"ESPERANDO ({alin_5m}/4)"
+  )
+
+  texto_html = (
+      f" 🎯 <b>Plan Spot ({capital_usdt:.0f} USDT | 5m Alin: {estado_gatillo}):</b>\n"
+      f"   • <b>Cebo ({PCT_CEBO*100:.0f}%):</b> <code>{p_cebo_str}</code>"
+      f" ({pct_cebo:+.2f}%) → <code>{usdt_cebo:.2f} USDT</code>"
+      f" (<b>{q_cebo_str} {moneda}</b>) <i>[{html.escape(origen_cebo)}]</i>\n"
+      f"   • <b>Conf. ({PCT_CONFIRMACION*100:.0f}%):</b> <code>{p_conf_str}</code>"
+      f" ({pct_conf:+.2f}%) → <code>{usdt_conf:.2f} USDT</code>"
+      f" (<b>{q_conf_str} {moneda}</b>) <i>[MA7 5m: {ma7_5m_str} | 15m: {ma7_15m_str}]</i>"
+  )
+
+  return {
+      "capital_usdt": capital_usdt,
+      "pct_cebo": round(PCT_CEBO * 100, 1),
+      "pct_confirmacion": round(PCT_CONFIRMACION * 100, 1),
+      "precio_cebo": precio_cebo,
+      "precio_cebo_str": p_cebo_str,
+      "pct_cebo_real": pct_cebo,
+      "usdt_cebo": usdt_cebo,
+      "qty_cebo": qty_cebo,
+      "qty_cebo_str": q_cebo_str,
+      "origen_cebo": origen_cebo,
+      "precio_conf": precio_conf,
+      "precio_conf_str": p_conf_str,
+      "pct_conf_real": pct_conf,
+      "usdt_conf": usdt_conf,
+      "qty_conf": qty_conf,
+      "qty_conf_str": q_conf_str,
+      "origen_conf": origen_conf,
+      "ma7_5m": ma7_5m_str,
+      "ma25_5m": ma25_5m_str,
+      "ma7_15m": ma7_15m_str,
+      "alineacion_5m": f"{alin_5m}/4",
+      "muro_bid_usdt": round(muro_bid[2], 2) if muro_bid else 0.0,
+      "muro_ask_usdt": round(muro_ask[2], 2) if muro_ask else 0.0,
+      "texto_html": texto_html,
+  }
 
 
 def calcular_ema(vals, p):
@@ -1375,6 +1642,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         )
         if not info.get("alerta_a2", False):
           info["alerta_a2"] = True
+          plan_al = calcular_plan_ejecucion_tactica(session, sym, p_act)
           alertas.append({
               "base": sym[:-4],
               "etapa": 2,
@@ -1390,6 +1658,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
               "en_confluencia": en_conf,
               "accion_prioridad": stats_rep["accion_prioridad"],
               "prob_conv_est": stats_rep["prob_historica_segmento"],
+              "plan_ejecucion": plan_al,
           })
     elif etapa_prev == 2:
       if pasa_filtro_rojo(
@@ -1428,6 +1697,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
           )
           if not info.get("alerta_a3", False):
             info["alerta_a3"] = True
+            plan_al = calcular_plan_ejecucion_tactica(session, sym, p_act)
             alertas.append({
                 "base": sym[:-4],
                 "etapa": 3,
@@ -1443,6 +1713,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
                 "en_confluencia": en_conf,
                 "accion_prioridad": stats_rep["accion_prioridad"],
                 "prob_conv_est": stats_rep["prob_historica_segmento"],
+                "plan_ejecucion": plan_al,
             })
         else:
           motivo_etapa = (
@@ -1624,6 +1895,14 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         historial["resumen_dia"].append(sym)
 
   verdes_fmt, amarillas_fmt, rojas_fmt = [], [], []
+  planes_cache = {}
+
+  def _obtener_plan_cached(sym_k, p_ref_k):
+    if sym_k not in planes_cache:
+      planes_cache[sym_k] = calcular_plan_ejecucion_tactica(
+          session, sym_k, p_ref_k
+      )
+    return planes_cache[sym_k]
 
   cand_verdes.sort(
       key=lambda x: (
@@ -1640,6 +1919,9 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
     d_p = posta.get(sym, {})
     tec_p = d_p.get("tec") or {}
     fib_unificado = tec_p.get("fib_tag") or it.get("fib_tag", "")
+    plan_it = _obtener_plan_cached(sym, it["precio_f"])
+    if sym in posta and plan_it:
+      posta[sym]["plan_ejecucion"] = plan_it
     verdes_fmt.append({
         "symbol": sym,
         "base": base,
@@ -1675,6 +1957,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         "vol_surge": it["vol_surge"],
         "estructura_1d": it["estructura_1d"],
         "fib_tag": fib_unificado,
+        "plan_ejecucion": plan_it,
         "color_hex": "#00e676",
     })
 
@@ -1689,6 +1972,9 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
     etapa = int(d.get("etapa", 1))
     rep_consistente = int(d.get("rep_efectiva", 1))
     fib_consistente = tec.get("fib_tag", "")
+    plan_it = _obtener_plan_cached(sym, p_act) if etapa in (2, 3) else d.get("plan_ejecucion")
+    if plan_it:
+      d["plan_ejecucion"] = plan_it
 
     item_posta = {
         "symbol": sym,
@@ -1723,6 +2009,7 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre=None):
         "vol_surge": tec.get("vol_surge", 1.0),
         "estructura_1d": tec.get("estructura_1d", "1d"),
         "fib_tag": fib_consistente,
+        "plan_ejecucion": plan_it,
         "color_hex": "#ffd600" if etapa == 2 else "#ff1744",
     }
     if etapa == 2:
@@ -2409,6 +2696,7 @@ def ejecutar_asistente_ia_tactico(
           "stop_sugerido_pct": stop_coin,
           "horizonte_horas": 48 if grp_name == "ROJO" else 72,
           "accion_matriz": f"{accion_prio} | {accion}",
+          "plan_ejecucion": it.get("plan_ejecucion"),
           "dictamen_ia": it.get("motivo_ia")
           or (
               f"[{accion_prio}] Setup {grp_name} limpio (Rep {rep_ef} |"
@@ -2456,7 +2744,7 @@ def ejecutar_asistente_ia_tactico(
           f"{BENCHMARK_CONVERSION['APARICION_SOLA_1']}%). Analizá el historial"
           " real y las señales activas, y devolvé SOLO JSON válido:\n"
           '{"diagnostico_global":"2 oraciones concretas sobre qué setups'
-          " funcionan mejor y qué stop usar para evitar barridas\","
+          ' funcionan mejor y qué stop usar para evitar barridas",'
           ' "dictamenes":{"TICKER":"recomendación táctica de 1 línea con'
           ' gestión de riesgo"}}\n\nEstadísticas'
           f" reales:\n{resumen_stats}\n\nSeñales activas:\n{resumen_act}"
@@ -2494,6 +2782,8 @@ def ejecutar_asistente_ia_tactico(
   reporte_json = {
       "etapa": "CAZADOR_TACTICO",
       "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+      "capital_operacion_usdt": CAPITAL_OPERACION_USDT,
+      "split_cebo_confirmacion": f"{PCT_CEBO*100:.0f}/{PCT_CONFIRMACION*100:.0f}",
       "total_senales_historicas": total,
       "tasa_exito_6pct": tasa_exito,
       "prom_max_gain_pct": prom_max_gain,
@@ -2555,13 +2845,13 @@ def _crear_libro_base_desde_cero():
       (ws5, "CAZADOR TÁCTICO • AUDITORÍA DE SETUPS Y CALIBRACIÓN"),
       (ws7, "CAZADOR TÁCTICO • AUDITORÍA DE ESCAPADAS VS GANADORAS"),
   ]:
-    ws.merge_cells("A1:K1")
-    ws.merge_cells("A2:K2")
+    ws.merge_cells("A1:M1")
+    ws.merge_cells("A2:M2")
     ws["A1"] = tit
     ws["A1"].font = FONT_TITLE
     ws["A2"].font = FONT_SUB
     for rb in (1, 2):
-      for cb in range(1, 12):
+      for cb in range(1, 14):
         ws.cell(rb, cb).fill = HDR_FILL if rb == 1 else SUBHDR_FILL
 
   ws1["A4"] = "PERÍODO (AAAA-MM)"
@@ -2616,6 +2906,8 @@ def _crear_libro_base_desde_cero():
       "ESTRUCTURA 1D",
       "FIBONACCI 4H",
       "STOP ÓPTIMO",
+      "LIMIT CEBO (40%)",
+      "CONFIRMACIÓN (60%)",
       "ACCIÓN / PRIORIDAD",
       "DICTAMEN IA",
   ]
@@ -2634,1290 +2926,4 @@ def _crear_libro_base_desde_cero():
       "Moneda",
       "Catalogación",
       "Etapa / Blindaje",
-      "Precio Inicial ($)",
-      "Var. 24h Detec. (%)",
-      "Vol. 1h (x)",
-      "Taker Buy (%)",
-      "Contexto BTC",
-      "Precio Máximo ($)",
-      "Máx. Subida (%)",
-      "Máx. Caída DD (%)",
-      "Tiempo al Pico (h)",
-      "Orden Movimiento",
-      "Retorno 24h (%)",
-      "Retorno 48h (%)",
-      "Estructura 1D",
-      "Fibonacci",
-      "RSI 1h",
-      "Resultado Auditado",
-      "Pasó Pre-Exp",
-      "Operada Trader",
-      "Origen Dato",
-  ]
-  for ci, ht in enumerate(hdrs3, 1):
-    c = ws3.cell(4, ci, ht)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.border = BORDER
-
-  hdrs4 = [
-      "N°",
-      "Moneda",
-      "Rep. Históricas",
-      "Rep. Mes Actual",
-      "Veces VERDE",
-      "Veces AMARILLA",
-      "Veces ROJA",
-      "% Verdes",
-      "1ª Aparición",
-      "Última Aparición",
-      "Mejor Subida (%)",
-      "Peor Caída DD (%)",
-      "Tiempo Prom. Pico (h)",
-      "Veces Subió 1°",
-      "Rebotes >= +8%",
-      "Catalogación Dominante",
-      "Diagnóstico / Prioridad",
-  ]
-  for ci, ht in enumerate(hdrs4, 1):
-    c = ws4.cell(4, ci, ht)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.border = BORDER
-
-  hdrs5 = [
-      "CATEGORÍA / SETUP",
-      "SEÑALES",
-      "ACIERTOS >=6%",
-      "EFECTIVIDAD %",
-      "MÁX GAIN PROM",
-      "DD MEDIANO",
-      "STOP ÓPTIMO",
-  ]
-  for ci, ht in enumerate(hdrs5, 1):
-    c = ws5.cell(5, ci, ht)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.border = BORDER
-
-  return wb
-
-
-def _aplicar_formulas_leyes_excel(wb):
-  ws_res = wb["1_RESUMEN_MENSUAL_IA"]
-  ws_reg = wb["3_REGISTRO_MAESTRO"]
-  ws_mon = wb["4_RANKING_MONEDAS"]
-  ws_aud = wb["5_AUDITORIA_SETUPS"]
-  max_r_dyn = max(5000, ws_reg.max_row + 500)
-  mes_actual_str = ahora_art().strftime("%Y-%m")
-
-  for ws_tmp in (ws_res, ws_aud):
-    for r in range(1, ws_tmp.max_row + 1):
-      for c in range(1, ws_tmp.max_column + 1):
-        val = ws_tmp.cell(r, c).value
-        if (
-            isinstance(val, str)
-            and val.startswith("=")
-            and "3_REGISTRO_MAESTRO" in val
-        ):
-          val_upd = re.sub(
-              r"(\$?[A-Z]+\$)(\d+)",
-              lambda m: f"{m.group(1)}{max_r_dyn}"
-              if int(m.group(2)) > 100
-              else m.group(0),
-              val,
-          )
-          ws_tmp.cell(r, c).value = val_upd
-
-  HDR_FILL = PatternFill("solid", fgColor="1E293B")
-  SUBHDR_FILL = PatternFill("solid", fgColor="334155")
-  GREEN_SOFT = PatternFill("solid", fgColor="DCFCE7")
-  AMBER_SOFT = PatternFill("solid", fgColor="FEF3C7")
-  RED_SOFT = PatternFill("solid", fgColor="FEE2E2")
-  BLUE_SOFT = PatternFill("solid", fgColor="DBEAFE")
-  ACCENT_FILL = PatternFill("solid", fgColor="E2E8F0")
-
-  FONT_TITLE = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
-  FONT_SUB = Font(name="Calibri", size=10, italic=True, color="E2E8F0")
-  FONT_HDR = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-  FONT_BODY = Font(name="Calibri", size=10, color="0F172A")
-  FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="0F172A")
-  THIN = Side(style="thin", color="CBD5E1")
-  BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
-
-  headers_ab_aj = [
-      (28, "Filtro Caída Libre"),
-      (29, "Filtro Falso Verde"),
-      (30, "Recurrencia Moneda"),
-      (31, "Recurrencia >= 3 (Ley 1)"),
-      (32, "Escalada Color (🟢->🟡->🔴)"),
-      (33, "Clasificación Potencial Verde"),
-      (34, "Entrega a Pre-Explosión (Ley 1)"),
-      (35, "Confluencia Cazador + Pre-Exp"),
-      (36, "Motivo / Diagnóstico 6 Leyes"),
-  ]
-  for col_idx, h_txt in headers_ab_aj:
-    c = ws_reg.cell(4, col_idx, h_txt)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.alignment = Alignment(
-        horizontal="center", vertical="center", wrap_text=True
-    )
-    c.border = BORDER
-
-  for r in range(5, ws_reg.max_row + 1):
-    if not ws_reg.cell(r, 6).value:
-      continue
-    if not ws_reg.cell(r, 15).value:
-      ws_reg.cell(
-          r,
-          15,
-          f'=IF(AND(ISNUMBER(I{r}),ISNUMBER(N{r}),I{r}>0),(N{r}-I{r})/I{r},0)',
-      )
-    ws_reg.cell(
-        r,
-        28,
-        f'=IF(G{r}="","",IF(OR(ISNUMBER(SEARCH("INVALIDADA",X{r})),AND(ISNUMBER(P{r}),P{r}<=-0.095),AND(ISNUMBER(J{r}),J{r}<=-0.065,R{r}="CAYÓ PRIMERO")),"CAIDA_LIBRE","OK"))',
-    )
-    ws_reg.cell(
-        r,
-        29,
-        f'=IF(G{r}="","",IF(AB{r}="CAIDA_LIBRE","FALSO_VERDE_CAIDA",IF(AND(G{r}="VERDE",R{r}="CAYÓ PRIMERO",ISNUMBER(P{r}),P{r}<=-0.045),"FALSO_VERDE_CAE_1RO",IF(AND(G{r}="VERDE",R{r}="LATERAL",AND(ISNUMBER(O{r}),O{r}<0.035)),"FALSO_VERDE_LATERAL","NO_FALSO_VERDE"))))',
-    )
-    ws_reg.cell(r, 30, f'=IF(F{r}="","",COUNTIF($F$5:$F${max_r_dyn},F{r}))')
-    ws_reg.cell(r, 31, f'=IF(F{r}="","",IF(AD{r}>=3,"SI (>=3)","NO (<3)"))')
-    ws_reg.cell(
-        r,
-        32,
-        f'=IF(F{r}="","",IF(COUNTIFS($F$5:$F${max_r_dyn},F{r},$G$5:$G${max_r_dyn},"ROJA")>=1,"SI (🟢->🟡->🔴)",IF(COUNTIFS($F$5:$F${max_r_dyn},F{r},$G$5:$G${max_r_dyn},"AMARILLA")>=1,"PARCIAL (🟢->🟡)","NO (SOLO VERDE)")))',
-    )
-    ws_reg.cell(
-        r,
-        33,
-        f'=IF(G{r}="","",IF(G{r}<>"VERDE","OTRA_ETAPA ("&G{r}&")",IF(OR(AB{r}="CAIDA_LIBRE",AC{r}<>"NO_FALSO_VERDE"),"FALSO_VERDE / DESCARTAR",IF(R{r}="SUBIÓ PRIMERO","POTENCIAL_SUBIDA (ALTA)","POTENCIAL_SUBIDA (MEDIO)"))))',
-    )
-    ws_reg.cell(
-        r,
-        34,
-        f'=IF(G{r}="","",IF(G{r}<>"VERDE","NO_APLICA_ETAPA",IF(LEFT(AG{r},11)="FALSO_VERDE","DESCARTADA_MALEZA",IF(AND(AD{r}>=3,LEFT(AF{r},2)="SI"),"APROBADA_A_PRE_EXPLOSION","RETENER_EN_CAZADOR"))))',
-    )
-    ws_reg.cell(
-        r,
-        36,
-        (
-            f'=IF(G{r}="","",'
-            f'IF(G{r}<>"VERDE","Etapa "&G{r}&" en embudo interno Cazador",'
-            f'IF(AH{r}="DESCARTADA_MALEZA","Bloqueada: "&AC{r},'
-            f'IF(AH{r}="RETENER_EN_CAZADOR","Potencial limpio pero falta Recurrencia >=3 o confirmación ROJA",'
-            f'"Cumple Ley 1 completa (Potencial + Rep>=3 + Escalada ROJA 69.8% conv.) -> Pasar a Pre-Explosión"))))'
-        ),
-    )
-    for c_i in range(28, 37):
-      cell = ws_reg.cell(r, c_i)
-      cell.font = FONT_BOLD if c_i in (33, 34, 35) else FONT_BODY
-      cell.border = BORDER
-      cell.alignment = Alignment(
-          horizontal="center" if c_i < 36 else "left", vertical="center"
-      )
-
-  headers_r_v = [
-      (18, "Recurrencia >= 3 (Ley 1)"),
-      (19, "Escalada Color (🟢->🟡->🔴)"),
-      (20, "Señales Verde Limpias"),
-      (21, "Confluencia Pre-Exp"),
-      (22, "Pase a Pre-Explosión Verde"),
-  ]
-  for col_idx, h_txt in headers_r_v:
-    c = ws_mon.cell(4, col_idx, h_txt)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.alignment = Alignment(
-        horizontal="center", vertical="center", wrap_text=True
-    )
-    c.border = BORDER
-
-  for r in range(5, 505):
-    ws_mon.cell(r, 1, f'=IF(B{r}="","",ROW()-4)')
-    ws_mon.cell(
-        r,
-        3,
-        f'=IF(B{r}="","",COUNTIF(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}))',
-    )
-    c_rep_mes = ws_mon.cell(
-        r,
-        4,
-        f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$C$5:$C${max_r_dyn},"{mes_actual_str}"))',
-    )
-    c_rep_mes.number_format = "#,##0"
-    ws_mon.cell(
-        r,
-        5,
-        f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"VERDE"))',
-    )
-    ws_mon.cell(
-        r,
-        6,
-        f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"AMARILLA"))',
-    )
-    ws_mon.cell(
-        r,
-        7,
-        f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$G$5:$G${max_r_dyn},"ROJA"))',
-    )
-    c_pct_v = ws_mon.cell(r, 8, f'=IF(OR(B{r}="",C{r}=0),"",E{r}/C{r})')
-    c_pct_v.number_format = "0.0%"
-    c_f_ini = ws_mon.cell(
-        r,
-        9,
-        f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))',
-    )
-    c_f_ini.number_format = "dd/mm/yyyy"
-    c_f_ult = ws_mon.cell(
-        r,
-        10,
-        f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$B$5:$B${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),""))',
-    )
-    c_f_ult.number_format = "dd/mm/yyyy"
-    c_max_sub = ws_mon.cell(
-        r,
-        11,
-        f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MAXIFS(\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))',
-    )
-    c_max_sub.number_format = "+0.00%;-0.00%;0.00%"
-    c_min_dd = ws_mon.cell(
-        r,
-        12,
-        f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(MINIFS(\'3_REGISTRO_MAESTRO\'!$P$5:$P${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))',
-    )
-    c_min_dd.number_format = "+0.00%;-0.00%;0.00%"
-    ws_mon.cell(
-        r,
-        13,
-        f'=IF(OR(B{r}="",C{r}=0),"",IFERROR(AVERAGEIFS(\'3_REGISTRO_MAESTRO\'!$Q$5:$Q${max_r_dyn},\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r}),0))',
-    )
-    ws_mon.cell(
-        r,
-        14,
-        f'=IF(OR(B{r}="",C{r}=0),"",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$R$5:$R${max_r_dyn},"SUBIÓ PRIMERO"))',
-    )
-    ws_mon.cell(
-        r,
-        15,
-        f'=IF(OR(B{r}="",C{r}=0),"",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$O$5:$O${max_r_dyn},">=0.08"))',
-    )
-    ws_mon.cell(r, 18, f'=IF(B{r}="","",IF(C{r}>=3,"SI","NO"))')
-    ws_mon.cell(
-        r,
-        19,
-        f'=IF(B{r}="","",IF(AND(E{r}>=1,G{r}>=1),"SI (ROJA)",IF(AND(E{r}>=1,F{r}>=1),"PARCIAL (AMAR)","NO")))',
-    )
-    ws_mon.cell(
-        r,
-        20,
-        f'=IF(B{r}="","",COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$AG$5:$AG${max_r_dyn},"POTENCIAL_SUBIDA*"))',
-    )
-    ws_mon.cell(
-        r,
-        21,
-        f'=IF(B{r}="","",IF(COUNTIFS(\'3_REGISTRO_MAESTRO\'!$F$5:$F${max_r_dyn},B{r},\'3_REGISTRO_MAESTRO\'!$AI$5:$AI${max_r_dyn},"SÍ*")>=1,"SÍ (65.5%)","NO"))',
-    )
-    ws_mon.cell(
-        r,
-        22,
-        f'=IF(B{r}="","",IF(AND(R{r}="SI",LEFT(S{r},2)="SI",T{r}>=1),"APROBADA_A_PRE_EXPLOSION",IF(AND(E{r}>=1,T{r}=0),"DESCARTADA_MALEZA","RETENER_EN_CAZADOR")))',
-    )
-    for c_i in range(18, 23):
-      cell = ws_mon.cell(r, c_i)
-      cell.font = FONT_BOLD if c_i in (21, 22) else FONT_BODY
-      cell.border = BORDER
-      cell.alignment = Alignment(horizontal="center", vertical="center")
-
-  if "6_FILTRO_POTENCIAL_VERDE" not in wb.sheetnames:
-    ws6 = wb.create_sheet("6_FILTRO_POTENCIAL_VERDE")
-  else:
-    ws6 = wb["6_FILTRO_POTENCIAL_VERDE"]
-
-  ws6.merge_cells("A1:F1")
-  ws6.merge_cells("A2:F2")
-  ws6["A1"] = (
-      "CAZADOR TÁCTICO • EMBUDO 6 LEYES (RECURRENCIA >=3 + ESCALADA +"
-      " CONFLUENCIA)"
-  )
-  ws6["A2"] = (
-      "Conteo dinámico vinculado a 3_REGISTRO_MAESTRO (Benchmarks:"
-      " Rep>=3+Escalada"
-      f" {BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}% | Escalada SÍ"
-      f" {BENCHMARK_CONVERSION['ESCALADA_COLOR_SI']}% | Confluencia"
-      f" {BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)"
-  )
-  for r_b in (1, 2):
-    for c_b in range(1, 7):
-      ws6.cell(r_b, c_b).fill = HDR_FILL if r_b == 1 else SUBHDR_FILL
-  ws6["A1"].font = FONT_TITLE
-  ws6["A2"].font = FONT_SUB
-
-  hdrs6 = [
-      "SEGMENTO / FILTRO DE DATOS",
-      "SEÑALES",
-      "% DEL TOTAL",
-      "REBOTE >= +8% (REAL)",
-      "BENCHMARK AUDITORÍA",
-      "DESTINO OPERATIVO",
-  ]
-  for c_i, h_t in enumerate(hdrs6, 1):
-    c = ws6.cell(4, c_i, h_t)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.border = BORDER
-
-  filas6 = [
-      [
-          "1. VERDE TOTAL (Universo Bruto)",
-          f"=COUNTIF('3_REGISTRO_MAESTRO'!$G$5:$G${max_r_dyn},\"VERDE\")",
-          "=IF(B5=0,0,B5/B5)",
-          f"=IF(B5=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_r_dyn},\"VERDE\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn},\">=0.08\")/B5)",
-          BENCHMARK_CONVERSION["VERDE_INICIAL_TODAS"] / 100.0,
-          "Universo bruto detectado en Verde",
-          ACCENT_FILL,
-      ],
-      [
-          "2. RECURRENCIA >= 3 + ESCALADA ROJA",
-          f"=COUNTIF('3_REGISTRO_MAESTRO'!$AH$5:$AH${max_r_dyn},\"APROBADA_A_PRE_EXPLOSION\")",
-          "=IF(B5=0,0,B6/B5)",
-          f"=IF(B6=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$AH$5:$AH${max_r_dyn},\"APROBADA_A_PRE_EXPLOSION\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn},\">=0.08\")/B6)",
-          BENCHMARK_CONVERSION["RECURRENCIA_3_MAS_ESCALADA"] / 100.0,
-          "Filtro Elite: Pasa a Pre-Explosión Verde",
-          GREEN_SOFT,
-      ],
-      [
-          "3. ESCALADA DE COLOR (🟢->🟡/🔴)",
-          f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_r_dyn},\"VERDE\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_r_dyn},\"SI*\")",
-          "=IF(B5=0,0,B7/B5)",
-          f"=IF(B7=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_r_dyn},\"VERDE\",'3_REGISTRO_MAESTRO'!$AF$5:$AF${max_r_dyn},\"SI*\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn},\">=0.08\")/B7)",
-          BENCHMARK_CONVERSION["ESCALADA_COLOR_SI"] / 100.0,
-          "Confirmación de momentum secuencial",
-          GREEN_SOFT,
-      ],
-      [
-          "4. CONFLUENCIA CAZADOR + PRE-EXP",
-          f"=COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_r_dyn},\"VERDE\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_r_dyn},\"SÍ*\")",
-          "=IF(B5=0,0,B8/B5)",
-          f"=IF(B8=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_r_dyn},\"VERDE\",'3_REGISTRO_MAESTRO'!$AI$5:$AI${max_r_dyn},\"SÍ*\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn},\">=0.08\")/B8)",
-          BENCHMARK_CONVERSION["CONFLUENCIA_CAZADOR_PRE"] / 100.0,
-          "Detectada en ambos radares simultáneamente",
-          BLUE_SOFT,
-      ],
-      [
-          "5. RETENER_EN_CAZADOR (Sin Escalada / Rep<3)",
-          f"=COUNTIF('3_REGISTRO_MAESTRO'!$AH$5:$AH${max_r_dyn},\"RETENER_EN_CAZADOR\")",
-          "=IF(B5=0,0,B9/B5)",
-          f"=IF(B9=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$AH$5:$AH${max_r_dyn},\"RETENER_EN_CAZADOR\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn},\">=0.08\")/B9)",
-          BENCHMARK_CONVERSION["SIN_ESCALADA_NO"] / 100.0,
-          "Esperar Rep>=3 o escalada de color",
-          AMBER_SOFT,
-      ],
-      [
-          "6. DESCARTADA_MALEZA (Caída / 1 Aparición)",
-          f"=COUNTIF('3_REGISTRO_MAESTRO'!$AH$5:$AH${max_r_dyn},\"DESCARTADA_MALEZA\")",
-          "=IF(B5=0,0,B10/B5)",
-          f"=IF(B10=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$AH$5:$AH${max_r_dyn},\"DESCARTADA_MALEZA\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn},\">=0.08\")/B10)",
-          BENCHMARK_CONVERSION["APARICION_SOLA_1"] / 100.0,
-          "Bloqueada de raíz por Ley 1",
-          RED_SOFT,
-      ],
-  ]
-  for idx, (lbl, f_cnt, f_pct, f_win, bench_val, dest, fl) in enumerate(filas6):
-    rn = 5 + idx
-    for c_i, val in enumerate(
-        [lbl, f_cnt, f_pct, f_win, bench_val, dest], 1
-    ):
-      cell = ws6.cell(rn, c_i, val)
-      cell.font = FONT_BOLD if c_i in (1, 4, 5) else FONT_BODY
-      cell.fill = fl
-      cell.border = BORDER
-      if c_i == 2:
-        cell.number_format = "#,##0"
-      elif c_i in (3, 4, 5):
-        cell.number_format = "0.0%"
-
-  ws6.cell(
-      11, 1, "TOTAL CONTROL EMBUDO EXCLUYENTE (Aprobada + Retener + Descartada)"
-  ).font = FONT_BOLD
-  ws6.cell(11, 2, "=B6+B9+B10").number_format = "#,##0"
-  ws6.cell(11, 3, "=IF(B5=0,0,B11/B5)").number_format = "0.0%"
-  ws6.cell(
-      11,
-      4,
-      f"=IF(B11=0,0,COUNTIFS('3_REGISTRO_MAESTRO'!$G$5:$G${max_r_dyn},\"VERDE\",'3_REGISTRO_MAESTRO'!$AH$5:$AH${max_r_dyn},\"<>\",'3_REGISTRO_MAESTRO'!$O$5:$O${max_r_dyn},\">=0.08\")/B11)",
-  ).number_format = "0.0%"
-  ws6.cell(11, 5, "=B11/B5").number_format = "0.0%"
-  ws6.cell(11, 6, "Suma excluyente 100% sobre Verde")
-
-
-def _poblar_hoja_escapadas(wb, reporte_ia):
-  if "7_AUDITORIA_ESCAPADAS" not in wb.sheetnames:
-    ws7 = wb.create_sheet("7_AUDITORIA_ESCAPADAS")
-  else:
-    ws7 = wb["7_AUDITORIA_ESCAPADAS"]
-
-  HDR_FILL = PatternFill("solid", fgColor="1E293B")
-  SUBHDR_FILL = PatternFill("solid", fgColor="334155")
-  GREEN_SOFT = PatternFill("solid", fgColor="DCFCE7")
-  RED_SOFT = PatternFill("solid", fgColor="FEE2E2")
-  AMBER_SOFT = PatternFill("solid", fgColor="FEF3C7")
-  FONT_TITLE = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
-  FONT_SUB = Font(name="Calibri", size=10, italic=True, color="E2E8F0")
-  FONT_HDR = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-  FONT_BODY = Font(name="Calibri", size=10, color="0F172A")
-  FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="0F172A")
-  THIN = Side(style="thin", color="CBD5E1")
-  BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
-
-  ws7.delete_rows(1, ws7.max_row + 10)
-  ws7.merge_cells("A1:H1")
-  ws7.merge_cells("A2:H2")
-  ws7["A1"] = "CAZADOR TÁCTICO • AUDITORÍA DE ESCAPADAS VS GANADORAS"
-  ws7["A2"] = (
-      "Control diario de cobertura (meta 98%) y diagnóstico de ganadoras no"
-      " capturadas previamente"
-  )
-  for rb in (1, 2):
-    for cb in range(1, 9):
-      ws7.cell(rb, cb).fill = HDR_FILL if rb == 1 else SUBHDR_FILL
-  ws7["A1"].font = FONT_TITLE
-  ws7["A2"].font = FONT_SUB
-
-  aud = reporte_ia.get("auditoria_escapadas") or {}
-  resumen_kpis = [
-      ("Ganadoras Auditadas", aud.get("total_ganadoras_auditadas", 0), "#,##0"),
-      ("Capturadas en Cazador", aud.get("capturadas_en_cazador", 0), "#,##0"),
-      ("Escapadas Detectadas", aud.get("escapadas_count", 0), "#,##0"),
-      (
-          "Tasa de Captura Real",
-          round(float(aud.get("tasa_captura_pct", 0.0)) / 100.0, 4),
-          "0.0%",
-      ),
-  ]
-  for idx, (lbl, val, num_fmt) in enumerate(resumen_kpis):
-    col_start = idx * 2 + 1
-    c_l = ws7.cell(4, col_start, lbl)
-    c_l.font = FONT_BOLD
-    c_l.fill = SUBHDR_FILL
-    c_l.font = FONT_HDR
-    c_l.border = BORDER
-    c_v = ws7.cell(4, col_start + 1, val)
-    c_v.font = FONT_BOLD
-    c_v.fill = GREEN_SOFT if idx in (1, 3) else AMBER_SOFT
-    c_v.number_format = num_fmt
-    c_v.border = BORDER
-
-  hdrs7 = [
-      "N°",
-      "MONEDA",
-      "FECHA REF.",
-      "SUBIDA REAL (%)",
-      "PRECIO ACTUAL",
-      "VOLUMEN 24H",
-      "MOTIVO ESCAPADA",
-      "ACCIÓN SUGERIDA",
-  ]
-  for ci, ht in enumerate(hdrs7, 1):
-    c = ws7.cell(6, ci, ht)
-    c.font = FONT_HDR
-    c.fill = HDR_FILL
-    c.border = BORDER
-    c.alignment = Alignment(horizontal="center", vertical="center")
-
-  escapadas = aud.get("escapadas") or []
-  for idx, esc in enumerate(escapadas, start=7):
-    ws7.cell(idx, 1, idx - 6).border = BORDER
-    c_tk = ws7.cell(idx, 2, esc.get("ticker", ""))
-    c_tk.font = FONT_BOLD
-    c_tk.fill = RED_SOFT
-    c_tk.border = BORDER
-    ws7.cell(idx, 3, esc.get("fecha_ref", "")).border = BORDER
-    c_sub = ws7.cell(
-        idx, 4, round(float(esc.get("subida_real_pct") or 0.0) / 100.0, 4)
-    )
-    c_sub.number_format = "+0.00%;-0.00%;0.00%"
-    c_sub.border = BORDER
-    c_p = ws7.cell(idx, 5, float(esc.get("precio_actual") or 0.0))
-    c_p.number_format = "$#,##0.00000"
-    c_p.border = BORDER
-    c_v = ws7.cell(idx, 6, float(esc.get("vol_24h_usdt") or 0.0))
-    c_v.number_format = "$#,##0"
-    c_v.border = BORDER
-    c_m = ws7.cell(idx, 7, esc.get("motivo_escapada", ""))
-    c_m.font = FONT_BODY
-    c_m.border = BORDER
-    c_a = ws7.cell(idx, 8, esc.get("accion_sugerida", ""))
-    c_a.font = FONT_BODY
-    c_a.border = BORDER
-
-
-def _autoajustar_columnas_excel(wb):
-  for ws in wb.worksheets:
-    for col in ws.columns:
-      col_idx = col[0].column
-      col_letter = get_column_letter(col_idx)
-      max_len = 12
-      for cell in col[:80]:
-        val = str(cell.value or "")
-        if not val.startswith("="):
-          max_len = max(max_len, min(48, len(val) + 3))
-      ws.column_dimensions[col_letter].width = max_len
-
-
-def generar_excel_tactico(hist_comp, reporte_ia):
-  base_source = None
-  for candidate in [EXCEL_TACTICO_FILE, MAESTRO_BASE_FILE, PRECISION_V3_FILE]:
-    if candidate and os.path.exists(candidate):
-      base_source = candidate
-      break
-
-  if base_source:
-    wb = openpyxl.load_workbook(base_source)
-    required_sheets = {
-        "1_RESUMEN_MENSUAL_IA",
-        "2_RADAR_ACTIVO_IA",
-        "3_REGISTRO_MAESTRO",
-        "4_RANKING_MONEDAS",
-        "5_AUDITORIA_SETUPS",
-    }
-    if not required_sheets.issubset(set(wb.sheetnames)):
-      wb = _crear_libro_base_desde_cero()
-  else:
-    wb = _crear_libro_base_desde_cero()
-
-  ws_res = wb["1_RESUMEN_MENSUAL_IA"]
-  ws_rad = wb["2_RADAR_ACTIVO_IA"]
-  ws_reg = wb["3_REGISTRO_MAESTRO"]
-  ws_mon = wb["4_RANKING_MONEDAS"]
-  ws_aud = wb["5_AUDITORIA_SETUPS"]
-
-  act_list = reporte_ia.get("senales_activas_evaluadas", [])
-  ws_rad["A2"] = (
-      f"Diagnóstico Global IA ({reporte_ia.get('actualizado_art', '')}): "
-      f"{reporte_ia.get('diagnostico_global', '')}"
-  )
-  max_rad_rows = max(45, ws_rad.max_row - 4)
-  for idx in range(max_rad_rows):
-    r = 5 + idx
-    if idx < len(act_list):
-      a = act_list[idx]
-      ws_rad.cell(r, 1).value = a["ticker"]
-      ws_rad.cell(r, 2).value = a["etapa_actual"]
-      c_bl = ws_rad.cell(r, 3, round(float(a["blindaje_pct"]) / 100.0, 4))
-      c_bl.number_format = "0.0%"
-      c_pi = ws_rad.cell(r, 4, float(a["precio_inicio"]))
-      c_pa = ws_rad.cell(r, 5, float(a["precio_actual"]))
-      c_pi.number_format = "$#,##0.00000"
-      c_pa.number_format = "$#,##0.00000"
-      c_vr = ws_rad.cell(r, 6, f"=IF(D{r}>0,(E{r}-D{r})/D{r},0)")
-      c_vr.number_format = "+0.00%;-0.00%;0.00%"
-      ws_rad.cell(r, 7).value = a["estructura_1d"]
-      ws_rad.cell(r, 8).value = a["fib_tag"]
-      c_st = ws_rad.cell(r, 9, round(float(a["stop_sugerido_pct"]) / 100.0, 4))
-      c_st.number_format = "0.0%"
-      ws_rad.cell(r, 10).value = a["accion_matriz"]
-      ws_rad.cell(r, 11).value = a["dictamen_ia"]
-    else:
-      for c_i in range(1, 12):
-        ws_rad.cell(r, c_i).value = None
-
-  registros_ord = sorted(
-      hist_comp.values(),
-      key=lambda x: (x.get("fecha_deteccion", ""), x.get("etapa_max", 1)),
-  )
-  filas_dedup = {}
-  for reg in registros_ord:
-    fecha = str(
-        reg.get("fecha_deteccion") or ahora_art().strftime("%Y-%m-%d")
-    )[:10].strip()
-    moneda = (
-        str(
-            reg.get("ticker")
-            or (
-                reg.get("symbol", "")[:-4]
-                if str(reg.get("symbol", "")).endswith("USDT")
-                else reg.get("symbol", "")
-            )
-        )
-        .strip()
-        .upper()
-    )
-    if not moneda or not fecha or re.match(r"^\d+(\.\d+)?$", moneda):
-      continue
-    fecha_dt = _parsear_fecha_excel(fecha)
-    key = (fecha_dt.strftime("%Y-%m-%d"), moneda)
-    p_ini = float(reg.get("precio_inicio") or 0.0)
-    p_act = float(reg.get("precio_actual") or p_ini)
-    p_max = float(reg.get("precio_max") or max(p_ini, p_act))
-    if p_max < p_ini and p_ini > 0:
-      p_max = p_ini
-    max_dd = round(float(reg.get("max_dd_pct") or 0.0) / 100.0, 4)
-    ret_24h = (
-        round(float(reg["ret_24h_pct"]) / 100.0, 4)
-        if reg.get("ret_24h_pct") is not None
-        else None
-    )
-    ret_48h = (
-        round(float(reg["ret_48h_pct"]) / 100.0, 4)
-        if reg.get("ret_48h_pct") is not None
-        else None
-    )
-    cat = _map_etapa_a_cat(reg.get("etiqueta_etapa", ""))
-    etapa_lbl = str(
-        reg.get("etiqueta_etapa") or f"{reg.get('etapa_max', 1)}⭐"
-    )
-    gain_pct = ((p_max - p_ini) / p_ini * 100.0) if p_ini > 0 else 0.0
-    res_aud = str(reg.get("resultado_real") or "EN_MADURACION (<=3d)")
-    if gain_pct >= 8.0:
-      res_aud = "REBOTE_EXITOSO (>=+8%)"
-    conf_txt = (
-        f"SÍ ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)"
-        if reg.get("en_confluencia")
-        else "NO"
-    )
-
-    if key not in filas_dedup:
-      filas_dedup[key] = {
-          "fecha_dt": fecha_dt,
-          "moneda": moneda,
-          "cat": cat,
-          "etapa_lbl": etapa_lbl,
-          "p_ini": p_ini,
-          "p_max": p_max,
-          "max_dd": max_dd,
-          "ret_24h": ret_24h,
-          "ret_48h": ret_48h,
-          "est_1d": reg.get("estructura_1d"),
-          "fib_tag": reg.get("fib_tag"),
-          "rsi_1h": reg.get("rsi_1h"),
-          "res_aud": res_aud,
-          "conf_txt": conf_txt,
-          "prob": reg.get("probabilidad"),
-          "vol_surge": reg.get("vol_surge"),
-      }
-    else:
-      prev = filas_dedup[key]
-      prev["p_max"] = max(prev["p_max"], p_max)
-      prev["max_dd"] = min(prev["max_dd"], max_dd)
-      if _map_etapa_a_cat(etapa_lbl) == "ROJA" or (
-          prev["cat"] == "VERDE" and cat == "AMARILLA"
-      ):
-        prev["cat"] = cat
-        prev["etapa_lbl"] = etapa_lbl
-      if res_aud == "REBOTE_EXITOSO (>=+8%)":
-        prev["res_aud"] = res_aud
-      if conf_txt.startswith("SÍ"):
-        prev["conf_txt"] = conf_txt
-
-  claves_ord = sorted(filas_dedup.keys(), key=lambda k: (k[0], k[1]))
-  last_r3 = max(5, 4 + len(claves_ord))
-  if ws_reg.max_row > last_r3:
-    ws_reg.delete_rows(last_r3 + 1, ws_reg.max_row - last_r3)
-
-  hora_actual = ahora_art().strftime("%H:%M")
-  for idx, k in enumerate(claves_ord, start=5):
-    item = filas_dedup[k]
-    p_ini = item["p_ini"]
-    p_max = item["p_max"]
-    ws_reg.cell(idx, 1).value = f'=IF(F{idx}="","",ROW()-4)'
-    c_fec = ws_reg.cell(idx, 2, item["fecha_dt"])
-    c_fec.number_format = "dd/mm/yyyy"
-    ws_reg.cell(
-        idx,
-        3,
-        f'=IF(B{idx}="","",IF(ISNUMBER(B{idx}),TEXT(B{idx},"yyyy-mm"),LEFT(B{idx},7)))',
-    )
-    ws_reg.cell(
-        idx,
-        4,
-        f'=IF(C{idx}="","",C{idx}&" •'
-        ' "&CHOOSE(VALUE(RIGHT(C{idx},2)),"Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"))',
-    )
-    ws_reg.cell(idx, 5).value = hora_actual
-    ws_reg.cell(idx, 6).value = item["moneda"]
-    ws_reg.cell(idx, 7).value = item["cat"]
-    ws_reg.cell(idx, 8).value = item["etapa_lbl"]
-    ws_reg.cell(idx, 9).value = p_ini if p_ini > 0 else None
-    ws_reg.cell(idx, 10).value = 0.0
-    ws_reg.cell(idx, 11).value = item["vol_surge"]
-    ws_reg.cell(idx, 12).value = item["prob"]
-    ws_reg.cell(idx, 13).value = "LATERAL"
-    ws_reg.cell(idx, 14).value = p_max if p_max > 0 else None
-    ws_reg.cell(
-        idx,
-        15,
-        f'=IF(AND(ISNUMBER(I{idx}),ISNUMBER(N{idx}),I{idx}>0),(N{idx}-I{idx})/I{idx},0)',
-    ).number_format = "+0.00%;-0.00%;0.00%"
-    ws_reg.cell(idx, 16).value = item["max_dd"]
-    ws_reg.cell(idx, 17).value = 0.0
-    ws_reg.cell(idx, 18).value = (
-        "SUBIÓ PRIMERO" if p_max > p_ini and item["max_dd"] > -0.01 else "LATERAL"
-    )
-    ws_reg.cell(idx, 19).value = item["ret_24h"]
-    ws_reg.cell(idx, 20).value = item["ret_48h"]
-    ws_reg.cell(idx, 21).value = item["est_1d"]
-    ws_reg.cell(idx, 22).value = item["fib_tag"]
-    ws_reg.cell(idx, 23).value = item["rsi_1h"]
-    ws_reg.cell(idx, 24).value = item["res_aud"]
-    ws_reg.cell(idx, 25).value = "SÍ (Pre-Exp)" if item["cat"] == "ROJA" else "NO"
-    ws_reg.cell(idx, 26).value = "NO"
-    ws_reg.cell(idx, 27).value = "Bot Cazador Táctico"
-    ws_reg.cell(idx, 35).value = item["conf_txt"]
-
-  ws_mon["A1"] = (
-      "CAZADOR TÁCTICO • RANKING MAESTRO DE MONEDAS ÚNICAS (ACUMULADO HISTÓRICO)"
-  )
-  counts = Counter(k[1] for k in claves_ord)
-  ranked_coins = sorted(counts.keys(), key=lambda c: (-counts[c], c))
-  for idx in range(500):
-    r = 5 + idx
-    ws_mon.cell(r, 2).value = (
-        ranked_coins[idx] if idx < len(ranked_coins) else None
-    )
-
-  _aplicar_formulas_leyes_excel(wb)
-  _poblar_hoja_escapadas(wb, reporte_ia)
-
-  total_unif = len(claves_ord)
-  total_fmt = f"{total_unif:,}".replace(",", ".")
-
-  fechas_reg = sorted(k[0] for k in claves_ord if k[0])
-  if fechas_reg:
-    try:
-      f_ini_fmt = datetime.strptime(fechas_reg[0], "%Y-%m-%d").strftime(
-          "%d/%m/%Y"
-      )
-    except ValueError:
-      f_ini_fmt = fechas_reg[0]
-    try:
-      f_fin_fmt = datetime.strptime(fechas_reg[-1], "%Y-%m-%d").strftime(
-          "%d/%m/%Y"
-      )
-    except ValueError:
-      f_fin_fmt = fechas_reg[-1]
-  else:
-    f_ini_fmt = "-"
-    f_fin_fmt = "-"
-
-  ws_res["A2"] = (
-      f"Consolidación automática de '3_REGISTRO_MAESTRO' ({total_fmt} señales"
-      " únicas). Cambiá el período en B4 para inspeccionar cualquier mes en"
-      " tiempo real."
-  )
-  ws_reg["A2"] = (
-      f"Base única consolidada y deduplicada ({f_ini_fmt} al {f_fin_fmt} •"
-      f" {total_fmt} señales únicas). Incluye columnas Ley 1 + Confluencia"
-      " (AB:AJ) calculadas automáticamente."
-  )
-
-  if str(ws_aud.cell(13, 1).value or "").startswith("2. DISTRIBUCIÓN") and str(
-      ws_aud.cell(14, 1).value or ""
-  ).startswith("2. DISTRIBUCIÓN"):
-    ws_aud.delete_rows(13, 1)
-
-  ws_aud["A2"] = (
-      "Combina la calibración oficial del bot (Tabla 1) con el conteo dinámico"
-      f" en vivo sobre las {total_fmt} señales únicas del Registro Maestro."
-  )
-  ws_aud["A4"] = (
-      f"1. CALIBRACIÓN ESTADÍSTICA DEL BOT ({total_fmt} SEÑALES ÚNICAS)"
-  )
-  ws_aud["A13"] = (
-      f"2. DISTRIBUCIÓN DINÁMICA POR RESULTADO AUDITADO ({total_fmt} SEÑALES ÚNICAS)"
-  )
-
-  for r_a in range(14, min(30, ws_aud.max_row + 1)):
-    lbl_a = str(ws_aud.cell(r_a, 1).value or "")
-    if "GANADORA_OBJETIVO" in lbl_a or ">=+10%" in lbl_a:
-      ws_aud.cell(
-          r_a,
-          2,
-          f"=COUNTIFS('3_REGISTRO_MAESTRO'!$O$5:$O${last_r3},\">=0.10\")",
-      )
-      ws_aud.cell(
-          r_a,
-          3,
-          f"=IF(COUNTA('3_REGISTRO_MAESTRO'!$F$5:$F${last_r3})=0,0,B{r_a}/COUNTA('3_REGISTRO_MAESTRO'!$F$5:$F${last_r3}))",
-      )
-
-  filas_set = reporte_ia.get("auditoria_por_etapa", []) + reporte_ia.get(
-      "auditoria_por_estructura", []
-  )
-  for idx, st in enumerate(filas_set[:6]):
-    r = 6 + idx
-    ws_aud.cell(r, 1).value = st["categoria"]
-    ws_aud.cell(r, 2).value = int(st["cantidad"])
-    ws_aud.cell(r, 3).value = int(st["aciertos_6pct"])
-    ws_aud.cell(r, 4).value = f"=IF(B{r}>0,C{r}/B{r},0)"
-    ws_aud.cell(r, 5).value = round(
-        float(st["max_gain_prom_pct"]) / 100.0, 4
-    )
-    ws_aud.cell(r, 6).value = round(
-        float(st["dd_previo_mediano_pct"]) / 100.0, 4
-    )
-    ws_aud.cell(r, 7).value = round(float(st["stop_optimo_pct"]) / 100.0, 4)
-
-  _autoajustar_columnas_excel(wb)
-
-  wb.calculation.calcMode = "auto"
-  wb.calculation.fullCalcOnLoad = True
-
-  wb.save(EXCEL_TACTICO_FILE)
-  if MAESTRO_BASE_FILE and MAESTRO_BASE_FILE != EXCEL_TACTICO_FILE:
-    wb.save(MAESTRO_BASE_FILE)
-
-
-# ==============================================================================
-# GRÁFICOS Y TELEGRAM (CON BLINDAJE DE DESTINO Y LOG DE ERRORES)
-# ==============================================================================
-def generar_grafico_bloque(items, titulo_graf, subtitulo_graf, filename):
-  if not items:
-    return None
-  sims = [
-      f"[{'*' * i['estrellas'] if i['estrellas'] > 0 else '-'}]{i['base']}"
-      for i in items
-  ]
-  probs = [i["probabilidad_pct"] for i in items]
-  cols = [i["color_hex"] for i in items]
-  ests = [i["estrellas"] for i in items]
-
-  fig, ax = plt.subplots(figsize=(9.0, 4.3), facecolor="#0b132b")
-  ax.set_facecolor("#0b132b")
-  bars = ax.bar(sims, probs, color=cols, width=0.48, zorder=3)
-  ax.grid(True, color="#1e293b", linewidth=0.8, zorder=1)
-  ax.set_ylim(0, 122)
-  for sp in ["top", "right", "left", "bottom"]:
-    ax.spines[sp].set_visible(False)
-  ax.tick_params(left=False, labelleft=False, bottom=False)
-  ax.tick_params(axis="x", colors="white", labelsize=9.5)
-
-  for bar, it, pr, col, est in zip(bars, items, probs, cols, ests):
-    yv, xv = bar.get_height(), bar.get_x() + bar.get_width() / 2.0
-    if est > 0:
-      bar.set_edgecolor("#ffd700" if est >= 2 else "#ffffff")
-      bar.set_linewidth(2.2)
-      ax.text(
-          xv,
-          yv + 3.0,
-          f"{'*' * est}\n{pr}%",
-          ha="center",
-          va="bottom",
-          color="#ffd700" if est >= 2 else "#ffffff",
-          fontweight="bold",
-          fontsize=9,
-      )
-    else:
-      ax.text(
-          xv,
-          yv + 2.5,
-          f"{pr}%",
-          ha="center",
-          va="bottom",
-          color=col,
-          fontweight="bold",
-          fontsize=8.5,
-      )
-    ax.plot(
-        xv,
-        max(yv / 2.0, 14),
-        marker="o",
-        markersize=17,
-        markerfacecolor="#0f172a",
-        markeredgecolor="#ffd700"
-        if est >= 2
-        else ("#ffffff" if est == 1 else col),
-        markeredgewidth=2.0 if est > 0 else 1.5,
-        zorder=4,
-    )
-    ax.text(
-        xv,
-        max(yv / 2.0, 14),
-        it["base"][:5],
-        ha="center",
-        va="center",
-        color="white",
-        fontsize=6.5,
-        fontweight="bold",
-        zorder=5,
-    )
-
-  plt.title(
-      titulo_graf,
-      loc="left",
-      color="#ffab00",
-      fontsize=11,
-      fontweight="bold",
-      pad=12,
-  )
-  ax.text(
-      0.0, 1.02, subtitulo_graf, transform=ax.transAxes, color="#94a3b8", fontsize=8.5
-  )
-  plt.tight_layout()
-  plt.savefig(filename, dpi=300, facecolor=fig.get_facecolor())
-  plt.close()
-  return filename
-
-
-def _dividir_mensaje_telegram(texto, limite=4000):
-  texto = texto.strip()
-  if len(texto) <= limite:
-    return [texto]
-  partes, bloque_act = [], ""
-  for parrafo in texto.split("\n\n"):
-    if len(bloque_act) + len(parrafo) + 2 <= limite:
-      bloque_act = f"{bloque_act}\n\n{parrafo}".strip()
-    else:
-      if bloque_act:
-        partes.append(bloque_act)
-      bloque_act = parrafo[:limite]
-  if bloque_act:
-    partes.append(bloque_act)
-  return partes
-
-
-def enviar_texto_telegram(texto):
-  if not TELEGRAM_BOT_TOKEN:
-    print("❌ TELEGRAM_BOT_TOKEN vacío: no se puede enviar mensaje.")
-    return False
-  url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-  tid = (
-      int(TELEGRAM_TOPIC_ID)
-      if (TELEGRAM_TOPIC_ID.isdigit() and int(TELEGRAM_TOPIC_ID) > 1)
-      else 4
-  )
-  enviado_ok = True
-  for trozo in _dividir_mensaje_telegram(texto):
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "text": trozo,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-        "message_thread_id": tid,
-    }
-    try:
-      r = requests.post(url, json=payload, timeout=15).json()
-      if not r.get("ok"):
-        desc = str(r.get("description", ""))
-        print(f"⚠️ Telegram sendMessage rechazado: {r}")
-        if "thread not found" in desc.lower() and tid != 4:
-          payload["message_thread_id"] = 4
-          r = requests.post(url, json=payload, timeout=15).json()
-        elif "can't parse entities" in desc.lower():
-          payload.pop("parse_mode", None)
-          r = requests.post(url, json=payload, timeout=15).json()
-      if not r.get("ok"):
-        enviado_ok = False
-    except Exception as e:
-      print(f"⚠️ Error Telegram sendMessage: {e}")
-      enviado_ok = False
-    time.sleep(0.5)
-  return enviado_ok
-
-
-def enviar_telegram_documento(doc_path, caption_text):
-  if not TELEGRAM_BOT_TOKEN or not os.path.exists(doc_path):
-    return False
-  url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
-  tid = (
-      int(TELEGRAM_TOPIC_ID)
-      if (TELEGRAM_TOPIC_ID.isdigit() and int(TELEGRAM_TOPIC_ID) > 1)
-      else 4
-  )
-  payload = {
-      "chat_id": TELEGRAM_CHAT_ID,
-      "caption": caption_text[:1020],
-      "parse_mode": "HTML",
-      "message_thread_id": tid,
-  }
-  try:
-    with open(doc_path, "rb") as doc:
-      res = requests.post(
-          url, data=payload, files={"document": doc}, timeout=45
-      ).json()
-      if not res.get("ok"):
-        print(f"⚠️ Telegram sendDocument rechazado: {res}")
-        if (
-            "thread not found" in str(res.get("description", "")).lower()
-            and tid != 4
-        ):
-          payload["message_thread_id"] = 4
-          doc.seek(0)
-          res = requests.post(
-              url, data=payload, files={"document": doc}, timeout=45
-          ).json()
-      return bool(res.get("ok"))
-  except Exception as e:
-    print(f"❌ Error enviando documento Telegram: {e}")
-    return False
-
-
-def enviar_alerta_posta(al):
-  sim, mkt, tec, etapa = al["base"], al["mkt"], al["tec"], al["etapa"]
-  uid = int(time.time() * 1000) + random.randint(1, 9999)
-  u_ia = f"{BASE_URL_NETLIFY}/?coin={sim}&price={mkt['precio_f']}&change={mkt['cambio_f']}&high={mkt['high_f']}&low={mkt['low_f']}&v={sim}_{uid}"
-  u_tr = f"https://www.binance.com/es/trade/{sim}_USDT"
-  conf_badge = (
-      f" | 🔥 CONFLUENCIA ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)"
-      if al.get("en_confluencia")
-      else ""
-  )
-  prio_badge = (
-      f" | 🎯 {al.get('accion_prioridad', 'OPERAR')}"
-      f" ({al.get('prob_conv_est', 67.2)}%)"
-  )
-  rep_txt = f"Rep: {al.get('rep', 1)}{conf_badge}{prio_badge}"
-  if etapa == 2:
-    titulo = "🚨 <b>POSTA ETAPA 1 • AVANCE A AMARILLO (⭐⭐)</b>"
-    desc = (
-        f"destacada con ⭐ en Verde ({al['fecha_corta']} @"
-        f" <code>{formatear_precio(al['p_ini'])}</code>) pasó el filtro"
-        " Amarillo (<b>⭐⭐</b>)."
-    )
-  else:
-    titulo = "🛡️ <b>CERTIFICADA IA ETAPA 1 ➔ 2 • CONFIRMADA ROJO (⭐⭐⭐)</b>"
-    desc = (
-        "superó el filtro técnico + Order Book + 6 Leyes y entra blindada a"
-        " <b>Pre-Explosión</b>."
-    )
-  msg = (
-      f"{titulo}\n📅 <code>{ahora_art().strftime('%Y-%m-%d %H:%M ART')}</code>\n\n⚡"
-      f" <b>{sim}</b> ({rep_txt}) {desc}\n• <b>Actual:</b>"
-      f" <code>{formatear_precio(al['p_act'])}</code>"
-      f" (<b>{al['var_seq']:+.2f}%</b> vs inicio)\n• <b>Técnico:</b>"
-      f" <code>{tec['estructura_1d']} | {tec.get('fib_tag', '')} | 1h:"
-      f" {tec['var_1h']:+.2f}% | RSI: {tec['rsi_1h']}</code>\n•"
-      f" <b>Certificación:</b> <i>{html.escape(al.get('motivo', ''))}</i>\n└"
-      f' <a href="{html.escape(u_ia)}">📊 Resumen IA</a> | <a'
-      f' href="{html.escape(u_tr)}">🔶 Tradear</a>'
-  )
-  enviar_texto_telegram(msg)
-
-
-def enviar_bloque_posta(
-    num_bloque, titulo_bloque, items, msg_vacio, dictamen=""
-):
-  fecha_str = ahora_art().strftime("%Y-%m-%d %H:%M ART")
-  if not items:
-    txt = (
-        f"🔥 <b>CAZADOR TÁCTICO + 6 LEYES IA ({num_bloque}/3)</b>\n"
-        f"{titulo_bloque}\n📅 <code>{fecha_str}</code>\n"
-    )
-    if dictamen:
-      txt += f"🧠 <i>{html.escape(dictamen)}</i>\n"
-    txt += f"\n⏳ <i>{html.escape(msg_vacio)}</i>"
-    enviar_texto_telegram(txt)
-    return
-
-  fname = f"posta_bloque_{num_bloque}.png"
-  generar_grafico_bloque(
-      items,
-      f"ETAPA 1 • CAZADOR TACTICO + 6 LEYES ({num_bloque}/3)",
-      f"Fecha: {fecha_str} | Rep>=3+Escalada ({BENCHMARK_CONVERSION['RECURRENCIA_3_MAS_ESCALADA']}%) | Confluencia ({BENCHMARK_CONVERSION['CONFLUENCIA_CAZADOR_PRE']}%)",
-      fname,
-  )
-
-  msg = (
-      f"🔥 <b>CAZADOR TÁCTICO + 6 LEYES IA ({num_bloque}/3)</b>\n"
-      f"{titulo_bloque}\n📅 <code>{fecha_str}</code>\n"
-  )
-  if dictamen:
-    msg += f"🧠 <i>{html.escape(dictamen)}</i>\n"
-  msg += "\n"
-
-  for it in items:
-    sim, est = it["base"], int(it["estrellas"])
-    uid = int(time.time() * 1000) + random.randint(1, 9999)
-    u_ia = f"{BASE_URL_NETLIFY}/?coin={sim}&price={it['precio_f']}&change={it['cambio_f']}&high={it['high_f']}&low={it['low_f']}&v={sim}_{uid}"
-    u_tr = f"https://www.binance.com/es/trade/{sim}_USDT"
-    mot = html.escape(it.get("motivo_ia", ""))
-    rep_b = int(it.get("rep_efectiva", 1))
-    modo_b = it.get("modo_leyes", "")
-    accion_b = it.get("accion_prioridad", "OBSERVAR")
-    conv_b = it.get("prob_conv_est", 43.2)
-    fib_b = it.get("fib_tag", "")
-    conf_b = " | 🔥 CONFLUENCIA" if it.get("en_confluencia") else ""
-
-    if est > 0:
-      msg += (
-          f"{'⭐'*est} <b>{sim} [Blindaje: {it['probabilidad_pct']}% |"
-          f" Conv.Hist: {conv_b}% ({accion_b}) | Rep: {rep_b}{conf_b}]</b> |"
-          f" Inicio ({it['fecha_corta']}):"
-          f" <code>{formatear_precio(it['precio_inicio'])}</code> ➔ Actual:"
-          f" <code>{formatear_precio(it['precio_f'])}</code>"
-          f" (<b>{it['var_seq']:+.2f}%</b>)\n 📐 <code>{it['estructura_1d']}"
-          f" | {fib_b} | 1h: {it['var_1h']:+.2f}% | RSI: {it['rsi_1h']} |"
-          f" {modo_b}</code>\n"
-      )
-      if mot:
-        msg += f" 💡 <i>{mot}</i>\n"
-      msg += (
-          f' └ <a href="{html.escape(u_ia)}">📊 Resumen IA</a> | <a'
-          f' href="{html.escape(u_tr)}">🔶 Tradear</a>\n\n'
-      )
-    else:
-      msg += (
-          f"• <b>{sim}</b> (Prob: <b>{it['probabilidad_pct']}%</b> | Conv.Hist:"
-          f" <b>{conv_b}%</b> [{accion_b}] | Rep: {rep_b}{conf_b}) | Actual:"
-          f" <code>{formatear_precio(it['precio_f'])}</code> |"
-          f" <b>{it['cambio_f']:+.2f}%</b>\n 📐 <code>{it['estructura_1d']}"
-          f" | {fib_b} | 1h: {it['var_1h']:+.2f}% | RSI: {it['rsi_1h']}</code>\n"
-          f' └ <a href="{html.escape(u_ia)}">📊 Resumen IA</a> | <a'
-          f' href="{html.escape(u_tr)}">🔶 Tradear</a>\n\n'
-      )
-
-  if not TELEGRAM_BOT_TOKEN:
-    if os.path.exists(fname):
-      os.remove(fname)
-    return
-
-  url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
-  tid = (
-      int(TELEGRAM_TOPIC_ID)
-      if (TELEGRAM_TOPIC_ID.isdigit() and int(TELEGRAM_TOPIC_ID) > 1)
-      else 4
-  )
-  texto_limpio = msg.strip()
-  cabe = len(texto_limpio) <= 1020
-
-  try:
-    for intento in range(3):
-      try:
-        pf = {"chat_id": TELEGRAM_CHAT_ID, "message_thread_id": tid}
-        if cabe:
-          pf.update({"caption": texto_limpio, "parse_mode": "HTML"})
-        with open(fname, "rb") as ph:
-          res = requests.post(
-              url, data=pf, files={"photo": ph}, timeout=25
-          ).json()
-        if not res.get("ok"):
-          print(
-              f"⚠️ Telegram sendPhoto bloque {num_bloque} (intento {intento+1}):"
-              f" {res}"
-          )
-          if (
-              "thread not found" in str(res.get("description", "")).lower()
-              and tid != 4
-          ):
-            pf["message_thread_id"] = 4
-            ph.seek(0)
-            res = requests.post(
-                url, data=pf, files={"photo": ph}, timeout=25
-            ).json()
-        if res.get("ok"):
-          if not cabe:
-            enviar_texto_telegram(texto_limpio)
-          return
-      except Exception as e:
-        print(f"⚠️ Error bloque {num_bloque} (intento {intento+1}): {e}")
-      time.sleep(2)
-
-    print(f"↪️ Enviando bloque {num_bloque} en modo texto de respaldo...")
-    enviar_texto_telegram(texto_limpio)
-  finally:
-    if os.path.exists(fname):
-      try:
-        os.remove(fname)
-      except Exception:
-        pass
-
-
-# ==============================================================================
-# EJECUCIÓN PRINCIPAL UNIFICADA
-# ==============================================================================
-if __name__ == "__main__":
-  print(
-      "🔥 INICIANDO ETAPA 1 • CAZADOR TÁCTICO UNIFICADO + 6 LEYES +"
-      f" CONFLUENCIA ({ahora_art().strftime('%H:%M:%S')} ART)..."
-  )
-  print(
-      f"📡 Destino Telegram configurado -> Chat ID: {TELEGRAM_CHAT_ID} | Topic"
-      f" ID: {TELEGRAM_TOPIC_ID} | Token OK: {bool(TELEGRAM_BOT_TOKEN)}"
-  )
-  s = crear_sesion_binance()
-  activos, datos = obtener_datos_binance(s)
-  if datos and activos:
-    hist = cargar_historial()
-    mapa_pre = cargar_mapa_pre_explosion()
-    grupos, hist, dictamen, alertas, mapa_mkt = ejecutar_posta_colores(
-        s, datos, activos, hist, mapa_pre
-    )
-
-    hist_comp = actualizar_historial_completo_tactico(
-        s, hist, mapa_mkt, mapa_pre, grupos
-    )
-    reporte_ia = ejecutar_asistente_ia_tactico(
-        hist_comp, grupos, mapa_pre, mapa_mkt
-    )
-    generar_excel_tactico(hist_comp, reporte_ia)
-
-    print(
-        f"📊 Resultados ciclo -> ROJO: {len(grupos['ROJO'])} | AMARILLO:"
-        f" {len(grupos['AMARILLO'])} | VERDE: {len(grupos['VERDE'])} |"
-        f" Alertas: {len(alertas)}"
-    )
-
-    for al in alertas:
-      enviar_alerta_posta(al)
-      time.sleep(1.5)
-
-    enviar_bloque_posta(
-        1,
-        "🔴 <b>1. ROJO • CERTIFICADAS IA MODO 2 (⭐⭐⭐ ➔ PASA A ETAPA 2)</b>",
-        grupos["ROJO"],
-        "Ninguna moneda oculta completó aún la certificación Verde -> Amarillo ->"
-        " Rojo con Rep>=3.",
-        dictamen,
-    )
-    time.sleep(2)
-    enviar_bloque_posta(
-        2,
-        "🟡 <b>2. AMARILLO • FILTRO DE EVOLUCIÓN / PRIORIDAD SEMANAL (⭐⭐)</b>",
-        grupos["AMARILLO"],
-        "Ninguna moneda destacada en Verde (⭐) pasó aún el filtro Amarillo.",
-    )
-    time.sleep(2)
-    enviar_bloque_posta(
-        3,
-        "🟢 <b>3. VERDE • TOP 5 MODO 1 FUERA DEL RADAR (⭐)</b>",
-        grupos["VERDE"],
-        "Sin monedas ocultas limpias en Verde en este ciclo.",
-    )
-
-    hoy = ahora_art()
-    hoy_str = hoy.strftime("%Y-%m-%d")
-    es_manual = os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch"
-    es_cierre = (
-        hoy.hour == 23
-        and hoy.minute >= 30
-        and hist.get("ultimo_envio_excel") != hoy_str
-    )
-    if es_cierre or es_manual:
-      time.sleep(1.5)
-      aud_esc = reporte_ia.get("auditoria_escapadas") or {}
-      esc_list = aud_esc.get("escapadas") or []
-      esc_preview = (
-          ", ".join(x["ticker"] for x in esc_list[:8]) if esc_list else "ninguna"
-      )
-      cap_xls = (
-          f"📊 <b>Excel Histórico Cazador Táctico + 6 Leyes ({hoy_str}):</b>"
-          f" {reporte_ia['total_senales_historicas']} señales auditadas | Captura"
-          f" ganadoras: <code>{aud_esc.get('tasa_captura_pct', 0)}%</code>"
-          f" ({aud_esc.get('escapadas_count', 0)} escapadas: {esc_preview}) |"
-          f" Stop óptimo: <code>{reporte_ia['stop_optimo_sugerido_pct']}%</code>."
-      )
-      if (
-          enviar_telegram_documento(EXCEL_TACTICO_FILE, cap_xls)
-          and not es_manual
-      ):
-        hist["ultimo_envio_excel"] = hoy_str
-        guardar_historial(hist)
-  else:
-    print("⚠️ No se pudieron obtener datos de mercado en este ciclo.")
-    enviar_texto_telegram(
-        "⚠️ <b>Cazador Táctico:</b> Binance no devolvió datos de mercado en"
-        " este ciclo."
-    )
+      "Pr
