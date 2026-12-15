@@ -34,6 +34,7 @@ jobs:
       - name: Ejecutar Cazador Táctico IA
         env:
           PYTHONUNBUFFERED: "1"
+          EXCEL_TACTICO_FILE: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: "-1003937091631"
@@ -43,31 +44,33 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_tactico.py
 
-      - name: Normalizar umbrales y recalcular Excel
+      - name: Normalizar umbrales y recalcular Excel V6
         run: |
-          if [ -f "HISTORICO_CAZADOR_TACTICO.xlsx" ]; then
+          EXCEL_OBJ="HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+          if [ -f "$EXCEL_OBJ" ]; then
             python - << 'EOF'
           import openpyxl
-          wb = openpyxl.load_workbook("HISTORICO_CAZADOR_TACTICO.xlsx")
+          excel_file = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+          wb = openpyxl.load_workbook(excel_file)
           for ws in wb.worksheets:
               for row in ws.iter_rows():
                   for c in row:
                       if isinstance(c.value, str) and c.value.startswith("="):
                           c.value = c.value.replace('">=0.08"', '">="&0.08').replace('">=0.06"', '">="&0.06')
-          wb.save("HISTORICO_CAZADOR_TACTICO.xlsx")
+          wb.save(excel_file)
           EOF
             if ! command -v libreoffice >/dev/null 2>&1; then
               sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
             fi
-            libreoffice --headless --convert-to xlsx --outdir /tmp HISTORICO_CAZADOR_TACTICO.xlsx
-            mv -f /tmp/HISTORICO_CAZADOR_TACTICO.xlsx HISTORICO_CAZADOR_TACTICO.xlsx
+            libreoffice --headless --convert-to xlsx --outdir /tmp "$EXCEL_OBJ"
+            mv -f "/tmp/$EXCEL_OBJ" "$EXCEL_OBJ"
           fi
 
-      - name: Guardar historial, Excel táctico y reporte IA sin conflictos
+      - name: Guardar historial, Excel táctico V6 y reporte IA sin conflictos
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          ARCHIVOS="historial_perlas.json historial_ganadoras.json HISTORICO_CAZADOR_TACTICO.xlsx reporte_ia_tactico.json"
+          ARCHIVOS="historial_perlas.json historial_ganadoras.json HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json"
           HEREDADOS=("HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx" "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx" "HISTORICO_CAZADOR_TACTICO .xlsx")
           for f in $ARCHIVOS; do
             if [ -f "$f" ]; then
@@ -78,7 +81,7 @@ jobs:
             git rm -f --ignore-unmatch "$old"
           done
           if ! git diff --staged --quiet; then
-            git commit -m "chore: actualizar historial, excel tactico y reporte IA [skip ci]"
+            git commit -m "chore: actualizar historial, excel tactico V6 y reporte IA [skip ci]"
             for i in 1 2 3; do
               git pull --rebase --autostash -X ours origin main || true
               if git push origin main; then
