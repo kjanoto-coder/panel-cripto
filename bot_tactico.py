@@ -4,6 +4,8 @@ import html
 import json
 import os
 import re
+import socket
+socket.setdefaulttimeout(6.0)
 import subprocess
 import sys
 import time
@@ -33,15 +35,8 @@ import requests
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import openpyxl
-from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
-from openpyxl.utils import get_column_letter
-
-try:
-  from google import genai
-except Exception:
-  genai = None
+from openpyxl.styles import Font, PatternFill, Border, Side
 
 # ==============================================================================
 # CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
@@ -76,27 +71,13 @@ TELEGRAM_TOPIC_ID = (
     else "4"
 )
 
-GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 BASE_URL_NETLIFY = "https://gregarious-frangollo-0346c5.netlify.app"
-
-# ==============================================================================
-# PARÁMETROS AUTOMÁTICOS DE EJECUCIÓN TÁCTICA (LIMIT CEBO + CONFIRMACIÓN)
-# ==============================================================================
-CAPITAL_OPERACION_USDT = float(os.getenv("CAPITAL_OPERACION_USDT") or "100.0")
-PCT_CEBO = float(os.getenv("PCT_CEBO") or "0.40")
-PCT_CONFIRMACION = float(os.getenv("PCT_CONFIRMACION") or "0.60")
-_EXCHANGE_FILTERS_CACHE = {}
-
 HISTORIAL_FILE = "historial_perlas.json"
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
-MAESTRO_BASE_FILE = "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx"
-PRECISION_V3_FILE = "CAZADOR_TACTICO_PRECISION_V3.xlsx"
 EXCEL_TACTICO_FILE = (
     os.getenv("EXCEL_TACTICO_FILE") or "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
 ).strip()
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
-
-MODELOS_GEMINI_TACTICO = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
 
 BENCHMARK_CONVERSION = {
     "RECURRENCIA_3_MAS_ESCALADA": 69.8,
@@ -118,11 +99,8 @@ LEYES_CONFIG = {
     "POS_RANGO_1D_MAX_REINCIDENTE": 80.0,
     "POS_RANGO_MIN_ROJO": 30.0,
     "POS_RANGO_MAX_ROJO": 92.0,
-    "TOP_IA_PRESELECCION": 12,
     "TOP_FINAL_VERDE": 5,
     "CUPO_MAX_MODO2": 4,
-    "VENTANA_VERDE_MAX_DIAS": 25,
-    "VENTANA_AMARILLO_RECIENTE_DIAS": 7,
 }
 
 EXCL_RADAR = {
@@ -147,6 +125,12 @@ DIAS_SEMANA_ES = {
     0: "Lunes", 1: "Martes", 2: "Miércoles", 3: "Jueves",
     4: "Viernes", 5: "Sábado", 6: "Domingo",
 }
+
+# Priorizar data-api.binance.vision (no bloquea IPs de GitHub Actions en EE.UU.)
+BINANCE_ENDPOINTS = [
+    "https://data-api.binance.vision",
+    "https://api.binance.com",
+]
 
 
 def ahora_art():
@@ -194,28 +178,14 @@ def es_token_accion_o_estancado(base, precio_f, cambio_f, vol_f, es_confluencia)
 
 
 # ==============================================================================
-# CONEXIÓN BINANCE Y ANÁLISIS TÉCNICO (PARALELIZADO PARA MÁXIMA VELOCIDAD)
+# CONEXIÓN BINANCE Y ANÁLISIS TÉCNICO (OPTIMIZADO PARA GITHUB ACTIONS)
 # ==============================================================================
-def crear_sesion_binance():
-  s = requests.Session()
-  adapter = requests.adapters.HTTPAdapter(pool_connections=16, pool_maxsize=16)
-  s.mount("https://", adapter)
-  s.headers.update({
-      "User-Agent": "Mozilla/5.0",
-      "Accept": "application/json",
-      "Cache-Control": "no-cache",
-  })
-  return s
-
-
-def obtener_datos_binance(session):
+def obtener_datos_binance():
   activos, tickers = set(), []
-  for url in [
-      "https://api.binance.com/api/v3/exchangeInfo",
-      "https://data-api.binance.vision/api/v3/exchangeInfo",
-  ]:
+  headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+  for base in BINANCE_ENDPOINTS:
     try:
-      r = session.get(url, timeout=10)
+      r = requests.get(f"{base}/api/v3/exchangeInfo", headers=headers, timeout=(3, 6))
       if r.status_code == 200:
         for s in r.json().get("symbols", []):
           if (
@@ -223,43 +193,15 @@ def obtener_datos_binance(session):
               and s.get("isSpotTradingAllowed", True)
               and s.get("quoteAsset") == "USDT"
           ):
-            sym = s["symbol"]
-            activos.add(sym)
-            try:
-              filtros = s.get("filters", [])
-              tk_sz = next(
-                  (
-                      f["tickSize"]
-                      for f in filtros
-                      if f.get("filterType") == "PRICE_FILTER"
-                  ),
-                  "0.00001",
-              )
-              st_sz = next(
-                  (
-                      f["stepSize"]
-                      for f in filtros
-                      if f.get("filterType") == "LOT_SIZE"
-                  ),
-                  "0.1",
-              )
-              _EXCHANGE_FILTERS_CACHE[sym] = (
-                  Decimal(tk_sz).normalize(),
-                  Decimal(st_sz).normalize(),
-              )
-            except Exception:
-              pass
+            activos.add(s["symbol"])
         if activos:
           break
     except Exception:
       continue
 
-  for url in [
-      "https://api.binance.com/api/v3/ticker/24hr",
-      "https://data-api.binance.vision/api/v3/ticker/24hr",
-  ]:
+  for base in BINANCE_ENDPOINTS:
     try:
-      r = session.get(url, timeout=12)
+      r = requests.get(f"{base}/api/v3/ticker/24hr", headers=headers, timeout=(3, 8))
       if r.status_code == 200 and isinstance(r.json(), list) and r.json():
         tickers = r.json()
         break
@@ -291,163 +233,152 @@ def calcular_rsi(cierres, p=14):
   return 100.0 if ap == 0 else round(100.0 - (100.0 / (1.0 + (ag / ap))), 1)
 
 
-def analizar_historia_y_tecnico(session, symbol):
-  for base_url in [
-      "https://api.binance.com",
-      "https://data-api.binance.vision",
-  ]:
+def analizar_historia_y_tecnico(symbol):
+  """Usa solo 2 consultas (1d + 1h) sobre data-api.binance.vision para máxima rapidez."""
+  headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+  for base_url in BINANCE_ENDPOINTS:
     try:
-      r1d = session.get(
+      r1d = requests.get(
           f"{base_url}/api/v3/klines",
-          params={"symbol": symbol, "interval": "1d", "limit": 90},
-          timeout=5,
+          params={"symbol": symbol, "interval": "1d", "limit": 60},
+          headers=headers,
+          timeout=(2.5, 4.0),
       )
       if r1d.status_code != 200:
         continue
-      r4h = session.get(
+      r1h = requests.get(
           f"{base_url}/api/v3/klines",
-          params={"symbol": symbol, "interval": "4h", "limit": 30},
-          timeout=5,
+          params={"symbol": symbol, "interval": "1h", "limit": 48},
+          headers=headers,
+          timeout=(2.5, 4.0),
       )
-      r1h = session.get(
-          f"{base_url}/api/v3/klines",
-          params={"symbol": symbol, "interval": "1h", "limit": 25},
-          timeout=5,
+      if r1h.status_code != 200:
+        continue
+
+      k1d, k1h = r1d.json(), r1h.json()
+      if len(k1d) < 15 or len(k1h) < 12:
+        continue
+
+      c1d = [float(x[4]) for x in k1d]
+      l1d = [float(x[3]) for x in k1d]
+      h1d = [float(x[2]) for x in k1d]
+      v1d = [float(x[7]) for x in k1d]
+
+      p_act = c1d[-1]
+      min_hist = min(l1d)
+      max_hist = max(h1d)
+      dist_min_pct = (
+          round(((p_act - min_hist) / min_hist) * 100, 1)
+          if min_hist > 0
+          else 0.0
       )
-      r15m = session.get(
-          f"{base_url}/api/v3/klines",
-          params={"symbol": symbol, "interval": "15m", "limit": 8},
-          timeout=5,
+      rango_hist = max_hist - min_hist
+      pos_rango_pct = (
+          round(((p_act - min_hist) / rango_hist) * 100, 1)
+          if rango_hist > 0
+          else 50.0
       )
-      if r1h.status_code == 200 and r15m.status_code == 200:
-        k1d, k1h, k15m = r1d.json(), r1h.json(), r15m.json()
-        k4h = r4h.json() if r4h.status_code == 200 else []
-        if len(k1d) < 15 or len(k1h) < 12:
-          continue
+      caida_3d_pct = (
+          round(((c1d[-1] - c1d[-4]) / c1d[-4]) * 100, 2)
+          if len(c1d) >= 4 and c1d[-4] > 0
+          else 0.0
+      )
 
-        c1d = [float(x[4]) for x in k1d]
-        l1d = [float(x[3]) for x in k1d]
-        h1d = [float(x[2]) for x in k1d]
-        v1d = [float(x[7]) for x in k1d]
+      vol_1d_rec = sum(v1d[-3:]) / 3.0
+      vol_1d_base = sum(v1d[-23:-3]) / 20.0 if len(v1d) >= 23 else vol_1d_rec
+      vol_1d_ratio = round(vol_1d_rec / vol_1d_base, 2) if vol_1d_base > 0 else 1.0
 
-        p_act = c1d[-1]
-        min_hist = min(l1d)
-        max_hist = max(h1d)
-        dist_min_pct = (
-            round(((p_act - min_hist) / min_hist) * 100, 1)
-            if min_hist > 0
-            else 0.0
-        )
-        rango_hist = max_hist - min_hist
-        pos_rango_pct = (
-            round(((p_act - min_hist) / rango_hist) * 100, 1)
-            if rango_hist > 0
-            else 50.0
-        )
-        caida_3d_pct = (
-            round(((c1d[-1] - c1d[-4]) / c1d[-4]) * 100, 2)
-            if len(c1d) >= 4 and c1d[-4] > 0
-            else 0.0
-        )
+      if caida_3d_pct <= -15.0:
+        estructura_1d = "Caída Libre 1d"
+      elif pos_rango_pct <= 40:
+        estructura_1d = "Suelo / Base 1d"
+      elif pos_rango_pct <= 68:
+        estructura_1d = "Recuperación 1d"
+      else:
+        estructura_1d = "Tramo Alto 1d"
 
-        vol_1d_rec = sum(v1d[-3:]) / 3.0
-        vol_1d_base = sum(v1d[-23:-3]) / 20.0 if len(v1d) >= 23 else vol_1d_rec
-        vol_1d_ratio = round(vol_1d_rec / vol_1d_base, 2) if vol_1d_base > 0 else 1.0
-
-        if caida_3d_pct <= -15.0:
-          estructura_1d = "Caída Libre 1d"
-        elif pos_rango_pct <= 40:
-          estructura_1d = "Suelo / Base 1d"
-        elif pos_rango_pct <= 68:
-          estructura_1d = "Recuperación 1d"
+      # Retroceso Fibonacci calculado sobre últimas 48h (equivale a swing 4h)
+      hi4 = max(float(x[2]) for x in k1h)
+      lo4 = min(float(x[3]) for x in k1h)
+      rng4 = hi4 - lo4
+      fib_tag = "Fib N/D"
+      fib_sano = True
+      if rng4 > 0:
+        rat_fib = round((hi4 - p_act) / rng4, 2)
+        if 0.35 <= rat_fib <= 0.65:
+          fib_tag = f"Zona Dorada Fib ({rat_fib:.2f})"
+        elif rat_fib < 0.05:
+          fib_tag = f"Extendida Fib ({rat_fib:.2f})"
+          fib_sano = False
         else:
-          estructura_1d = "Tramo Alto 1d"
+          fib_tag = f"Fib ({rat_fib:.2f})"
 
-        fib_tag = "Fib N/D"
-        fib_sano = True
-        if len(k4h) >= 12:
-          hi4 = max(float(x[2]) for x in k4h)
-          lo4 = min(float(x[3]) for x in k4h)
-          rng4 = hi4 - lo4
-          if rng4 > 0:
-            rat_fib = round((hi4 - p_act) / rng4, 2)
-            if 0.35 <= rat_fib <= 0.65:
-              fib_tag = f"Zona Dorada Fib ({rat_fib:.2f})"
-            elif rat_fib < 0.05:
-              fib_tag = f"Extendida Fib ({rat_fib:.2f})"
-              fib_sano = False
-            else:
-              fib_tag = f"Fib ({rat_fib:.2f})"
+      c1h = [float(x[4]) for x in k1h]
+      o1h, cl1h = float(k1h[-1][1]), c1h[-1]
+      var_1h = round(((cl1h - o1h) / o1h) * 100, 2) if o1h > 0 else 0.0
+      rsi_1h = calcular_rsi(c1h, 14)
+      ema7, ema21 = calcular_ema(c1h[-15:], 7), calcular_ema(c1h, 21)
+      vela_agotada = var_1h >= 12.5 or pos_rango_pct > LEYES_CONFIG["POS_RANGO_MAX_ROJO"]
 
-        c1h = [float(x[4]) for x in k1h]
-        o1h, cl1h = float(k1h[-1][1]), c1h[-1]
-        o15, cl15 = float(k15m[-1][1]), float(k15m[-1][4])
+      v_rec = sum(float(x[7]) for x in k1h[-2:]) / 2.0
+      v_prev = sum(float(x[7]) for x in k1h[-12:-2]) / 10.0 if len(k1h) >= 12 else v_rec
+      vol_surge = round(v_rec / v_prev, 2) if v_prev > 0 else 1.0
 
-        var_1h = round(((cl1h - o1h) / o1h) * 100, 2) if o1h > 0 else 0.0
-        var_15m = round(((cl15 - o15) / o15) * 100, 2) if o15 > 0 else 0.0
-        rsi_1h = calcular_rsi(c1h, 14)
-        ema7, ema21 = calcular_ema(c1h[-15:], 7), calcular_ema(c1h, 21)
-        vela_agotada = var_1h >= 12.5 or pos_rango_pct > LEYES_CONFIG["POS_RANGO_MAX_ROJO"]
+      prob = 24.0
+      prob += 28 if vol_surge >= 1.5 else (20 if vol_surge >= 1.15 else (14 if vol_surge >= 0.90 else 5))
+      prob += 15 if vol_1d_ratio >= 1.15 else (10 if vol_1d_ratio >= 0.85 else 3)
+      if cl1h > ema7 > ema21:
+        ema_est, prob = "Alcista (P>EMA7>EMA21)", prob + 18
+      elif cl1h > ema7:
+        ema_est, prob = "Cruce Inicial (>EMA7)", prob + 12
+      else:
+        ema_est, prob = "Acumulando Base", prob + 8
+      prob += 12 if 40.0 <= rsi_1h <= 70.0 else (8 if 32.0 <= rsi_1h < 40.0 else 3)
+      prob += 10 if var_1h > 0.0 else (5 if var_1h >= -1.0 else 1)
+      if not fib_sano:
+        prob -= 6
+      if estructura_1d == "Caída Libre 1d":
+        prob -= 25
 
-        v_rec = sum(float(x[7]) for x in k1h[-2:]) / 2.0
-        v_prev = sum(float(x[7]) for x in k1h[-12:-2]) / 10.0 if len(k1h) >= 12 else v_rec
-        vol_surge = round(v_rec / v_prev, 2) if v_prev > 0 else 1.0
-
-        prob = 24.0
-        prob += 28 if vol_surge >= 1.5 else (20 if vol_surge >= 1.15 else (14 if vol_surge >= 0.90 else 5))
-        prob += 15 if vol_1d_ratio >= 1.15 else (10 if vol_1d_ratio >= 0.85 else 3)
-        if cl1h > ema7 > ema21:
-          ema_est, prob = "Alcista (P>EMA7>EMA21)", prob + 18
-        elif cl1h > ema7:
-          ema_est, prob = "Cruce Inicial (>EMA7)", prob + 12
-        else:
-          ema_est, prob = "Acumulando Base", prob + 8
-        prob += 12 if 40.0 <= rsi_1h <= 70.0 else (8 if 32.0 <= rsi_1h < 40.0 else 3)
-        prob += 10 if (var_1h > 0.0 and var_15m >= 0.0) else (5 if var_1h >= -1.0 else 1)
-        if not fib_sano:
-          prob -= 6
-        if estructura_1d == "Caída Libre 1d":
-          prob -= 25
-
-        return {
-            "ok": True,
-            "probabilidad_pct": min(98, max(15, int(round(prob)))),
-            "var_1h": var_1h,
-            "var_15m": var_15m,
-            "caida_3d_pct": caida_3d_pct,
-            "rsi_1h": rsi_1h,
-            "ema_estado": ema_est,
-            "vol_surge": vol_surge,
-            "estructura_1d": estructura_1d,
-            "pos_rango_pct": pos_rango_pct,
-            "dist_min_pct": dist_min_pct,
-            "vol_1d_ratio": vol_1d_ratio,
-            "fib_tag": fib_tag,
-            "fib_sano": fib_sano,
-            "vela_agotada": vela_agotada,
-        }
+      return {
+          "ok": True,
+          "probabilidad_pct": min(98, max(15, int(round(prob)))),
+          "var_1h": var_1h,
+          "caida_3d_pct": caida_3d_pct,
+          "rsi_1h": rsi_1h,
+          "ema_estado": ema_est,
+          "vol_surge": vol_surge,
+          "estructura_1d": estructura_1d,
+          "pos_rango_pct": pos_rango_pct,
+          "dist_min_pct": dist_min_pct,
+          "vol_1d_ratio": vol_1d_ratio,
+          "fib_tag": fib_tag,
+          "fib_sano": fib_sano,
+          "vela_agotada": vela_agotada,
+      }
     except Exception:
       continue
   return {"ok": False, "probabilidad_pct": 0}
 
 
-def analizar_lote_paralelo(session, simbolos, max_workers=8):
-  """Analiza múltiples pares en paralelo para reducir el tiempo total de minutos a segundos."""
+def analizar_lote_paralelo(simbolos, max_workers=8):
   resultados = {}
-  unicos = list(dict.fromkeys(simbolos))
+  unicos = list(dict.fromkeys(simbolos))[:35]
   if not unicos:
     return resultados
-  with ThreadPoolExecutor(max_workers=max_workers) as ex:
-    fut_map = {
-        ex.submit(analizar_historia_y_tecnico, session, sym): sym
-        for sym in unicos
-    }
-    for fut in as_completed(fut_map):
+  ex = ThreadPoolExecutor(max_workers=max_workers)
+  fut_map = {ex.submit(analizar_historia_y_tecnico, sym): sym for sym in unicos}
+  try:
+    for fut in as_completed(fut_map, timeout=20):
       sym = fut_map[fut]
       try:
-        resultados[sym] = fut.result()
+        resultados[sym] = fut.result(timeout=0.5)
       except Exception:
         resultados[sym] = {"ok": False, "probabilidad_pct": 0}
+  except Exception:
+    pass
+  finally:
+    ex.shutdown(wait=False, cancel_futures=True)
   return resultados
 
 
@@ -455,7 +386,6 @@ def analizar_lote_paralelo(session, simbolos, max_workers=8):
 # MEMORIA, CONFLUENCIA Y RECURRENCIA DESDE EXCEL V6
 # ==============================================================================
 def cargar_contexto_excel_v6():
-  """Carga recurrencia histórica (Hoja 3) y confluencia en vivo (Hojas 7 y 11) desde V6."""
   rep_excel = Counter()
   mapa_v6_conf = {}
   if not os.path.exists(EXCEL_TACTICO_FILE):
@@ -464,14 +394,14 @@ def cargar_contexto_excel_v6():
     wb = openpyxl.load_workbook(EXCEL_TACTICO_FILE, read_only=True, data_only=True)
     if "3_REGISTRO_MAESTRO" in wb.sheetnames:
       ws3 = wb["3_REGISTRO_MAESTRO"]
-      for row in ws3.iter_rows(min_row=5, min_col=6, max_col=6, values_only=True):
+      for row in ws3.iter_rows(min_row=5, max_row=2500, min_col=6, max_col=6, values_only=True):
         mon = str(row[0] or "").strip().upper()
         if mon and re.match(r"^[A-Z0-9]+$", mon):
           rep_excel[mon] += 1
 
     if "7_SEGUIMIENTO_GRADUADAS_30D" in wb.sheetnames:
       ws7 = wb["7_SEGUIMIENTO_GRADUADAS_30D"]
-      for row in ws7.iter_rows(min_row=5, min_col=2, max_col=11, values_only=True):
+      for row in ws7.iter_rows(min_row=5, max_row=1000, min_col=2, max_col=11, values_only=True):
         mon = str(row[0] or "").strip().upper()
         if mon and re.match(r"^[A-Z0-9]+$", mon):
           mapa_v6_conf[mon] = {
@@ -483,7 +413,7 @@ def cargar_contexto_excel_v6():
 
     if "11_BITACORA_GANADORAS_VIVO" in wb.sheetnames:
       ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
-      for row in ws11.iter_rows(min_row=14, min_col=2, max_col=7, values_only=True):
+      for row in ws11.iter_rows(min_row=14, max_row=2500, min_col=2, max_col=7, values_only=True):
         mon = str(row[1] or "").strip().upper()
         if mon and re.match(r"^[A-Z0-9]+$", mon):
           sub = round(float(row[5] or 0.0) * 100.0, 2) if isinstance(row[5], (int, float)) else 0.0
@@ -576,7 +506,7 @@ def _conv_historica_estimada(rep_ef, etapa, en_confluencia):
   return BENCHMARK_CONVERSION["APARICION_SOLA_1"]
 
 
-def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre, rep_excel=None):
+def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None, t0=0.0):
   menc = historial.get("mencionadas", {})
   for sym in list(menc.keys()):
     menc[sym] -= 1
@@ -639,14 +569,21 @@ def ejecutar_posta_colores(session, tickers, activos, historial, mapa_pre, rep_e
   hoy_corta = ahora_art().strftime("%d/%m")
   alertas = []
 
-  cand_ord = sorted(cand, key=lambda x: (x["es_repesca"], x["presion"]), reverse=True)[:30]
-  simbolos_a_analizar = [s for s in posta.keys() if s in mapa] + [
+  # Priorizar las 20 activas más relevantes de posta + top 15 candidatos = máx 35 pares
+  posta_ordenadas = sorted(
+      [s for s in posta.keys() if s in mapa],
+      key=lambda s: (int(posta[s].get("etapa", 1)), float(posta[s].get("var_seq", 0.0))),
+      reverse=True,
+  )[:20]
+  cand_ord = sorted(cand, key=lambda x: (x["es_repesca"], x["presion"]), reverse=True)[:15]
+  simbolos_a_analizar = posta_ordenadas + [
       it["symbol"] for it in cand_ord if it["symbol"] not in posta
   ]
-  print(f"⚡ Analizando {len(set(simbolos_a_analizar))} pares en paralelo...")
-  tec_cache = analizar_lote_paralelo(session, simbolos_a_analizar, max_workers=8)
+  print(f"⚡ [+{time.time()-t0:.1f}s] Analizando {len(set(simbolos_a_analizar))} pares en paralelo...")
+  tec_cache = analizar_lote_paralelo(simbolos_a_analizar, max_workers=6)
+  print(f"📊 [+{time.time()-t0:.1f}s] Análisis técnico completado ({len(tec_cache)} pares).")
 
-  for sym in list(posta.keys()):
+  for sym in posta_ordenadas:
     info = posta[sym]
     mkt = mapa.get(sym)
     if not mkt:
@@ -919,8 +856,15 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
 
 
 # ==============================================================================
-# EXCEL MAESTRO V6 (11 HOJAS CONECTADAS + TRÁNSITO LENTO + BITÁCORA GANADORAS)
+# EXCEL MAESTRO V6 (11 HOJAS CONECTADAS • LECTURA/ESCRITURA ACOTADA RÁPIDA)
 # ==============================================================================
+def _ultima_fila_real(ws, col_idx=2, start_row=5):
+  for r in range(min(ws.max_row, 3000), start_row - 1, -1):
+    if ws.cell(r, col_idx).value not in (None, ""):
+      return r
+  return start_row - 1
+
+
 def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
   if "11_BITACORA_GANADORAS_VIVO" not in wb.sheetnames:
     return 0
@@ -934,7 +878,8 @@ def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
 
   existentes = set()
   primera_libre = None
-  for r in range(14, ws11.max_row + 1):
+  max_r11 = min(ws11.max_row, 2500)
+  for r in range(14, max_r11 + 1):
     f_val = ws11.cell(r, 2).value
     m_val = ws11.cell(r, 3).value
     if m_val:
@@ -944,7 +889,7 @@ def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
       primera_libre = r
 
   if primera_libre is None:
-    primera_libre = ws11.max_row + 1
+    primera_libre = max_r11 + 1
 
   insertados = 0
   try:
@@ -954,7 +899,7 @@ def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
       return 0
     ws_vh = wb_g["VINETAS_HISTORIAL_GANADORAS"]
     nuevos = []
-    for row in ws_vh.iter_rows(min_row=4, max_col=6, values_only=True):
+    for row in ws_vh.iter_rows(min_row=4, max_row=2500, max_col=6, values_only=True):
       mon = str(row[2] or "").strip().upper()
       if not mon or not re.match(r"^[A-Z0-9]+$", mon):
         continue
@@ -993,7 +938,8 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
   grad_existentes = set()
   if "7_SEGUIMIENTO_GRADUADAS_30D" in wb.sheetnames:
     ws7 = wb["7_SEGUIMIENTO_GRADUADAS_30D"]
-    for r in range(5, ws7.max_row + 1):
+    last_r7 = _ultima_fila_real(ws7, col_idx=2, start_row=5)
+    for r in range(5, last_r7 + 1):
       mon = str(ws7.cell(r, 2).value or "").strip().upper()
       if not mon:
         continue
@@ -1016,7 +962,8 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
       f_det_str = str(it.get("fecha_iso") or hoy_str)[:10]
       prob_ia = round(float(it.get("probabilidad_pct", 92)) / 100.0, 4)
       seq = "SI (🟢->🟡->🔴)" if (it.get("vio_verde") and it.get("vio_amarillo")) else "PARCIAL (🔴)"
-      r_new = ws7.max_row + 1
+      last_r7 += 1
+      r_new = last_r7
       ws7.cell(r_new, 1, r_new - 4)
       ws7.cell(r_new, 2, mon)
       ws7.cell(r_new, 3, f_det_str)
@@ -1036,8 +983,9 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
   if "10_VERDES_TRANSITO_LENTO" in wb.sheetnames:
     ws10 = wb["10_VERDES_TRANSITO_LENTO"]
     ws10["N4"] = hoy_dt
+    last_r10 = _ultima_fila_real(ws10, col_idx=2, start_row=16)
     existentes_10 = set()
-    for r in range(16, ws10.max_row + 1):
+    for r in range(16, last_r10 + 1):
       mon = str(ws10.cell(r, 2).value or "").strip().upper()
       if mon:
         existentes_10.add(mon)
@@ -1054,7 +1002,8 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
       seq = "SI (🟢->🟡->🔴)" if (it.get("vio_verde") and it.get("vio_amarillo")) else "PARCIAL (🔴)"
       prob_ia = round(float(it.get("probabilidad_pct", 92)) / 100.0, 4)
       rep_h = int(it.get("rep_efectiva", 1))
-      r_new = ws10.max_row + 1
+      last_r10 += 1
+      r_new = last_r10
       ws10.cell(r_new, 1, r_new - 15)
       ws10.cell(r_new, 2, mon)
       ws10.cell(r_new, 3, "VIRGEN (Aún No Ganadora)")
@@ -1077,7 +1026,6 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
       ws10.cell(r_new, 18, f'=IF(LEFT(Q{r_new},4)="⏳ EN", IF(AND(G{r_new}>=10, G{r_new}<=30), "🎯 VENTANA ÓPTIMA COMPRA SILENCIOSA (10–30d)", "🌱 EN CARGA TEMPRANA • VIGILAR SOPORTE 1D"), "🏆 YA CORONÓ GANADORA • ESPERAR RETROCESO PISO")')
       existentes_10.add(mon)
 
-    last_r10 = ws10.max_row
     for r_sum in range(6, 11):
       for c_sum in range(2, 11):
         val_f = ws10.cell(r_sum, c_sum).value
@@ -1089,7 +1037,7 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
           )
 
 
-def _actualizar_registro_diario_hoja_9(wb, ws3, grupos, hoy_dt):
+def _actualizar_registro_diario_hoja_9(wb, ws3, last_r3, grupos, hoy_dt):
   if "9_REGISTRO_DIARIO_HISTORICO" not in wb.sheetnames:
     return
   ws9 = wb["9_REGISTRO_DIARIO_HISTORICO"]
@@ -1097,7 +1045,7 @@ def _actualizar_registro_diario_hoja_9(wb, ws3, grupos, hoy_dt):
 
   tot_s = verdes = amarillas = rojas = reb8 = gan10 = 0
   destacadas = []
-  for r in range(5, ws3.max_row + 1):
+  for r in range(5, last_r3 + 1):
     f_val = ws3.cell(r, 2).value
     f_d = _parsear_fecha_excel(f_val)
     if f_d != hoy_date:
@@ -1126,8 +1074,9 @@ def _actualizar_registro_diario_hoja_9(wb, ws3, grupos, hoy_dt):
   rojas_txt = ", ".join(str(it.get("base", "")).upper() for it in grupos.get("ROJO", [])) or "-"
   dest_txt = ", ".join(destacadas) if destacadas else "-"
 
+  last_r9 = _ultima_fila_real(ws9, col_idx=1, start_row=5)
   fila_hoy = None
-  for r in range(5, ws9.max_row + 1):
+  for r in range(5, last_r9 + 1):
     if _parsear_fecha_excel(ws9.cell(r, 1).value) == hoy_date:
       fila_hoy = r
       break
@@ -1148,12 +1097,13 @@ def _actualizar_registro_diario_hoja_9(wb, ws3, grupos, hoy_dt):
   ws9.cell(fila_hoy, 10, dest_txt)
 
 
-def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
+def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.0):
   if not os.path.exists(EXCEL_TACTICO_FILE):
     raise FileNotFoundError(
         f"❌ No se encontró {EXCEL_TACTICO_FILE}. Asegurate de tenerlo en la raíz del repositorio."
     )
 
+  print(f"📂 [+{time.time()-t0:.1f}s] Abriendo {EXCEL_TACTICO_FILE}...")
   wb = openpyxl.load_workbook(EXCEL_TACTICO_FILE)
   ws2 = wb["2_RADAR_ACTIVO_IA"]
   ws3 = wb["3_REGISTRO_MAESTRO"]
@@ -1171,7 +1121,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
       f"Rep>=3 + escalada = 69.8% conv.; Escalada SÍ = 67.2%; Confluencia = 65.5%). "
       f"Stop óptimo: {reporte_ia.get('stop_optimo_sugerido_pct', -5.0)}%."
   )
-  for r_cl in range(5, ws2.max_row + 1):
+  for r_cl in range(5, 45):
     for c_cl in range(1, 12):
       ws2.cell(r_cl, c_cl).value = None
 
@@ -1205,8 +1155,9 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
       elif ci in (4, 5):
         c.number_format = "$#,##0.000000"
 
+  last_r3 = _ultima_fila_real(ws3, col_idx=6, start_row=5)
   existentes = {}
-  for r in range(5, ws3.max_row + 1):
+  for r in range(5, last_r3 + 1):
     f_val = ws3.cell(r, 2).value
     f_s = f_val.strftime("%Y-%m-%d") if isinstance(f_val, datetime) else str(f_val or "")[:10]
     mon = str(ws3.cell(r, 6).value or "").strip().upper()
@@ -1245,7 +1196,8 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
         ws3.cell(row_idx, 9).value = p_ini
       ws3.cell(row_idx, 24).value = r.get("resultado_real", ws3.cell(row_idx, 24).value)
     else:
-      row_idx = ws3.max_row + 1
+      last_r3 += 1
+      row_idx = last_r3
       per_s = f_dt.strftime("%Y-%m")
       nom_mes = f"{per_s} • {MESES_ES.get(f_dt.month, '')}"
       conf_s = "SÍ (65.5%)" if r.get("en_confluencia") else "NO"
@@ -1279,10 +1231,10 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
       ws3.cell(row_idx, 35, conf_s)
       existentes[clave] = row_idx
 
-  max_r_dyn = ws3.max_row + 600
+  max_r_dyn = last_r3 + 600
   for ws in wb.worksheets:
-    for r_i in range(1, ws.max_row + 1):
-      for c_i in range(1, ws.max_column + 1):
+    for r_i in range(1, min(ws.max_row, 80) + 1):
+      for c_i in range(1, min(ws.max_column, 38) + 1):
         v = ws.cell(r_i, c_i).value
         if isinstance(v, str) and v.startswith("=") and "3_REGISTRO_MAESTRO" in v:
           ws.cell(r_i, c_i).value = re.sub(
@@ -1291,7 +1243,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
               v,
           )
 
-  for r_f in range(5, ws3.max_row + 1):
+  for r_f in range(5, last_r3 + 1):
     if ws3.cell(r_f, 6).value and not ws3.cell(r_f, 28).value:
       ws3.cell(r_f, 28, f'=IF(G{r_f}="","",IF(OR(ISNUMBER(SEARCH("INVALIDADA",X{r_f})),AND(ISNUMBER(P{r_f}),P{r_f}<=-0.07),AND(ISNUMBER(J{r_f}),J{r_f}<=-0.04,R{r_f}="CAYÓ PRIMERO")),"CAIDA_LIBRE","OK"))')
       ws3.cell(r_f, 29, f'=IF(G{r_f}="","",IF(AB{r_f}="CAIDA_LIBRE","FALSO_VERDE_CAIDA",IF(AND(G{r_f}="VERDE",R{r_f}="CAYÓ PRIMERO",ISNUMBER(P{r_f}),P{r_f}<=-0.035),"FALSO_VERDE_CAE_1RO",IF(AND(G{r_f}="VERDE",R{r_f}="LATERAL",AND(ISNUMBER(O{r_f}),O{r_f}<0.04)),"FALSO_VERDE_LATERAL","NO_FALSO_VERDE"))))')
@@ -1305,7 +1257,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
   if "8_AUDITORIA_ESCAPADAS" in wb.sheetnames:
     ws8 = wb["8_AUDITORIA_ESCAPADAS"]
     ws8["A2"] = f"Actualizado: {ahora_art().strftime('%Y-%m-%d %H:%M ART')} • Señales validadas con ganancia positiva real sin precios $0."
-    for r_cl8 in range(5, ws8.max_row + 1):
+    for r_cl8 in range(5, 160):
       for c_cl8 in range(1, 8):
         ws8.cell(r_cl8, c_cl8).value = None
 
@@ -1335,14 +1287,14 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None):
           c.number_format = "+0.00%;-0.00%;0.00%"
 
   _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt or {}, hoy_dt)
-  _actualizar_registro_diario_hoja_9(wb, ws3, grupos, hoy_dt)
+  _actualizar_registro_diario_hoja_9(wb, ws3, last_r3, grupos, hoy_dt)
   nuevas_bitacora = _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt)
 
   wb.calculation.calcMode = "auto"
   wb.calculation.fullCalcOnLoad = True
   wb.save(EXCEL_TACTICO_FILE)
   print(
-      f"✅ Excel Maestro V6 actualizado ({ws3.max_row - 4} señales | "
+      f"✅ [+{time.time()-t0:.1f}s] Excel Maestro V6 actualizado ({last_r3 - 4} señales | "
       f"+{nuevas_bitacora} ganadoras en Bitácora): {EXCEL_TACTICO_FILE}"
   )
 
@@ -1360,7 +1312,7 @@ def _tg_post(endpoint, data=None, files=None):
   if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit() and int(TELEGRAM_TOPIC_ID) > 1:
     payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
   try:
-    r = requests.post(url, data=payload, files=files, timeout=25)
+    r = requests.post(url, data=payload, files=files, timeout=20)
     if r.status_code == 200 and r.json().get("ok"):
       print(f"📨 Telegram OK ({endpoint})")
       return True
@@ -1467,9 +1419,8 @@ def enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, histo
 def main():
   t0 = time.time()
   print(f"🚀 Iniciando Cazador Táctico IA ({ahora_art().strftime('%Y-%m-%d %H:%M:%S ART')})...")
-  session = crear_sesion_binance()
-  activos, tickers = obtener_datos_binance(session)
-  print(f"📡 Binance Spot: {len(activos)} pares USDT | {len(tickers)} tickers")
+  activos, tickers = obtener_datos_binance()
+  print(f"📡 [+{time.time()-t0:.1f}s] Binance Spot: {len(activos)} pares USDT | {len(tickers)} tickers")
   if not activos or not tickers:
     print("❌ Sin datos válidos de Binance.")
     sys.exit(1)
@@ -1478,7 +1429,7 @@ def main():
   mapa_pre = cargar_mapa_pre_explosion(mapa_v6_conf)
   historial = cargar_historial()
   grupos, historial, dictamen, alertas, mapa_mkt = ejecutar_posta_colores(
-      session, tickers, activos, historial, mapa_pre, rep_excel
+      tickers, activos, historial, mapa_pre, rep_excel, t0=t0
   )
   hist_comp = actualizar_historial_completo_tactico(
       historial, mapa_mkt, mapa_pre, grupos
@@ -1490,7 +1441,7 @@ def main():
   except Exception as e:
     print(f"⚠️ Error guardando {REPORTE_IA_TACTICO_FILE}: {e}")
 
-  actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt)
+  actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt, t0=t0)
   enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, historial)
   print(f"✅ Finalizado en {time.time() - t0:.1f}s")
 
