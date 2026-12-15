@@ -1,3 +1,32 @@
+import copy
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_DOWN
+
+# ==============================================================================
+# AUTO-INSTALACIÓN BLINDADA DE DEPENDENCIAS (CON FALLBACK SIN CORTE)
+# ==============================================================================
+for mod, pkg in [
+    ("requests", "requests"),
+    ("matplotlib", "matplotlib"),
+    ("openpyxl", "openpyxl"),
+    ("google.genai", "google-genai"),
+]:
+  try:
+    __import__(mod)
+  except ImportError:
+    try:
+      subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
+    except Exception:
+      pass
+
 import requests
 import matplotlib
 
@@ -15,7 +44,11 @@ except Exception:
 # ==============================================================================
 # CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-TZ_ART = timezone(timedelta(hours=-3))
+try:
+  from datetime import timezone as _tz_cls
+except ImportError:
+  _tz_cls = None
+TZ_ART = _tz_cls(timedelta(hours=-3)) if _tz_cls else None
 TELEGRAM_BOT_TOKEN = (
     os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or ""
 ).strip()
@@ -108,7 +141,7 @@ MESES_ES = {
 
 
 def ahora_art():
-  return datetime.now(TZ_ART)
+  return datetime.now(TZ_ART) if TZ_ART is not None else datetime.now()
 
 
 def _parsear_fecha_excel(val):
