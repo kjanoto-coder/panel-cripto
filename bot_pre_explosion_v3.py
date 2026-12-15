@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v4.3 - Cadena Completa Unificada 100% Cazador Táctico: JSONs -> Cazador -> Excel v12 -> Estado JSON Atómico -> Telegram 2464)
+bot_pre_explosion_v3_sincronizado.py (v4.4 - Cadena Completa Unificada 100% Cazador Táctico + Anti-429 Telegram)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Cazador & Espejo v12):
@@ -22,10 +22,11 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
        recalcula dinámicamente la referencia de fila hacia 6_PREGATILLO_5M_CARRIL2.
      - 7_AUTOPSIA_1_CORTE_345: actualiza Precio Actual ($), Retorno Desde Verde (%) y Var 24h (%).
      - 0_DASHBOARD_EJECUTIVO: actualiza cabecera A2, rangos dinámicos B10/B11, corte A18 y precios/SL/TP1/Var24h del Top 10 (filas 20:29).
-  4) Eslabón 4 (Estado JSON Atómico con cadena_v12 + Telegram Topic 2464 Pre explosion):
+  4) Eslabón 4 (Estado JSON Atómico con cadena_v12 + Telegram Topic 2464 Pre explosion con manejo HTTP 429):
      - Guarda estado_alertas_cripto.json de forma atómica (tmp + os.replace) con activos completos y cadena_v12
        (pregatillo_5m, comprimidas, ganadoras_hoy con alineacion_5m, bb_1h, vol_5m_mult, taker_buy_pct y dashboard_url).
-     - Envía primero el Excel v12 y luego el resumen ejecutivo directo al tópico 2464 (t.me/c/3937091631/2464).
+     - Envía primero el Excel v12 y luego el resumen ejecutivo directo al tópico 2464 (t.me/c/3937091631/2464),
+       respetando retry_after ante HTTP 429 sin interrumpir el flujo hacia Matriz Central ni el commit en GitHub.
 """
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ try:
 except Exception:
     ART_TZ = timezone.utc
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.3-CAZADOR-100-SYNC)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.4-CAZADOR-100-SYNC)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
@@ -863,7 +864,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.3", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.4", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -975,16 +976,24 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
 
 
 # ==============================================================================
-# TELEGRAM NOTIFIER (EXCEL + RESUMEN AL TOPICO 2464 PRE EXPLOSION)
+# TELEGRAM NOTIFIER (EXCEL + RESUMEN AL TOPICO 2464 CON MANEJO HTTP 429)
 # ==============================================================================
 class TelegramNotifier:
-    """Envía primero el archivo Excel y luego el mensaje resumen en vivo al tópico 2464."""
+    """Envía primero el archivo Excel y luego el mensaje resumen en vivo al tópico 2464, manejando HTTP 429."""
 
-    def __init__(self, token: str, chat_id: str, thread_id: Optional[int] = DEFAULT_THREAD_ID, timeout: int = 25):
+    def __init__(
+        self,
+        token: str,
+        chat_id: str,
+        thread_id: Optional[int] = DEFAULT_THREAD_ID,
+        timeout: int = 30,
+        max_retries: int = 4,
+    ):
         self.token = token.strip()
         self.chat_id = chat_id.strip()
         self.thread_id = thread_id
         self.timeout = timeout
+        self.max_retries = max_retries
 
     @property
     def enabled(self) -> bool:
@@ -996,19 +1005,69 @@ class TelegramNotifier:
             p["message_thread_id"] = int(self.thread_id)
         return p
 
-    def _post_json(self, method: str, payload: Dict[str, Any]) -> None:
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{self.token}/{method}",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+    @staticmethod
+    def _extraer_retry_after(err_body: str, default_wait: int = 15) -> int:
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                resp.read()
-        except HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Telegram {method} HTTPError {exc.code}: {err_body}") from exc
+            data = json.loads(err_body)
+            ra = data.get("parameters", {}).get("retry_after")
+            if ra is not None:
+                return max(2, int(ra)) + 2
+        except Exception:
+            pass
+        m = re.search(r"retry after\s+(\d+)", err_body, flags=re.IGNORECASE)
+        if m:
+            return max(2, int(m.group(1))) + 2
+        return default_wait
+
+    def _request_with_retry(self, method: str, payload_bytes: bytes, content_type: str) -> bool:
+        url = f"https://api.telegram.org/bot{self.token}/{method}"
+        for attempt in range(1, self.max_retries + 1):
+            req = urllib.request.Request(
+                url,
+                data=payload_bytes,
+                headers={"Content-Type": content_type},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    resp.read()
+                return True
+            except HTTPError as exc:
+                err_body = exc.read().decode("utf-8", errors="replace")
+                if exc.code == 429 and attempt < self.max_retries:
+                    wait_s = self._extraer_retry_after(err_body, default_wait=15)
+                    logger.warning(
+                        "Telegram 429 (Too Many Requests) en %s; esperando %ss antes de reintentar (%d/%d)...",
+                        method,
+                        wait_s,
+                        attempt,
+                        self.max_retries,
+                    )
+                    time.sleep(wait_s)
+                    continue
+                logger.warning(
+                    "Telegram %s HTTPError %s (intento %d/%d): %s — continúa ciclo sin abortar",
+                    method,
+                    exc.code,
+                    attempt,
+                    self.max_retries,
+                    err_body,
+                )
+                return False
+            except Exception as exc:
+                if attempt < self.max_retries:
+                    logger.warning(
+                        "Error de red en Telegram %s (%s); reintentando en 4s (%d/%d)...",
+                        method,
+                        exc,
+                        attempt,
+                        self.max_retries,
+                    )
+                    time.sleep(4)
+                    continue
+                logger.warning("Error final en Telegram %s: %s — continúa ciclo sin abortar", method, exc)
+                return False
+        return False
 
     def send_document(self, file_path: Path, caption: str = "") -> bool:
         if not self.enabled or not file_path.exists():
@@ -1021,22 +1080,17 @@ class TelegramNotifier:
         for k, v in fields.items():
             body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8"))
         file_bytes = file_path.read_bytes()
-        body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{file_path.name}\"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n".encode("utf-8"))
+        body.extend(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{file_path.name}\"\r\n"
+            f"Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n".encode("utf-8")
+        )
         body.extend(file_bytes)
         body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{self.token}/sendDocument",
-            data=bytes(body),
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-            method="POST",
+        return self._request_with_retry(
+            "sendDocument",
+            bytes(body),
+            f"multipart/form-data; boundary={boundary}",
         )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                resp.read()
-        except HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Telegram sendDocument HTTPError {exc.code}: {err_body}") from exc
-        return True
 
     def send_message(self, text: str) -> bool:
         if not self.enabled or not text:
@@ -1044,8 +1098,11 @@ class TelegramNotifier:
         payload = dict(self._base_payload())
         payload["text"] = text[:4096]
         payload["disable_web_page_preview"] = True
-        self._post_json("sendMessage", payload)
-        return True
+        return self._request_with_retry(
+            "sendMessage",
+            json.dumps(payload).encode("utf-8"),
+            "application/json",
+        )
 
 
 def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Path] = None) -> Tuple[set, Dict[str, Dict[str, Any]], pd.DataFrame]:
@@ -1884,13 +1941,17 @@ def ejecutar_ciclo(
         resolved_chat, resolved_thread = parse_telegram_target(tg_chat_raw, thread_id)
         notifier = TelegramNotifier(token=tg_token, chat_id=resolved_chat, thread_id=resolved_thread)
         if notifier.enabled:
-            try:
-                notifier.send_document(target_file, caption=f"📊 {target_file.name} • {ahora_art().strftime('%Y-%m-%d %H:%M ART')}")
-                notifier.send_message(resumen_msg)
-                logger.info("Enviados Excel + resumen en vivo a Telegram (%s / topic %s).", resolved_chat, resolved_thread)
-            except Exception as exc:
-                logger.error("Error enviando a Telegram (%s / topic %s): %s", resolved_chat, resolved_thread, exc)
-                raise
+            doc_ok = notifier.send_document(target_file, caption=f"📊 {target_file.name} • {ahora_art().strftime('%Y-%m-%d %H:%M ART')}")
+            if doc_ok:
+                time.sleep(1.5)
+            msg_ok = notifier.send_message(resumen_msg)
+            logger.info(
+                "Resultado envío Telegram (%s / topic %s): doc=%s | resumen=%s",
+                resolved_chat,
+                resolved_thread,
+                doc_ok,
+                msg_ok,
+            )
         else:
             logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje listo:\n%s", resumen_msg)
 
