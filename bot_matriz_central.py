@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """
-matriz_central_unificada_sincronizada.py (V6.9-STRICT-COMPRESSION-MIRROR)
------------------------------------------------------------------------
-- Evoluciona de V6.8 a V6.9 corrigiendo:
-  1. Filtro estricto de compresión viva (`0.0 < bb_1h <= 8.5`) para inyectar monedas del Carril V->R
-     en `4_ETAPA4_ROJAS_PREGATILLO`: evita que monedas históricas sin datos de compresión viva
-     (`BB 1H = 0.0%`, `Vol = 1.0x`, `Taker = 50.0%`) entren a Etapa 4 o roben cupos de Etapa 2 (`Amarillas`).
-  2. Preservación exacta de `Vol 5m = 0.00` cuando proviene de `6_PREGATILLO_5M_CARRIL2` (ej. `COW`),
-     sin reemplazarlo por el neutro `1.00`.
-  3. Priorización directa del libro activo `AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx`
-     (con respaldo automático a `v13` u otros respaldos locales).
-  4. Consistencia entre `Retorno Máx Hist (%)` y `Diagnóstico / Motivo` en `5_CARRIL_VERDE_A_ROJA`
-     (evita mostrar `Max 0.0%` cuando la moneda tiene retorno histórico consolidado > 0%).
-  5. Etiquetas de `TP1 (+12.0%)` / `SL (-3.5%)` consistentes con los precios calculados en Etapa 3.
+matriz_central_unificada_sincronizada.py (V7.0-PREGATILLO-RELEVOS-PATRONES)
+---------------------------------------------------------------------------
+- Evoluciona de V6.9 a V7.0 incorporando:
+  1. Ranking unificado en vivo de mayor a menor `% Prioridad` (`Prioridad (%)`) tanto en
+     `3_ETAPA3_ROJAS_EXPANSION` (Rojas Comprimidas / Expansión) como en
+     `4_ETAPA4_ROJAS_PREGATILLO`, conectando directamente el `% Prioridad` de Rojas con el
+     ranking operativo de Pre-Gatillo.
+  2. Separación operativa clara en `4_ETAPA4_ROJAS_PREGATILLO`, `pase_trader_ia.json` y el
+     mensaje de Telegram:
+     - `🎯 LISTA TRADER • ENTRADA ACTIVA` -> monedas listas para que opere el trader con SL/TP1.
+     - `🔥 RELEVO URGENTE • POR EXPLOTAR` -> monedas con alta urgencia en explotar señaladas
+       explícitamente como relevos inmediatos del trader.
+     - `🧠 EN CAJA • VIGILANCIA` -> rojas comprimidas en seguimiento esperando flujo comprador.
+  3. Cálculo dinámico en vivo de `Urgencia Explotar (%)` y columna `Consejo de Entrada`
+     calibrada con los patrones ganadores reales (`P6 Ignición Volumen 5m 73.8% win`,
+     `P3 Stop-Hunt/Cebo -2% 67.3% win`, `P2 Compresión Extrema BB<6.5% 53.5% win` y filtro
+     anti-trampa cuando hay volumen sin demanda compradora `Taker < 52%`).
+  4. Consulta automática en vivo de precios Spot y microflujo 5m desde Binance (`live_prices=True`
+     por defecto, desactivable con `--no-live-prices`), garantizando que `% Prioridad`,
+     `Urgencia Explotar (%)` y consejos estén siempre sincronizados al instante.
 """
 
 from __future__ import annotations
@@ -102,10 +109,10 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v69] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v70] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v69")
+logger = logging.getLogger("matriz_central_v70")
 
 
 def ahora_art() -> datetime:
@@ -187,6 +194,90 @@ def parse_align_ratio(al_str: Any) -> float:
     return 0.25
 
 
+def fetch_binance_live_tickers(timeout: int = 8) -> Dict[str, Dict[str, float]]:
+    url = "https://api.binance.com/api/v3/ticker/24hr"
+    out: Dict[str, Dict[str, float]] = {}
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "MatrizCentralV70/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if isinstance(data, list):
+            for row in data:
+                sym = str(row.get("symbol") or "").upper()
+                if not sym.endswith("USDT"):
+                    continue
+                coin = normalize_coin(sym)
+                if not coin:
+                    continue
+                last_p = safe_float(row.get("lastPrice"), 0.0)
+                chg_pct = safe_float(row.get("priceChangePercent"), 0.0)
+                if last_p > 0:
+                    out[coin] = {"precio": last_p, "var_24h_pct": round(chg_pct, 2)}
+    except Exception as exc:
+        logger.debug("No se pudo consultar ticker vivo Binance (%s); se usan datos locales.", exc)
+    return out
+
+
+def fetch_binance_5m_microflow(coin: str, timeout: int = 5) -> Optional[Dict[str, Any]]:
+    sym = f"{coin}USDT"
+    url = f"https://api.binance.com/api/v3/klines?symbol={sym}&interval=5m&limit=105"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "MatrizCentralV70/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            klines = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(klines, list) or len(klines) < 30:
+            return None
+        closes = [safe_float(k[4], 0.0) for k in klines]
+        vols = [safe_float(k[5], 0.0) for k in klines]
+        taker_vols = [safe_float(k[9], 0.0) for k in klines]
+
+        last_c = closes[-1]
+        last_v = vols[-1]
+        prev_v = vols[-2] if len(vols) >= 2 else 0.0
+        base_vols = vols[-22:-2] if len(vols) >= 22 else vols[:-1]
+        avg_v = (sum(base_vols) / len(base_vols)) if base_vols else 0.0
+
+        vol_cur = (last_v / avg_v) if avg_v > 0 else 0.0
+        vol_prev = (prev_v / avg_v) if avg_v > 0 else 0.0
+        vol_mult = round(max(vol_cur, vol_prev), 2)
+
+        tot_v2 = last_v + prev_v
+        tot_tb2 = taker_vols[-1] + (taker_vols[-2] if len(taker_vols) >= 2 else 0.0)
+        taker_pct = round((tot_tb2 / tot_v2 * 100.0), 1) if tot_v2 > 0 else 50.0
+
+        def _ema(vals: List[float], span: int) -> float:
+            if not vals:
+                return 0.0
+            k = 2.0 / (span + 1.0)
+            e = vals[0]
+            for v in vals[1:]:
+                e = v * k + e * (1.0 - k)
+            return e
+
+        ema7 = _ema(closes[-40:], 7)
+        ema25 = _ema(closes[-75:], 25)
+        ema99 = _ema(closes, 99)
+
+        pts = 0
+        if last_c > ema7:
+            pts += 1
+        if ema7 > ema25:
+            pts += 1
+        if last_c > ema99:
+            pts += 1
+        if taker_pct >= 55.0 and vol_mult >= 1.5:
+            pts += 1
+
+        return {
+            "precio": last_c,
+            "vol_5m_mult": vol_mult,
+            "taker_buy_pct": taker_pct,
+            "alineacion_5m": f"{pts}/4",
+        }
+    except Exception:
+        return None
+
+
 def calcular_potencial_subida(
     precio: float,
     var_24h: float,
@@ -256,14 +347,116 @@ def calcular_potencial_pregatillo(
     return round(max(5.0, min(99.9, total)), 1)
 
 
+def calcular_urgencia_explotar(
+    bb_1h: float,
+    al_5m: str,
+    vol_5m: float,
+    taker: float,
+    ob_ratio: float,
+    pot_pg: float,
+    es_carril_vr: bool = False,
+) -> float:
+    al_ratio = parse_align_ratio(al_5m)
+    if 0.0 < bb_1h <= 2.5:
+        pts_bb = 32.0
+    elif 2.5 < bb_1h <= 4.5:
+        pts_bb = 27.0
+    elif 4.5 < bb_1h <= 6.5:
+        pts_bb = 22.0
+    elif 6.5 < bb_1h <= 8.5:
+        pts_bb = 15.0
+    else:
+        pts_bb = 7.0
+
+    if taker >= 52.0:
+        pts_taker = min(22.0, (taker - 48.0) * 0.65)
+    else:
+        pts_taker = max(0.0, (taker - 40.0) * 0.20)
+    pts_ob = min(8.0, max(0.0, (ob_ratio - 1.0) * 3.5))
+
+    if taker >= 52.0:
+        pts_vol = min(18.0, min(vol_5m, 15.0) * 1.4)
+    else:
+        pts_vol = min(5.0, min(vol_5m, 10.0) * 0.4)
+
+    pts_al = al_ratio * 12.0
+    pts_vr = 4.0 if es_carril_vr else 0.0
+    pts_pg = min(4.0, pot_pg * 0.05)
+
+    urg = pts_bb + pts_taker + pts_ob + pts_vol + pts_al + pts_vr + pts_pg
+    return round(max(10.0, min(99.5, urg)), 1)
+
+
+def generar_consejo_entrada_ganadoras(
+    precio: float,
+    sl_val: float,
+    tp1_val: float,
+    bb_1h: float,
+    al_5m: str,
+    vol_5m: float,
+    taker: float,
+    ob_ratio: float,
+    wins_8pct: int,
+    es_carril_vr: bool,
+    rol_pg: str,
+) -> str:
+    cebo_2pct = precio * 0.980 if precio > 0 else 0.0
+    cebo_15pct = precio * 0.985 if precio > 0 else 0.0
+    al_ratio = parse_align_ratio(al_5m)
+    vr_tag = " + Carril V->R" if es_carril_vr else ""
+    hist_tag = f" ({wins_8pct}W hist)" if wins_8pct > 0 else ""
+
+    if "LISTA TRADER" in rol_pg:
+        if al_ratio >= 0.50 and vol_5m >= 1.5 and taker >= 60.0:
+            return (
+                f"🎯 PATRÓN P6+P2 (73.8% win{vr_tag}{hist_tag}): Entrar Spot en ventana <=10m "
+                f"o escalonar 50% mercado ({fmt_price(precio)}) + 50% cebo -1.5% ({fmt_price(cebo_15pct)}) | "
+                f"SL {fmt_price(sl_val)} -> TP1 {fmt_price(tp1_val)}"
+            )
+        return (
+            f"🎯 PATRÓN P6+P3 (73.8% win{vr_tag}{hist_tag}): Taker {taker:.0f}% en caja BB {bb_1h:.1f}%; "
+            f"esperar vela 5m >=2/4 o dejar Limit cebo -2.0% ({fmt_price(cebo_2pct)}) | "
+            f"SL {fmt_price(sl_val)} -> TP1 {fmt_price(tp1_val)}"
+        )
+
+    if "RELEVO URGENTE" in rol_pg:
+        if vol_5m >= 1.5 and taker < 52.0:
+            return (
+                f"⏳ RELEVO EN CAJA EXTREMA (BB {bb_1h:.1f}%{vr_tag}): Volumen sin demanda (Taker {taker:.0f}% <52%); "
+                f"NO perseguir, esperar giro Taker >=58% o cebo -2.0% ({fmt_price(cebo_2pct)})"
+            )
+        if al_ratio >= 0.50 and vol_5m < 1.5:
+            return (
+                f"🔥 RELEVO LISTO POR ESTRUCTURA ({al_5m} • BB {bb_1h:.1f}%{vr_tag}): "
+                f"Falta ignición Vol 5m >=1.5x (P6: 73.8% win); preparar orden Limit en {fmt_price(cebo_15pct)}"
+            )
+        ob_txt = f" • OB {ob_ratio:.2f}x" if ob_ratio >= 1.43 else ""
+        return (
+            f"🔥 RELEVO URGENTE P2+P3 (67.3% win{vr_tag}{ob_txt}): Caja BB {bb_1h:.1f}% lista para estallar; "
+            f"dejar cebo Limit -2.0% ({fmt_price(cebo_2pct)}) y activar al cruzar Vol >=1.5x + Taker >=58%"
+        )
+
+    if vol_5m >= 1.5 and taker < 52.0:
+        return (
+            f"🛑 FILTRO ANTI-TRAMPA: Vol {vol_5m:.1f}x con Taker {taker:.0f}% (<52% demanda); "
+            f"esperar absorción sobre soporte antes de cargar"
+        )
+
+    return (
+        f"🧠 VIGILANCIA P2 (53.5% win{vr_tag}): Lateralizando en caja BB {bb_1h:.1f}%; "
+        f"esperar consolidación y cruce Taker >=55% + Vol >=1.5x"
+    )
+
+
 def clasificar_bloques_ab(
     bb_1h: float,
     al_5m: str,
     vol_5m: float,
     taker: float,
     pot_pg: float,
+    urgencia_pct: float,
     var_24h: float = 0.0,
-) -> Tuple[str, str, str]:
+) -> Tuple[str, str, str, str]:
     al_ratio = parse_align_ratio(al_5m)
     if 0.0 < bb_1h <= 5.5:
         comp_lbl = "COMPRESIÓN EXTREMA (P1)"
@@ -275,23 +468,43 @@ def clasificar_bloques_ab(
         comp_lbl = "EXPANSIÓN / VIGILANCIA"
 
     no_estirada = var_24h <= 12.0
-    if (0.0 < bb_1h <= 6.5) and al_ratio >= 0.50 and vol_5m >= 1.5 and taker >= 60.0 and no_estirada:
-        bloque_tag = "BLOQUE B • TRADER 5M (GATILLO ACTIVO)"
-        trader_lbl = "DISPARO SPOT 5M • SL/TP1 LISTOS"
-    elif (0.0 < bb_1h <= 6.5) and vol_5m >= 1.5 and taker >= 52.0 and no_estirada:
-        bloque_tag = "BLOQUE A • JEFE/ASISTENTE (PRE-GATILLO VIGILANCIA)"
-        trader_lbl = "PRE-GATILLO 5M • VIGILAR CRUCE TAKER >=60%"
-    elif (0.0 < bb_1h <= 8.5) or pot_pg >= 58.0:
-        bloque_tag = "BLOQUE A • JEFE/ASISTENTE (CAJA COMPRIMIDA)"
-        if vol_5m >= 1.5 and taker < 52.0:
-            trader_lbl = "EN CAJA • VOLUMEN SIN DEMANDA (TAKER <52%)"
-        else:
-            trader_lbl = "EN CAJA • ESPERAR FLUJO 5M"
-    else:
-        bloque_tag = "BLOQUE A • SEGUIMIENTO COMPRESIÓN"
-        trader_lbl = "RADAR PASIVO • SIN GATILLO"
+    cond_disparo_5m = (0.0 < bb_1h <= 6.5) and al_ratio >= 0.50 and vol_5m >= 1.5 and taker >= 60.0 and no_estirada
+    cond_ignicion_fuerte = (0.0 < bb_1h <= 6.5) and vol_5m >= 3.0 and taker >= 65.0 and pot_pg >= 68.0 and no_estirada
 
-    return bloque_tag, comp_lbl, trader_lbl
+    if cond_disparo_5m or cond_ignicion_fuerte:
+        rol_pg = "🎯 LISTA TRADER • ENTRADA ACTIVA"
+        bloque_tag = "LISTA TRADER • DISPARO / CEBO ACTIVO"
+        trader_lbl = (
+            "DISPARO SPOT 5M • SL/TP1 LISTOS"
+            if cond_disparo_5m
+            else "IGNICIÓN COMPRADORA • CEBO / CRUCE 5M"
+        )
+        return rol_pg, bloque_tag, comp_lbl, trader_lbl
+
+    cond_relevo = no_estirada and (
+        urgencia_pct >= 62.0
+        or pot_pg >= 54.5
+        or ((0.0 < bb_1h <= 3.0) and (al_ratio >= 0.50 or taker >= 54.0))
+        or ((0.0 < bb_1h <= 6.5) and vol_5m >= 1.5 and taker >= 52.0)
+    )
+    if cond_relevo:
+        rol_pg = "🔥 RELEVO URGENTE • POR EXPLOTAR"
+        bloque_tag = "RELEVO URGENTE • COLA CALIENTE TRADER"
+        if vol_5m >= 1.5 and taker < 52.0:
+            trader_lbl = "URGENTE EN CAJA • ESPERAR TAKER >=55%"
+        elif al_ratio >= 0.50 and vol_5m < 1.5:
+            trader_lbl = "URGENTE POR ESTRUCTURA • FALTA VOL 5M"
+        else:
+            trader_lbl = "RELEVO INMINENTE • PREPARAR LIMIT / 5M"
+        return rol_pg, bloque_tag, comp_lbl, trader_lbl
+
+    rol_pg = "🧠 EN CAJA • VIGILANCIA"
+    bloque_tag = "EN CAJA • SEGUIMIENTO COMPRESIÓN"
+    if vol_5m >= 1.5 and taker < 52.0:
+        trader_lbl = "EN CAJA • VOLUMEN SIN DEMANDA (TAKER <52%)"
+    else:
+        trader_lbl = "EN CAJA • ESPERAR FLUJO 5M"
+    return rol_pg, bloque_tag, comp_lbl, trader_lbl
 
 
 def construir_dashboard_url(coin: str, price: float, change_24h: float) -> str:
@@ -340,7 +553,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV69{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV70{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -451,14 +664,13 @@ def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _resolver_libro_auditoria(v13_xlsx: Path) -> Optional[Path]:
-    """Busca primero el libro v12/v13 activo y si no existe en disco intenta respaldos locales."""
     if v13_xlsx and v13_xlsx.exists():
         return v13_xlsx
     for fallback_name in (
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx",
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO (6).xlsx",
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO (26).xlsx",
-        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO (23).xlsx",
     ):
         fb = Path(fallback_name)
         if fb.exists():
@@ -504,7 +716,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
         logger.warning("No se pudo abrir libro auditoría %s: %s", audit_path, exc)
         return res
 
-    # 1. 10B_ESPEJO_CAZADOR_TACTICO
     df_10b = _leer_tabla_por_cabecera(xls, "10B_ESPEJO_CAZADOR_TACTICO", {"Moneda", "Reps_Cazador"})
     if not df_10b.empty:
         for _, row in df_10b.iterrows():
@@ -522,7 +733,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado_alineacion": str(row.get("Estado_Alineacion") or "").strip(),
             }
 
-    # 2. 1_BASE_MAESTRA_480
     df_bm = _leer_tabla_por_cabecera(xls, "1_BASE_MAESTRA_480", {"Ticker", "En_Radar_PreExp", "Bloque_Actual"})
     if not df_bm.empty:
         for _, row in df_bm.iterrows():
@@ -566,7 +776,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "reps_cazador": res["espejo_cazador"].get(coin, {}).get("reps_cazador", apar),
             }
 
-    # 3. 3_VERDES_ANALISIS
     df_v = _leer_tabla_por_cabecera(xls, "3_VERDES_ANALISIS", {"Ticker", "Ruta Colores", "Fecha Verde"})
     if not df_v.empty:
         for _, row in df_v.iterrows():
@@ -590,7 +799,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                     "var_24h_pct": v24,
                 }
 
-    # 4. 4_AMARILLAS_ANALISIS
     df_am = _leer_tabla_por_cabecera(xls, "4_AMARILLAS_ANALISIS", {"Moneda", "Clasificacion_Historial"})
     if not df_am.empty:
         for _, row in df_am.iterrows():
@@ -604,7 +812,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado_resultado": str(row.get("Estado_Resultado") or "").strip().upper(),
             }
 
-    # 5. 5_ROJAS_Y_COMPRIMIDAS
     df_rj = _leer_tabla_por_cabecera(xls, "5_ROJAS_Y_COMPRIMIDAS", {"Moneda", "Patron_Evolucion"})
     if not df_rj.empty:
         for _, row in df_rj.iterrows():
@@ -618,7 +825,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado_resultado": str(row.get("Estado_Resultado") or "").strip().upper(),
             }
 
-    # 5C. 5C_VERDE_A_ROJA
     df_5c = _leer_tabla_por_cabecera(xls, "5C_VERDE_A_ROJA", {"Moneda", "Tipo_Recorrido_V_a_R"})
     if not df_5c.empty:
         for _, row in df_5c.iterrows():
@@ -665,7 +871,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 if detalle and len(detalle) > len(prev["detalle"]):
                     prev["detalle"] = detalle
 
-    # 6. 5B_COMPRIMIDAS_TRADER
     df_5b = _leer_tabla_por_cabecera(xls, "5B_COMPRIMIDAS_TRADER", {"Moneda", "BB_Width_1H_Pct"})
     if not df_5b.empty:
         for _, row in df_5b.iterrows():
@@ -686,7 +891,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "dias": max(1, safe_int(row.get("Cantidad_de_Dias"), 1)),
             }
 
-    # 7. 6_PREGATILLO_5M_CARRIL2 (Preserva valores exactos incluso si vol_5m_mult == 0 o taker_buy_pct == 0)
     df_6 = _leer_tabla_por_cabecera(xls, "6_PREGATILLO_5M_CARRIL2", {"Moneda", "Precio Actual"})
     if not df_6.empty:
         for _, row in df_6.iterrows():
@@ -809,6 +1013,7 @@ def _fusionar_metricas_espejo(
     pg6: Optional[Dict[str, Any]],
     caz: Optional[Dict[str, Any]],
     vr5c: Optional[Dict[str, Any]] = None,
+    live_tickers: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> Dict[str, Any]:
     tel = tel or {}
     bm = bm or {}
@@ -817,9 +1022,11 @@ def _fusionar_metricas_espejo(
     pg6 = pg6 or {}
     caz = caz or {}
     vr5c = vr5c or {}
+    live_t = (live_tickers or {}).get(coin, {})
 
     precio = (
-        safe_float(tel.get("precio"), 0.0)
+        safe_float(live_t.get("precio"), 0.0)
+        or safe_float(tel.get("precio"), 0.0)
         or safe_float(pg6.get("precio"), 0.0)
         or safe_float(c5b.get("precio"), 0.0)
         or safe_float(bm.get("precio_actual"), 0.0)
@@ -828,9 +1035,13 @@ def _fusionar_metricas_espejo(
         or safe_float(v_det.get("precio_verde"), 0.0)
     )
     var_24h = (
-        safe_float(tel.get("cambio_24h_pct"), 0.0)
-        if tel.get("cambio_24h_pct") not in (None, 0, 0.0)
-        else safe_float(v_det.get("var_24h_pct"), 0.0)
+        safe_float(live_t.get("var_24h_pct"), 0.0)
+        if live_t.get("var_24h_pct") is not None
+        else (
+            safe_float(tel.get("cambio_24h_pct"), 0.0)
+            if tel.get("cambio_24h_pct") not in (None, 0, 0.0)
+            else safe_float(v_det.get("var_24h_pct"), 0.0)
+        )
     )
     bb_1h = (
         safe_float(tel.get("bb_1h"), 0.0)
@@ -838,7 +1049,6 @@ def _fusionar_metricas_espejo(
         or safe_float(c5b.get("bb_1h"), 0.0)
     )
 
-    # Prioriza vol_5m real (incluyendo 0.0 real en pg6) sobre el neutro 1.0
     vol_tel = safe_float(tel.get("vol_5m_mult"), 0.0)
     vol_pg6_raw = pg6.get("vol_5m_mult")
     vol_c5b = safe_float(c5b.get("vol_5m_mult"), 0.0)
@@ -853,7 +1063,6 @@ def _fusionar_metricas_espejo(
     else:
         vol_5m = 1.0
 
-    # Prioriza taker_buy_pct real (incluyendo 0.0 real en pg6) sobre el neutro 50.0
     taker_tel = tel.get("taker_buy_pct")
     taker_pg6 = pg6.get("taker_buy_pct")
     if taker_tel is not None and safe_float(taker_tel, 50.0) != 50.0:
@@ -974,6 +1183,7 @@ def construir_universo_espejo(
     cazador_xlsx: Path,
     telemetria: Dict[str, Dict[str, Any]],
     cadena_v13: Dict[str, List[Dict[str, Any]]],
+    live_prices: bool = True,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     audit_path = _resolver_libro_auditoria(v13_xlsx)
     aud = cargar_auditoria_espejo(audit_path)
@@ -986,6 +1196,10 @@ def construir_universo_espejo(
     verde_a_roja_5c: Dict[str, Dict[str, Any]] = aud["verde_a_roja_5c"]
     comprimidas_5b: Dict[str, Dict[str, Any]] = aud["comprimidas_5b"]
     pregatillo_6: Dict[str, Dict[str, Any]] = aud["pregatillo_6"]
+
+    live_tickers = fetch_binance_live_tickers() if live_prices else {}
+    if live_tickers:
+        logger.info("Precios Spot en vivo sincronizados desde Binance: %d pares.", len(live_tickers))
 
     cazador_extra: Dict[str, Dict[str, Any]] = {}
     if cazador_xlsx and cazador_xlsx.exists():
@@ -1015,7 +1229,6 @@ def construir_universo_espejo(
         except Exception as exc:
             logger.warning("Error leyendo HISTORICO_CAZADOR_TACTICO: %s", exc)
 
-    # --- ETAPA 1: POOL VERDE ACUMULATIVO ---
     pool_verde_map: Dict[str, Dict[str, Any]] = {}
 
     for coin, tel in telemetria.items():
@@ -1030,6 +1243,7 @@ def construir_universo_espejo(
             pg6=pregatillo_6.get(coin),
             caz=espejo_cazador.get(coin) or cazador_extra.get(coin),
             vr5c=verde_a_roja_5c.get(coin),
+            live_tickers=live_tickers,
         )
         merged["estado"] = "POOL_VERDE"
         merged["fuente"] = "LIVE_JSON+AUDITORIA"
@@ -1049,6 +1263,7 @@ def construir_universo_espejo(
             pg6=pregatillo_6.get(coin),
             caz=espejo_cazador.get(coin) or cazador_extra.get(coin),
             vr5c=verde_a_roja_5c.get(coin),
+            live_tickers=live_tickers,
         )
         merged["estado"] = "POOL_VERDE"
         merged["fuente"] = "BASE_MAESTRA_VERDE"
@@ -1068,6 +1283,7 @@ def construir_universo_espejo(
             pg6=pregatillo_6.get(coin),
             caz=espejo_cazador.get(coin) or cazador_extra.get(coin),
             vr5c=verde_a_roja_5c.get(coin),
+            live_tickers=live_tickers,
         )
         merged["estado"] = "POOL_VERDE"
         merged["fuente"] = "COMPRIMIDA_AUDITADA"
@@ -1083,7 +1299,6 @@ def construir_universo_espejo(
         )
     )
 
-    # --- CARRIL RÁPIDO VERDE -> ROJA (5_CARRIL_VERDE_A_ROJA + PROMOCIÓN ESTRICTA A ETAPA 4) ---
     carril_vr_rows: List[Dict[str, Any]] = []
     carril_vr_fast_coins: Set[str] = set()
     vr_universe: List[str] = []
@@ -1106,6 +1321,7 @@ def construir_universo_espejo(
             pg6=pregatillo_6.get(coin),
             caz=caz,
             vr5c=vr5c,
+            live_tickers=live_tickers,
         )
         es_fast, tipo_carril, motivo = _evaluar_carril_verde_a_roja(coin, merged, bm, vr5c, caz)
         if not vr5c and not es_fast:
@@ -1115,7 +1331,6 @@ def construir_universo_espejo(
         var_24h = safe_float(merged.get("var_24h_pct"), 0.0)
         max_ret_vr = max(safe_float(vr5c.get("retorno_max_pct"), 0.0), safe_float(merged.get("max_subida_hist_pct"), 0.0))
 
-        # Exige compresión viva real (0 < BB 1H <= 8.5%) para inyectar a Etapa 4
         opcion_pg = es_fast and precio > 0 and (-5.0 <= var_24h <= 12.0) and (0.0 < bb_1h <= 8.5)
         if opcion_pg:
             carril_vr_fast_coins.add(coin)
@@ -1160,7 +1375,6 @@ def construir_universo_espejo(
     )
     carril_vr_rows = carril_vr_rows[:40]
 
-    # --- ETAPA 4: ROJAS COMPRIMIDAS & PRE-GATILLO 5M ---
     pregatillo_chain_map: Dict[str, Dict[str, Any]] = {}
     for item in cadena_v13.get("pregatillo_5m", []):
         c = normalize_coin(item.get("coin") or item.get("moneda"))
@@ -1192,23 +1406,31 @@ def construir_universo_espejo(
             pg6=pregatillo_6.get(c),
             caz=espejo_cazador.get(c) or cazador_extra.get(c),
             vr5c=verde_a_roja_5c.get(c),
+            live_tickers=live_tickers,
         )
+        if live_prices and c in live_tickers:
+            mf5 = fetch_binance_5m_microflow(c)
+            if mf5:
+                base_m["precio"] = mf5["precio"]
+                base_m["vol_5m_mult"] = mf5["vol_5m_mult"]
+                base_m["taker_buy_pct"] = mf5["taker_buy_pct"]
+                base_m["alineacion_5m"] = mf5["alineacion_5m"]
+                base_m["dashboard_url"] = construir_dashboard_url(c, base_m["precio"], base_m["var_24h_pct"])
+
         pg6_item = pregatillo_6.get(c, {})
         c5b_item = comprimidas_5b.get(c, {})
         ch_item = pregatillo_chain_map.get(c, {})
 
         precio = base_m["precio"]
-        sl_val = (
+        sl_val = round(precio * 0.965, 8) if precio > 0 else (
             safe_float(ch_item.get("stop_loss"), 0.0)
             or safe_float(pg6_item.get("stop_loss"), 0.0)
             or safe_float(c5b_item.get("stop_loss"), 0.0)
-            or (round(precio * 0.965, 8) if precio > 0 else 0.0)
         )
-        tp1_val = (
+        tp1_val = round(precio * 1.155, 8) if precio > 0 else (
             safe_float(ch_item.get("tp1"), 0.0)
             or safe_float(pg6_item.get("tp1"), 0.0)
             or safe_float(c5b_item.get("tp1"), 0.0)
-            or (round(precio * 1.155, 8) if precio > 0 else 0.0)
         )
         riesgo_pct = ((sl_val - precio) / precio * 100.0) if precio > 0 and sl_val > 0 else -3.5
         tp1_pct = ((tp1_val - precio) / precio * 100.0) if precio > 0 and tp1_val > 0 else 15.5
@@ -1225,85 +1447,169 @@ def construir_universo_espejo(
             var_24h=base_m["var_24h_pct"],
             es_carril_vr=es_vr,
         )
-        bloque_ab, compresion_jefe, punteria_trader = clasificar_bloques_ab(
+        urgencia_pct = calcular_urgencia_explotar(
+            bb_1h=base_m["bb_1h"],
+            al_5m=base_m["alineacion_5m"],
+            vol_5m=base_m["vol_5m_mult"],
+            taker=base_m["taker_buy_pct"],
+            ob_ratio=base_m["ob_ratio"],
+            pot_pg=pot_pg,
+            es_carril_vr=es_vr,
+        )
+        rol_pg, bloque_ab, compresion_jefe, punteria_trader = clasificar_bloques_ab(
             bb_1h=base_m["bb_1h"],
             al_5m=base_m["alineacion_5m"],
             vol_5m=base_m["vol_5m_mult"],
             taker=base_m["taker_buy_pct"],
             pot_pg=pot_pg,
+            urgencia_pct=urgencia_pct,
             var_24h=base_m["var_24h_pct"],
         )
         if c in carril_vr_fast_coins:
             compresion_jefe = f"{compresion_jefe} • V->R"
 
+        consejo_entrada = generar_consejo_entrada_ganadoras(
+            precio=precio,
+            sl_val=sl_val,
+            tp1_val=tp1_val,
+            bb_1h=base_m["bb_1h"],
+            al_5m=base_m["alineacion_5m"],
+            vol_5m=base_m["vol_5m_mult"],
+            taker=base_m["taker_buy_pct"],
+            ob_ratio=base_m["ob_ratio"],
+            wins_8pct=base_m["wins_8pct"],
+            es_carril_vr=es_vr,
+            rol_pg=rol_pg,
+        )
+
+        prioridad_pct = round(min(99.9, pot_pg * 0.65 + urgencia_pct * 0.35), 1)
+        tier_rank = 2 if "LISTA TRADER" in rol_pg else (1 if "RELEVO URGENTE" in rol_pg else 0)
+
         rojas_pregatillo.append(
             {
                 "moneda": c,
                 "symbol": f"{c}USDT",
+                "rol_pg": rol_pg,
                 "bloque_ab": bloque_ab,
                 "compresion_jefe": compresion_jefe,
                 "punteria_trader": punteria_trader,
+                "prioridad_pct": prioridad_pct,
+                "urgencia_pct": urgencia_pct,
+                "score": pot_pg,
+                "potencial_subida": base_m["potencial_subida"],
                 "precio": precio,
                 "var_24h_pct": base_m["var_24h_pct"],
                 "alineacion_5m": base_m["alineacion_5m"],
                 "bb_1h": base_m["bb_1h"],
                 "vol_5m_mult": base_m["vol_5m_mult"],
                 "taker_buy_pct": base_m["taker_buy_pct"],
-                "score": pot_pg,
-                "potencial_subida": base_m["potencial_subida"],
+                "ob_ratio": base_m["ob_ratio"],
                 "gatillo": punteria_trader,
                 "stop_loss": sl_val,
                 "tp1": tp1_val,
+                "consejo_entrada": consejo_entrada,
                 "dashboard_url": base_m["dashboard_url"],
-                "_is_bloque_b": 1 if "BLOQUE B" in bloque_ab else 0,
+                "_tier_rank": tier_rank,
+                "_is_lista_trader": 1 if tier_rank == 2 else 0,
+                "_is_relevo_urgente": 1 if tier_rank == 1 else 0,
             }
         )
         seen_pg.add(c)
 
     rojas_pregatillo.sort(
         key=lambda x: (
-            -x["_is_bloque_b"],
+            -x["_tier_rank"],
+            -safe_float(x.get("prioridad_pct"), 0.0),
             -safe_float(x.get("score"), 0.0),
             str(x.get("moneda") or ""),
         )
     )
     rojas_pregatillo = rojas_pregatillo[:25]
-    pg_coins_final = {r["moneda"] for r in rojas_pregatillo}
+    pg_map_by_coin = {r["moneda"]: r for r in rojas_pregatillo}
 
-    # --- ETAPA 2 (AMARILLAS) Y ETAPA 3 (ROJAS EXPANSIÓN) ---
     amarillas_map: Dict[str, Dict[str, Any]] = {}
     rojas_exp_map: Dict[str, Dict[str, Any]] = {}
 
+    for c, pg_r in pg_map_by_coin.items():
+        rojas_exp_map[c] = {
+            "moneda": c,
+            "symbol": f"{c}USDT",
+            "estado_roja": pg_r["rol_pg"],
+            "prioridad_pct": pg_r["prioridad_pct"],
+            "urgencia_pct": pg_r["urgencia_pct"],
+            "potencial_pregatillo": pg_r["score"],
+            "score": pg_r["potencial_subida"],
+            "precio": pg_r["precio"],
+            "var_24h_pct": pg_r["var_24h_pct"],
+            "alineacion_5m": pg_r["alineacion_5m"],
+            "bb_1h": pg_r["bb_1h"],
+            "vol_5m_mult": pg_r["vol_5m_mult"],
+            "taker_buy_pct": pg_r["taker_buy_pct"],
+            "consejo_entrada": pg_r["consejo_entrada"],
+            "dashboard_url": pg_r["dashboard_url"],
+            "_in_pg": 1,
+            "_estirada": 0,
+        }
+
     for coin, item in pool_verde_map.items():
-        if coin in pg_coins_final:
-            continue
         bm = base_maestra.get(coin, {})
         bloque_bm = bm.get("bloque_actual", "")
         var_24h = safe_float(item.get("var_24h_pct"), 0.0)
         vol_5m = safe_float(item.get("vol_5m_mult"), 1.0)
         precio = safe_float(item.get("precio"), 0.0)
+        bb_1h = safe_float(item.get("bb_1h"), 0.0)
 
-        row_obj = {
-            "moneda": coin,
-            "symbol": f"{coin}USDT",
-            "precio": precio,
-            "var_24h_pct": var_24h,
-            "alineacion_5m": item["alineacion_5m"],
-            "bb_1h": item["bb_1h"],
-            "vol_5m_mult": vol_5m,
-            "taker_buy_pct": item["taker_buy_pct"],
-            "score": item["potencial_subida"],
-            "dashboard_url": item["dashboard_url"],
-            "_estirada": 1 if var_24h >= 15.0 else 0,
-        }
-
-        if bloque_bm == "ROJO" or var_24h >= 15.0 or vol_5m >= 2.2:
-            rojas_exp_map[coin] = row_obj
-        elif bloque_bm == "AMARILLO" or coin in amarillas_hist or precio > 0:
-            amarillas_map[coin] = row_obj
+        if coin not in rojas_exp_map and (bloque_bm == "ROJO" or var_24h >= 15.0 or vol_5m >= 2.2):
+            urg_r = calcular_urgencia_explotar(
+                bb_1h=bb_1h,
+                al_5m=item["alineacion_5m"],
+                vol_5m=vol_5m,
+                taker=item["taker_buy_pct"],
+                ob_ratio=item.get("ob_ratio", 0.0),
+                pot_pg=item["potencial_subida"] * 0.65,
+                es_carril_vr=coin in verde_a_roja_5c,
+            )
+            prio_r = round(min(95.0, item["potencial_subida"] * 0.60 + urg_r * 0.30), 1)
+            rojas_exp_map[coin] = {
+                "moneda": coin,
+                "symbol": f"{coin}USDT",
+                "estado_roja": "🔴 ROJA EN EXPANSIÓN (YA MOVIÓ)" if var_24h >= 15.0 else "🔴 ROJA EN SEGUIMIENTO",
+                "prioridad_pct": prio_r,
+                "urgencia_pct": urg_r,
+                "potencial_pregatillo": round(item["potencial_subida"] * 0.65, 1),
+                "score": item["potencial_subida"],
+                "precio": precio,
+                "var_24h_pct": var_24h,
+                "alineacion_5m": item["alineacion_5m"],
+                "bb_1h": bb_1h,
+                "vol_5m_mult": vol_5m,
+                "taker_buy_pct": item["taker_buy_pct"],
+                "consejo_entrada": (
+                    f"⚠️ YA EXPANDIDA ({var_24h:+.1f}% 24h): No perseguir arriba; esperar retroceso a soporte 5m"
+                    if var_24h >= 15.0
+                    else "🔍 EN RADAR ROJA: Esperar compresión BB 1H <=8.5% y cruce Taker >=58% para pasar a Pre-Gatillo"
+                ),
+                "dashboard_url": item["dashboard_url"],
+                "_in_pg": 0,
+                "_estirada": 1 if var_24h >= 15.0 else 0,
+            }
+        elif coin not in pg_map_by_coin and (bloque_bm == "AMARILLO" or coin in amarillas_hist or precio > 0):
+            amarillas_map[coin] = {
+                "moneda": coin,
+                "symbol": f"{coin}USDT",
+                "precio": precio,
+                "var_24h_pct": var_24h,
+                "alineacion_5m": item["alineacion_5m"],
+                "bb_1h": bb_1h,
+                "vol_5m_mult": vol_5m,
+                "taker_buy_pct": item["taker_buy_pct"],
+                "score": item["potencial_subida"],
+                "dashboard_url": item["dashboard_url"],
+                "_estirada": 1 if var_24h >= 15.0 else 0,
+            }
 
     for coin, bm in base_maestra.items():
-        if coin in pg_coins_final or coin in amarillas_map or coin in rojas_exp_map:
+        if coin in pg_map_by_coin or coin in amarillas_map or coin in rojas_exp_map:
             continue
         if bm.get("bloque_actual") == "AMARILLO":
             merged = _fusionar_metricas_espejo(
@@ -1315,6 +1621,7 @@ def construir_universo_espejo(
                 pg6=pregatillo_6.get(coin),
                 caz=espejo_cazador.get(coin) or cazador_extra.get(coin),
                 vr5c=verde_a_roja_5c.get(coin),
+                live_tickers=live_tickers,
             )
             amarillas_map[coin] = {
                 "moneda": coin,
@@ -1342,12 +1649,12 @@ def construir_universo_espejo(
     rojas_expansion = sorted(
         rojas_exp_map.values(),
         key=lambda x: (
-            0 if safe_float(x.get("precio"), 0.0) > 0 else 1,
-            x.get("_estirada", 0),
-            -safe_float(x.get("score"), 0.0),
+            -safe_float(x.get("prioridad_pct"), 0.0),
+            -x.get("_in_pg", 0),
+            -safe_float(x.get("urgencia_pct"), 0.0),
             str(x.get("moneda") or ""),
         ),
-    )[:25]
+    )[:30]
 
     return etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows
 
@@ -1414,33 +1721,28 @@ def construir_y_guardar_pase_trader_ia(
     etapa1_rows: List[Dict[str, Any]],
     carril_vr_rows: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    pool_candidatas = rojas_pregatillo or rojas_expansion or etapa1_rows
+    listas_trader = [r for r in rojas_pregatillo if r.get("_is_lista_trader") == 1]
+    relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1]
+    en_caja = [r for r in rojas_pregatillo if r.get("_tier_rank") == 0]
 
-    def rank_key(item: Dict[str, Any]) -> Tuple[int, float, float, float, float]:
-        is_b = 1 if "BLOQUE B" in str(item.get("bloque_ab") or "") else 0
-        sc = safe_float(item.get("score"), 0.0)
-        al_num = parse_align_ratio(item.get("alineacion_5m") or "0/4")
-        vol_m = safe_float(item.get("vol_5m_mult"), 1.0)
-        taker = safe_float(item.get("taker_buy_pct"), 50.0)
-        return (is_b, sc, al_num, vol_m, taker)
+    ranked = listas_trader + relevos_urgentes + en_caja
+    if not ranked:
+        ranked = rojas_expansion or etapa1_rows
 
-    ranked = sorted(pool_candidatas, key=rank_key, reverse=True)
     principal = ranked[0] if ranked else None
-    relevos = ranked[1:5] if len(ranked) > 1 else []
-
-    bloque_a_jefe = [r for r in rojas_pregatillo if "BLOQUE A" in str(r.get("bloque_ab") or "")]
-    bloque_b_trader = [r for r in rojas_pregatillo if "BLOQUE B" in str(r.get("bloque_ab") or "")]
+    relevos = relevos_urgentes[:6] if relevos_urgentes else (ranked[1:6] if len(ranked) > 1 else [])
     vr_fast = [r for r in (carril_vr_rows or []) if r.get("_opcion_pg") == 1]
 
     payload = {
-        "version": "V6.9-STRICT-COMPRESSION-MIRROR",
+        "version": "V7.0-PREGATILLO-RELEVOS-PATRONES",
         "actualizado_utc": datetime.now(timezone.utc).isoformat(),
         "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
         "modo_operativo": "SPOT_SIN_APALANCAMIENTO",
         "moneda_principal": principal,
+        "listas_trader_activas": listas_trader,
+        "relevos_urgentes_explotar": relevos_urgentes,
         "relevos": relevos,
-        "bloque_a_jefe_comprimidas": bloque_a_jefe[:10],
-        "bloque_b_trader_5m": bloque_b_trader[:10],
+        "en_caja_vigilancia": en_caja,
         "carril_verde_a_roja_pregatillo": vr_fast[:10],
         "total_candidatas": len(ranked),
     }
@@ -1493,7 +1795,7 @@ def escribir_matriz_excel_6_hojas(
             "tab": "1E3A8A",
             "banner": "0F172A",
             "header": "1E3A8A",
-            "title": "MATRIZ CENTRAL V6.9 — RESUMEN EJECUTIVO (ESPEJO LIMPIO • BLOQUES A & B + CARRIL V->R)",
+            "title": "MATRIZ CENTRAL V7.0 — RESUMEN EJECUTIVO (LISTAS TRADER + RELEVOS URGENTES + CONSEJOS)",
         },
         "1_POOL_VERDE_ACUMULATIVO": {
             "tab": "15803D",
@@ -1511,13 +1813,13 @@ def escribir_matriz_excel_6_hojas(
             "tab": "DC2626",
             "banner": "7F1D1D",
             "header": "B91C1C",
-            "title": "ETAPA 3 • ROJAS EN EXPANSIÓN ACTIVA (SIN DUPLICADOS DE ETAPA 4)",
+            "title": "ETAPA 3 • MONEDAS ROJAS (ORDENADAS DE MAYOR A MENOR % PRIORIDAD -> VINCULADAS A PRE-GATILLO)",
         },
         "4_ETAPA4_ROJAS_PREGATILLO": {
             "tab": "991B1B",
             "banner": "450A0A",
             "header": "991B1B",
-            "title": "ETAPA 4 • BLOQUE A (JEFE COMPRESIÓN) & BLOQUE B (TRADER 5M • SL / TP1)",
+            "title": "ETAPA 4 • PRE-GATILLO EN VIVO: LISTAS TRADER + RELEVOS URGENTES + CONSEJO PATRÓN GANADORAS",
         },
         "5_CARRIL_VERDE_A_ROJA": {
             "tab": "047857",
@@ -1552,7 +1854,7 @@ def escribir_matriz_excel_6_hojas(
         c2 = ws.cell(
             2,
             1,
-            f"Actualizado: {ts_art}  |  Libro: Auditoría Espejo Limpio V6.9  |  Zona: America/Argentina/Buenos_Aires  |  SPOT SIN APALANCAMIENTO",
+            f"Actualizado: {ts_art}  |  Libro: Auditoría Espejo Limpio V7.0  |  Zona: America/Argentina/Buenos_Aires  |  SPOT SIN APALANCAMIENTO",
         )
         c2.font = font_sub
         c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -1567,7 +1869,7 @@ def escribir_matriz_excel_6_hojas(
             ws.cell(3, col_i).fill = fill_spacer
 
         header_row = 4
-        ws.row_dimensions[header_row].height = 23
+        ws.row_dimensions[header_row].height = 24
         header_fill = PatternFill("solid", fgColor=header_hex)
         for col_idx in range(1, num_cols + 1):
             cell = ws.cell(header_row, col_idx)
@@ -1582,7 +1884,7 @@ def escribir_matriz_excel_6_hojas(
         start_data = 5
         end_data = ws.max_row
         for r_idx in range(start_data, end_data + 1):
-            ws.row_dimensions[r_idx].height = 19
+            ws.row_dimensions[r_idx].height = 22 if "Consejo de Entrada" in headers_map else 19
             is_even = ((r_idx - start_data) % 2 == 1)
             row_bg = fill_zebra if is_even else fill_white
 
@@ -1610,24 +1912,27 @@ def escribir_matriz_excel_6_hojas(
                     )
                     if col_name in ("Moneda", "Métrica") and not sin_precio:
                         cell.font = font_bold
-                elif col_name in ("Bloque A/B", "Opción Pregatillo", "Carril V->R"):
+                elif col_name in ("Rol Pre-Gatillo", "Estado Roja", "Bloque A/B", "Opción Pregatillo", "Carril V->R"):
                     cell.alignment = Alignment(horizontal="left", vertical="center")
                     val_b = str(cell.value or "")
-                    if "BLOQUE B" in val_b or "SÍ" in val_b or "CARRIL RÁPIDO" in val_b:
+                    if "LISTA TRADER" in val_b or "BLOQUE B" in val_b or "SÍ" in val_b or "CARRIL RÁPIDO" in val_b:
                         cell.font = font_pos
                         cell.fill = fill_pos_bg
-                    elif "BLOQUE A" in val_b or "VIGILAR" in val_b:
+                    elif "RELEVO URGENTE" in val_b or "BLOQUE A" in val_b or "VIGILAR" in val_b:
                         cell.font = font_warn
                         cell.fill = fill_warn_bg
                 elif col_name in ("Compresión Jefe", "Puntería Trader 5m", "Tipo Recorrido"):
                     cell.alignment = Alignment(horizontal="center", vertical="center")
                     if not sin_precio:
                         cell.font = font_bold
-                elif col_name in ("Potencial Subida", "Potencial Pregatillo"):
+                elif col_name in ("Prioridad (%)", "Urgencia Explotar (%)", "Potencial Subida", "Potencial Pregatillo"):
                     cell.alignment = Alignment(horizontal="right", vertical="center")
                     cell.number_format = "0.0"
                     val_num = safe_float(cell.value, 0.0)
-                    if not sin_precio and val_num >= 35.0:
+                    if not sin_precio and val_num >= 65.0:
+                        cell.font = font_pos
+                        cell.fill = fill_pos_bg
+                    elif not sin_precio and val_num >= 50.0:
                         cell.font = font_hi
                         cell.fill = fill_hi_bg
                     elif not sin_precio:
@@ -1673,7 +1978,9 @@ def escribir_matriz_excel_6_hojas(
                         cell.font = font_link
                 else:
                     cell.alignment = Alignment(
-                        horizontal="left" if col_name in ("Valor", "Diagnóstico / Motivo") else "center", vertical="center"
+                        horizontal="left" if col_name in ("Valor", "Diagnóstico / Motivo", "Consejo de Entrada") else "center",
+                        vertical="center",
+                        wrap_text=(col_name == "Consejo de Entrada"),
                     )
                     if col_name == "Valor":
                         cell.font = font_bold
@@ -1685,6 +1992,10 @@ def escribir_matriz_excel_6_hojas(
 
         for col_idx in range(1, num_cols + 1):
             col_letter = get_column_letter(col_idx)
+            col_hdr = str(ws.cell(header_row, col_idx).value or "").strip()
+            if col_hdr == "Consejo de Entrada":
+                ws.column_dimensions[col_letter].width = 58
+                continue
             max_len = 0
             for r_i in range(header_row, min(end_data + 1, header_row + 120)):
                 v = ws.cell(r_i, col_idx).value
@@ -1695,27 +2006,28 @@ def escribir_matriz_excel_6_hojas(
                     max_len = max(max_len, len(s_v))
             ws.column_dimensions[col_letter].width = max(7 if col_idx == 1 else 12, min(44, max_len + 4))
 
-    # 0_RESUMEN_EJECUTIVO
     ws0 = wb.create_sheet(title="0_RESUMEN_EJECUTIVO")
     ws0.append([])
     ws0.append([])
     ws0.append([])
     ws0.append(["Métrica", "Valor"])
     mp = pase_ia.get("moneda_principal") or {}
+    listas_t = pase_ia.get("listas_trader_activas", [])
+    relevos_u = pase_ia.get("relevos_urgentes_explotar", [])
     ws0.append(["Candidatas Pool Verde / Etapa 1", "=COUNTA('1_POOL_VERDE_ACUMULATIVO'!B5:B500)"])
     ws0.append(["Activos con Precio Vivo en Pool Verde", """=COUNTIF('1_POOL_VERDE_ACUMULATIVO'!E5:E500,">0")"""])
     ws0.append(["Candidatas Etapa 2 Amarillas", "=COUNTA('2_ETAPA2_AMARILLAS_SEGUIMIENTO'!B5:B500)"])
-    ws0.append(["Candidatas Etapa 3 Rojas Expansión", "=COUNTA('3_ETAPA3_ROJAS_EXPANSION'!B5:B500)"])
-    ws0.append(["Candidatas Etapa 4 Rojas Pregatillo (Total)", "=COUNTA('4_ETAPA4_ROJAS_PREGATILLO'!B5:B500)"])
-    ws0.append(["Bloque A • Asistente/Jefe (Rojas Comprimidas)", """=COUNTIF('4_ETAPA4_ROJAS_PREGATILLO'!D5:D500,"BLOQUE A*")"""])
-    ws0.append(["Bloque B • Trader 5m (Gatillo Activo SL/TP1)", """=COUNTIF('4_ETAPA4_ROJAS_PREGATILLO'!D5:D500,"BLOQUE B*")"""])
+    ws0.append(["Monedas Rojas Rankeadas por % Prioridad (Etapa 3)", "=COUNTA('3_ETAPA3_ROJAS_EXPANSION'!B5:B500)"])
+    ws0.append(["Total Candidatas Pre-Gatillo (Etapa 4)", "=COUNTA('4_ETAPA4_ROJAS_PREGATILLO'!B5:B500)"])
+    ws0.append(["Listas Trader • Entrada Activa", """=COUNTIF('4_ETAPA4_ROJAS_PREGATILLO'!D5:D500,"*LISTA TRADER*")"""])
+    ws0.append(["Relevos Urgentes • Por Explotar", """=COUNTIF('4_ETAPA4_ROJAS_PREGATILLO'!D5:D500,"*RELEVO URGENTE*")"""])
     ws0.append(["Carril Verde -> Roja (Inyectadas con Caja a E4)", """=COUNTIF('5_CARRIL_VERDE_A_ROJA'!E5:E500,"SÍ*")"""])
     ws0.append(["Moneda Principal Pase IA", mp.get("moneda", "-")])
-    ws0.append(["Relevos Listos", ", ".join(str(x.get("moneda", "")) for x in pase_ia.get("relevos", [])) or "-"])
+    ws0.append(["Listas Trader Activas", ", ".join(f"{x.get('moneda','')} ({x.get('prioridad_pct',0)}%)" for x in listas_t) or "-"])
+    ws0.append(["Relevos Urgentes por Explotar", ", ".join(f"{x.get('moneda','')} ({x.get('urgencia_pct',0)}%)" for x in relevos_u[:6]) or "-"])
     t0 = sheet_themes["0_RESUMEN_EJECUTIVO"]
     _style_sheet(ws0, t0["title"], t0["banner"], t0["header"], t0["tab"], num_cols=2, has_table=False)
 
-    # 1_POOL_VERDE_ACUMULATIVO
     ws1 = wb.create_sheet(title="1_POOL_VERDE_ACUMULATIVO")
     ws1.append([])
     ws1.append([])
@@ -1732,7 +2044,6 @@ def escribir_matriz_excel_6_hojas(
     t1 = sheet_themes["1_POOL_VERDE_ACUMULATIVO"]
     _style_sheet(ws1, t1["title"], t1["banner"], t1["header"], t1["tab"], num_cols=11, has_table=True)
 
-    # 2_ETAPA2_AMARILLAS_SEGUIMIENTO
     ws2 = wb.create_sheet(title="2_ETAPA2_AMARILLAS_SEGUIMIENTO")
     ws2.append([])
     ws2.append([])
@@ -1749,43 +2060,57 @@ def escribir_matriz_excel_6_hojas(
     t2 = sheet_themes["2_ETAPA2_AMARILLAS_SEGUIMIENTO"]
     _style_sheet(ws2, t2["title"], t2["banner"], t2["header"], t2["tab"], num_cols=11, has_table=True)
 
-    # 3_ETAPA3_ROJAS_EXPANSION
     ws3 = wb.create_sheet(title="3_ETAPA3_ROJAS_EXPANSION")
     ws3.append([])
     ws3.append([])
     ws3.append([])
     ws3.append([
-        "#", "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)",
-        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"
+        "#", "Moneda", "Symbol", "Estado Roja", "Prioridad (%)", "Urgencia Explotar (%)",
+        "Potencial Pregatillo", "Precio ($)", "Var 24h (%)", "Alineación 5m",
+        "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Consejo de Entrada", "Dashboard URL"
     ])
     for idx_3, r in enumerate(rojas_expansion, start=1):
         ws3.append([
-            idx_3, r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
-            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
+            idx_3,
+            r["moneda"],
+            r["symbol"],
+            r.get("estado_roja", "🔴 ROJA COMPRIMIDA"),
+            safe_float(r.get("prioridad_pct"), 0.0),
+            safe_float(r.get("urgencia_pct"), 0.0),
+            safe_float(r.get("potencial_pregatillo"), 0.0),
+            r["precio"],
+            r["var_24h_pct"],
+            r["alineacion_5m"],
+            r["bb_1h"],
+            r["vol_5m_mult"],
+            r["taker_buy_pct"],
+            r.get("consejo_entrada", ""),
+            r["dashboard_url"],
         ])
     t3 = sheet_themes["3_ETAPA3_ROJAS_EXPANSION"]
-    _style_sheet(ws3, t3["title"], t3["banner"], t3["header"], t3["tab"], num_cols=11, has_table=True)
+    _style_sheet(ws3, t3["title"], t3["banner"], t3["header"], t3["tab"], num_cols=15, has_table=True)
 
-    # 4_ETAPA4_ROJAS_PREGATILLO
     ws4 = wb.create_sheet(title="4_ETAPA4_ROJAS_PREGATILLO")
     ws4.append([])
     ws4.append([])
     ws4.append([])
     ws4.append([
-        "#", "Moneda", "Symbol", "Bloque A/B", "Compresión Jefe", "Puntería Trader 5m",
-        "Potencial Pregatillo", "Potencial Subida", "Precio ($)", "Var 24h (%)",
-        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Stop Loss", "TP1", "Dashboard URL"
+        "#", "Moneda", "Symbol", "Rol Pre-Gatillo", "Prioridad (%)", "Urgencia Explotar (%)",
+        "Potencial Pregatillo", "Compresión Jefe", "Puntería Trader 5m", "Precio ($)",
+        "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)",
+        "Stop Loss", "TP1", "Consejo de Entrada", "Dashboard URL"
     ])
     for idx_4, r in enumerate(rojas_pregatillo, start=1):
         ws4.append([
             idx_4,
             r["moneda"],
             r["symbol"],
-            r.get("bloque_ab", "BLOQUE A • JEFE/ASISTENTE (CAJA COMPRIMIDA)"),
+            r.get("rol_pg", "🧠 EN CAJA • VIGILANCIA"),
+            safe_float(r.get("prioridad_pct"), 0.0),
+            safe_float(r.get("urgencia_pct"), 0.0),
+            safe_float(r.get("score"), 0.0),
             r.get("compresion_jefe", "COMPRESIÓN ALTA (P2)"),
             r.get("punteria_trader", "EN CAJA • ESPERAR FLUJO 5M"),
-            safe_float(r.get("score"), 0.0),
-            safe_float(r.get("potencial_subida"), 0.0),
             r["precio"],
             r["var_24h_pct"],
             r["alineacion_5m"],
@@ -1794,12 +2119,12 @@ def escribir_matriz_excel_6_hojas(
             r["taker_buy_pct"],
             safe_float(r.get("stop_loss"), 0.0),
             safe_float(r.get("tp1"), 0.0),
+            r.get("consejo_entrada", ""),
             r["dashboard_url"],
         ])
     t4 = sheet_themes["4_ETAPA4_ROJAS_PREGATILLO"]
-    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=17, has_table=True)
+    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=19, has_table=True)
 
-    # 5_CARRIL_VERDE_A_ROJA
     ws5 = wb.create_sheet(title="5_CARRIL_VERDE_A_ROJA")
     ws5.append([])
     ws5.append([])
@@ -1842,7 +2167,7 @@ def escribir_matriz_excel_6_hojas(
     return matriz_path
 
 
-def construir_mensaje_v69(
+def construir_mensaje_v70(
     etapa1_rows: List[Dict[str, Any]],
     amarillas: List[Dict[str, Any]],
     rojas_expansion: List[Dict[str, Any]],
@@ -1852,19 +2177,20 @@ def construir_mensaje_v69(
     hist_verde: Dict[str, Any],
 ) -> str:
     ts = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
-    bloque_b_list = [r for r in rojas_pregatillo if "BLOQUE B" in str(r.get("bloque_ab") or "")]
-    bloque_a_list = [r for r in rojas_pregatillo if "BLOQUE A" in str(r.get("bloque_ab") or "")]
+    listas_trader = [r for r in rojas_pregatillo if r.get("_is_lista_trader") == 1]
+    relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1]
+    en_caja_list = [r for r in rojas_pregatillo if r.get("_tier_rank") == 0]
     vr_pg_list = [r for r in carril_vr_rows if r.get("_opcion_pg") == 1]
     verdes_ordenes = len([r for r in etapa1_rows if safe_float(r.get("precio")) > 0])
 
     lines: List[str] = [
-        "🧭 MATRIZ CENTRAL V6.9 • TABLERO EJECUTIVO (6 HOJAS • COMPRESIÓN ESTRICTA + CARRIL V->R)",
-        f"🕒 {ts} | 🟢 LIVE | 🎯 Órdenes Spot listas: {len(rojas_pregatillo)} (Bloque B 5m: {len(bloque_b_list)} | Bloque A Comp: {len(bloque_a_list)} | V->R PG: {len(vr_pg_list)} | Verdes: {verdes_ordenes})",
+        "🧭 MATRIZ CENTRAL V7.0 • TABLERO EJECUTIVO EN VIVO (ROJAS PRIORIZADAS + PRE-GATILLO + RELEVOS)",
+        f"🕒 {ts} | 🟢 LIVE | 🎯 Listas Trader: {len(listas_trader)} | 🔥 Relevos Urgentes: {len(relevos_urgentes)} | 🧠 En Caja: {len(en_caja_list)} | Verdes: {verdes_ordenes}",
         "",
     ]
 
-    top_e1 = etapa1_rows[:10]
-    lines.append("1️⃣ ETAPA 1 • CAZADOR TÁCTICO (Top 10 → ⭐ Top 5 a E2):")
+    top_e1 = etapa1_rows[:8]
+    lines.append("1️⃣ ETAPA 1 • CAZADOR TÁCTICO (Top 8 Pool Verde):")
     if top_e1:
         e1_items = [f"⭐ {r['moneda']} ({safe_float(r.get('potencial_subida'), 0.0):.1f}%)" for r in top_e1]
         lines.append("  " + " | ".join(e1_items))
@@ -1876,62 +2202,71 @@ def construir_mensaje_v69(
     monedas_hist = hist_verde.get("monedas", {}) if isinstance(hist_verde.get("monedas"), dict) else {}
     pool_verde_cnt = len(etapa1_rows)
     pool_items: List[str] = []
-    for r in etapa1_rows[:12]:
+    for r in etapa1_rows[:10]:
         m = r["moneda"]
         dias = int(safe_float(monedas_hist.get(m, {}).get("dias_pool"), r.get("dias", 1)))
         pool_items.append(f"⭐ {m}({dias}d)")
 
     lines.append("2️⃣ ETAPA 2 • PRE-EXPLOSIÓN (Seguimiento Continuo):")
     lines.append(f"  🟢 Pool Verde ({pool_verde_cnt} activas): " + (", ".join(pool_items) if pool_items else "-"))
-
     am_items = [f"⭐ {r['moneda']}({safe_float(r.get('score'), 0.0):.1f}%)" for r in amarillas[:5]]
     lines.append(f"  🟡 Amarillas ({len(amarillas)}): " + (", ".join(am_items) if am_items else "-"))
 
-    roj_items = [f"⭐ {r['moneda']}({safe_float(r.get('score'), 0.0):.1f}%)" for r in rojas_expansion[:6]]
-    lines.append(f"  🔴 Rojas ({len(rojas_expansion)}): " + (", ".join(roj_items) if roj_items else "-"))
-
     lines.append("")
 
-    lines.append("3️⃣ ETAPA 3 • TRADER VERDES & CARRIL RÁPIDO VERDE -> ROJA:")
-    verdes_operables = [r for r in etapa1_rows if safe_float(r.get("precio")) > 0][:3]
-    if verdes_operables:
-        for v in verdes_operables:
-            p_ent = safe_float(v.get("precio"))
-            sl_v = p_ent * 0.965
-            tp1_v = p_ent * 1.120
-            lines.append(f"  • {v['moneda']} | Ent: {fmt_price(p_ent)} | SL (-3.5%): {fmt_price(sl_v)} | TP1 (+12.0%): {fmt_price(tp1_v)}")
+    lines.append("3️⃣ ETAPA 3 • MONEDAS ROJAS COMPRIMIDAS (Mayor a Menor % Prioridad -> Pre-Gatillo):")
+    for idx_r, r in enumerate(rojas_expansion[:8], start=1):
+        prio = safe_float(r.get("prioridad_pct"), 0.0)
+        urg = safe_float(r.get("urgencia_pct"), 0.0)
+        bb_v = safe_float(r.get("bb_1h"), 0.0)
+        tk_v = safe_float(r.get("taker_buy_pct"), 0.0)
+        rol_short = "LISTA TRADER" if "LISTA TRADER" in str(r.get("estado_roja", "")) else (
+            "RELEVO URGENTE" if "RELEVO URGENTE" in str(r.get("estado_roja", "")) else "EN CAJA"
+        )
+        lines.append(
+            f"  {idx_r}. 🔴 {r['moneda']} | Prioridad: {prio:.1f}% | Urgencia: {urg:.1f}% | BB1H: {bb_v:.1f}% | Taker: {tk_v:.0f}% [{rol_short}]"
+        )
     if vr_pg_list:
         vr_str = ", ".join(f"⚡ {x['moneda']}(BB {safe_float(x.get('bb_1h'), 0.0):.1f}%)" for x in vr_pg_list[:6])
-        lines.append(f"  ⚡ Carril Rápido V->R (Comprimidas en E4): {vr_str}")
+        lines.append(f"  ⚡ Carril Rápido V->R Inyectadas: {vr_str}")
 
     lines.append("")
 
-    lines.append("4️⃣ ETAPA 4 • BLOQUE A (COMPRESIÓN) & BLOQUE B (GATILLO ACTIVO 5M):")
-    if bloque_b_list:
-        lines.append("  🎯 BLOQUE B • TRADER 5M (Gatillo Activo SL/TP1):")
-        for idx_b, b in enumerate(bloque_b_list[:5], start=1):
+    lines.append("4️⃣ ETAPA 4 • PRE-GATILLO TRADER (LISTAS PARA ENTRAR + RELEVOS URGENTES + CONSEJO):")
+    if listas_trader:
+        lines.append("  🎯 LISTAS TRADER (Entrada Activa con SL/TP1):")
+        for idx_b, b in enumerate(listas_trader[:5], start=1):
             p_ent = safe_float(b.get("precio"))
             sl_b = safe_float(b.get("stop_loss"))
             tp1_b = safe_float(b.get("tp1"))
-            sc = safe_float(b.get("score"), 0.0)
-            al_5m = str(b.get("alineacion_5m") or "2/4")
+            prio = safe_float(b.get("prioridad_pct"), 0.0)
+            urg = safe_float(b.get("urgencia_pct"), 0.0)
+            al_5m = str(b.get("alineacion_5m") or "1/4")
             taker_b = safe_float(b.get("taker_buy_pct"), 0.0)
+            consejo = str(b.get("consejo_entrada") or "")
             lines.append(
-                f"    {idx_b}. {b['moneda']} | PG: {sc:.1f}% | 5m: {al_5m} | Taker: {taker_b:.1f}% | Ent: {fmt_price(p_ent)} | SL: {fmt_price(sl_b)} | TP1: {fmt_price(tp1_b)}"
+                f"    {idx_b}. {b['moneda']} | Prio: {prio:.1f}% | Urg: {urg:.1f}% | 5m: {al_5m} | Taker: {taker_b:.0f}% | Ent: {fmt_price(p_ent)} | SL: {fmt_price(sl_b)} | TP1: {fmt_price(tp1_b)}"
             )
-    if bloque_a_list:
-        lines.append("  🧠 BLOQUE A • ROJAS COMPRIMIDAS (En Vigilancia / Caja):")
-        for idx_a, a in enumerate(bloque_a_list[:6], start=1):
-            p_ent = safe_float(a.get("precio"))
-            sc = safe_float(a.get("score"), 0.0)
-            bb_v = safe_float(a.get("bb_1h"), 0.0)
-            al_5m = str(a.get("alineacion_5m") or "1/4")
-            taker_a = safe_float(a.get("taker_buy_pct"), 0.0)
+            if consejo:
+                lines.append(f"       💡 {consejo}")
+    else:
+        lines.append("  🎯 LISTAS TRADER: Ninguna cumplió cruce completo 5m aún; vigilar relevos urgentes abajo.")
+
+    if relevos_urgentes:
+        lines.append("  🔥 RELEVOS URGENTES (Cola Caliente por Explotar para el Trader):")
+        for idx_u, u in enumerate(relevos_urgentes[:5], start=1):
+            p_ent = safe_float(u.get("precio"))
+            prio = safe_float(u.get("prioridad_pct"), 0.0)
+            urg = safe_float(u.get("urgencia_pct"), 0.0)
+            bb_v = safe_float(u.get("bb_1h"), 0.0)
+            al_5m = str(u.get("alineacion_5m") or "1/4")
+            taker_u = safe_float(u.get("taker_buy_pct"), 0.0)
+            consejo = str(u.get("consejo_entrada") or "")
             lines.append(
-                f"    {idx_a}. {a['moneda']} [{a.get('compresion_jefe', 'COMPRESIÓN')}] | PG: {sc:.1f}% | BB1H: {bb_v:.1f}% | 5m: {al_5m} | Taker: {taker_a:.1f}% | Ref: {fmt_price(p_ent)}"
+                f"    {idx_u}. {u['moneda']} | Urgencia: {urg:.1f}% | Prio: {prio:.1f}% | BB1H: {bb_v:.1f}% | 5m: {al_5m} | Taker: {taker_u:.0f}% | Ref: {fmt_price(p_ent)}"
             )
-    if not bloque_b_list and not bloque_a_list:
-        lines.append("  • Sin candidatas pre-gatillo en este corte")
+            if consejo:
+                lines.append(f"       💡 {consejo}")
 
     lines.append("")
 
@@ -1954,7 +2289,7 @@ def construir_mensaje_v69(
     gan_8 = [g for g in gan_sorted if g["_pct_norm"] >= 8.0]
     cobertura_total = max(len(gan_8), 10) if gan_8 else len(gan_sorted)
     lines.append(
-        f"  📊 Cobertura hoy (>=+8%): {len(gan_8)}/{cobertura_total} (Bloque B: {len(bloque_b_list)} | Pool Verde: {min(3, len(etapa1_rows))} | E1: {min(7, len(top_e1))})"
+        f"  📊 Cobertura hoy (>=+8%): {len(gan_8)}/{cobertura_total} (Listas Trader: {len(listas_trader)} | Relevos Urg: {len(relevos_urgentes)} | Pool Verde: {min(3, len(etapa1_rows))})"
     )
     if gan_sorted:
         det_str = ", ".join(f"{g['_coin_norm']}({g['_pct_norm']:+.1f}%)" for g in gan_sorted[:6])
@@ -1974,6 +2309,7 @@ def ejecutar_ciclo(
     chat_id: str = DEFAULT_CHAT_ID,
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     use_telegram: bool = True,
+    live_prices: bool = True,
     dry_run: bool = False,
 ) -> Path:
     telemetria, cadena_v13 = cargar_estado_y_cadena(state_json, signals_json)
@@ -1982,15 +2318,16 @@ def ejecutar_ciclo(
         cazador_xlsx=cazador_xlsx,
         telemetria=telemetria,
         cadena_v13=cadena_v13,
+        live_prices=live_prices,
     )
     ganadoras_hoy = cadena_v13.get("ganadoras_hoy", [])
 
     if dry_run:
         hist_preview = {"monedas": {r["moneda"]: {"dias_pool": r.get("dias", 1)} for r in etapa1_rows}}
-        msg = construir_mensaje_v69(
+        msg = construir_mensaje_v70(
             etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, ganadoras_hoy, hist_preview
         )
-        logger.info("[dry-run] Vista previa V6.9:\n%s", msg)
+        logger.info("[dry-run] Vista previa V7.0:\n%s", msg)
         return matriz_xlsx
 
     hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows)
@@ -2001,19 +2338,21 @@ def ejecutar_ciclo(
         matriz_xlsx, etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, pase_ia
     )
     logger.info(
-        "Actualizados %s, %s y %s (V6.9 • Compresión Estricta + Carril V->R • 6 hojas).",
+        "Actualizados %s, %s y %s (V7.0 • Rojas Priorizadas + Pre-Gatillo + Relevos + Consejos).",
         matriz_xlsx.name,
         hist_verde_json.name,
         pase_ia_json.name,
     )
 
-    msg = construir_mensaje_v69(
+    msg = construir_mensaje_v70(
         etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, ganadoras_hoy, hist_verde
     )
     ts_art_short = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+    listas_cnt = len(pase_ia.get("listas_trader_activas", []))
+    relevos_cnt = len(pase_ia.get("relevos_urgentes_explotar", []))
     caption_xlsx = (
-        f"📊 {matriz_xlsx.name} • V6.9 (Compresión Estricta + Carril V->R) • "
-        f"Órdenes listas: {len(rojas_pregatillo)} ({ts_art_short})."
+        f"📊 {matriz_xlsx.name} • V7.0 (Rojas Priorizadas + Pre-Gatillo + Relevos) • "
+        f"Listas Trader: {listas_cnt} | Relevos Urgentes: {relevos_cnt} ({ts_art_short})."
     )
 
     if use_telegram:
@@ -2025,7 +2364,7 @@ def ejecutar_ciclo(
                 send_telegram_message(tg_token, resolved_chat, resolved_topic, msg)
                 send_telegram_document(tg_token, resolved_chat, resolved_topic, matriz_xlsx, caption=caption_xlsx)
                 logger.info(
-                    "Enviados mensaje V6.9 + %s a Telegram (%s / topic %s).",
+                    "Enviados mensaje V7.0 + %s a Telegram (%s / topic %s).",
                     matriz_xlsx.name,
                     resolved_chat,
                     resolved_topic,
@@ -2033,13 +2372,13 @@ def ejecutar_ciclo(
             except Exception as exc:
                 logger.warning("No se pudo enviar a Telegram en Matriz: %s", exc)
         else:
-            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V6.9:\n%s", msg)
+            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V7.0:\n%s", msg)
 
     return matriz_xlsx
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V6.9 (Compresión Estricta + Carril V->R)")
+    parser = argparse.ArgumentParser(description="Matriz Central Unificada Sincronizada V7.0 (Rojas Priorizadas + Pre-Gatillo + Relevos + Consejos)")
     parser.add_argument("--state-json", type=Path, default=DEFAULT_STATE_JSON)
     parser.add_argument("--signals-json", type=Path, default=DEFAULT_SIGNALS_JSON)
     parser.add_argument("--v13-excel", "--v12-excel", dest="v13_excel", type=Path, default=DEFAULT_V13_EXCEL)
@@ -2050,6 +2389,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--interval-min", type=float, default=15.0)
+    parser.add_argument("--no-live-prices", action="store_true", help="Desactiva consulta directa de precios/flujo 5m en vivo a Binance")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-telegram", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -2070,6 +2410,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             chat_id=args.chat_id,
             topic_id=args.topic_id,
             use_telegram=not args.no_telegram,
+            live_prices=not args.no_live_prices,
             dry_run=args.dry_run,
         )
     else:
@@ -2087,10 +2428,11 @@ def main(argv: Optional[List[str]] = None) -> None:
                     chat_id=args.chat_id,
                     topic_id=args.topic_id,
                     use_telegram=not args.no_telegram,
+                    live_prices=not args.no_live_prices,
                     dry_run=args.dry_run,
                 )
             except Exception as exc:
-                logger.error("Error en ciclo de Matriz Central V6.9: %s", exc)
+                logger.error("Error en ciclo de Matriz Central V7.0: %s", exc)
             time.sleep(sleep_s)
 
 
