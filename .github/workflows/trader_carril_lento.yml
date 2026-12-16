@@ -1,0 +1,100 @@
+name: Trader IA • Carril Lento (Acumulación Swing)
+
+on:
+  schedule:
+    - cron: "30 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      forzar_envio_telegram:
+        description: "true = envía reporte a Telegram ahora | false = solo si hay compras/cierres"
+        required: false
+        default: "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-repo-main
+  cancel-in-progress: false
+
+jobs:
+  ejecutar-carril-lento:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Descargar repositorio actualizado
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests openpyxl
+
+      - name: Ejecutar Carril Lento (Acumulación Swing)
+        env:
+          PYTHONUNBUFFERED: "1"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
+          TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID || '18574' }}
+          FORZAR_ENVIO_TELEGRAM: ${{ github.event.inputs.forzar_envio_telegram || 'false' }}
+          NOTIFICAR_SOLO_EVENTOS: "true"
+
+          FUENTES_BOVEDA_LENTO: "historial_maestro_blindado.json,pase_trader_ia.json,estado_matriz_central.json"
+          ARCHIVO_ESTADO_LENTO: "estado_trader_lento.json"
+          ARCHIVO_REPORTE_LENTO: "reporte_trader_lento.txt"
+          ARCHIVO_EXCEL_LENTO: "registro_trader_lento.xlsx"
+
+          CAPITAL_LENTO_USD: "1700.0"
+          CUPOS_LENTOS: "5"
+          COMISION_IDA_VUELTA_PCT: "0.20"
+          MAX_DISTANCIA_PISO_ENTRADA_PCT: "4.5"
+          INVALIDACION_SOPORTE_PCT: "8.0"
+          ACTIVACION_TRAILING_SWING_PCT: "15.0"
+          OBJETIVO_TOMA_PARCIAL_PCT: "25.0"
+          RETROCESO_TRAILING_4H_PCT: "4.5"
+        run: |
+          python trader_carril_lento.py
+          cat reporte_trader_lento.txt
+
+      - name: Subir reporte y Excel como artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: carril-lento-swing-reportes
+          path: |
+            estado_trader_lento.json
+            reporte_trader_lento.txt
+            registro_trader_lento.xlsx
+          if-no-files-found: ignore
+
+      - name: Guardar estado, reporte y Excel en el repositorio
+        if: always()
+        run: |
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          ARCHIVOS="estado_trader_lento.json reporte_trader_lento.txt registro_trader_lento.xlsx"
+          git add -f $ARCHIVOS || true
+
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(carril-lento): actualiza cartera swing v1.0 [skip ci]"
+            CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
+              if git push origin "HEAD:$CURRENT_BRANCH"; then
+                echo "Push exitoso en intento $attempt."
+                exit 0
+              fi
+              sleep 3
+            done
+          fi
