@@ -65,7 +65,7 @@ jobs:
           PASE_JEFE_FUENTES: "pase_trader_ia.json,estado_matriz_central.json"
           ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
           ARCHIVO_REPORTE_TXT: "reporte_trader_ia_autonomo.txt"
-          ARCHIVO_EXCEL_REGISTRO: "registro_trader_ia_autonomo.xlsx"
+          ARCHIVO_EXCEL_REGISTRO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
 
           CAPITAL_RAPIDO_USD: "1800.0"
           META_SEMANAL_USD: "400.0"
@@ -90,7 +90,7 @@ jobs:
           python trader_ia_autonomo_beta.py
           cat reporte_trader_ia_autonomo.txt
 
-      - name: Subir reporte y Excel como artifact
+      - name: Subir reporte y Excel Maestro como artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -98,20 +98,20 @@ jobs:
           path: |
             estado_trader_ia_autonomo.json
             reporte_trader_ia_autonomo.txt
-            registro_trader_ia_autonomo.xlsx
+            REGISTRO_TRADER_IA_MAESTRO.xlsx
           if-no-files-found: ignore
 
-      - name: Guardar estado, reporte y Excel en el repositorio
+      - name: Guardar estado, reporte y Excel Maestro en el repositorio
         if: always()
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt registro_trader_ia_autonomo.xlsx"
+          ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
           git add -f $ARCHIVOS || true
 
           if ! git diff --staged --quiet; then
-            git commit -m "chore(carril-rapido): relevo caliente 3x3 v7.2 [skip ci]"
+            git commit -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]"
             CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
             for attempt in 1 2 3; do
               git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
