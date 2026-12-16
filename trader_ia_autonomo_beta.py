@@ -5,15 +5,15 @@ TRADER IA AUTÓNOMO • V7.2-RELEVO-CALIENTE-3X3 (CARRIL RÁPIDO ROJAS)
 ==================================================================
 Francotirador Puro con Relevo Caliente 3x3, Gatillo Híbrido (Historial + Chispa 5m)
 y Tolerancia 0 a Pérdida:
-  1. Colchón Jefe: recibe hasta 20 monedas ROJAS pre-validadas (`pase_trader_ia.json`).
-  2. Relevo Caliente 3x3: cada uno de los 3 cupos opera 1 moneda y simultáneamente
-     monitorea en vivo 3 relevos propios en recámara (5m). Al cerrar una posición
-     por trailing, dispara el relevo listo en el mismo ciclo (0 segundos muertos).
-  3. Gatillo Híbrido 5m: Precio > EMA7, vela verde, Vol 5m >= 1.35x, Taker >= 53%,
-     extensión <= +2.2% desde piso 1H, RSI 5m 45-70, mecha superior < 45%.
-  4. Tolerancia 0 a Pérdida: corte duro -0.50% (< 1.0% con fees 0.20%), break-even
-     neto al +0.45%, subida libre sin techo con cierre al retroceder -0.45%/-0.50%.
-  5. Escudo BTC 5m: frena nuevas entradas si BTC cae <= -0.80% en 5m.
+1. Colchón Jefe: recibe hasta 20 monedas ROJAS pre-validadas (`pase_trader_ia.json`).
+2. Relevo Caliente 3x3: cada uno de los 3 cupos opera 1 moneda y simultáneamente
+   monitorea en vivo 3 relevos propios en recámara (5m). Al cerrar una posición
+   por trailing, dispara el relevo listo en el mismo ciclo (0 segundos muertos).
+3. Gatillo Híbrido 5m: Precio > EMA7, vela verde, Vol 5m >= 1.35x, Taker >= 53%,
+   extensión <= +2.2% desde piso 1H, RSI 5m 45-70, mecha superior < 45%.
+4. Tolerancia 0 a Pérdida: corte duro -0.50% (< 1.0% con fees 0.20%), break-even
+   neto al +0.45%, subida libre sin techo con cierre al retroceder -0.45%/-0.50%.
+5. Escudo BTC 5m: frena nuevas entradas si BTC cae <= -0.80% en 5m.
 """
 
 import os
@@ -37,8 +37,6 @@ for mod, pkg in [("requests", "requests"), ("openpyxl", "openpyxl")]:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
 
 import requests
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 TZ_ART = timezone(timedelta(hours=-3))
 VERSION_BOT = "V7.2-RELEVO-CALIENTE-3X3"
@@ -160,9 +158,9 @@ class ConfiguracionCarrilRapido:
 
     archivo_salida_trader: str = field(default_factory=lambda: (os.getenv("ARCHIVO_SALIDA_TRADER") or "estado_trader_ia_autonomo.json").strip())
     archivo_reporte_txt: str = field(default_factory=lambda: (os.getenv("ARCHIVO_REPORTE_TXT") or "reporte_trader_ia_autonomo.txt").strip())
-    archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "registro_trader_ia_autonomo.xlsx").strip())
+    archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
+    archivo_excel_base: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_BASE") or "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx").strip())
 
-    # Gatillo Híbrido 5m (Chispa temprana sobre historial aprobado por Jefe)
     min_vol_surge_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SURGE_5M") or 1.35))
     min_taker_buy_5m_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_BUY_5M_PCT") or 53.0))
     rsi_min_ignicion_5m: float = field(default_factory=lambda: float(os.getenv("RSI_MIN_IGNICION_5M") or 45.0))
@@ -171,7 +169,6 @@ class ConfiguracionCarrilRapido:
     max_mecha_superior_ratio: float = field(default_factory=lambda: float(os.getenv("MAX_MECHA_SUPERIOR_RATIO") or 0.45))
     techo_cambio_24h_entrada_pct: float = field(default_factory=lambda: float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT") or 25.0))
 
-    # Tolerancia 0 a Pérdida + Trailing por Tramos sin Techo
     comision_ida_vuelta_pct: float = field(default_factory=lambda: float(os.getenv("COMISION_IDA_VUELTA_PCT") or 0.20))
     stop_perdida_max_pct: float = field(default_factory=lambda: min(0.80, max(0.25, float(os.getenv("STOP_PERDIDA_MAX_PCT") or 0.50))))
     activacion_tolerancia_cero_pct: float = field(default_factory=lambda: float(os.getenv("ACTIVACION_TOLERANCIA_CERO_PCT") or 0.45))
@@ -180,12 +177,10 @@ class ConfiguracionCarrilRapido:
     umbral_expansion_tramo3_pct: float = field(default_factory=lambda: float(os.getenv("UMBRAL_EXPANSION_TRAMO3_PCT") or 2.50))
     retroceso_pico_tramo3_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO3_PCT") or 0.50))
 
-    # Escudo BTC 5m y Enfriamiento
     escudo_btc_caida_5m_pct: float = field(default_factory=lambda: float(os.getenv("ESCUDO_BTC_CAIDA_5M_PCT") or -0.80))
     max_cortes_veto_moneda: int = field(default_factory=lambda: int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2)))
     enfriamiento_corte_min: float = field(default_factory=lambda: float(os.getenv("ENFRIAMIENTO_CORTE_MIN") or 45.0))
 
-    # Billetera Carril Rápido + Relevo Caliente 3x3
     capital_rapido_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_RAPIDO_USD") or 1800.0))
     traders_rapidos: int = 3
     relevos_por_trader: int = 3
@@ -247,13 +242,6 @@ def _rsi_ultimo(cierres: list, periodo: int = 14) -> float:
 
 
 def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido) -> dict:
-    """
-    Evalúa el primer escalón de arranque en 5m sobre una moneda ya validada por el Jefe:
-      - Precio > EMA7 en 5m y vela actual verde (Close > Open)
-      - Vol 5m >= 1.35x y Taker Buy >= 53%
-      - Extensión desde piso de 1H <= +2.20% (ni tarde ni FOMO)
-      - RSI 5m entre 45 y 70 + mecha superior < 45%
-    """
     if not isinstance(klines, list) or len(klines) < 25:
         return {
             "estado_grafico": "ESPERANDO_VELAS",
@@ -303,7 +291,6 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido) -> 
     score_4 = int(c1_soporte_ema7) + int(c2_flujo_real) + int(c3_ventana_temprana) + int(c4_impulso_limpio)
     es_rechazo = (c_act < o_act and mecha_sup_ratio > 0.65) or (mecha_sup_ratio > 0.78 and vol_surge >= 2.0)
 
-    # Índice de calor 0-100 para ordenar los 3 relevos en vivo
     calor = round(
         min(40.0, vol_surge * 18.0)
         + min(30.0, max(0.0, taker_buy_pct - 45.0) * 1.5)
@@ -343,7 +330,6 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido) -> 
 
 
 def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
-    """Lee el colchón completo (hasta 20 monedas Rojas) aprobado por el Jefe."""
     mejor_ruta = ""
     mejor_mtime = -1.0
     for f in cfg.pase_jefe_fuentes:
@@ -457,7 +443,6 @@ def consultar_radar_vivo_binance(
             "vol_usdt": round(a_float(t.get("quoteVolume"), 0.0), 2),
         }
 
-    # Escudo BTC 5m
     btc_var_5m = 0.0
     kl_btc = _request_json_con_reintento(
         session,
@@ -500,12 +485,6 @@ def evaluar_tolerancia_cero_y_trailing(
     cfg: ConfiguracionCarrilRapido,
     soporte_inicial: float = 0.0,
 ) -> dict:
-    """
-    Tolerancia 0 a Pérdida + Subida Máxima tipo FRAX:
-      - Corte de error inmediato: -0.50% (nunca supera 1.0% ni con fees 0.20%).
-      - Al subir +0.45%, el stop sube a +0.25% bruto (+0.05% neto asegurado).
-      - Deja correr subidas largas sin techo y cierra al retroceder -0.45% / -0.50% desde pico.
-    """
     if precio_entrada <= 0 or precio_actual <= 0:
         return {
             "stop_activo": 0.0, "debe_cerrar": False, "motivo_cierre": "", "tipo_salida": "",
@@ -690,15 +669,10 @@ def _seleccionar_y_ordenar_3_relevos(
     cfg: ConfiguracionCarrilRapido,
     ahora_ts: float,
 ) -> list:
-    """
-    Mantiene siempre 3 relevos vivos en recámara para cada Trader,
-    ordenados por calor de ignición en 5m (LISTA_DISPARO > PRE_CALENTANDO > COMPRESION_LISTA).
-    """
     mapa_jefe = {c["ticker"]: c for c in (colchon_jefe or []) if c.get("ticker")}
     elegidos = []
     vistos = set(tickers_excluidos)
 
-    # Primero conservamos los relevos previos que sigan válidos y calientes
     for tk_prev in (relevos_previos or []):
         tk = normalizar_ticker(tk_prev)
         if not tk or tk in vistos or tk not in mapa_jefe:
@@ -718,7 +692,6 @@ def _seleccionar_y_ordenar_3_relevos(
         if len(elegidos) >= cfg.relevos_por_trader:
             break
 
-    # Completamos hasta 3 relevos desde el colchón del Jefe
     for cand_jefe in (colchon_jefe or []):
         if len(elegidos) >= cfg.relevos_por_trader:
             break
@@ -754,12 +727,6 @@ def gestionar_3_francotiradores_relevo_caliente(
     ts_art: str,
     cfg: ConfiguracionCarrilRapido,
 ) -> list:
-    """
-    Posta Olímpica / Relevo Caliente 3x3:
-      - Cada Trader opera su moneda actual y vigila en vivo sus 3 relevos propios.
-      - En el mismo ciclo en que cierra una posición (por trailing o corte -0.50%),
-        ejecuta el relevo inmediato sobre el candidato #1 de su recámara sin esperar al Jefe.
-    """
     prev_por_nombre = {str(t.get("trader")): t for t in (traders_previos or []) if isinstance(t, dict) and t.get("trader")}
     ahora_ts = time.time()
 
@@ -788,7 +755,6 @@ def gestionar_3_francotiradores_relevo_caliente(
         cerro_en_este_tick = False
         nota_relevo = ""
 
-        # Paso 1: Si tiene posición abierta, vigilar trailing / Tolerancia 0
         if esta_abierta:
             m = mapa_mercado.get(tk_actual) or {}
             p_prev = a_float(prev.get("precio_actual"), p_ent)
@@ -811,7 +777,6 @@ def gestionar_3_francotiradores_relevo_caliente(
                 nota_relevo = f"Relevo tras cierre {tk_actual} ({rend_neto_pct:+.2f}%)"
                 esta_abierta = False
             else:
-                # Sigue operando: actualiza los 3 relevos calientes en recámara
                 excl = tickers_en_posicion | tickers_reservados_relevo | {tk_actual}
                 relevos_vivos = _seleccionar_y_ordenar_3_relevos(
                     relevos_prev_tks, colchon_jefe, excl, analisis_5m, aprendizaje, cfg, ahora_ts
@@ -866,7 +831,6 @@ def gestionar_3_francotiradores_relevo_caliente(
                 }
                 continue
 
-        # Paso 2: Cupo libre (o acaba de cerrar posición en este mismo ciclo) -> Hot-Swap Relevo Caliente 3x3
         excl = tickers_en_posicion | tickers_reservados_relevo
         if cerro_en_este_tick and tk_actual:
             excl = excl | {tk_actual}
@@ -892,7 +856,6 @@ def gestionar_3_francotiradores_relevo_caliente(
             pnl_ini_neto = round(asig_usd * (-cfg.comision_ida_vuelta_pct / 100.0), 2)
             a5_nuevo = analisis_5m.get(tk_nuevo) or {}
 
-            # Repone inmediatamente los 3 relevos siguientes en recámara
             nuevos_3_relevos = _seleccionar_y_ordenar_3_relevos(
                 [r["ticker"] for r in relevos_vivos if r["ticker"] != tk_nuevo],
                 colchon_jefe,
@@ -1108,104 +1071,54 @@ def escribir_texto_atomico(ruta: str, texto: str) -> None:
                 pass
 
 
-def generar_excel_carril_rapido(est: dict, ruta_excel: str) -> str:
-    wb = Workbook()
-    wb.remove(wb.active)
-    ts_art = str(est.get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
+def invocar_constructor_maestro_9_vinetas(estado_nuevo: dict, cfg: ConfiguracionCarrilRapido) -> str:
+    """
+    Genera y actualiza el Excel Maestro de 9 viñetas usando `constructor_excel_unificado_v2`
+    (o `constructor_excel_unificado` si está disponible) y tomando como base `REGISTRO_TRADER_IA_MAESTRO-v4.xlsx`
+    cuando exista en el repositorio.
+    """
+    ruta_base_v4 = buscar_archivo_mas_reciente(cfg.archivo_excel_base)
+    ruta_lento = buscar_archivo_mas_reciente("estado_trader_lento.json") or "estado_trader_lento.json"
+    ruta_pase = buscar_archivo_mas_reciente("pase_trader_ia.json") or "pase_trader_ia.json"
+    ruta_boveda = buscar_archivo_mas_reciente("historial_maestro_blindado.json") or "historial_maestro_blindado.json"
 
-    font_banner = Font(name="Calibri", size=11, bold=True, color="FFFFFFFF")
-    fill_banner = PatternFill(fill_type="solid", start_color="FF0F172A", end_color="FF0F172A")
-    font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFFFF")
-    fill_header = PatternFill(fill_type="solid", start_color="FF1E293B", end_color="FF1E293B")
-    font_data = Font(name="Calibri", size=10, bold=False, color="FF0F172A")
-    fill_amarillo = PatternFill(fill_type="solid", start_color="FFFEF3C7", end_color="FFFEF3C7")
-    fill_verde = PatternFill(fill_type="solid", start_color="FFDCFCE7", end_color="FFDCFCE7")
-    fill_rojo = PatternFill(fill_type="solid", start_color="FFFEE2E2", end_color="FFFEE2E2")
-    thin_side = Side(style="thin", color="FFCBD5E1")
-    border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
-
-    def _hoja(nombre: str, banner: str, headers: list, filas: list, fill=None):
-        ws = wb.create_sheet(nombre)
-        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
-        c = ws.cell(1, 1, banner)
-        c.font = font_banner
-        c.fill = fill_banner
-        c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
-        for idx, h in enumerate(headers, 1):
-            ch = ws.cell(3, idx, h)
-            ch.font = font_header
-            ch.fill = fill_header
-            ch.alignment = Alignment(horizontal="center", vertical="center")
-            ch.border = border_cell
-        for r_idx, fila in enumerate(filas or [["Sin registros"] + [""] * (len(headers) - 1)], 4):
-            for c_idx in range(1, len(headers) + 1):
-                cc = ws.cell(r_idx, c_idx, fila[c_idx - 1] if c_idx - 1 < len(fila) else "")
-                cc.font = font_data
-                if fill:
-                    cc.fill = fill
-                cc.border = border_cell
-        for i in range(1, len(headers) + 1):
-            ws.column_dimensions[ws.cell(3, i).column_letter].width = 21
-
-    v2 = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
-    _hoja(
-        "1_FRANCOTIRADORES_3X3",
-        f"CARRIL RÁPIDO V7.2 • RELEVO CALIENTE 3X3 • {ts_art}",
-        ["Trader", "Estado", "Moneda", "Entrada ($)", "Pico ($)", "Max %", "Actual ($)", "Stop Activo ($)", "PnL Neto ($)", "3 Relevos en Recámara"],
-        [
-            [
-                t.get("trader"), t.get("estado"), t.get("ticker"), t.get("precio_entrada"),
-                t.get("pico_subida"), t.get("max_subida_pct"), t.get("precio_actual"),
-                t.get("stop_loss"), t.get("pnl_vivo_usd"), t.get("siguiente_relevo"),
-            ]
-            for t in v2
-        ],
-        fill_amarillo,
-    )
-
-    mesa = (est.get("vineta_3_mesa_limpia_jefe") or {}).get("rojas") or []
-    _hoja(
-        "2_COLCHON_ROJO_JEFE",
-        f"COLCHÓN DE 20 MONEDAS ROJAS APROBADAS POR JEFE • {ts_art}",
-        ["Rank", "Moneda", "Estado 5m", "Calor 5m", "Alin 5m", "Vol 5m", "Taker %", "RSI 5m", "Precio ($)", "Score Jefe"],
-        [
-            [
-                x.get("rank_jefe"), x.get("ticker"), x.get("estado_grafico"), x.get("calor_relevo"),
-                x.get("alineacion_5m"), x.get("vol_surge_5m"), x.get("taker_buy_pct"),
-                x.get("rsi_5m"), x.get("precio_actual"), x.get("score"),
-            ]
-            for x in mesa
-        ],
-        fill_rojo,
-    )
-
-    hist = ((est.get("vineta_5_ejecucion_pre_gatillo_y_ganancias") or {}).get("historial_cierres") or [])
-    _hoja(
-        "3_HISTORIAL_CIERRES_NETO",
-        f"HISTORIAL DE CIERRES NETOS (TOLERANCIA 0 Y FEES 0.20%) • {ts_art}",
-        ["Hora", "Trader", "Moneda", "Tipo Salida", "Entrada ($)", "Pico ($)", "Max %", "Salida ($)", "Rend Neto %", "PnL Neto ($)", "Detalle"],
-        [
-            [
-                h.get("hora_cierre"), h.get("trader"), h.get("ticker"), h.get("tipo_salida"),
-                h.get("precio_entrada"), h.get("pico_subida"), h.get("max_subida_pct"),
-                h.get("precio_salida"), h.get("rend_pct"), h.get("pnl_usd"), h.get("detalle"),
-            ]
-            for h in hist
-        ],
-        fill_verde,
-    )
-
-    tmp_xlsx = f"{ruta_excel}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp.xlsx"
-    try:
-        wb.save(tmp_xlsx)
-        os.replace(tmp_xlsx, ruta_excel)
-    finally:
-        if os.path.exists(tmp_xlsx):
+    for mod_name in ("constructor_excel_unificado_v2", "constructor_excel_unificado"):
+        try:
+            mod = __import__(mod_name)
+            fn = getattr(mod, "generar_excel_maestro_unificado", None)
+            if callable(fn):
+                return fn(
+                    ruta_estado_rapido=cfg.archivo_salida_trader,
+                    ruta_estado_lento=ruta_lento,
+                    ruta_pase_jefe=ruta_pase,
+                    ruta_boveda=ruta_boveda,
+                    ruta_excel_salida=cfg.archivo_excel_registro,
+                    estado_rapido_override=estado_nuevo,
+                    ruta_excel_base=ruta_base_v4,
+                )
+        except TypeError:
             try:
-                os.remove(tmp_xlsx)
-            except Exception:
-                pass
-    return ruta_excel
+                mod = __import__(mod_name)
+                fn = getattr(mod, "generar_excel_maestro_unificado", None)
+                if callable(fn):
+                    return fn(
+                        ruta_estado_rapido=cfg.archivo_salida_trader,
+                        ruta_estado_lento=ruta_lento,
+                        ruta_pase_jefe=ruta_pase,
+                        ruta_boveda=ruta_boveda,
+                        ruta_excel_salida=cfg.archivo_excel_registro,
+                        estado_rapido_override=estado_nuevo,
+                    )
+            except Exception as e:
+                print(f"⚠️ Error al invocar {mod_name}: {e}", flush=True)
+        except ImportError:
+            continue
+        except Exception as e:
+            print(f"⚠️ Error ejecutando {mod_name}: {e}", flush=True)
+
+    raise RuntimeError(
+        "No se encontró constructor_excel_unificado_v2.py ni constructor_excel_unificado.py con generar_excel_maestro_unificado."
+    )
 
 
 def enviar_telegram_si_configurado(session: requests.Session, texto_html: str, cfg: ConfiguracionCarrilRapido, ruta_excel: str = "", incluir_excel: bool = False) -> bool:
@@ -1361,7 +1274,7 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
     }
 
     escribir_json_atomico(cfg.archivo_salida_trader, estado_nuevo)
-    generar_excel_carril_rapido(estado_nuevo, cfg.archivo_excel_registro)
+    invocar_constructor_maestro_9_vinetas(estado_nuevo, cfg)
 
     resumen_html = construir_resumen_ejecutivo_html(estado_nuevo, cfg)
     escribir_texto_atomico(cfg.archivo_reporte_txt, resumen_html + "\n")
@@ -1430,3 +1343,46 @@ def main():
 
 if __name__ == "__main__":
     main()
+Your YAML file is ready
+
+
+carril-rapido-relevo-3x3-v2
+name: Trader IA • Carril Rápido Relevo 3x3 (Rojas)
+
+on:
+  workflow_run:
+    workflows: ["Cadena Pre-Explosion y Matriz Central"]
+    types:
+      - completed
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      duracion_rapida_segundos:
+        description: "Duración en segundos (300 = 5m vigilancia viva; 0 = ciclo único)"
+        required: false
+        default: "300"
+      enviar_telegram_cada_ciclo:
+        description: "true = envía en cada ciclo | false = envía resumen al cerrar"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-repo-main
+  cancel-in-progress: false
+
+jobs:
+  ejecutar-carril-rapido:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Descargar repositorio actualizado
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
