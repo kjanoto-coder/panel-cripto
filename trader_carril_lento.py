@@ -8,9 +8,9 @@ Motor independiente para monedas de maduración lenta (Verdes / Acumulación en 
 2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD).
 3. Compra sin apuros en zona de piso/soporte estructural 4H (ignora ruido intradía 5m).
 4. Sostiene días/semanas HASTA QUE SUBA:
-   - Toma parcial 50% al alcanzar +25% neto.
-   - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
-   - Invalidación estructural solo si pierde soporte mayor (-8.0%).
+  - Toma parcial 50% al alcanzar +25% neto.
+  - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
+  - Invalidación estructural solo si pierde soporte mayor (-8.0%).
 5. Vuelca la información combinada de ambos carriles al Excel Maestro Unificado
    (`REGISTRO_TRADER_IA_MAESTRO.xlsx`) y reporta en Telegram ante eventos reales.
 """
@@ -626,7 +626,14 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
     pnl_vivo_l = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_l), 2)
 
     stats_r = (est_rapido or {}).get("estadisticas") or {}
-    cupos_r = (est_rapido or {}).get("cupos_operativos") or (est_rapido or {}).get("cupos") or []
+    calc_r = ((est_rapido or {}).get("vineta_4_aprendizaje_y_calculadora") or {}).get("calculadora_meta") or {}
+    cupos_r = (
+        (est_rapido or {}).get("cupos_operativos")
+        or (est_rapido or {}).get("cupos")
+        or ((est_rapido or {}).get("vineta_2_grupo_trader_rojo") or {}).get("traders")
+        or []
+    )
+    cap_r = a_float(calc_r.get("capital_rapido_usd") or (est_rapido or {}).get("capital_usd"), 1800.0)
     pnl_cerr_r = a_float(stats_r.get("pnl_cerrado_usd"), 0.0)
     pnl_vivo_r = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_r), 2)
 
@@ -645,7 +652,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
             ],
             [
                 "CARRIL RÁPIDO (INTRADÍA)",
-                a_float((est_rapido or {}).get("capital_usd"), 0.0),
+                cap_r,
                 pnl_cerr_r,
                 pnl_vivo_r,
                 round(pnl_cerr_r + pnl_vivo_r, 2),
@@ -653,7 +660,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
             ],
             [
                 "TOTAL CONSOLIDADO",
-                round(a_float(est.get("capital_lento_usd"), 1700.0) + a_float((est_rapido or {}).get("capital_usd"), 0.0), 2),
+                round(a_float(est.get("capital_lento_usd"), 1700.0) + cap_r, 2),
                 round(pnl_cerr_l + pnl_cerr_r, 2),
                 round(pnl_vivo_l + pnl_vivo_r, 2),
                 round(pnl_cerr_l + pnl_vivo_l + pnl_cerr_r + pnl_vivo_r, 2),
