@@ -2,31 +2,53 @@ name: Trader IA • Carril Lento (Acumulación Swing)
 
 on:
   schedule:
-    - cron: "30 */2 * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
     inputs:
       forzar_envio_telegram:
-        description: "true = envía reporte a Telegram ahora | false = solo si hay compras/cierres"
+        description: "Forzar envío de reporte y Excel Maestro a Telegram aunque no haya eventos nuevos"
         required: false
-        default: "true"
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+concurrency:
+  group: trader-carril-lento-swing
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
-concurrency:
-  group: carril-lento-swing
-  cancel-in-progress: false
+env:
+  TZ: America/Argentina/Buenos_Aires
+  FUENTES_BOVEDA_LENTO: "historial_maestro_blindado.json,pase_trader_ia.json,estado_matriz_central.json"
+  ARCHIVO_ESTADO_LENTO: "estado_trader_lento.json"
+  ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
+  ARCHIVO_REPORTE_LENTO: "reporte_trader_lento.txt"
+  ARCHIVO_EXCEL_MAESTRO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
+  ARCHIVO_EXCEL_LENTO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
+  CAPITAL_LENTO_USD: "1700.0"
+  CUPOS_LENTOS: "5"
+  META_MENSUAL_LENTA_USD: "600.0"
+  COMISION_IDA_VUELTA_PCT: "0.20"
+  MAX_DISTANCIA_PISO_ENTRADA_PCT: "4.5"
+  MIN_APARICIONES_BOVEDA: "2"
+  MAX_BB_1H_ACUMULACION_PCT: "4.5"
+  INVALIDACION_SOPORTE_PCT: "8.0"
+  ACTIVACION_TRAILING_SWING_PCT: "15.0"
+  OBJETIVO_TOMA_PARCIAL_PCT: "25.0"
+  RETROCESO_TRAILING_4H_PCT: "4.5"
+  NOTIFICAR_SOLO_EVENTOS: "true"
 
 jobs:
   ejecutar-carril-lento:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
     steps:
-      - name: Descargar repositorio actualizado
+      - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
-          ref: main
           fetch-depth: 0
 
       - name: Configurar Python 3.11
@@ -40,62 +62,24 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests openpyxl
 
-      - name: Ejecutar Carril Lento (Acumulación Swing)
+      - name: Ejecutar Trader IA Carril Lento y actualizar Excel Maestro
         env:
-          PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
-          TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID || '18574' }}
-          FORZAR_ENVIO_TELEGRAM: ${{ github.event.inputs.forzar_envio_telegram || 'false' }}
-          NOTIFICAR_SOLO_EVENTOS: "true"
-
-          FUENTES_BOVEDA_LENTO: "historial_maestro_blindado.json,pase_trader_ia.json,estado_matriz_central.json"
-          ARCHIVO_ESTADO_LENTO: "estado_trader_lento.json"
-          ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
-          ARCHIVO_REPORTE_LENTO: "reporte_trader_lento.txt"
-          ARCHIVO_EXCEL_LENTO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
-
-          CAPITAL_LENTO_USD: "1700.0"
-          CUPOS_LENTOS: "5"
-          COMISION_IDA_VUELTA_PCT: "0.20"
-          MAX_DISTANCIA_PISO_ENTRADA_PCT: "4.5"
-          INVALIDACION_SOPORTE_PCT: "8.0"
-          ACTIVACION_TRAILING_SWING_PCT: "15.0"
-          OBJETIVO_TOMA_PARCIAL_PCT: "25.0"
-          RETROCESO_TRAILING_4H_PCT: "4.5"
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID_LENTO || secrets.TELEGRAM_TOPIC_ID_LENTO || vars.TELEGRAM_TOPIC_ID || secrets.TELEGRAM_TOPIC_ID || '18574' }}
+          FORZAR_ENVIO_TELEGRAM: ${{ inputs.forzar_envio_telegram || 'false' }}
         run: |
           python trader_carril_lento.py
-          cat reporte_trader_lento.txt
 
-      - name: Subir reporte y Excel Maestro como artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: carril-lento-swing-reportes
-          path: |
-            estado_trader_lento.json
-            reporte_trader_lento.txt
-            REGISTRO_TRADER_IA_MAESTRO.xlsx
-          if-no-files-found: ignore
-
-      - name: Guardar estado, reporte y Excel Maestro en el repositorio
-        if: always()
+      - name: Commit y push de estado, reporte y Excel Maestro
         run: |
-          git config --local user.name "github-actions[bot]"
-          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          ARCHIVOS="estado_trader_lento.json reporte_trader_lento.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
-          git add -f $ARCHIVOS || true
-
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(carril-lento): cartera swing + excel maestro unificado [skip ci]"
-            CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
-            for attempt in 1 2 3; do
-              git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
-              if git push origin "HEAD:$CURRENT_BRANCH"; then
-                echo "Push exitoso en intento $attempt."
-                exit 0
-              fi
-              sleep 3
-            done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "Sin cambios en archivos del repositorio para commitear."
+          else
+            git commit -m "chore(trader-lento): actualizar estado y REGISTRO_TRADER_IA_MAESTRO.xlsx [skip ci]"
+            git pull --rebase --autostash origin ${{ github.ref_name }} || true
+            git push origin HEAD:${{ github.ref_name }}
           fi
