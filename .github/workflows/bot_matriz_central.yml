@@ -50,17 +50,17 @@ jobs:
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
         run: |
-          if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.1)..."
-            python bot_matriz_central.py --once
+          if [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
+            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
+            python matriz_central_unificada_sincronizada_v7_1.py --once
           elif [ -f "matriz_central_unificada_sincronizada.py" ]; then
             echo "Ejecutando matriz_central_unificada_sincronizada.py (V7.1)..."
             python matriz_central_unificada_sincronizada.py --once
-          elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
-            python matriz_central_unificada_sincronizada_v7_1.py --once
+          elif [ -f "bot_matriz_central.py" ]; then
+            echo "Ejecutando bot_matriz_central.py (V7.1)..."
+            python bot_matriz_central.py --once
           else
-            echo "ERROR: No se encontró bot_matriz_central.py ni matriz_central_unificada_sincronizada.py en la raíz."
+            echo "ERROR: No se encontró ningún script de Matriz Central en la raíz."
             exit 1
           fi
 
