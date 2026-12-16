@@ -1,4 +1,4 @@
-name: Trader IA • Carril Rápido Pre-Explosión (Rojas)
+name: Trader IA • Carril Rápido Relevo 3x3 (Rojas)
 
 on:
   workflow_run:
@@ -49,7 +49,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests openpyxl
 
-      - name: Ejecutar Carril Rápido Pre-Explosión (Rojas)
+      - name: Ejecutar Carril Rápido Relevo 3x3 (Rojas)
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -70,14 +70,22 @@ jobs:
           CAPITAL_RAPIDO_USD: "1800.0"
           META_SEMANAL_USD: "400.0"
 
+          MIN_VOL_SURGE_5M: "1.35"
+          MIN_TAKER_BUY_5M_PCT: "53.0"
+          RSI_MIN_IGNICION_5M: "45.0"
+          RSI_MAX_IGNICION_5M: "70.0"
+          MAX_EXTENSION_DESDE_BASE_5M_PCT: "2.20"
+          MAX_MECHA_SUPERIOR_RATIO: "0.45"
+          TECHO_CAMBIO_24H_ENTRADA_PCT: "25.0"
+
           COMISION_IDA_VUELTA_PCT: "0.20"
-          STOP_PERDIDA_MAX_PCT: "1.0"
-          ACTIVACION_TOLERANCIA_CERO_PCT: "0.80"
-          BLINDAJE_PISO_REAL_NETO_PCT: "0.35"
-          RETROCESO_PICO_TRAMO2_PCT: "0.55"
+          STOP_PERDIDA_MAX_PCT: "0.50"
+          ACTIVACION_TOLERANCIA_CERO_PCT: "0.45"
+          BLINDAJE_PISO_REAL_NETO_PCT: "0.05"
+          RETROCESO_PICO_TRAMO2_PCT: "0.45"
           UMBRAL_EXPANSION_TRAMO3_PCT: "2.50"
-          RETROCESO_PICO_TRAMO3_PCT: "0.45"
-          TECHO_CAMBIO_24H_ENTRADA_PCT: "20.0"
+          RETROCESO_PICO_TRAMO3_PCT: "0.50"
+          ESCUDO_BTC_CAIDA_5M_PCT: "-0.80"
         run: |
           python trader_ia_autonomo_beta.py
           cat reporte_trader_ia_autonomo.txt
@@ -103,7 +111,7 @@ jobs:
           git add -f $ARCHIVOS || true
 
           if ! git diff --staged --quiet; then
-            git commit -m "chore(carril-rapido): francotiradores rojos v7.1 [skip ci]"
+            git commit -m "chore(carril-rapido): relevo caliente 3x3 v7.2 [skip ci]"
             CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
             for attempt in 1 2 3; do
               git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
