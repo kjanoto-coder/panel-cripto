@@ -1120,7 +1120,7 @@ def cargar_estado_y_cadena(
         "ganadoras_hoy": [],
     }
 
-    for jf in [signals_path, state_path]:
+    for jf in [signals_path, state_path, Path("reporte_ia_tactico.json")]:
         if not jf or not jf.exists():
             continue
         try:
@@ -1130,7 +1130,7 @@ def cargar_estado_y_cadena(
             continue
 
         if isinstance(data, dict):
-            raw_activos = data.get("activos")
+            raw_activos = data.get("activos") or data.get("top_candidatas") or data.get("candidatas")
             if isinstance(raw_activos, list):
                 for entry in raw_activos:
                     if not isinstance(entry, dict):
@@ -2419,4 +2419,309 @@ def escribir_matriz_excel_6_hojas(
     for idx_2, r in enumerate(amarillas, start=1):
         ws2.append([
             idx_2, r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
-            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult
+            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
+        ])
+    t2 = sheet_themes["2_ETAPA2_AMARILLAS_SEGUIMIENTO"]
+    _style_sheet(ws2, t2["title"], t2["banner"], t2["header"], t2["tab"], num_cols=11, has_table=True)
+
+    ws3 = wb.create_sheet(title="3_ETAPA3_ROJAS_EXPANSION")
+    ws3.append([])
+    ws3.append([])
+    ws3.append([])
+    ws3.append([
+        "#", "Moneda", "Symbol", "Estado Roja", "Prioridad (%)", "Urgencia Explotar (%)",
+        "Potencial Pregatillo", "Precio ($)", "Var 24h (%)", "Alineación 5m",
+        "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Consejo de Entrada", "Dashboard URL"
+    ])
+    for idx_3, r in enumerate(rojas_expansion, start=1):
+        ws3.append([
+            idx_3, r["moneda"], r["symbol"], r["estado_roja"],
+            safe_float(r.get("prioridad_pct"), 0.0), safe_float(r.get("urgencia_pct"), 0.0),
+            safe_float(r.get("potencial_pregatillo"), 0.0), r["precio"], r["var_24h_pct"],
+            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"],
+            r.get("consejo_entrada", ""), r["dashboard_url"]
+        ])
+    t3 = sheet_themes["3_ETAPA3_ROJAS_EXPANSION"]
+    _style_sheet(ws3, t3["title"], t3["banner"], t3["header"], t3["tab"], num_cols=15, has_table=True)
+
+    ws4 = wb.create_sheet(title="4_ETAPA4_ROJAS_PREGATILLO")
+    ws4.append([])
+    ws4.append([])
+    ws4.append([])
+    ws4.append([
+        "#", "Moneda", "Symbol", "Rol Pre-Gatillo", "Compresión Jefe", "Puntería Trader 5m",
+        "Prioridad (%)", "Urgencia Explotar (%)", "Potencial Pregatillo", "Precio ($)",
+        "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)",
+        "OB Ratio", "Stop Loss", "TP1", "Consejo de Entrada", "Dashboard URL"
+    ])
+    for idx_4, r in enumerate(rojas_pregatillo, start=1):
+        ws4.append([
+            idx_4, r["moneda"], r["symbol"], r["rol_pg"], r["compresion_jefe"], r["punteria_trader"],
+            safe_float(r.get("prioridad_pct"), 0.0), safe_float(r.get("urgencia_pct"), 0.0),
+            safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
+            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"],
+            r["ob_ratio"], r["stop_loss"], r["tp1"], r.get("consejo_entrada", ""), r["dashboard_url"]
+        ])
+    t4 = sheet_themes["4_ETAPA4_ROJAS_PREGATILLO"]
+    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=20, has_table=True)
+
+    ws5 = wb.create_sheet(title="5_CARRIL_VERDE_A_ROJA")
+    ws5.append([])
+    ws5.append([])
+    ws5.append([])
+    ws5.append([
+        "#", "Moneda", "Symbol", "Carril V->R", "Opción Pregatillo", "Tipo Recorrido",
+        "Retorno Máx Hist (%)", "Wins 8%", "Potencial Subida", "Precio ($)", "Var 24h (%)",
+        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "OB Ratio",
+        "Diagnóstico / Motivo", "Dashboard URL"
+    ])
+    for idx_5, r in enumerate(carril_vr_rows, start=1):
+        ws5.append([
+            idx_5, r["moneda"], r["symbol"], r["carril_vr"], r["opcion_pregatillo"], r["tipo_recorrido"],
+            safe_float(r.get("retorno_max_hist_pct"), 0.0), safe_int(r.get("wins_8pct"), 0),
+            safe_float(r.get("potencial_subida"), 0.0), r["precio"], r["var_24h_pct"],
+            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["ob_ratio"],
+            r.get("motivo", ""), r["dashboard_url"]
+        ])
+    t5 = sheet_themes["5_CARRIL_VERDE_A_ROJA"]
+    _style_sheet(ws5, t5["title"], t5["banner"], t5["header"], t5["tab"], num_cols=18, has_table=True)
+
+    if default_ws in wb.worksheets and len(wb.worksheets) > 1:
+        wb.remove(default_ws)
+
+    matriz_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{matriz_path.name}.", suffix=".tmp.xlsx", dir=str(matriz_path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        wb.save(tmp_path)
+        os.replace(str(tmp_path), str(matriz_path))
+    except Exception:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except Exception:
+            pass
+        raise
+
+    logger.info("Matriz Central Excel (6 hojas) guardada de forma atómica en: %s", matriz_path)
+    return matriz_path
+
+
+def construir_resumen_telegram_matriz(
+    pase_ia: Dict[str, Any],
+    etapa1_rows: List[Dict[str, Any]],
+    amarillas: List[Dict[str, Any]],
+    rojas_expansion: List[Dict[str, Any]],
+    rojas_pregatillo: List[Dict[str, Any]],
+    carril_vr_rows: List[Dict[str, Any]],
+    matriz_filename: str,
+) -> str:
+    ts = ahora_art().strftime("%Y-%m-%d %H:%M ART")
+    listas_t = pase_ia.get("listas_trader_activas", [])
+    relevos_u = pase_ia.get("relevos_urgentes_explotar", [])
+    vr_fast = [r for r in carril_vr_rows if r.get("_opcion_pg") == 1]
+    pool_lento = pase_ia.get("pool_verde_carril_lento", [])
+
+    lines = [
+        f"🧭 MATRIZ CENTRAL V7.1 EN VIVO • {ts}",
+        f"📘 Excel: {matriz_filename}",
+        f"📊 Pool Verde: {len(etapa1_rows)} | Amarillas: {len(amarillas)} | Rojas: {len(rojas_expansion)} | Pre-Gatillo: {len(rojas_pregatillo)} | V→R: {len(vr_fast)}",
+        "",
+        "🎯 LISTA TRADER • ENTRADA ACTIVA:",
+    ]
+    if listas_t:
+        for r in listas_t[:4]:
+            lines.append(
+                f"  • {r['moneda']} • {fmt_price(r['precio'])} ({r['var_24h_pct']:+.1f}%) | "
+                f"Prio {r['prioridad_pct']:.1f}% | BB1H {r['bb_1h']:.1f}% | Vol {r['vol_5m_mult']:.2f}x | "
+                f"Taker {r['taker_buy_pct']:.0f}% | SL {fmt_price(r['stop_loss'])} → TP1 {fmt_price(r['tp1'])}"
+            )
+    else:
+        lines.append("  • Ninguna en disparo inmediato; esperar cruce de flujo comprador 5m.")
+
+    lines.append("")
+    lines.append("🔥 RELEVO URGENTE • POR EXPLOTAR (Cola caliente):")
+    if relevos_u:
+        for r in relevos_u[:5]:
+            lines.append(
+                f"  • {r['moneda']} • {fmt_price(r['precio'])} | Urg {r['urgencia_pct']:.1f}% | "
+                f"BB1H {r['bb_1h']:.1f}% | {r['alineacion_5m']} | Vol {r['vol_5m_mult']:.2f}x | Taker {r['taker_buy_pct']:.0f}%"
+            )
+    else:
+        lines.append("  • Sin relevos urgentes en este corte.")
+
+    if vr_fast:
+        lines.append("")
+        lines.append("⚡ CARRIL RÁPIDO VERDE → ROJA (Inyectadas E4):")
+        for r in vr_fast[:4]:
+            lines.append(
+                f"  • {r['moneda']} • {fmt_price(r['precio'])} ({r['var_24h_pct']:+.1f}%) | "
+                f"BB1H {r['bb_1h']:.1f}% | MaxHist +{r['retorno_max_hist_pct']:.1f}%"
+            )
+
+    if pool_lento:
+        lines.append("")
+        lines.append("🟢 CARRIL LENTO • TOP POOL VERDE (Soportes / Días):")
+        for r in pool_lento[:3]:
+            lines.append(
+                f"  • {r['moneda']} • {fmt_price(r['precio'])} | Limit1 {fmt_price(r['limit_1'])} | "
+                f"TP1 {fmt_price(r['tp1'])} | Pot {r['potencial_subida']:.1f}%"
+            )
+
+    return "\n".join(lines)
+
+
+def ejecutar_ciclo(
+    v13_xlsx: Path = DEFAULT_V13_EXCEL,
+    cazador_xlsx: Path = DEFAULT_CAZADOR_EXCEL,
+    state_json: Path = DEFAULT_STATE_JSON,
+    signals_json: Path = DEFAULT_SIGNALS_JSON,
+    matriz_xlsx: Path = DEFAULT_MATRIZ_XLSX,
+    hist_verde_json: Path = DEFAULT_HIST_VERDE_JSON,
+    pase_ia_json: Path = DEFAULT_PASE_IA_JSON,
+    estado_matriz_json: Path = DEFAULT_ESTADO_MATRIZ_JSON,
+    live_prices: bool = True,
+    use_telegram: bool = True,
+    chat_id: str = DEFAULT_CHAT_ID,
+    topic_id: Optional[int] = DEFAULT_TOPIC_ID,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    logger.info("=== Iniciando ciclo Matriz Central V7.1 ===")
+    telemetria, cadena_v13 = cargar_estado_y_cadena(state_json, signals_json)
+    logger.info("Telemetría JSON cargada: %d monedas.", len(telemetria))
+
+    etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows = construir_universo_espejo(
+        v13_xlsx=v13_xlsx,
+        cazador_xlsx=cazador_xlsx,
+        telemetria=telemetria,
+        cadena_v13=cadena_v13,
+        live_prices=live_prices,
+    )
+    logger.info(
+        "Universo construido -> Pool Verde: %d | Amarillas: %d | Rojas Exp: %d | Pre-Gatillo: %d | Carril V->R: %d",
+        len(etapa1_rows),
+        len(amarillas),
+        len(rojas_expansion),
+        len(rojas_pregatillo),
+        len(carril_vr_rows),
+    )
+
+    if dry_run:
+        logger.info("Modo --dry-run activo: omitiendo escritura en disco y envío Telegram.")
+        return {"ok": True, "dry_run": True}
+
+    hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows)
+    pase_ia = construir_y_guardar_pase_trader_ia(
+        pase_path=pase_ia_json,
+        rojas_pregatillo=rojas_pregatillo,
+        rojas_expansion=rojas_expansion,
+        etapa1_rows=etapa1_rows,
+        carril_vr_rows=carril_vr_rows,
+        hist_verde=hist_verde,
+        estado_matriz_path=estado_matriz_json,
+    )
+    escribir_matriz_excel_6_hojas(
+        matriz_path=matriz_xlsx,
+        etapa1_rows=etapa1_rows,
+        amarillas=amarillas,
+        rojas_expansion=rojas_expansion,
+        rojas_pregatillo=rojas_pregatillo,
+        carril_vr_rows=carril_vr_rows,
+        pase_ia=pase_ia,
+    )
+
+    if use_telegram:
+        token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+        cid, tid = parse_telegram_target(chat_id, topic_id)
+        if token and cid:
+            resumen_txt = construir_resumen_telegram_matriz(
+                pase_ia=pase_ia,
+                etapa1_rows=etapa1_rows,
+                amarillas=amarillas,
+                rojas_expansion=rojas_expansion,
+                rojas_pregatillo=rojas_pregatillo,
+                carril_vr_rows=carril_vr_rows,
+                matriz_filename=matriz_xlsx.name,
+            )
+            if matriz_xlsx.exists():
+                send_telegram_document(
+                    token=token,
+                    chat_id=cid,
+                    topic_id=tid,
+                    file_path=matriz_xlsx,
+                    caption=f"🧭 {matriz_xlsx.name} • {ahora_art().strftime('%Y-%m-%d %H:%M ART')}",
+                )
+                time.sleep(1.0)
+            ok_msg = send_telegram_message(token=token, chat_id=cid, topic_id=tid, text=resumen_txt)
+            logger.info("Envío Telegram Matriz Central (chat=%s, topic=%s): %s", cid, tid, "OK" if ok_msg else "OMITIDO/FALLIDO")
+        else:
+            logger.info("TELEGRAM_BOT_TOKEN no configurado; se omite envío a Telegram.")
+
+    logger.info("=== Ciclo Matriz Central V7.1 finalizado correctamente ===")
+    return pase_ia
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Matriz Central V7.1 (Cazador V6 + Binance Live + Pre-Gatillo)")
+    parser.add_argument("--once", action="store_true", help="Ejecuta un único ciclo y sale.")
+    parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID, help="ID del tópico de Telegram (ej. 33812).")
+    parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID, help="ID del grupo/canal de Telegram.")
+    parser.add_argument("--v13-excel", type=str, default=str(DEFAULT_V13_EXCEL), help="Ruta libro auditoría v13/v12.")
+    parser.add_argument("--cazador-excel", type=str, default=str(DEFAULT_CAZADOR_EXCEL), help="Ruta Excel Cazador Táctico V6.")
+    parser.add_argument("--state-json", type=str, default=str(DEFAULT_STATE_JSON), help="Ruta estado_alertas_cripto.json.")
+    parser.add_argument("--signals-json", type=str, default=str(DEFAULT_SIGNALS_JSON), help="Ruta senales_en_vivo.json.")
+    parser.add_argument("--matriz-excel", type=str, default=str(DEFAULT_MATRIZ_XLSX), help="Ruta salida MATRIZ_CENTRAL_MAESTRA.xlsx.")
+    parser.add_argument("--hist-verde-json", type=str, default=str(DEFAULT_HIST_VERDE_JSON), help="Ruta salida historial_pool_verde.json.")
+    parser.add_argument("--pase-ia-json", type=str, default=str(DEFAULT_PASE_IA_JSON), help="Ruta salida pase_trader_ia.json.")
+    parser.add_argument("--estado-matriz-json", type=str, default=str(DEFAULT_ESTADO_MATRIZ_JSON), help="Ruta salida estado_matriz_central.json.")
+    parser.add_argument("--no-live", action="store_true", help="Desactiva consultas en vivo a Binance.")
+    parser.add_argument("--no-telegram", action="store_true", help="Desactiva envío a Telegram.")
+    parser.add_argument("--dry-run", action="store_true", help="Simula ejecución sin guardar ni enviar Telegram.")
+    parser.add_argument("--interval", type=float, default=15.0, help="Intervalo en minutos para modo continuo.")
+    args = parser.parse_args()
+
+    if args.once:
+        ejecutar_ciclo(
+            v13_xlsx=Path(args.v13_excel),
+            cazador_xlsx=Path(args.cazador_excel),
+            state_json=Path(args.state_json),
+            signals_json=Path(args.signals_json),
+            matriz_xlsx=Path(args.matriz_excel),
+            hist_verde_json=Path(args.hist_verde_json),
+            pase_ia_json=Path(args.pase_ia_json),
+            estado_matriz_json=Path(args.estado_matriz_json),
+            live_prices=not args.no_live,
+            use_telegram=not args.no_telegram,
+            chat_id=args.chat_id,
+            topic_id=args.topic_id,
+            dry_run=args.dry_run,
+        )
+        return
+
+    sleep_secs = max(60, int(args.interval * 60))
+    while True:
+        try:
+            ejecutar_ciclo(
+                v13_xlsx=Path(args.v13_excel),
+                cazador_xlsx=Path(args.cazador_excel),
+                state_json=Path(args.state_json),
+                signals_json=Path(args.signals_json),
+                matriz_xlsx=Path(args.matriz_excel),
+                hist_verde_json=Path(args.hist_verde_json),
+                pase_ia_json=Path(args.pase_ia_json),
+                estado_matriz_json=Path(args.estado_matriz_json),
+                live_prices=not args.no_live,
+                use_telegram=not args.no_telegram,
+                chat_id=args.chat_id,
+                topic_id=args.topic_id,
+                dry_run=args.dry_run,
+            )
+        except Exception as exc:
+            logger.exception("Error inesperado en ciclo Matriz Central: %s", exc)
+        logger.info("Esperando %d segundos para el próximo ciclo...", sleep_secs)
+        time.sleep(sleep_secs)
+
+
+if __name__ == "__main__":
+    main()
