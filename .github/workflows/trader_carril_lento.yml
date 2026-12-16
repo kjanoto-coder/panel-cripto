@@ -51,8 +51,9 @@ jobs:
 
           FUENTES_BOVEDA_LENTO: "historial_maestro_blindado.json,pase_trader_ia.json,estado_matriz_central.json"
           ARCHIVO_ESTADO_LENTO: "estado_trader_lento.json"
+          ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
           ARCHIVO_REPORTE_LENTO: "reporte_trader_lento.txt"
-          ARCHIVO_EXCEL_LENTO: "registro_trader_lento.xlsx"
+          ARCHIVO_EXCEL_LENTO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
 
           CAPITAL_LENTO_USD: "1700.0"
           CUPOS_LENTOS: "5"
@@ -66,7 +67,7 @@ jobs:
           python trader_carril_lento.py
           cat reporte_trader_lento.txt
 
-      - name: Subir reporte y Excel como artifact
+      - name: Subir reporte y Excel Maestro como artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -74,20 +75,20 @@ jobs:
           path: |
             estado_trader_lento.json
             reporte_trader_lento.txt
-            registro_trader_lento.xlsx
+            REGISTRO_TRADER_IA_MAESTRO.xlsx
           if-no-files-found: ignore
 
-      - name: Guardar estado, reporte y Excel en el repositorio
+      - name: Guardar estado, reporte y Excel Maestro en el repositorio
         if: always()
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="estado_trader_lento.json reporte_trader_lento.txt registro_trader_lento.xlsx"
+          ARCHIVOS="estado_trader_lento.json reporte_trader_lento.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
           git add -f $ARCHIVOS || true
 
           if ! git diff --staged --quiet; then
-            git commit -m "chore(carril-lento): actualiza cartera swing v1.0 [skip ci]"
+            git commit -m "chore(carril-lento): cartera swing + excel maestro unificado [skip ci]"
             CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
             for attempt in 1 2 3; do
               git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
