@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.3-COMPRIMIDAS-RELEVO-3X3 (CARRIL RÁPIDO ROJAS)
-==================================================================
-Francotirador Puro con Relevo Caliente 3x3, Gatillo Híbrido (Matriz + Pre-Explosión + 5m)
-y Tolerancia 0 a Pérdida:
-1. Colchón Jefe: recibe hasta 20 monedas ROJAS pre-validadas desde `pase_trader_ia.json`,
-   `estado_matriz_central.json` y/o hojas `5B_COMPRIMIDAS_TRADER` / `6_PREGATILLO_5M_CARRIL2`
-   del Excel de Auditoría/Pre-Explosión.
+TRADER IA AUTÓNOMO • V7.4-SALTO-VERDE-ROJO-3X3 (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+====================================================================================
+Francotirador Puro con Relevo Caliente 3x3, Gatillo Híbrido (Matriz + Pre-Explosión + 5m),
+Detección de Salto Directo Verde -> Rojo en Comprimidas y Tolerancia 0 a Pérdida:
+1. Colchón Jefe: recibe hasta 20 monedas ROJAS pre-validadas + comprimidas en
+   SALTO_DIRECTO_VERDE_A_ROJO desde `pase_trader_ia.json`, `estado_matriz_central.json`
+   y hojas `5B_COMPRIMIDAS_TRADER` / `6_PREGATILLO_5M_CARRIL2`.
 2. Relevo Caliente 3x3: cada uno de los 3 cupos opera 1 moneda y simultáneamente
    monitorea en vivo 3 relevos propios en recámara (5m). Al cerrar una posición
    por trailing, dispara el relevo listo en el mismo ciclo (0 segundos muertos).
-3. Gatillo Híbrido 5m: Precio > EMA7, vela verde, Vol 5m >= 1.35x, Taker >= 53%,
+3. Gatillo Híbrido 5m + Salto Verde->Rojo: Precio > EMA7, vela verde, Vol 5m >= 1.35x
+   (>= 1.65x y Taker >= 55% si salta directo desde Verde comprimida), Taker >= 53%,
    extensión <= +2.2% desde piso 1H, RSI 5m 45-70, mecha superior < 45%.
 4. Tolerancia 0 a Pérdida: corte duro -0.50% (< 1.0% con fees 0.20%), break-even
    neto al +0.45%, subida libre sin techo con cierre al retroceder -0.45%/-0.50%.
@@ -42,7 +43,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.3-COMPRIMIDAS-RELEVO-3X3"
+VERSION_BOT = "V7.4-SALTO-VERDE-ROJO-3X3"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -166,6 +167,8 @@ class ConfiguracionCarrilRapido:
 
     min_vol_surge_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SURGE_5M") or 1.35))
     min_taker_buy_5m_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_BUY_5M_PCT") or 53.0))
+    min_vol_salto_verde_rojo_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SALTO_VERDE_ROJO_5M") or 1.65))
+    min_taker_salto_verde_rojo_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_SALTO_VERDE_ROJO_PCT") or 55.0))
     rsi_min_ignicion_5m: float = field(default_factory=lambda: float(os.getenv("RSI_MIN_IGNICION_5M") or 45.0))
     rsi_max_ignicion_5m: float = field(default_factory=lambda: float(os.getenv("RSI_MAX_IGNICION_5M") or 70.0))
     max_extension_desde_base_5m_pct: float = field(default_factory=lambda: float(os.getenv("MAX_EXTENSION_DESDE_BASE_5M_PCT") or 2.20))
@@ -245,7 +248,13 @@ def _rsi_ultimo(cierres: list, periodo: int = 14) -> float:
     return round(100.0 - (100.0 / (1.0 + (avg_g / avg_p))), 2)
 
 
-def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_1h_pct: float = 0.0, ind_comp: float = 0.0) -> dict:
+def _evaluar_chispa_hibrida_5m(
+    klines: list,
+    cfg: ConfiguracionCarrilRapido,
+    bb_1h_pct: float = 0.0,
+    ind_comp: float = 0.0,
+    origen_fase: str = "ROJO",
+) -> dict:
     if not isinstance(klines, list) or len(klines) < 25:
         return {
             "estado_grafico": "ESPERANDO_VELAS",
@@ -255,6 +264,7 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_
             "taker_buy_pct": 50.0,
             "rsi_5m": 50.0,
             "extension_base_pct": 0.0,
+            "salto_verde_rojo": False,
             "disparo_quirurgico_ok": False,
             "detalle": "Velas 5m insuficientes.",
         }
@@ -287,10 +297,23 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_
     rango_vela = max(1e-12, h_act - l_act)
     mecha_sup_ratio = (h_act - max(o_act, c_act)) / rango_vela
 
+    viene_de_verde = "VERDE" in str(origen_fase or "").upper()
+    esta_comprimida = (0.0 < bb_1h_pct <= cfg.max_bb_1h_compresion_pct) or (ind_comp >= 70.0)
+
     c1_soporte_ema7 = c_act > ema7 and c_act > o_act
     c2_flujo_real = vol_surge >= cfg.min_vol_surge_5m and taker_buy_pct >= cfg.min_taker_buy_5m_pct
     c3_ventana_temprana = (0.0 <= extension_pct <= cfg.max_extension_desde_base_5m_pct) and (cfg.rsi_min_ignicion_5m <= rsi_5m <= cfg.rsi_max_ignicion_5m)
     c4_impulso_limpio = (mecha_sup_ratio < cfg.max_mecha_superior_ratio) and (ema7 >= ema25 * 0.998 or macd_hist > 0)
+
+    # Salto directo Verde -> Rojo sin escalera intermedia (explosión limpia desde compresión)
+    salto_verde_rojo_ok = (
+        (viene_de_verde or esta_comprimida)
+        and c1_soporte_ema7
+        and c3_ventana_temprana
+        and c4_impulso_limpio
+        and vol_surge >= cfg.min_vol_salto_verde_rojo_5m
+        and taker_buy_pct >= cfg.min_taker_salto_verde_rojo_pct
+    )
 
     score_4 = int(c1_soporte_ema7) + int(c2_flujo_real) + int(c3_ventana_temprana) + int(c4_impulso_limpio)
     es_rechazo = (c_act < o_act and mecha_sup_ratio > 0.65) or (mecha_sup_ratio > 0.78 and vol_surge >= 2.0)
@@ -300,6 +323,8 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_
         bonus_comp += 6.0
     if ind_comp >= 70.0:
         bonus_comp += 4.0
+    if salto_verde_rojo_ok:
+        bonus_comp += 12.0
 
     calor = round(
         min(40.0, vol_surge * 18.0)
@@ -316,6 +341,9 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_
     elif extension_pct > cfg.max_extension_desde_base_5m_pct or rsi_5m > cfg.rsi_max_ignicion_5m:
         estado = "EXTENDIDA"
         calor = min(calor, 25.0)
+    elif salto_verde_rojo_ok:
+        estado = "SALTO_VERDE_ROJO"
+        calor = max(calor, 95.0)
     elif c1_soporte_ema7 and c2_flujo_real and c3_ventana_temprana and c4_impulso_limpio:
         estado = "LISTA_DISPARO"
         calor = max(calor, 90.0)
@@ -323,6 +351,9 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_
         estado = "PRE_CALENTANDO"
     else:
         estado = "COMPRESION_LISTA"
+
+    disparo_ok = estado in ("LISTA_DISPARO", "SALTO_VERDE_ROJO")
+    tag_salto = " | ⚡SALTO_VERDE->ROJO" if salto_verde_rojo_ok else ""
 
     return {
         "estado_grafico": estado,
@@ -332,10 +363,11 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_
         "taker_buy_pct": taker_buy_pct,
         "rsi_5m": rsi_5m,
         "extension_base_pct": extension_pct,
-        "disparo_quirurgico_ok": (estado == "LISTA_DISPARO"),
+        "salto_verde_rojo": salto_verde_rojo_ok,
+        "disparo_quirurgico_ok": disparo_ok,
         "detalle": (
             f"[{estado} • Calor {calor:.0f}] Alin={score_4}/4 | Vol5m={vol_surge:.2f}x | "
-            f"Taker={taker_buy_pct:.0f}% | RSI={rsi_5m:.1f} | Ext={extension_pct:+.2f}%"
+            f"Taker={taker_buy_pct:.0f}% | RSI={rsi_5m:.1f} | Ext={extension_pct:+.2f}%{tag_salto}"
         ),
     }
 
@@ -381,6 +413,7 @@ def _cargar_hojas_comprimidas_xlsx(ruta_xlsx: str, rojas_map: dict, orden_rojas:
             sl_sug = a_float(_val(r_idx, "SL_Sugerido", "Stop Loss"), 0.0)
             tp1 = a_float(_val(r_idx, "TP1_15_5_Pct", "TP1 (+15.5%)"), 0.0)
             estado_pg = str(_val(r_idx, "Seguimiento_En_Vivo", "Estado Pre-Gatillo 5m") or "COMPRIMIDA_PRE_GATILLO").strip()
+            fase_orig = str(_val(r_idx, "Fase", "Carril") or "COMPRIMIDA_VERDE_ROJO").strip().upper()
 
             score = max(70.0, min(99.5, ind_comp if ind_comp > 0 else (65.0 + urg * 0.3)))
             if tk not in rojas_map:
@@ -389,6 +422,7 @@ def _cargar_hojas_comprimidas_xlsx(ruta_xlsx: str, rojas_map: dict, orden_rojas:
                     "ticker": tk,
                     "symbol": f"{tk}USDT",
                     "rama": "ROJO",
+                    "fase_origen": fase_orig,
                     "score": round(score, 1),
                     "precio_ref": p_act,
                     "soporte_compresion": sl_sug,
@@ -434,15 +468,24 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
         if not tk or tk == "BTC":
             return
         carril = str(item.get("carril") or item.get("rama") or item.get("fase") or "ROJO").upper()
-        if "VERDE" in carril and "ROJ" not in carril:
-            return
-
-        score = a_float(item.get("score") or item.get("prioridad") or item.get("precision_pct") or item.get("Indice_Compresion"), 85.0)
-        p_ref = a_float(item.get("precio_entrada") or item.get("precio_ref") or item.get("precio_actual") or item.get("precio"), 0.0)
-        sop = a_float(item.get("stop_loss") or item.get("soporte") or item.get("limit_2") or item.get("SL_Sugerido"), 0.0)
+        motivo_raw = str(item.get("senales") or item.get("accion") or item.get("motivo") or item.get("estado") or "").upper()
         bb_1h = a_float(item.get("bb_1h") or item.get("BB_Width_1H_Pct"), 0.0)
         ind_comp = a_float(item.get("indice_compresion") or item.get("Indice_Compresion"), 0.0)
+
+        es_salto_verde_rojo = any(
+            k in (carril + " " + motivo_raw)
+            for k in ("SALTO_VERDE_ROJO", "VERDE_A_ROJO", "VERDE_ROJO", "SALTO_DIRECTO", "IGNICION_DIRECTA", "COMPRIMIDA")
+        ) or (0.0 < bb_1h <= cfg.max_bb_1h_compresion_pct) or (ind_comp >= 70.0)
+
+        # Solo excluye VERDE si no trae señal de salto directo ni compresión extrema para validar en 5m
+        if "VERDE" in carril and "ROJ" not in carril and not es_salto_verde_rojo:
+            return
+
+        score = a_float(item.get("score") or item.get("prioridad") or item.get("precision_pct") or ind_comp, 85.0)
+        p_ref = a_float(item.get("precio_entrada") or item.get("precio_ref") or item.get("precio_actual") or item.get("precio"), 0.0)
+        sop = a_float(item.get("stop_loss") or item.get("soporte") or item.get("limit_2") or item.get("SL_Sugerido"), 0.0)
         motivo = str(item.get("senales") or item.get("accion") or item.get("motivo") or fuente_tag)
+        fase_orig = "SALTO_VERDE_ROJO" if ("VERDE" in carril or es_salto_verde_rojo) else "ROJO"
 
         if tk not in rojas_map:
             orden_rojas.append(tk)
@@ -450,6 +493,7 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
                 "ticker": tk,
                 "symbol": f"{tk}USDT",
                 "rama": "ROJO",
+                "fase_origen": fase_orig,
                 "score": score,
                 "precio_ref": p_ref,
                 "soporte_compresion": sop,
@@ -459,6 +503,8 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
             }
         else:
             rojas_map[tk]["score"] = max(rojas_map[tk]["score"], score)
+            if fase_orig == "SALTO_VERDE_ROJO":
+                rojas_map[tk]["fase_origen"] = "SALTO_VERDE_ROJO"
             if rojas_map[tk]["precio_ref"] <= 0 and p_ref > 0:
                 rojas_map[tk]["precio_ref"] = p_ref
             if bb_1h > 0 and rojas_map[tk].get("bb_1h_pct", 0.0) <= 0:
@@ -485,6 +531,7 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
             for lista_key in (
                 "ordenes_ejecutables", "listas_trader_activas", "relevos_urgentes_explotar",
                 "top_10_priorizadas", "ordenes_rojas", "comprimidas_pre_gatillo",
+                "saltos_verde_a_rojo", "saltos_directos_verde_rojo",
             ):
                 arr = data.get(lista_key)
                 if isinstance(arr, list):
@@ -572,6 +619,7 @@ def consultar_radar_vivo_binance(
             cfg,
             bb_1h_pct=a_float(m_info.get("bb_1h_pct"), 0.0),
             ind_comp=a_float(m_info.get("indice_compresion"), 0.0),
+            origen_fase=str(m_info.get("fase_origen") or "ROJO"),
         )
 
     return {
@@ -793,6 +841,7 @@ def _seleccionar_y_ordenar_3_relevos(
         cand["calor_relevo"] = a_float(a5.get("calor_relevo"), 10.0)
         cand["estado_5m"] = a5.get("estado_grafico", "COMPRESION_LISTA")
         cand["disparo_ok"] = bool(a5.get("disparo_quirurgico_ok"))
+        cand["salto_verde_rojo"] = bool(a5.get("salto_verde_rojo"))
         elegidos.append(cand)
         vistos.add(tk)
         if len(elegidos) >= cfg.relevos_por_trader:
@@ -816,10 +865,11 @@ def _seleccionar_y_ordenar_3_relevos(
         cand["calor_relevo"] = a_float(a5.get("calor_relevo"), 10.0)
         cand["estado_5m"] = a5.get("estado_grafico", "COMPRESION_LISTA")
         cand["disparo_ok"] = bool(a5.get("disparo_quirurgico_ok"))
+        cand["salto_verde_rojo"] = bool(a5.get("salto_verde_rojo"))
         elegidos.append(cand)
         vistos.add(tk)
 
-    elegidos.sort(key=lambda x: (-int(x.get("disparo_ok", False)), -a_float(x.get("calor_relevo"), 0.0), x.get("rank_jefe", 99)))
+    elegidos.sort(key=lambda x: (-int(x.get("disparo_ok", False)), -int(x.get("salto_verde_rojo", False)), -a_float(x.get("calor_relevo"), 0.0), x.get("rank_jefe", 99)))
     return elegidos[:cfg.relevos_por_trader]
 
 
@@ -907,7 +957,7 @@ def gestionar_3_francotiradores_relevo_caliente(
                     "symbol": f"{tk_actual}USDT",
                     "pct_vivo": "100%",
                     "fraccion_viva": 1.0,
-                    "fase": "ROJO",
+                    "fase": prev.get("fase", "ROJO"),
                     "score": a_float(prev.get("score"), 85.0),
                     "alineacion_5m": prev.get("alineacion_5m", "3/4+"),
                     "lectura_tecnica_5m": f"Pico=+{eval_sal['max_subida_pct']:.2f}% | Retroceso={eval_sal['retroceso_pico_pct']:.2f}% | Neto={rend_neto_pct:+.2f}%",
@@ -963,6 +1013,7 @@ def gestionar_3_francotiradores_relevo_caliente(
             asig_usd = _capital_dinamico_cupo(nombre_tr, aprendizaje, cfg)
             pnl_ini_neto = round(asig_usd * (-cfg.comision_ida_vuelta_pct / 100.0), 2)
             a5_nuevo = analisis_5m.get(tk_nuevo) or {}
+            es_salto_vr = bool(a5_nuevo.get("salto_verde_rojo") or elegido_disparo.get("salto_verde_rojo"))
 
             nuevos_3_relevos = _seleccionar_y_ordenar_3_relevos(
                 [r["ticker"] for r in relevos_vivos if r["ticker"] != tk_nuevo],
@@ -981,17 +1032,22 @@ def gestionar_3_francotiradores_relevo_caliente(
                 for idx, r in enumerate(nuevos_3_relevos)
             ) or "Reponiendo relevos"
 
-            tag_entrada = f"RELEVO_INMEDIATO ({nota_relevo})" if cerro_en_este_tick else f"DISPARO_QUIRURGICO (Rank #{elegido_disparo.get('rank_jefe', 1)})"
+            salto_lbl = " • ⚡SALTO_VERDE->ROJO" if es_salto_vr else ""
+            tag_entrada = (
+                f"RELEVO_INMEDIATO ({nota_relevo}{salto_lbl})"
+                if cerro_en_este_tick
+                else f"DISPARO_QUIRURGICO (Rank #{elegido_disparo.get('rank_jefe', 1)}{salto_lbl})"
+            )
             traders_salida[i] = {
                 "trader": nombre_tr,
                 "ranking_opcion": i + 1,
                 "estado": tag_entrada,
-                "estado_grafico": "LISTA_DISPARO",
+                "estado_grafico": "SALTO_VERDE_ROJO" if es_salto_vr else "LISTA_DISPARO",
                 "ticker": tk_nuevo,
                 "symbol": f"{tk_nuevo}USDT",
                 "pct_vivo": "100%",
                 "fraccion_viva": 1.0,
-                "fase": "ROJO",
+                "fase": "SALTO_VERDE_ROJO" if es_salto_vr else "ROJO",
                 "score": elegido_disparo["score"],
                 "alineacion_5m": a5_nuevo.get("alineacion_txt", "3/4"),
                 "lectura_tecnica_5m": a5_nuevo.get("detalle", "Chispa 5m confirmada"),
@@ -1046,7 +1102,7 @@ def gestionar_3_francotiradores_relevo_caliente(
                 "symbol": f"{top_ref['ticker']}USDT" if top_ref.get("ticker") else "—",
                 "pct_vivo": "0%",
                 "fraccion_viva": 0.0,
-                "fase": "ROJO",
+                "fase": top_ref.get("fase_origen", "ROJO"),
                 "score": a_float(top_ref.get("score"), 0.0),
                 "alineacion_5m": (analisis_5m.get(top_ref.get("ticker") or "") or {}).get("alineacion_txt", "—"),
                 "lectura_tecnica_5m": f"3 Relevos en recámara: {cola_str}",
@@ -1101,7 +1157,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
     escudo_txt = "🛡️ ACTIVO (Pausa entradas)" if fuentes.get("escudo_btc_activo") else f"✅ OK ({btc_5m:+.2f}%)"
 
     bloque_top = [
-        f"⚡ <b>CARRIL RÁPIDO RELEVO 3x3</b> • Capital: <b>${cfg.capital_rapido_usd:,.0f} USD</b> | BTC 5m: <b>{escudo_txt}</b>",
+        f"⚡ <b>CARRIL RÁPIDO RELEVO 3x3 + SALTO VERDE→ROJO</b> • Capital: <b>${cfg.capital_rapido_usd:,.0f} USD</b> | BTC 5m: <b>{escudo_txt}</b>",
         f"🎯 <b>META SEMANAL RÁPIDA: ${meta:,.2f} USD</b>",
         f"💰 <b>ACUMULADO NETO: {acumulado_total:+.2f} USD</b> (Cobrado: {cobrado_3_tr:+.2f}$ | Vivo: {vivo_3_tr:+.2f}$)",
         f"🛡️ <b>TOLERANCIA 0:</b> Corte error <b>-{cfg.stop_perdida_max_pct:.2f}%</b> (&lt;1% c/fees) • Blindaje al <b>+{cfg.activacion_tolerancia_cero_pct:.2f}%</b>",
@@ -1115,6 +1171,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
         color_emoji = "🔴" if tot_t < 0 else "🟢"
         tk = html.escape(str(t.get("ticker") or "—"))
         relevo_txt = html.escape(str(t.get("siguiente_relevo") or "—"))
+        salto_badge = " ⚡<i>[SALTO VERDE→ROJO]</i>" if str(t.get("fase") or "") == "SALTO_VERDE_ROJO" else ""
 
         if str(t.get("estado") or "").startswith(("OPERANDO", "DISPARO_", "RELEVO_INMEDIATO")) and tk != "—":
             p_ent = fmt_precio(t.get("precio_entrada"))
@@ -1122,7 +1179,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
             rend = a_float(t.get("rend_actual_pct"), 0.0)
             pico = a_float(t.get("max_subida_pct"), 0.0)
             traders_lines.append(
-                f"{color_emoji} <b>{html.escape(tid)}</b>: <b>{tot_t:+.2f} USD</b> | "
+                f"{color_emoji} <b>{html.escape(tid)}</b>: <b>{tot_t:+.2f} USD</b>{salto_badge} | "
                 f"<code>{tk}</code> Ent <code>{p_ent}</code> → Act <code>{p_act}</code> (Neto <b>{rend:+.2f}%</b> | Pico +{pico:.2f}%)\n"
                 f"   ↳ <i>Recámara 3x3:</i> {relevo_txt}"
             )
@@ -1134,7 +1191,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
             )
 
     lines = [
-        f"🤖 <b>TRADER IA CARRIL RÁPIDO V7.3</b> • <code>{ts_art}</code>",
+        f"🤖 <b>TRADER IA CARRIL RÁPIDO V7.4</b> • <code>{ts_art}</code>",
         "",
         "<blockquote>" + "\n".join(bloque_top) + "</blockquote>",
     ] + traders_lines
@@ -1335,13 +1392,14 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         copia["vol_surge_5m"] = a5.get("vol_surge_5m", 1.0)
         copia["taker_buy_pct"] = a5.get("taker_buy_pct", 50.0)
         copia["rsi_5m"] = a5.get("rsi_5m", 50.0)
+        copia["salto_verde_rojo"] = bool(a5.get("salto_verde_rojo"))
         colchon_jefe.append(copia)
 
     prev_v4 = (estado_previo.get("vineta_4_aprendizaje_y_calculadora") or {})
     aprendizaje = dict(prev_v4.get("aprendizaje") or {})
     aprendizaje.update({
         "version_activa": VERSION_BOT,
-        "carril": "CARRIL_RAPIDO_RELEVO_CALIENTE_3X3",
+        "carril": "CARRIL_RAPIDO_SALTO_VERDE_ROJO_3X3",
         "semana_activa": sem_iso,
         "comision_ida_vuelta_pct": cfg.comision_ida_vuelta_pct,
         "firma_cadena_sincronizada": firma_jefe,
@@ -1366,7 +1424,7 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
     deuda_total = round(sum(a_float(v) for v in (aprendizaje.get("deuda_recuperacion_trader") or {}).values()), 2)
 
     estado_nuevo = {
-        "bot": "TRADER IA CARRIL RÁPIDO • RELEVO CALIENTE 3x3 (ROJAS)",
+        "bot": "TRADER IA CARRIL RÁPIDO • RELEVO CALIENTE 3x3 + SALTO VERDE->ROJO",
         "version": VERSION_BOT,
         "actualizado_art": ts_art,
         "semana": sem_iso,
@@ -1382,7 +1440,7 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         "vineta_4_aprendizaje_y_calculadora": {
             "aprendizaje": aprendizaje,
             "calculadora_meta": {
-                "carril": "CARRIL_RAPIDO_RELEVO_3X3 (Hot-Swap instantáneo sin esperar al Jefe)",
+                "carril": "CARRIL_RAPIDO_RELEVO_3X3 (Hot-Swap instantáneo + Salto directo Verde->Rojo)",
                 "comision_spot_ida_vuelta_pct": cfg.comision_ida_vuelta_pct,
                 "regla_tolerancia_cero": f"Corte error -{cfg.stop_perdida_max_pct:.2f}% (<1% c/fees) | Tol.0 al +{cfg.activacion_tolerancia_cero_pct:.2f}% (+{cfg.blindaje_piso_real_neto_pct:.2f}% neto) | Trailing -{cfg.retroceso_pico_tramo2_pct:.2f}% / -{cfg.retroceso_pico_tramo3_pct:.2f}%",
                 "capital_rapido_usd": cfg.capital_rapido_usd,
