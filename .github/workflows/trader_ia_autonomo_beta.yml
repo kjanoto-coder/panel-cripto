@@ -1,4 +1,4 @@
-name: Trader IA Autónomo (Francotirador Puro V7.0)
+name: Trader IA • Carril Rápido Pre-Explosión (Rojas)
 
 on:
   workflow_run:
@@ -6,13 +6,13 @@ on:
     types:
       - completed
   schedule:
-    - cron: "15 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       duracion_rapida_segundos:
-        description: "Duración en segundos (120 = 2m; 0 = ciclo único rápido)"
+        description: "Duración en segundos (300 = 5m vigilancia viva; 0 = ciclo único)"
         required: false
-        default: "120"
+        default: "300"
       enviar_telegram_cada_ciclo:
         description: "true = envía en cada ciclo | false = envía resumen al cerrar"
         required: false
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  ejecutar-trader:
+  ejecutar-carril-rapido:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -49,7 +49,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests openpyxl
 
-      - name: Ejecutar Trader IA Francotirador V7.0
+      - name: Ejecutar Carril Rápido Pre-Explosión (Rojas)
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -59,7 +59,7 @@ jobs:
           ENVIAR_EXCEL_TELEGRAM: "true"
 
           MODO_RAPIDO_2M: "1"
-          DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '120' }}
+          DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '300' }}
           POLL_VIVO_SEGUNDOS: "4"
 
           PASE_JEFE_FUENTES: "pase_trader_ia.json,estado_matriz_central.json"
@@ -67,8 +67,8 @@ jobs:
           ARCHIVO_REPORTE_TXT: "reporte_trader_ia_autonomo.txt"
           ARCHIVO_EXCEL_REGISTRO: "registro_trader_ia_autonomo.xlsx"
 
-          CAPITAL_BASE_USD: "3500.0"
-          META_SEMANAL_USD: "600.0"
+          CAPITAL_RAPIDO_USD: "1800.0"
+          META_SEMANAL_USD: "400.0"
 
           COMISION_IDA_VUELTA_PCT: "0.20"
           STOP_PERDIDA_MAX_PCT: "1.0"
@@ -86,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: trader-ia-autonomo-reportes
+          name: carril-rapido-rojas-reportes
           path: |
             estado_trader_ia_autonomo.json
             reporte_trader_ia_autonomo.txt
@@ -103,7 +103,7 @@ jobs:
           git add -f $ARCHIVOS || true
 
           if ! git diff --staged --quiet; then
-            git commit -m "chore(trader-ia): francotirador v7.0 estado, reporte y Excel [skip ci]"
+            git commit -m "chore(carril-rapido): francotiradores rojos v7.1 [skip ci]"
             CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
             for attempt in 1 2 3; do
               git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
