@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.0
+TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.1
 ===================================================================
 Motor independiente para monedas de maduración lenta (Verdes / Acumulación en piso):
-  1. Lee `historial_maestro_blindado.json` y `pase_trader_ia.json` (rama Verde/Acumulación).
+  1. Lee `historial_maestro_blindado.json`, `pase_trader_ia.json` y `estado_matriz_central.json`.
   2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD).
-  3. Compra sin apuros en zona de piso/soporte estructural (ignora ruido intradía 5m).
+  3. Compra sin apuros en zona de piso/soporte estructural 4H (ignora ruido intradía 5m).
   4. Sostiene días/semanas HASTA QUE SUBA:
      - Toma parcial 50% al alcanzar +25% neto.
      - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
      - Invalidación estructural solo si pierde soporte mayor (-8.0%).
-  5. Reporta en el mismo Topic 18574 de Telegram con formato propio, notificando solo
-     ante eventos reales (compras, cierres o ejecución manual) para cero ruido.
+  5. Actualiza el Excel Maestro Unificado (`REGISTRO_TRADER_IA_MAESTRO.xlsx`) combinando
+     ambos carriles y reporta en el Topic 18574 de Telegram ante eventos reales.
 """
 
 import os
@@ -39,7 +39,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V1.0-CARRIL-LENTO-SWING"
+VERSION_BOT = "V1.1-CARRIL-LENTO-SWING"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -151,8 +151,9 @@ class ConfiguracionCarrilLento:
     ])
 
     archivo_estado_lento: str = field(default_factory=lambda: (os.getenv("ARCHIVO_ESTADO_LENTO") or "estado_trader_lento.json").strip())
+    archivo_estado_rapido: str = field(default_factory=lambda: (os.getenv("ARCHIVO_SALIDA_TRADER") or "estado_trader_ia_autonomo.json").strip())
     archivo_reporte_lento: str = field(default_factory=lambda: (os.getenv("ARCHIVO_REPORTE_LENTO") or "reporte_trader_lento.txt").strip())
-    archivo_excel_lento: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_LENTO") or "registro_trader_lento.xlsx").strip())
+    archivo_excel_lento: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_LENTO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
 
     # Capital y cupos del Carril Lento ($1,700 USD -> 5 cupos de $340 USD)
     capital_lento_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_LENTO_USD") or 1700.0))
@@ -577,7 +578,8 @@ def construir_reporte_lento_html(est: dict, cfg: ConfiguracionCarrilLento) -> st
     return "\n".join(lines)
 
 
-def generar_excel_carril_lento(est: dict, ruta_excel: str) -> str:
+def generar_excel_respaldo_lento(est: dict, ruta_excel: str) -> str:
+    """Fallback local si no está presente constructor_excel_unificado.py."""
     wb = Workbook()
     wb.remove(wb.active)
     ts_art = str(est.get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
@@ -627,20 +629,6 @@ def generar_excel_carril_lento(est: dict, ruta_excel: str) -> str:
         ],
     )
 
-    _hoja(
-        "2_CIERRES_SWING_LENTO",
-        f"HISTORIAL DE COSECHAS CARRIL LENTO • {ts_art}",
-        ["Fecha Cierre", "Cupo", "Moneda", "Tipo Salida", "Entrada ($)", "Pico ($)", "Salida ($)", "Rend Neto %", "PnL Neto ($)", "Días Hold"],
-        [
-            [
-                h.get("hora_cierre"), h.get("trader"), h.get("ticker"), h.get("tipo_salida"),
-                h.get("precio_entrada"), h.get("pico_subida"), h.get("precio_salida"),
-                h.get("rend_pct"), h.get("pnl_usd"), h.get("dias_hold"),
-            ]
-            for h in (est.get("historial_cierres") or [])
-        ],
-    )
-
     tmp_xlsx = f"{ruta_excel}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp.xlsx"
     try:
         wb.save(tmp_xlsx)
@@ -652,6 +640,20 @@ def generar_excel_carril_lento(est: dict, ruta_excel: str) -> str:
             except Exception:
                 pass
     return ruta_excel
+
+
+def construir_excel_salida(est_lento: dict, cfg: ConfiguracionCarrilLento) -> str:
+    try:
+        from constructor_excel_unificado import generar_excel_maestro_unificado
+        ruta_rap = buscar_archivo_mas_reciente(cfg.archivo_estado_rapido) or cfg.archivo_estado_rapido
+        return generar_excel_maestro_unificado(
+            ruta_estado_rapido=ruta_rap,
+            ruta_estado_lento=cfg.archivo_estado_lento,
+            ruta_excel_salida=cfg.archivo_excel_lento,
+            estado_lento_override=est_lento,
+        )
+    except Exception:
+        return generar_excel_respaldo_lento(est_lento, cfg.archivo_excel_lento)
 
 
 def escribir_json_atomico(ruta: str, payload: dict) -> None:
@@ -771,13 +773,13 @@ def main():
     }
 
     escribir_json_atomico(cfg.archivo_estado_lento, estado_nuevo)
-    generar_excel_carril_lento(estado_nuevo, cfg.archivo_excel_lento)
+    ruta_xlsx = construir_excel_salida(estado_nuevo, cfg)
     rep_html = construir_reporte_lento_html(estado_nuevo, cfg)
     escribir_texto_atomico(cfg.archivo_reporte_lento, rep_html + "\n")
 
     debe_notificar = forzar_envio or (not cfg.notificar_solo_eventos) or bool(eventos)
     if debe_notificar:
-        ok = enviar_telegram_lento(session, rep_html, cfg, cfg.archivo_excel_lento)
+        ok = enviar_telegram_lento(session, rep_html, cfg, ruta_xlsx)
         print(f"📨 Reporte Carril Lento enviado a Topic {cfg.telegram_topic_id}: {'OK' if ok else 'ERROR'}", flush=True)
     else:
         print(f"🐢 [{ts_art}] Carril Lento actualizado sin eventos nuevos (cero ruido en Telegram).", flush=True)
