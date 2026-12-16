@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.2
+TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.3
 ===================================================================
 Motor independiente para monedas de maduración lenta (Verdes / Acumulación en piso):
-1. Lee `historial_maestro_blindado.json`, `pase_trader_ia.json` y `estado_matriz_central.json`.
-2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD).
+1. Lee `historial_maestro_blindado.json`, `pase_trader_ia.json` y `estado_matriz_central.json`
+   (incluyendo `pool_verde_carril_lento`, `ordenes_verdes` y `monedas` con `dias_pool`).
+2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD -> $340 c/u).
 3. Compra sin apuros en zona de piso/soporte estructural 4H (ignora ruido intradía 5m).
 4. Sostiene días/semanas HASTA QUE SUBA:
-  - Toma parcial 50% al alcanzar +25% neto.
-  - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
-  - Invalidación estructural solo si pierde soporte mayor (-8.0%).
+   - Toma parcial 50% al alcanzar +25% neto.
+   - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
+   - Invalidación estructural solo si pierde soporte mayor (-8.0%).
 5. Vuelca la información combinada de ambos carriles al Excel Maestro Unificado
    (`REGISTRO_TRADER_IA_MAESTRO.xlsx`) y reporta en Telegram ante eventos reales.
 """
@@ -39,7 +40,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V1.2-CARRIL-LENTO-SWING"
+VERSION_BOT = "V1.3-CARRIL-LENTO-SWING"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -146,7 +147,7 @@ class ConfiguracionCarrilLento:
     fuentes_boveda: list = field(default_factory=lambda: [
         p.strip() for p in (
             os.getenv("FUENTES_BOVEDA_LENTO")
-            or "historial_maestro_blindado.json,pase_trader_ia.json,estado_matriz_central.json"
+            or "pase_trader_ia.json,estado_matriz_central.json,historial_pool_verde.json,historial_maestro_blindado.json"
         ).split(",") if p.strip()
     ])
 
@@ -167,8 +168,8 @@ class ConfiguracionCarrilLento:
     # Reglas Swing "HASTA QUE SUBA"
     comision_ida_vuelta_pct: float = field(default_factory=lambda: float(os.getenv("COMISION_IDA_VUELTA_PCT") or 0.20))
     max_distancia_piso_entrada_pct: float = field(default_factory=lambda: float(os.getenv("MAX_DISTANCIA_PISO_ENTRADA_PCT") or 4.5))
-    min_apariciones_boveda: int = field(default_factory=lambda: int(float(os.getenv("MIN_APARICIONES_BOVEDA") or 2)))
-    max_bb_1h_acumulacion_pct: float = field(default_factory=lambda: float(os.getenv("MAX_BB_1H_ACUMULACION_PCT") or 4.5))
+    min_apariciones_boveda: int = field(default_factory=lambda: int(float(os.getenv("MIN_APARICIONES_BOVEDA") or 1)))
+    max_bb_1h_acumulacion_pct: float = field(default_factory=lambda: float(os.getenv("MAX_BB_1H_ACUMULACION_PCT") or 6.5))
 
     # Salidas estructurales amplias (inmunes al ruido intradía)
     invalidacion_soporte_pct: float = field(default_factory=lambda: float(os.getenv("INVALIDACION_SOPORTE_PCT") or 8.0))
@@ -209,8 +210,45 @@ def _ema_serie(valores: list, periodo: int) -> list:
     return emas
 
 
+def _registrar_candidato(
+    candidatos_map: dict,
+    tk: str,
+    apariciones: int,
+    p_piso: float,
+    p_ref: float,
+    bb_1h: float,
+    score: float,
+    fecha_det: str = "",
+    fase: str = "VERDE_ACUMULACION",
+) -> None:
+    tk = normalizar_ticker(tk)
+    if not tk or tk == "BTC":
+        return
+    p_ref_ok = a_float(p_ref, 0.0)
+    p_piso_ok = a_float(p_piso, 0.0)
+    if p_piso_ok <= 0:
+        p_piso_ok = p_ref_ok
+    if p_ref_ok <= 0:
+        p_ref_ok = p_piso_ok
+    sc = round(max(10.0, min(100.0, a_float(score, 65.0))), 1)
+    ap = max(1, int(a_float(apariciones, 1)))
+    prev = candidatos_map.get(tk)
+    if not prev or sc > prev["score"] or ap > prev["apariciones"]:
+        candidatos_map[tk] = {
+            "ticker": tk,
+            "symbol": f"{tk}USDT",
+            "fase": fase,
+            "apariciones": ap,
+            "precio_piso_boveda": p_piso_ok,
+            "precio_ref": p_ref_ok,
+            "bb_1h_pct": a_float(bb_1h, 4.0),
+            "fecha_origen": str(fecha_det or ahora_art().strftime("%Y-%m-%d")),
+            "score": sc,
+        }
+
+
 def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
-    """Lee la Bóveda Blindada y el Pase del Jefe para detectar acumulación en piso."""
+    """Lee el Pase de la Matriz / Bóveda Verde para detectar acumulación en piso."""
     candidatos_map = {}
 
     for fuente in cfg.fuentes_boveda:
@@ -222,70 +260,74 @@ def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
                 data = json.load(fp)
         except Exception:
             continue
+        if not isinstance(data, dict):
+            continue
 
-        # 1. Leer monedas de historial_maestro_blindado.json
-        monedas_dict = data.get("monedas") if isinstance(data, dict) else None
-        if isinstance(monedas_dict, dict):
-            for tk_raw, info in monedas_dict.items():
-                if not isinstance(info, dict):
-                    continue
-                tk = normalizar_ticker(tk_raw)
-                if not tk or tk == "BTC":
-                    continue
-                apariciones = int(a_float(info.get("apariciones") or info.get("conteo"), 1))
-                p_piso = a_float(info.get("precio_piso") or info.get("precio_inicial") or info.get("precio_min"), 0.0)
-                p_ult = a_float(info.get("precio_ultimo") or info.get("precio_actual"), p_piso)
-                bb_1h = a_float(info.get("bb_1h") or info.get("bb_width_1h"), 3.5)
-                fase = str(info.get("fase_actual") or info.get("color") or "VERDE").upper()
-                fecha_det = str(info.get("primera_deteccion") or info.get("fecha_inicio") or "")
-
-                if apariciones < cfg.min_apariciones_boveda and "VERDE" not in fase:
-                    continue
-
-                score = min(100.0, 55.0 + apariciones * 5.0 + (10.0 if bb_1h <= cfg.max_bb_1h_acumulacion_pct else 0.0))
-                prev = candidatos_map.get(tk)
-                if not prev or score > prev["score"]:
-                    candidatos_map[tk] = {
-                        "ticker": tk,
-                        "symbol": f"{tk}USDT",
-                        "fase": fase,
-                        "apariciones": apariciones,
-                        "precio_piso_boveda": p_piso if p_piso > 0 else p_ult,
-                        "precio_ref": p_ult,
-                        "bb_1h_pct": bb_1h,
-                        "fecha_origen": fecha_det,
-                        "score": round(score, 1),
-                    }
-
-        # 2. Leer listas verdes / swing de pase_trader_ia.json o estado_matriz_central.json
-        for k_list in ("carril_lento_verdes", "acumulacion_swing", "listas_trader_activas", "ordenes_ejecutables"):
-            arr = data.get(k_list) if isinstance(data, dict) else None
+        # 1. Listas verdes explícitas generadas por bot_matriz_central.py
+        for k_list in ("pool_verde_carril_lento", "ordenes_verdes", "carril_lento_verdes", "acumulacion_swing"):
+            arr = data.get(k_list)
             if not isinstance(arr, list):
                 continue
             for it in arr:
                 if not isinstance(it, dict):
                     continue
-                carril = str(it.get("carril") or it.get("rama") or it.get("fase") or "").upper()
-                if k_list in ("listas_trader_activas", "ordenes_ejecutables") and "VERDE" not in carril and "LENTO" not in carril:
-                    continue
                 tk = normalizar_ticker(it.get("ticker") or it.get("moneda") or it.get("symbol"))
+                p_ref = a_float(it.get("precio") or it.get("precio_entrada") or it.get("precio_referencia"), 0.0)
+                p_piso = a_float(it.get("limit_2") or it.get("limit_1") or it.get("precio_piso") or p_ref, p_ref)
+                ap = int(a_float(it.get("dias_pool") or it.get("apariciones"), 2))
+                sc = a_float(it.get("score") or it.get("potencial_subida") or it.get("score_final"), 75.0)
+                _registrar_candidato(
+                    candidatos_map,
+                    tk=tk,
+                    apariciones=ap,
+                    p_piso=p_piso,
+                    p_ref=p_ref,
+                    bb_1h=a_float(it.get("bb_1h"), 4.0),
+                    score=sc,
+                    fecha_det=str(data.get("actualizado_art") or "")[:10],
+                    fase="VERDE_ACUMULACION",
+                )
+
+        # 2. Diccionario `monedas` (compatible con `historial_pool_verde.json` y `historial_maestro_blindado.json`)
+        monedas_dict = data.get("monedas")
+        if isinstance(monedas_dict, dict):
+            for tk_raw, info in monedas_dict.items():
+                if not isinstance(info, dict):
+                    continue
+                tk = normalizar_ticker(tk_raw or info.get("moneda") or info.get("ticker"))
                 if not tk or tk == "BTC":
                     continue
-                p_ref = a_float(it.get("precio_entrada") or it.get("precio_actual") or it.get("precio_ref"), 0.0)
-                p_piso = a_float(it.get("precio_piso") or it.get("soporte") or p_ref, p_ref)
-                score = a_float(it.get("score") or it.get("prioridad"), 78.0)
-                if tk not in candidatos_map or score > candidatos_map[tk]["score"]:
-                    candidatos_map[tk] = {
-                        "ticker": tk,
-                        "symbol": f"{tk}USDT",
-                        "fase": "VERDE_ACUMULACION",
-                        "apariciones": int(a_float(it.get("apariciones"), 2)),
-                        "precio_piso_boveda": p_piso,
-                        "precio_ref": p_ref,
-                        "bb_1h_pct": a_float(it.get("bb_1h"), 3.5),
-                        "fecha_origen": str(it.get("fecha") or ahora_art().strftime("%Y-%m-%d")),
-                        "score": round(score, 1),
-                    }
+                apariciones = int(a_float(info.get("dias_pool") or info.get("apariciones") or info.get("conteo"), 1))
+                p_piso = a_float(
+                    info.get("precio_piso") or info.get("precio_inicial") or info.get("precio_min") or info.get("ultimo_precio") or info.get("precio"),
+                    0.0,
+                )
+                p_ult = a_float(
+                    info.get("ultimo_precio") or info.get("precio_ultimo") or info.get("precio_actual") or info.get("precio"),
+                    p_piso,
+                )
+                bb_1h = a_float(info.get("bb_1h") or info.get("bb_width_1h"), 4.0)
+                fase = str(info.get("fase_actual") or info.get("color") or "VERDE").upper()
+                fecha_det = str(info.get("primera_vista_art") or info.get("primera_deteccion") or info.get("fecha_inicio") or "")
+
+                if apariciones < cfg.min_apariciones_boveda and "VERDE" not in fase:
+                    continue
+
+                base_sc = a_float(info.get("potencial_subida"), 0.0)
+                score = base_sc if base_sc > 0 else min(
+                    100.0, 55.0 + apariciones * 5.0 + (10.0 if bb_1h <= cfg.max_bb_1h_acumulacion_pct else 0.0)
+                )
+                _registrar_candidato(
+                    candidatos_map,
+                    tk=tk,
+                    apariciones=apariciones,
+                    p_piso=p_piso,
+                    p_ref=p_ult,
+                    bb_1h=bb_1h,
+                    score=score,
+                    fecha_det=fecha_det,
+                    fase=fase,
+                )
 
     lista = sorted(candidatos_map.values(), key=lambda x: (-x["score"], -x["apariciones"], x["ticker"]))
     return lista[:25]
@@ -327,7 +369,7 @@ def evaluar_estructura_4h_binance(session: requests.Session, tickers: list) -> d
 
         ema25_4h = _ema_serie(closes_4h, 25)[-1] if len(closes_4h) >= 25 else precio
         soporte_4h = min(lows_4h[-18:]) if len(lows_4h) >= 18 else (min(lows_4h) if lows_4h else precio * 0.92)
-        piso_ok = (precio >= soporte_4h * 0.995) and (precio <= ema25_4h * 1.04)
+        piso_ok = (precio >= soporte_4h * 0.985) and (precio <= ema25_4h * 1.08)
 
         resultado[tk] = {
             "ticker": tk,
@@ -385,7 +427,6 @@ def gestionar_cupos_carril_lento(
         max_subida_pct = ((pico - p_ent) / p_ent) * 100.0
         retroceso_pico_pct = ((pico - p_act) / pico) * 100.0 if pico > 0 else 0.0
 
-        # Invalidación estructural (-8.0%)
         if rend_bruto_pct <= -cfg.invalidacion_soporte_pct:
             pnl_op = round((asig_usd * fraccion) * (rend_neto_pct / 100.0), 2)
             stats["pnl_cerrado_usd"] = round(a_float(stats.get("pnl_cerrado_usd"), 0.0) + pnl_op, 2)
@@ -399,7 +440,6 @@ def gestionar_cupos_carril_lento(
             })
             continue
 
-        # Toma parcial 50% al alcanzar +25%
         if not toma_parcial_hecha and rend_neto_pct >= cfg.objetivo_toma_parcial_pct and fraccion > 0.6:
             mitad = round(fraccion * 0.5, 2)
             pnl_parcial = round((asig_usd * mitad) * (rend_neto_pct / 100.0), 2)
@@ -415,7 +455,6 @@ def gestionar_cupos_carril_lento(
                 "rend_pct": round(rend_neto_pct, 2), "pnl_usd": pnl_parcial, "dias_hold": dias_hold,
             })
 
-        # Trailing amplio 4H (-4.5% desde el máximo) una vez superado +15%
         if max_subida_pct >= cfg.activacion_trailing_swing_pct and retroceso_pico_pct >= cfg.retroceso_trailing_4h_pct:
             pnl_op = round((asig_usd * fraccion) * (rend_neto_pct / 100.0), 2)
             stats["pnl_cerrado_usd"] = round(a_float(stats.get("pnl_cerrado_usd"), 0.0) + pnl_op, 2)
@@ -430,7 +469,6 @@ def gestionar_cupos_carril_lento(
             })
             continue
 
-        # Sigue acumulando / subiendo en cartera
         en_uso.add(tk)
         stop_est = (
             round(pico * (1.0 - cfg.retroceso_trailing_4h_pct / 100.0), 8)
@@ -491,7 +529,7 @@ def gestionar_cupos_carril_lento(
             asig_usd = cfg.asignacion_por_cupo_usd
             pnl_ini = round(asig_usd * (-cfg.comision_ida_vuelta_pct / 100.0), 2)
             eventos_importantes.append(
-                f"🐢 {tid} compró piso de acumulación en {tk} @ {fmt_precio(p_ent)} (Bóveda: {cand['apariciones']} detecciones • BB1H {cand['bb_1h_pct']:.1f}%)"
+                f"🐢 {tid} compró piso de acumulación en {tk} @ {fmt_precio(p_ent)} (Bóveda: {cand['apariciones']}d • BB1H {cand['bb_1h_pct']:.1f}%)"
             )
             cupos_salida[i] = {
                 "trader": tid,
@@ -535,13 +573,13 @@ def gestionar_cupos_carril_lento(
 
 
 def construir_reporte_lento_html(est: dict, cfg: ConfiguracionCarrilLento) -> str:
-    ts_art = html.escape(str(est.get("actualizado_art") or ""))
-    stats = est.get("estadisticas") or {}
-    cupos = est.get("cupos_acumulacion") or []
-    eventos = est.get("eventos_ciclo") or []
+    ts_art = html.escape(str((est or {}).get("actualizado_art") or ""))
+    stats = (est or {}).get("estadisticas") or {}
+    cupos = (est or {}).get("cupos_acumulacion") or []
+    eventos = (est or {}).get("eventos_ciclo") or []
 
     pnl_cerrado = a_float(stats.get("pnl_cerrado_usd"), 0.0)
-    pnl_vivo = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos), 2)
+    pnl_vivo = round(sum(a_float((c or {}).get("pnl_vivo_usd"), 0.0) for c in cupos), 2)
     total_lento = round(pnl_cerrado + pnl_vivo, 2)
 
     lines = [
@@ -558,11 +596,12 @@ def construir_reporte_lento_html(est: dict, cfg: ConfiguracionCarrilLento) -> st
         lines.append("")
         lines.append("🔔 <b>NOVEDADES DEL CICLO:</b>")
         for ev in eventos:
-            lines.append(f"• {html.escape(ev)}")
+            lines.append(f"• {html.escape(str(ev))}")
 
     lines.append("")
     lines.append("📦 <b>CARTERA DE MADURACIÓN (HASTA QUE SUBA):</b>")
     for c in cupos:
+        c = c or {}
         tid = html.escape(str(c.get("trader") or ""))
         tk = html.escape(str(c.get("ticker") or "—"))
         if tk != "—" and a_float(c.get("precio_entrada"), 0.0) > 0:
@@ -586,7 +625,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
     """Fallback local combinando Carril Lento y Carril Rápido si no existe constructor_excel_unificado.py."""
     wb = Workbook()
     wb.remove(wb.active)
-    ts_art = str(est.get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
+    ts_art = str((est or {}).get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
 
     font_banner = Font(name="Calibri", size=11, bold=True, color="FFFFFFFF")
     fill_banner = PatternFill(fill_type="solid", start_color="FF064E3B", end_color="FF064E3B")
@@ -620,20 +659,25 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
         for i in range(1, len(headers) + 1):
             ws.column_dimensions[ws.cell(3, i).column_letter].width = 22
 
-    stats_l = est.get("estadisticas") or {}
-    cupos_l = est.get("cupos_acumulacion") or []
+    stats_l = (est or {}).get("estadisticas") or {}
+    cupos_l = [c for c in ((est or {}).get("cupos_acumulacion") or []) if isinstance(c, dict)]
     pnl_cerr_l = a_float(stats_l.get("pnl_cerrado_usd"), 0.0)
     pnl_vivo_l = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_l), 2)
 
-    stats_r = (est_rapido or {}).get("estadisticas") or {}
-    calc_r = ((est_rapido or {}).get("vineta_4_aprendizaje_y_calculadora") or {}).get("calculadora_meta") or {}
-    cupos_r = (
-        (est_rapido or {}).get("cupos_operativos")
-        or (est_rapido or {}).get("cupos")
-        or ((est_rapido or {}).get("vineta_2_grupo_trader_rojo") or {}).get("traders")
-        or []
-    )
-    cap_r = a_float(calc_r.get("capital_rapido_usd") or (est_rapido or {}).get("capital_usd"), 1800.0)
+    est_rapido = est_rapido if isinstance(est_rapido, dict) else {}
+    stats_r = est_rapido.get("estadisticas") if isinstance(est_rapido.get("estadisticas"), dict) else {}
+    v4 = est_rapido.get("vineta_4_aprendizaje_y_calculadora") if isinstance(est_rapido.get("vineta_4_aprendizaje_y_calculadora"), dict) else {}
+    calc_r = v4.get("calculadora_meta") if isinstance(v4.get("calculadora_meta"), dict) else {}
+    v2 = est_rapido.get("vineta_2_grupo_trader_rojo") if isinstance(est_rapido.get("vineta_2_grupo_trader_rojo"), dict) else {}
+    cupos_r = [
+        c for c in (
+            est_rapido.get("cupos_operativos")
+            or est_rapido.get("cupos")
+            or v2.get("traders")
+            or []
+        ) if isinstance(c, dict)
+    ]
+    cap_r = a_float(calc_r.get("capital_rapido_usd") or est_rapido.get("capital_usd"), 1800.0)
     pnl_cerr_r = a_float(stats_r.get("pnl_cerrado_usd"), 0.0)
     pnl_vivo_r = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_r), 2)
 
@@ -644,7 +688,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
         [
             [
                 "CARRIL LENTO (SWING)",
-                a_float(est.get("capital_lento_usd"), 1700.0),
+                a_float((est or {}).get("capital_lento_usd"), 1700.0),
                 pnl_cerr_l,
                 pnl_vivo_l,
                 round(pnl_cerr_l + pnl_vivo_l, 2),
@@ -660,7 +704,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
             ],
             [
                 "TOTAL CONSOLIDADO",
-                round(a_float(est.get("capital_lento_usd"), 1700.0) + cap_r, 2),
+                round(a_float((est or {}).get("capital_lento_usd"), 1700.0) + cap_r, 2),
                 round(pnl_cerr_l + pnl_cerr_r, 2),
                 round(pnl_vivo_l + pnl_vivo_r, 2),
                 round(pnl_cerr_l + pnl_vivo_l + pnl_cerr_r + pnl_vivo_r, 2),
@@ -714,7 +758,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
                 h.get("precio_entrada"), h.get("pico_subida"), h.get("precio_salida"),
                 h.get("rend_pct"), h.get("pnl_usd"), h.get("dias_hold"),
             ]
-            for h in (est.get("historial_cierres") or [])
+            for h in ((est or {}).get("historial_cierres") or []) if isinstance(h, dict)
         ],
         fill_verde,
     )
@@ -800,6 +844,23 @@ def escribir_texto_atomico(ruta: str, texto: str) -> None:
                 pass
 
 
+def _post_tg_con_429(session: requests.Session, url: str, **kwargs):
+    for intento in range(4):
+        r = session.post(url, **kwargs)
+        if r.status_code == 429 and intento < 3:
+            espera = 15
+            try:
+                ra = r.json().get("parameters", {}).get("retry_after")
+                if ra is not None:
+                    espera = max(2, int(ra)) + 2
+            except Exception:
+                pass
+            time.sleep(espera)
+            continue
+        return r
+    return None
+
+
 def enviar_telegram_lento(session: requests.Session, texto_html: str, cfg: ConfiguracionCarrilLento, ruta_excel: str) -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
         return False
@@ -812,15 +873,21 @@ def enviar_telegram_lento(session: requests.Session, texto_html: str, cfg: Confi
         }
         if cfg.telegram_topic_id > 0:
             payload["message_thread_id"] = cfg.telegram_topic_id
-        r = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage", json=payload, timeout=10)
-        if r.status_code != 200:
+        r = _post_tg_con_429(
+            session,
+            f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage",
+            json=payload,
+            timeout=10,
+        )
+        if r is None or r.status_code != 200:
             return False
         if ruta_excel and os.path.isfile(ruta_excel):
             data_doc = {"chat_id": cfg.telegram_chat_id}
             if "message_thread_id" in payload:
                 data_doc["message_thread_id"] = payload["message_thread_id"]
             with open(ruta_excel, "rb") as f_xlsx:
-                session.post(
+                _post_tg_con_429(
+                    session,
                     f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument",
                     data=data_doc,
                     files={"document": (os.path.basename(ruta_excel), f_xlsx)},
@@ -850,9 +917,10 @@ def main():
     candidatos = cargar_candidatos_acumulacion(cfg)
     tickers_consulta = [c["ticker"] for c in candidatos]
     for cupo in (estado_previo.get("cupos_acumulacion") or []):
-        tk = normalizar_ticker(cupo.get("ticker"))
-        if tk:
-            tickers_consulta.append(tk)
+        if isinstance(cupo, dict):
+            tk = normalizar_ticker(cupo.get("ticker"))
+            if tk:
+                tickers_consulta.append(tk)
 
     session = requests.Session()
     session.headers.update({"User-Agent": f"TraderCarrilLento/{VERSION_BOT}"})
