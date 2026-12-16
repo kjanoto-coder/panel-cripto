@@ -31,7 +31,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -96,15 +95,15 @@ jobs:
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
         run: |
-          if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py..."
-            python bot_matriz_central.py --once
+          if [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
+            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
+            python matriz_central_unificada_sincronizada_v7_1.py --once
           elif [ -f "matriz_central_unificada_sincronizada.py" ]; then
             echo "Ejecutando matriz_central_unificada_sincronizada.py..."
             python matriz_central_unificada_sincronizada.py --once
-          elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
-            python matriz_central_unificada_sincronizada_v7_1.py --once
+          elif [ -f "bot_matriz_central.py" ]; then
+            echo "Ejecutando bot_matriz_central.py..."
+            python bot_matriz_central.py --once
           elif [ -f "matriz_central_unificada.py" ]; then
             echo "Aviso: usando matriz_central_unificada.py"
             python matriz_central_unificada.py --once
