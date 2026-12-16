@@ -21,6 +21,9 @@ anti-trampa cuando hay volumen sin demanda compradora `Taker < 52%`).
 `CAZADOR_TACTICO_V6.xlsx` + `10B_ESPEJO_CAZADOR_TACTICO` y `10_CAZADOR_Y_EMBUDO` de v12) y consulta
 automática en vivo de precios Spot y microflujo 5m desde Binance con fallback multi-endpoint
 (`api.binance.com`, `data-api.binance.vision`, `api1.binance.com`) + manejo HTTP 429 en Telegram.
+5. Exportación unificada en `pase_trader_ia.json` y `estado_matriz_central.json` con bloques para
+Carril Rápido (`relevos`, `listas_trader_activas`, `relevos_urgentes_explotar`) y Carril Lento
+(`pool_verde_carril_lento`, `ordenes_verdes`, niveles escalonados / SL / TP1 / TP2 y `dias_pool`).
 """
 
 from __future__ import annotations
@@ -57,13 +60,14 @@ DEFAULT_SIGNALS_JSON = Path(os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json
 DEFAULT_V13_EXCEL = Path(
     os.getenv(
         "AUDIT_EXCEL_PATH",
-        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx",
+        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
     ).strip()
 )
 DEFAULT_CAZADOR_EXCEL = Path(os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip())
 DEFAULT_MATRIZ_XLSX = Path(os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip())
 DEFAULT_HIST_VERDE_JSON = Path(os.getenv("HISTORIAL_POOL_VERDE_PATH", "historial_pool_verde.json").strip())
 DEFAULT_PASE_IA_JSON = Path(os.getenv("PASE_TRADER_IA_PATH", "pase_trader_ia.json").strip())
+DEFAULT_ESTADO_MATRIZ_JSON = Path(os.getenv("ESTADO_MATRIZ_JSON_PATH", "estado_matriz_central.json").strip())
 DEFAULT_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "-1003937091631").strip() or "-1003937091631"
 _raw_topic = os.getenv("TELEGRAM_TOPIC_ID", os.getenv("TELEGRAM_THREAD_ID", "33812")).strip()
 DEFAULT_TOPIC_ID: Optional[int] = int(_raw_topic) if _raw_topic.isdigit() else 33812
@@ -756,8 +760,8 @@ def _resolver_libro_auditoria(v13_xlsx: Path) -> Optional[Path]:
     if v13_xlsx and v13_xlsx.exists():
         return v13_xlsx
     for fallback_name in (
-        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx",
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+        "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx",
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO (6).xlsx",
         "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO (26).xlsx",
     ):
@@ -765,6 +769,10 @@ def _resolver_libro_auditoria(v13_xlsx: Path) -> Optional[Path]:
         if fb.exists():
             logger.info("No se halló %s; usando respaldo %s.", v13_xlsx.name, fb.name)
             return fb
+    for p in sorted(Path(".").glob("AUDITORIA_MAESTRA_UNIFICADA_*.xlsx"), reverse=True):
+        if p.exists():
+            logger.info("Usando libro auditoría detectado: %s.", p.name)
+            return p
     return None
 
 
@@ -1076,7 +1084,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado_5m_hoja": str(row.get("Estado Pre-Gatillo 5m") or "").strip(),
                 "stop_loss": safe_float(row.get("Stop Loss"), 0.0),
                 "tp1": safe_float(row.get("TP1 (+15.5%)"), 0.0),
-                "wins_8pct": safe_int(row.get("Wins_8Pct_Hist"), 0),
+                "wins_8pct": safe_int(row.get("Wins_8Pct_Hist"), 0.0),
             }
 
     return res
@@ -1999,6 +2007,8 @@ def construir_y_guardar_pase_trader_ia(
     rojas_expansion: List[Dict[str, Any]],
     etapa1_rows: List[Dict[str, Any]],
     carril_vr_rows: Optional[List[Dict[str, Any]]] = None,
+    hist_verde: Optional[Dict[str, Any]] = None,
+    estado_matriz_path: Path = DEFAULT_ESTADO_MATRIZ_JSON,
 ) -> Dict[str, Any]:
     listas_trader = [r for r in rojas_pregatillo if r.get("_is_lista_trader") == 1]
     relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1]
@@ -2012,10 +2022,56 @@ def construir_y_guardar_pase_trader_ia(
     relevos = relevos_urgentes[:6] if relevos_urgentes else (ranked[1:6] if len(ranked) > 1 else [])
     vr_fast = [r for r in (carril_vr_rows or []) if r.get("_opcion_pg") == 1]
 
+    monedas_hist = (hist_verde or {}).get("monedas", {}) if isinstance((hist_verde or {}).get("monedas"), dict) else {}
+    verdes_vivas = [r for r in etapa1_rows if safe_float(r.get("precio"), 0.0) > 0]
+    pool_verde_lento: List[Dict[str, Any]] = []
+    for idx_v, v in enumerate(verdes_vivas[:15], start=1):
+        coin = v["moneda"]
+        precio = safe_float(v.get("precio"), 0.0)
+        pot = safe_float(v.get("potencial_subida"), 0.0)
+        dias_p = int(safe_float(monedas_hist.get(coin, {}).get("dias_pool"), v.get("dias", 1)))
+        apar_p = int(safe_float(monedas_hist.get(coin, {}).get("apariciones"), dias_p))
+        pool_verde_lento.append(
+            {
+                "orden_id": f"TRV-{ahora_art().strftime('%Y%m%d')}-{idx_v:02d}",
+                "carril": "TRADER_VERDE_DIAS",
+                "moneda": coin,
+                "ticker": coin,
+                "symbol": f"{coin}USDT",
+                "estado_orden": "LISTA_VERDE",
+                "accion": "COMPRA_SOPORTE_DIAS",
+                "precio": precio,
+                "precio_referencia": precio,
+                "precio_entrada": precio,
+                "limit_1": round(precio * 0.985, 8),
+                "limit_2": round(precio * 0.970, 8),
+                "limit_escalonada": round(precio * 0.985, 8),
+                "stop_loss": round(precio * 0.958, 8),
+                "tp1": round(precio * 1.120, 8),
+                "tp2": round(precio * 1.200, 8),
+                "var_24h_pct": safe_float(v.get("var_24h_pct"), 0.0),
+                "alineacion_5m": v.get("alineacion_5m", "1/4"),
+                "bb_1h": safe_float(v.get("bb_1h"), 0.0),
+                "vol_5m_mult": safe_float(v.get("vol_5m_mult"), 1.0),
+                "taker_buy_pct": safe_float(v.get("taker_buy_pct"), 50.0),
+                "ob_ratio": safe_float(v.get("ob_ratio"), 0.0),
+                "potencial_subida": pot,
+                "score": pot,
+                "score_final": pot,
+                "dias_pool": dias_p,
+                "apariciones": apar_p,
+                "dashboard_url": v.get("dashboard_url", ""),
+            }
+        )
+
+    ts_utc = datetime.now(timezone.utc).isoformat()
+    ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+
     payload = {
         "version": "V7.1-CAZADOR-V6-BINANCE-LIVE",
-        "actualizado_utc": datetime.now(timezone.utc).isoformat(),
-        "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+        "actualizado_utc": ts_utc,
+        "actualizado_art": ts_art,
+        "mercado_vivo_ok": len(verdes_vivas) > 0,
         "modo_operativo": "SPOT_SIN_APALANCAMIENTO",
         "moneda_principal": principal,
         "listas_trader_activas": listas_trader,
@@ -2023,9 +2079,13 @@ def construir_y_guardar_pase_trader_ia(
         "relevos": relevos,
         "en_caja_vigilancia": en_caja,
         "carril_verde_a_roja_pregatillo": vr_fast[:10],
+        "pool_verde_carril_lento": pool_verde_lento,
+        "ordenes_verdes": pool_verde_lento,
+        "ordenes_verdes_count": len(pool_verde_lento),
         "total_candidatas": len(ranked),
     }
     escribir_json_atomico(pase_path, payload)
+    escribir_json_atomico(estado_matriz_path, payload)
     return payload
 
 
@@ -2585,6 +2645,7 @@ def ejecutar_ciclo(
     matriz_xlsx: Path = DEFAULT_MATRIZ_XLSX,
     hist_verde_json: Path = DEFAULT_HIST_VERDE_JSON,
     pase_ia_json: Path = DEFAULT_PASE_IA_JSON,
+    estado_matriz_json: Path = DEFAULT_ESTADO_MATRIZ_JSON,
     chat_id: str = DEFAULT_CHAT_ID,
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     use_telegram: bool = True,
@@ -2611,16 +2672,23 @@ def ejecutar_ciclo(
 
     hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows)
     pase_ia = construir_y_guardar_pase_trader_ia(
-        pase_ia_json, rojas_pregatillo, rojas_expansion, etapa1_rows, carril_vr_rows
+        pase_ia_json,
+        rojas_pregatillo,
+        rojas_expansion,
+        etapa1_rows,
+        carril_vr_rows,
+        hist_verde=hist_verde,
+        estado_matriz_path=estado_matriz_json,
     )
     escribir_matriz_excel_6_hojas(
         matriz_xlsx, etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, pase_ia
     )
     logger.info(
-        "Actualizados %s, %s y %s (V7.1 • Cazador Táctico V6 + Binance en vivo + Pre-Gatillo).",
+        "Actualizados %s, %s, %s y %s (V7.1 • Cazador Táctico V6 + Binance en vivo + Pre-Gatillo).",
         matriz_xlsx.name,
         hist_verde_json.name,
         pase_ia_json.name,
+        estado_matriz_json.name,
     )
 
     msg = construir_mensaje_v71(
@@ -2629,9 +2697,10 @@ def ejecutar_ciclo(
     ts_art_short = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     listas_cnt = len(pase_ia.get("listas_trader_activas", []))
     relevos_cnt = len(pase_ia.get("relevos_urgentes_explotar", []))
+    verdes_cnt = pase_ia.get("ordenes_verdes_count", 0)
     caption_xlsx = (
         f"📊 {matriz_xlsx.name} • V7.1 (Cazador V6 + Binance en vivo + Pre-Gatillo) • "
-        f"Listas Trader: {listas_cnt} | Relevos Urgentes: {relevos_cnt} ({ts_art_short})."
+        f"Listas Trader: {listas_cnt} | Relevos Urgentes: {relevos_cnt} | Verdes Lento: {verdes_cnt} ({ts_art_short})."
     )
 
     if use_telegram:
@@ -2669,6 +2738,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--matriz-excel", type=Path, default=DEFAULT_MATRIZ_XLSX)
     parser.add_argument("--hist-verde", type=Path, default=DEFAULT_HIST_VERDE_JSON)
     parser.add_argument("--pase-ia", type=Path, default=DEFAULT_PASE_IA_JSON)
+    parser.add_argument("--estado-matriz", type=Path, default=DEFAULT_ESTADO_MATRIZ_JSON)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--interval-min", type=float, default=15.0)
@@ -2690,6 +2760,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             matriz_xlsx=args.matriz_excel,
             hist_verde_json=args.hist_verde,
             pase_ia_json=args.pase_ia,
+            estado_matriz_json=args.estado_matriz,
             chat_id=args.chat_id,
             topic_id=args.topic_id,
             use_telegram=not args.no_telegram,
@@ -2708,6 +2779,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     matriz_xlsx=args.matriz_excel,
                     hist_verde_json=args.hist_verde,
                     pase_ia_json=args.pase_ia,
+                    estado_matriz_json=args.estado_matriz,
                     chat_id=args.chat_id,
                     topic_id=args.topic_id,
                     use_telegram=not args.no_telegram,
