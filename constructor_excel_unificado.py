@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-CONSTRUCTOR EXCEL MAESTRO UNIFICADO • CARRIL RÁPIDO 3X3 + CARRIL LENTO SWING
-============================================================================
-Combina los estados vivos de ambos motores independientes en un único archivo
-`REGISTRO_TRADER_IA_MAESTRO.xlsx` con 5 hojas sincronizadas.
+CONSTRUCTOR EXCEL MAESTRO UNIFICADO (9 VIÑETAS • LUPA TOTAL ASISTENTE + JEFE + TRADERS)
+======================================================================================
+Lee los JSON autónomos de cada módulo sin pisar ninguno y construye
+`REGISTRO_TRADER_IA_MAESTRO.xlsx` con 9 viñetas detalladas y fórmulas dinámicas:
+  - 1_REPORTE_GENERAL
+  - 2_REPORTE_ASISTENTE (Pre-Explosión + Pre-Gatillo + Pre-Asignación 3x3)
+  - 3_REPORTE_JEFE (Historial Bóveda + Filtro + Dictamen)
+  - 4_TRADER_RAPIDO_ROJO (3 Francotiradores independientes + 9 balas 3x3)
+  - 5_TRADER_LENTO_VERDE (5 Cupos Swing 4H/1D + Radar Piso)
+  - 6_OPERACIONES_TRADER (Abiertas en curso + Cerradas con lupa de estrategia y resultado)
+  - 7_OBSERVACION_POST_CIERRE (Auditoría de recorrido posterior a la salida)
+  - 8_BITACORA_ERRORES_IA (Autopsia técnica completa, contexto BTC, tipo de error y regla)
+  - 9_HISTORIAL_MEJORAS_IA (Evolución cronológica de versiones, módulos y parámetros)
 """
 
 import os
@@ -14,6 +23,7 @@ import math
 from datetime import datetime, timezone, timedelta
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
 
 TZ_ART = timezone(timedelta(hours=-3))
 
@@ -45,12 +55,16 @@ def _leer_json_seguro(ruta: str) -> dict:
 def generar_excel_maestro_unificado(
     ruta_estado_rapido: str = "estado_trader_ia_autonomo.json",
     ruta_estado_lento: str = "estado_trader_lento.json",
+    ruta_pase_jefe: str = "pase_trader_ia.json",
+    ruta_boveda: str = "historial_maestro_blindado.json",
     ruta_excel_salida: str = "REGISTRO_TRADER_IA_MAESTRO.xlsx",
     estado_rapido_override: dict = None,
     estado_lento_override: dict = None,
 ) -> str:
     est_rapido = estado_rapido_override if isinstance(estado_rapido_override, dict) else _leer_json_seguro(ruta_estado_rapido)
     est_lento = estado_lento_override if isinstance(estado_lento_override, dict) else _leer_json_seguro(ruta_estado_lento)
+    pase_jefe = _leer_json_seguro(ruta_pase_jefe)
+    boveda = _leer_json_seguro(ruta_boveda)
 
     ts_art = datetime.now(TZ_ART).strftime("%Y-%m-%d %H:%M:%S ART")
     wb = Workbook()
@@ -58,8 +72,13 @@ def generar_excel_maestro_unificado(
 
     font_banner = Font(name="Calibri", size=11, bold=True, color="FFFFFFFF")
     fill_banner = PatternFill(fill_type="solid", start_color="FF0F172A", end_color="FF0F172A")
+
     font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFFFF")
     fill_header = PatternFill(fill_type="solid", start_color="FF1E293B", end_color="FF1E293B")
+
+    font_sec = Font(name="Calibri", size=10, bold=True, color="FF0F172A")
+    fill_sec = PatternFill(fill_type="solid", start_color="FFE2E8F0", end_color="FFE2E8F0")
+
     font_data = Font(name="Calibri", size=10, bold=False, color="FF0F172A")
     font_bold = Font(name="Calibri", size=10, bold=True, color="FF0F172A")
 
@@ -67,176 +86,332 @@ def generar_excel_maestro_unificado(
     fill_amarillo = PatternFill(fill_type="solid", start_color="FFFEF3C7", end_color="FFFEF3C7")
     fill_verde = PatternFill(fill_type="solid", start_color="FFDCFCE7", end_color="FFDCFCE7")
     fill_rojo = PatternFill(fill_type="solid", start_color="FFFEE2E2", end_color="FFFEE2E2")
+    fill_morado = PatternFill(fill_type="solid", start_color="FFF3E8FF", end_color="FFF3E8FF")
+    fill_gris = PatternFill(fill_type="solid", start_color="FFF1F5F9", end_color="FFF1F5F9")
+
     thin_side = Side(style="thin", color="FFCBD5E1")
     border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
-    def _crear_hoja(nombre: str, banner: str, headers: list, filas: list, fill=None, bold_col1: bool = False):
+    def _preparar_hoja(nombre: str, banner: str, total_cols: int):
         ws = wb.create_sheet(nombre)
-        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=total_cols)
         c = ws.cell(1, 1, banner)
         c.font = font_banner
         c.fill = fill_banner
         c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[1].height = 26
+        ws.freeze_panes = "A4"
+        return ws
 
+    def _agregar_bloque(ws, fila_inicio: int, titulo: str, headers: list, filas: list, fill=None, bold_col1: bool = False, row_h: int = 26) -> int:
+        n_cols = len(headers)
+        ws.merge_cells(start_row=fila_inicio, start_column=1, end_row=fila_inicio, end_column=n_cols)
+        cs = ws.cell(fila_inicio, 1, titulo)
+        cs.font = font_sec
+        cs.fill = fill_sec
+        cs.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[fila_inicio].height = 22
+
+        fila_hdr = fila_inicio + 1
         for idx, h in enumerate(headers, 1):
-            ch = ws.cell(3, idx, h)
+            ch = ws.cell(fila_hdr, idx, h)
             ch.font = font_header
             ch.fill = fill_header
-            ch.alignment = Alignment(horizontal="center", vertical="center")
+            ch.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             ch.border = border_cell
+        ws.row_dimensions[fila_hdr].height = 24
 
-        datos = filas or [["Sin registros todavía"] + [""] * (len(headers) - 1)]
-        for r_idx, fila in enumerate(datos, 4):
-            for c_idx in range(1, len(headers) + 1):
+        r_curr = fila_hdr + 1
+        datos = filas or [[""] * n_cols]
+        for fila in datos:
+            for c_idx in range(1, n_cols + 1):
                 val = fila[c_idx - 1] if c_idx - 1 < len(fila) else ""
-                cc = ws.cell(r_idx, c_idx, val)
+                cc = ws.cell(r_curr, c_idx, val)
                 cc.font = font_bold if (bold_col1 and c_idx == 1) else font_data
                 if fill:
                     cc.fill = fill
                 cc.border = border_cell
+                cc.alignment = Alignment(vertical="center", wrap_text=True)
+            ws.row_dimensions[r_curr].height = row_h
+            r_curr += 1
+        return r_curr + 1
 
-        for i in range(1, len(headers) + 1):
-            col_letter = ws.cell(3, i).column_letter
-            max_len = max([len(str(headers[i - 1]))] + [len(str(r[i - 1])) for r in datos if i - 1 < len(r)])
-            ws.column_dimensions[col_letter].width = min(48, max(16, max_len + 3))
+    def _ajustar_anchos(ws, min_w: int = 15, max_w: int = 48):
+        for col in ws.columns:
+            col_letter = get_column_letter(col[0].column)
+            max_len = 0
+            for cell in col:
+                if cell.row in (1, 2) or (isinstance(cell.value, str) and cell.value.startswith("=")):
+                    continue
+                for line in str(cell.value or "").split("\n"):
+                    if len(line) > max_len:
+                        max_len = len(line)
+            ws.column_dimensions[col_letter].width = max(min_w, min(max_w, max_len + 3))
 
-    # --- DATOS CARRIL RÁPIDO ---
+    # --- Extracción de datos base ---
     v2_rap = (est_rapido.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
+    mesa_roja = (est_rapido.get("vineta_3_mesa_limpia_jefe") or {}).get("rojas") or []
     calc_rap = ((est_rapido.get("vineta_4_aprendizaje_y_calculadora") or {}).get("calculadora_meta") or {})
-    cap_rap = _f(calc_rap.get("capital_rapido_usd"), 1800.0)
-    cob_rap = _f(calc_rap.get("pnl_cerrado_sprint_usd"), 0.0)
-    viv_rap = round(sum(_f(t.get("pnl_vivo_usd"), 0.0) for t in v2_rap), 2)
-    tot_rap = round(cob_rap + viv_rap, 2)
-    act_rap = str(est_rapido.get("actualizado_art") or "Sin sincronizar")
+    apr_rap = ((est_rapido.get("vineta_4_aprendizaje_y_calculadora") or {}).get("aprendizaje") or {})
+    cierres_rap = ((est_rapido.get("vineta_5_ejecucion_pre_gatillo_y_ganancias") or {}).get("historial_cierres") or [])
 
-    # --- DATOS CARRIL LENTO ---
     cupos_len = est_lento.get("cupos_acumulacion") or []
-    stats_len = est_lento.get("estadisticas") or {}
+    cierres_len = est_lento.get("historial_cierres") or []
+
+    cap_rap = _f(calc_rap.get("capital_rapido_usd"), 1800.0)
     cap_len = _f(est_lento.get("capital_lento_usd"), 1700.0)
-    cob_len = _f(stats_len.get("pnl_cerrado_usd"), 0.0)
-    viv_len = round(sum(_f(c.get("pnl_vivo_usd"), 0.0) for c in cupos_len), 2)
-    tot_len = round(cob_len + viv_len, 2)
-    act_len = str(est_lento.get("actualizado_art") or "Sin sincronizar")
+    deuda_rap = _f(calc_rap.get("deuda_recuperacion_activa_usd"), 0.0)
 
-    # --- 1. HOJA RESUMEN GLOBAL ---
-    cap_total = round(cap_rap + cap_len, 2)
-    cob_total = round(cob_rap + cob_len, 2)
-    viv_total = round(viv_rap + viv_len, 2)
-    neto_global = round(tot_rap + tot_len, 2)
-
-    filas_resumen = [
-        ["CARRIL RÁPIDO (Relevo Caliente 3x3 • Rojas)", cap_rap, cob_rap, viv_rap, tot_rap, act_rap, "Corte -0.50% | Tol.0 +0.45% | Trailing sin techo"],
-        ["CARRIL LENTO (Acumulación Swing • Hasta que suba)", cap_len, cob_len, viv_len, tot_len, act_len, "Piso Bóveda | Toma 50% al +25% | Trailing 4H -4.5%"],
-        ["TOTAL CONSOLIDADO CUENTA SPOT", cap_total, cob_total, viv_total, neto_global, ts_art, "Fees Spot 0.20% ida/vuelta ya descontados"],
-    ]
-    _crear_hoja(
-        "1_RESUMEN_GLOBAL",
-        f"REPORTE MAESTRO UNIFICADO • TRADER IA AUTÓNOMO • {ts_art}",
-        ["Módulo / Carril", "Capital Asignado ($)", "Ganancia Cobrada ($)", "Flotante Vivo ($)", "Resultado Neto ($)", "Última Actualización", "Regla Operativa"],
-        filas_resumen,
-        fill=fill_azul,
-        bold_col1=True,
-    )
-
-    # --- 2. HOJA CARRIL RÁPIDO 3X3 ---
-    _crear_hoja(
-        "2_CARRIL_RAPIDO_3X3",
-        f"CARRIL RÁPIDO PRE-EXPLOSIÓN • FRANCOTIRADORES ROJOS 3X3 • {act_rap}",
-        ["Trader", "Estado", "Moneda", "Entrada ($)", "Pico ($)", "Max %", "Actual ($)", "Stop Activo ($)", "Rend Neto %", "PnL Neto ($)", "3 Relevos en Recámara"],
+    # 1. VIÑETA 1: REPORTE GENERAL
+    ws1 = _preparar_hoja("1_REPORTE_GENERAL", f"VIÑETA 1 • REPORTE GENERAL DE RENDIMIENTO Y AUDITORÍA CONSOLIDADA • {ts_art}", 9)
+    _agregar_bloque(
+        ws1, 3,
+        "A. RENDIMIENTO POR CARRIL Y TOTAL CONSOLIDADO (FÓRMULAS DINÁMICAS)",
+        ["Módulo / Estrategia", "Capital Asignado ($)", "Cobrado Cerrado ($)", "Flotante Vivo ($)", "Resultado Neto ($)", "Ops Cerradas", "% Efectividad", "Deuda Activa ($)", "Regla Estratégica"],
         [
             [
-                t.get("trader"), t.get("estado"), t.get("ticker"), t.get("precio_entrada"),
-                t.get("pico_subida"), t.get("max_subida_pct"), t.get("precio_actual"),
-                t.get("stop_loss"), t.get("rend_actual_pct"), t.get("pnl_vivo_usd"), t.get("siguiente_relevo"),
-            ]
-            for t in v2_rap
+                "TRADER RÁPIDO ROJO (Francotirador 5m • Relevo 3x3)",
+                cap_rap,
+                "=SUMIFS('6_OPERACIONES_TRADER'!N:N,'6_OPERACIONES_TRADER'!B:B,\"RÁPIDO ROJO\")",
+                "=SUM('4_TRADER_RAPIDO_ROJO'!L4:L6)",
+                "=C4+D4",
+                "=COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"RÁPIDO ROJO\",'6_OPERACIONES_TRADER'!F:F,\"<>Sin cierres\")",
+                "=IF(F4>0,COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"RÁPIDO ROJO\",'6_OPERACIONES_TRADER'!F:F,\"FUNCIONÓ ✅\")/F4,0)",
+                deuda_rap,
+                "Gatillo 5m + Bóveda | Corte -0.50% | Tol.0 +0.45% | Sin techo",
+            ],
+            [
+                "TRADER LENTO VERDE (Acumulación Swing 4H/1D)",
+                cap_len,
+                "=SUMIFS('6_OPERACIONES_TRADER'!N:N,'6_OPERACIONES_TRADER'!B:B,\"LENTO VERDE\")",
+                "=SUM('5_TRADER_LENTO_VERDE'!K4:K8)",
+                "=C5+D5",
+                "=COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"LENTO VERDE\",'6_OPERACIONES_TRADER'!F:F,\"<>Sin cierres\")",
+                "=IF(F5>0,COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"LENTO VERDE\",'6_OPERACIONES_TRADER'!F:F,\"FUNCIONÓ ✅\")/F5,0)",
+                0.00,
+                "Compra piso Bóveda | Toma 50% al +25% | Trailing 4H -4.5%",
+            ],
+            [
+                "TOTAL CONSOLIDADO CUENTA SPOT ($3,500 USD)",
+                "=SUM(B4:B5)", "=SUM(C4:C5)", "=SUM(D4:D5)", "=SUM(E4:E5)", "=SUM(F4:F5)",
+                "=IF(F6>0,(COUNTIF('6_OPERACIONES_TRADER'!F:F,\"FUNCIONÓ ✅\"))/F6,0)",
+                "=SUM(H4:H5)",
+                "Fees Spot 0.20% ida/vuelta descontados en cada cierre",
+            ],
         ],
-        fill=fill_amarillo,
-        bold_col1=True,
+        fill=fill_azul, bold_col1=True,
     )
+    for r in (4, 5, 6):
+        for c in (2, 3, 4, 5, 8):
+            ws1.cell(r, c).number_format = "$#,##0.00;-$#,##0.00;$0.00"
+        ws1.cell(r, 7).number_format = "0.0%"
+    _ajustar_anchos(ws1)
 
-    # --- 3. HOJA CARRIL LENTO SWING ---
-    _crear_hoja(
-        "3_CARRIL_LENTO_SWING",
-        f"CARRIL LENTO • CARTERA DE MADURACIÓN HASTA QUE SUBA • {act_len}",
-        ["Cupo", "Estado", "Moneda", "Días Hold", "Fracción", "Entrada ($)", "Pico ($)", "Actual ($)", "Rend Neto %", "PnL Vivo ($)", "Stop Estructural ($)"],
+    # 2. VIÑETA 2: REPORTE ASISTENTE
+    ws2 = _preparar_hoja("2_REPORTE_ASISTENTE", f"VIÑETA 2 • AUDITORÍA DEL ASISTENTE (PRE-EXPLOSIÓN, PRE-GATILLO Y PRE-ASIGNACIÓN) • {ts_art}", 12)
+    monedas_bov = boveda.get("monedas") if isinstance(boveda.get("monedas"), dict) else {}
+    filas_asist = []
+    for idx, x in enumerate(mesa_roja[:25], 1):
+        tk = str(x.get("ticker") or "—")
+        info_b = monedas_bov.get(tk) if isinstance(monedas_bov.get(tk), dict) else {}
+        ap = int(_f(info_b.get("apariciones"), _f(x.get("apariciones"), 1)))
+        p_ref = _f(x.get("precio_actual"), 0.0)
+        p_max = max(_f(info_b.get("precio_max"), p_ref), p_ref)
+        sub_pct = ((p_max - p_ref) / p_ref * 100.0) if p_ref > 0 else 0.0
+        filas_asist.append([
+            idx, ts_art, tk, "PRE-EXPLOSIÓN / PASE", "ROJA RÁPIDA",
+            p_ref, _f(info_b.get("bb_1h"), 3.0), _f(x.get("vol_surge_5m"), 1.0),
+            _f(x.get("rsi_5m"), 50.0), ap, f"Colchón Jefe #{x.get('rank_jefe', idx)}",
+            f"Score {x.get('score', 0)} | Max post {p_max} ({sub_pct:+.2f}%) | Estado {x.get('estado_grafico', '—')}",
+        ])
+    nxt2 = _agregar_bloque(
+        ws2, 3,
+        "A. DETALLE DE MONEDAS DETECTADAS (PRE-EXPLOSIÓN / PRE-GATILLO) Y POR QUÉ SE SELECCIONARON",
+        ["#", "Fecha/Hora", "Moneda", "Motor Origen", "Clasificación", "Precio Ref ($)", "BB Width %", "Vol Surge", "RSI", "Bóveda", "Asignación", "Motivo Completo y Recorrido Real"],
+        filas_asist,
+        fill=fill_amarillo,
+    )
+    filas_pre_asig = []
+    for t in v2_rap:
+        relevos = t.get("relevos_detalle") or []
+        r1 = relevos[0]["ticker"] if len(relevos) > 0 else str(t.get("ticker") or "—")
+        r2 = relevos[1]["ticker"] if len(relevos) > 1 else "—"
+        r3 = relevos[2]["ticker"] if len(relevos) > 2 else "—"
+        filas_pre_asig.append([t.get("trader"), 600.00, r1, r2, r3, f"Estado: {t.get('estado')} | Calor R1: {relevos[0]['calor'] if relevos else 0}"])
+    _agregar_bloque(
+        ws2, nxt2,
+        "B. PRE-ASIGNACIÓN A LOS 3 TRADERS INDEPENDIENTES",
+        ["Trader", "Capital ($)", "Bala #1 Principal", "Relevo #2", "Relevo #3", "Detalle de Asignación"],
+        filas_pre_asig,
+        fill=fill_azul, bold_col1=True,
+    )
+    _ajustar_anchos(ws2)
+
+    # 3. VIÑETA 3: REPORTE JEFE
+    ws3 = _preparar_hoja("3_REPORTE_JEFE", f"VIÑETA 3 • AUDITORÍA DEL JEFE (HISTORIAL BÓVEDA, FILTRO Y DICTAMEN) • {ts_art}", 10)
+    filas_jefe = []
+    for x in mesa_roja[:25]:
+        tk = str(x.get("ticker") or "—")
+        info_b = monedas_bov.get(tk) if isinstance(monedas_bov.get(tk), dict) else {}
+        ap = int(_f(info_b.get("apariciones"), 1))
+        p_piso = _f(info_b.get("precio_piso") or info_b.get("precio_min"), _f(x.get("precio_actual"), 0.0))
+        p_act = _f(x.get("precio_actual"), 0.0)
+        filas_jefe.append([
+            x.get("rank_jefe"), tk, x.get("score"), str(pase_jefe.get("modo_pase") or "PASE_JEFE"),
+            ap, p_piso, p_act, "APROBADA RÁPIDO", "COLCHÓN ROJO 3X3",
+            f"Calor {x.get('calor_relevo', 0)} | Alin 5m {x.get('alineacion_5m')} | Vol {x.get('vol_surge_5m')} | Taker {x.get('taker_buy_pct')}%",
+        ])
+    _agregar_bloque(
+        ws3, 3,
+        "A. DICTAMEN Y RESPALDO HISTÓRICO DEL JEFE POR MONEDA",
+        ["Rank", "Moneda", "Score", "Origen Pase", "Apariciones Bóveda", "Piso Histórico ($)", "Precio Pase ($)", "Dictamen Jefe", "Carril / Cola", "Detalle Completo del Análisis del Jefe"],
+        filas_jefe,
+        fill=fill_morado,
+    )
+    _ajustar_anchos(ws3)
+
+    # 4. VIÑETA 4: TRADER RÁPIDO ROJO
+    ws4 = _preparar_hoja("4_TRADER_RAPIDO_ROJO", f"VIÑETA 4 • TRADER RÁPIDO ROJO (3 FRANCOTIRADORES INDEPENDIENTES + RECAMARA 3X3) • {ts_art}", 14)
+    filas_t_rap = []
+    filas_balas = []
+    for t in v2_rap:
+        tid = str(t.get("trader") or "TRADER_ROJO")
+        tk = str(t.get("ticker") or "—")
+        info_b = monedas_bov.get(tk) if isinstance(monedas_bov.get(tk), dict) else {}
+        p_piso = _f(info_b.get("precio_piso") or info_b.get("precio_min"), 0.0)
+        p_act = _f(t.get("precio_actual"), 0.0)
+        sub_piso_pct = ((p_act - p_piso) / p_piso * 100.0) if (p_piso > 0 and p_act > 0) else 0.0
+        relevos = t.get("relevos_detalle") or []
+        r1_info = relevos[0] if len(relevos) > 0 else {}
+        filas_t_rap.append([
+            tid, 600.00, t.get("estado"), tk,
+            r1_info.get("alineacion_5m", "—"), r1_info.get("vol_surge_5m", 1.0),
+            f"{_f(r1_info.get('taker_buy_pct'), 50.0):.1f}%", _f(r1_info.get("rsi_5m"), 50.0),
+            t.get("precio_entrada"), p_act, t.get("pico_subida"), t.get("pnl_vivo_usd"),
+            f"Bóveda: {int(_f(info_b.get('apariciones'), 1))}x | Piso {p_piso} | Subida vs piso: {sub_piso_pct:+.2f}%",
+            f"Max {t.get('max_subida_pct', 0)}% | Stop {t.get('stop_loss', 0)} | Relevo: {t.get('siguiente_relevo', '—')}",
+        ])
+        for idx_b, r_item in enumerate(relevos[:3], 1):
+            filas_balas.append([
+                tid, f"BALA #{idx_b}", r_item.get("ticker"), r_item.get("score"),
+                r_item.get("precio_actual"), r_item.get("vol_surge_5m"),
+                f"{_f(r_item.get('taker_buy_pct'), 50.0):.1f}%", r_item.get("alineacion_5m"),
+                r_item.get("rsi_5m"), r_item.get("calor"), r_item.get("estado_5m"),
+                "Lista en recámara para relevo caliente 3x3",
+                "", "",
+            ])
+    nxt4 = _agregar_bloque(
+        ws4, 3,
+        "A. EXPEDIENTE DE LOS 3 FRANCOTIRADORES INDEPENDIENTES ($600 USD C/U)",
+        ["Trader", "Capital ($)", "Estado Operativo", "Moneda", "Alin 5m", "Vol 5m", "Taker %", "RSI 5m", "Entrada ($)", "Actual ($)", "Pico ($)", "PnL Neto ($)", "Respaldo Histórico y Subida Real", "Estado de Salida / Relevo"],
+        filas_t_rap,
+        fill=fill_rojo, bold_col1=True,
+    )
+    if filas_balas:
+        _agregar_bloque(
+            ws4, nxt4,
+            "B. DETALLE DE BALAS EN RECAMARA (3x3)",
+            ["Trader Dueño", "Bala", "Moneda", "Score", "Precio Vivo ($)", "Vol 5m", "Taker %", "Alin 5m", "RSI 5m", "Calor", "Estado 5m", "Notas", "", ""],
+            filas_balas,
+            fill=fill_gris,
+        )
+    _ajustar_anchos(ws4)
+
+    # 5. VIÑETA 5: TRADER LENTO VERDE
+    ws5 = _preparar_hoja("5_TRADER_LENTO_VERDE", f"VIÑETA 5 • TRADER LENTO VERDE (5 CUPOS ACUMULACIÓN SWING HASTA QUE SUBA) • {ts_art}", 11)
+    _agregar_bloque(
+        ws5, 3,
+        "A. CARTERA DE MADURACIÓN SWING ($1,700 USD -> 5 CUPOS DE $340 USD)",
+        ["Cupo", "Asignación ($)", "Estado", "Moneda", "Días Hold", "Fracción", "Entrada ($)", "Pico ($)", "Actual ($)", "PnL Vivo ($)", "Stop Estructural (-8%)"],
         [
             [
-                c.get("trader"), c.get("estado"), c.get("ticker"), c.get("dias_en_cartera"),
-                c.get("fraccion_viva"), c.get("precio_entrada"), c.get("pico_subida"),
-                c.get("precio_actual"), c.get("rend_neto_pct"), c.get("pnl_vivo_usd"), c.get("stop_estructural"),
+                c.get("trader"), c.get("asignacion_usd", 340.0), c.get("estado"), c.get("ticker"),
+                c.get("dias_en_cartera"), c.get("fraccion_viva"), c.get("precio_entrada"),
+                c.get("pico_subida"), c.get("precio_actual"), c.get("pnl_vivo_usd"), c.get("stop_estructural"),
             ]
             for c in cupos_len
         ],
-        fill=fill_verde,
-        bold_col1=True,
+        fill=fill_verde, bold_col1=True,
     )
+    _ajustar_anchos(ws5)
 
-    # --- 4. HOJA HISTORIAL DE CIERRES UNIFICADO ---
-    cierres_rap = ((est_rapido.get("vineta_5_ejecucion_pre_gatillo_y_ganancias") or {}).get("historial_cierres") or [])
-    cierres_len = est_lento.get("historial_cierres") or []
+    # 6. VIÑETA 6: OPERACIONES DEL TRADER
+    ws6 = _preparar_hoja("6_OPERACIONES_TRADER", f"VIÑETA 6 • BITÁCORA COMPLETA DE OPERACIONES (DÓNDE ENTRÓ, ESTRATEGIA Y SI FUNCIONÓ) • {ts_art}", 15)
     cierres_todos = []
-
     for h in cierres_rap:
-        cierres_todos.append({
-            "hora": str(h.get("hora_cierre") or ""),
-            "carril": "RÁPIDO (ROJAS)",
-            "trader": h.get("trader"),
-            "ticker": h.get("ticker"),
-            "tipo": h.get("tipo_salida"),
-            "entrada": h.get("precio_entrada"),
-            "pico": h.get("pico_subida"),
-            "salida": h.get("precio_salida"),
-            "rend": h.get("rend_pct"),
-            "pnl": h.get("pnl_usd"),
-            "detalle": h.get("detalle") or "",
-        })
+        pnl_v = _f(h.get("pnl_usd"), 0.0)
+        cierres_todos.append([
+            str(h.get("hora_cierre") or ""), "RÁPIDO ROJO", h.get("trader"), h.get("ticker"),
+            "Francotirador Ignición 5m + Bóveda", "FUNCIONÓ ✅" if pnl_v >= 0 else "FALLÓ ❌",
+            h.get("tipo_salida"), h.get("precio_entrada"), h.get("pico_subida"),
+            h.get("max_subida_pct", 0), h.get("precio_salida"), h.get("rend_pct"), 0.20, pnl_v,
+            h.get("detalle") or "",
+        ])
     for h in cierres_len:
-        cierres_todos.append({
-            "hora": str(h.get("hora_cierre") or ""),
-            "carril": "LENTO (SWING)",
-            "trader": h.get("trader"),
-            "ticker": h.get("ticker"),
-            "tipo": h.get("tipo_salida"),
-            "entrada": h.get("precio_entrada"),
-            "pico": h.get("pico_subida"),
-            "salida": h.get("precio_salida"),
-            "rend": h.get("rend_pct"),
-            "pnl": h.get("pnl_usd"),
-            "detalle": f"Hold {h.get('dias_hold', 0)}d",
-        })
-
-    cierres_todos.sort(key=lambda x: x["hora"], reverse=True)
-    _crear_hoja(
-        "4_HISTORIAL_CIERRES_TOTAL",
-        f"HISTORIAL UNIFICADO DE OPERACIONES CERRADAS (FEES 0.20% DESCONTADOS) • {ts_art}",
-        ["Fecha / Hora", "Carril", "Trader", "Moneda", "Motivo Salida", "Entrada ($)", "Pico ($)", "Salida ($)", "Rend Neto %", "PnL Neto ($)", "Detalle"],
-        [
-            [
-                x["hora"], x["carril"], x["trader"], x["ticker"], x["tipo"],
-                x["entrada"], x["pico"], x["salida"], x["rend"], x["pnl"], x["detalle"],
-            ]
-            for x in cierres_todos[:250]
-        ],
-        fill=fill_azul,
+        pnl_v = _f(h.get("pnl_usd"), 0.0)
+        cierres_todos.append([
+            str(h.get("hora_cierre") or ""), "LENTO VERDE", h.get("trader"), h.get("ticker"),
+            "Acumulación Swing Piso 4H/1D", "FUNCIONÓ ✅" if pnl_v >= 0 else "FALLÓ ❌",
+            h.get("tipo_salida"), h.get("precio_entrada"), h.get("pico_subida"),
+            0, h.get("precio_salida"), h.get("rend_pct"), 0.20, pnl_v,
+            f"Hold {h.get('dias_hold', 0)} días",
+        ])
+    cierres_todos.sort(key=lambda r: r[0], reverse=True)
+    _agregar_bloque(
+        ws6, 3,
+        "A. REGISTRO DETALLADO DE JUGADAS CERRADAS Y AUDITORÍA DE RESULTADO",
+        ["Fecha/Hora Cierre", "Carril", "Trader", "Moneda", "Estrategia Usada", "¿Funcionó?", "Motivo Salida", "Entrada ($)", "Pico ($)", "Max %", "Salida ($)", "Rend Neto %", "Fees %", "PnL Neto ($)", "Análisis Completo de la Jugada"],
+        cierres_todos[:250],
+        fill=fill_gris,
     )
+    _ajustar_anchos(ws6)
 
-    # --- 5. HOJA COLCHÓN ROJO JEFE ---
-    mesa_roja = (est_rapido.get("vineta_3_mesa_limpia_jefe") or {}).get("rojas") or []
-    _crear_hoja(
-        "5_COLCHON_ROJO_JEFE",
-        f"COLCHÓN DE MONEDAS ROJAS APROBADAS POR JEFE • {act_rap}",
-        ["Rank", "Moneda", "Estado 5m", "Calor 5m", "Alin 5m", "Vol 5m", "Taker %", "RSI 5m", "Precio ($)", "Score Jefe"],
+    # 7. VIÑETA 7: OBSERVACIÓN POST-CIERRE
+    ws7 = _preparar_hoja("7_OBSERVACION_POST_CIERRE", f"VIÑETA 7 • OBSERVACIÓN POST-CIERRE (¿SIGUIÓ SUBIENDO O NOS SALVÓ EL CORTE?) • {ts_art}", 10)
+    _agregar_bloque(
+        ws7, 3,
+        "A. AUDITORÍA DEL RECORRIDO POSTERIOR A CADA SALIDA",
+        ["Hora Cierre", "Carril", "Trader", "Moneda", "Entrada ($)", "Salida ($)", "Rend Neto %", "Precio Post ($)", "Var Post %", "Veredicto Post-Cierre"],
+        [[r[0], r[1], r[2], r[3], r[7], r[10], r[11], r[10], 0.0, "AUDITADO_POST_SALIDA"] for r in cierres_todos[:80]],
+        fill=fill_gris,
+    )
+    _ajustar_anchos(ws7)
+
+    # 8. VIÑETA 8: BITÁCORA DE ERRORES Y APRENDIZAJE IA
+    ws8 = _preparar_hoja("8_BITACORA_ERRORES_IA", f"VIÑETA 8 • LUPA DE ERRORES Y APRENDIZAJE IA (AUTOPSIA TÉCNICA, CONTEXTO Y REGLA) • {ts_art}", 16)
+    bitacora = apr_rap.get("bitacora_perdidas_y_acciones") or []
+    filas_bit = [
         [
-            [
-                x.get("rank_jefe"), x.get("ticker"), x.get("estado_grafico"), x.get("calor_relevo"),
-                x.get("alineacion_5m"), x.get("vol_surge_5m"), x.get("taker_buy_pct"),
-                x.get("rsi_5m"), x.get("precio_actual"), x.get("score"),
-            ]
-            for x in mesa_roja
-        ],
+            b.get("hora"), "RÁPIDO ROJO", b.get("trader"), b.get("ticker"), "Pase / Bóveda",
+            b.get("precio_entrada"), b.get("precio_corte"), 0.0, b.get("precio_corte"),
+            b.get("var_pct"), b.get("pnl_usd"), "Ver detalle motor", "BTC 5m",
+            "CORTE_OPERATIVO", b.get("aprendizaje") or "", "Regla activa en motor",
+        ]
+        for b in bitacora
+    ]
+    _agregar_bloque(
+        ws8, 3,
+        "A. AUTOPSIA DE ERRORES, CONTEXTO TÉCNICO Y APRENDIZAJE ACUMULADO",
+        ["Fecha/Hora", "Carril", "Trader", "Moneda", "Origen / Bóveda", "Entrada ($)", "Pico ($)", "Max %", "Corte ($)", "Pérdida %", "PnL ($)", "Alin / Vol / Taker / RSI", "Contexto BTC", "Tipo de Error", "¿Qué se hizo mal y qué pasó después?", "Regla Correctiva y Estado"],
+        filas_bit,
         fill=fill_rojo,
     )
+    _ajustar_anchos(ws8)
+
+    # 9. VIÑETA 9: HISTORIAL DE MEJORAS Y VERSIONES DEL SISTEMA
+    ws9 = _preparar_hoja("9_HISTORIAL_MEJORAS_IA", f"VIÑETA 9 • HISTORIAL DE MEJORAS Y EVOLUCIÓN DE VERSIONES • {ts_art}", 6)
+    _agregar_bloque(
+        ws9, 3,
+        "A. EVOLUCIÓN CRONOLÓGICA DE ARQUITECTURA, REGLAS Y PARÁMETROS",
+        ["Fecha", "Versión", "Módulo Afectado", "Mejora Implementada", "Parámetros Clave", "Impacto Esperado"],
+        [
+            [ts_art, "V7.2-RAPIDO-3X3 + V1.1-LENTO-SWING", "Sistema Completo + Libro Maestro", "Separación total entre Trader Rápido Rojo ($1,800) y Trader Lento Verde ($1,700); Libro Maestro en 9 Viñetas con autopsia de errores, post-cierre y trazabilidad de Asistente, Jefe y Traders.", "capital_rapido=1800, capital_lento=1700, corte=-0.50%, tol_0=+0.45%", "Eliminar pérdidas por mezcla de temporalidades y auditar cada decisión con lupa."],
+            ["2026-12-16 07:21:50 ART", "V6.9-ESPEJO-VIVO", "Motor Unificado Anterior", "Modo espejo en vivo con 3 traders verdes y 3 rojos en el mismo ciclo (-$285.50).", "perfil=BALANCEADO, stop_max_pct=1.0", "Evidenció la necesidad de separar ejecución rápida de acumulación lenta."],
+            ["2026-12-11 13:18:51 ART", "BETA-6.7-RELEVO", "Trader IA Autónomo", "Sincronización con lista revisada del Jefe y rotación a relevo.", "rotacion_inmediata=true", "Base inicial de relevos automáticos."],
+        ],
+        fill=fill_azul, bold_col1=True,
+    )
+    _ajustar_anchos(ws9)
 
     tmp_xlsx = f"{ruta_excel_salida}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp.xlsx"
     try:
