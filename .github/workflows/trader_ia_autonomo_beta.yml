@@ -1,12 +1,16 @@
-name: Trader IA Autónomo (Archivo Único + Excel + Modo Rápido 2m)
+name: Trader IA Autónomo (Francotirador Puro V7.0)
 
 on:
+  workflow_run:
+    workflows: ["Cadena Pre-Explosion y Matriz Central"]
+    types:
+      - completed
   schedule:
-    - cron: "0 * * * *"
+    - cron: "15 * * * *"
   workflow_dispatch:
     inputs:
       duracion_rapida_segundos:
-        description: "Duración en segundos (120 = 2m prueba rápida; 0 = sin límite rápido)"
+        description: "Duración en segundos (120 = 2m; 0 = ciclo único rápido)"
         required: false
         default: "120"
       enviar_telegram_cada_ciclo:
@@ -18,11 +22,12 @@ permissions:
   contents: write
 
 concurrency:
-  group: trader-ia-autonomo-vivo
+  group: sync-repo-main
   cancel-in-progress: false
 
 jobs:
   ejecutar-trader:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -30,6 +35,7 @@ jobs:
       - name: Descargar repositorio actualizado
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Configurar Python 3.11
@@ -43,34 +49,35 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests openpyxl
 
-      - name: Ejecutar Trader IA Autónomo
+      - name: Ejecutar Trader IA Francotirador V7.0
         env:
+          PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID || '18574' }}
           ENVIAR_TELEGRAM_CADA_CICLO: ${{ github.event.inputs.enviar_telegram_cada_ciclo || 'false' }}
+          ENVIAR_EXCEL_TELEGRAM: "true"
 
           MODO_RAPIDO_2M: "1"
           DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '120' }}
-          POLL_VIVO_SEGUNDOS: "5"
-          INTERVALO_REPORTE_MIN: "10"
-          INTERVALO_EXCEL_MIN: "15"
+          POLL_VIVO_SEGUNDOS: "4"
 
+          PASE_JEFE_FUENTES: "pase_trader_ia.json,estado_matriz_central.json"
           ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
           ARCHIVO_REPORTE_TXT: "reporte_trader_ia_autonomo.txt"
           ARCHIVO_EXCEL_REGISTRO: "registro_trader_ia_autonomo.xlsx"
-          ARCHIVO_CSV_BITACORA: "bitacora_trader_ia_autonomo.csv"
 
           CAPITAL_BASE_USD: "3500.0"
           META_SEMANAL_USD: "600.0"
-          DIAS_SPRINT: "5"
-          OPERACION_CONTINUA_SIN_PARAR_EN_META: "1"
 
-          TECHO_CAMBIO_24H_ENTRADA_PCT: "11.5"
-          BLINDAJE_PISO_REAL_PCT: "0.20"
-          STOP_PERDIDA_AUTO_PCT: "0.30"
-          MAX_RETROCESO_PICO_PCT: "0.30"
-          RSI_5M_MINIMO_IMPULSO: "35.0"
+          COMISION_IDA_VUELTA_PCT: "0.20"
+          STOP_PERDIDA_MAX_PCT: "1.0"
+          ACTIVACION_TOLERANCIA_CERO_PCT: "0.80"
+          BLINDAJE_PISO_REAL_NETO_PCT: "0.35"
+          RETROCESO_PICO_TRAMO2_PCT: "0.55"
+          UMBRAL_EXPANSION_TRAMO3_PCT: "2.50"
+          RETROCESO_PICO_TRAMO3_PCT: "0.45"
+          TECHO_CAMBIO_24H_ENTRADA_PCT: "20.0"
         run: |
           python trader_ia_autonomo_beta.py
           cat reporte_trader_ia_autonomo.txt
@@ -84,20 +91,26 @@ jobs:
             estado_trader_ia_autonomo.json
             reporte_trader_ia_autonomo.txt
             registro_trader_ia_autonomo.xlsx
-            bitacora_trader_ia_autonomo.csv
           if-no-files-found: ignore
 
       - name: Guardar estado, reporte y Excel en el repositorio
         if: always()
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt registro_trader_ia_autonomo.xlsx bitacora_trader_ia_autonomo.csv"
+          ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt registro_trader_ia_autonomo.xlsx"
           git add -f $ARCHIVOS || true
 
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(trader-ia): actualiza estado vivo, reporte y Excel [skip ci]"
-            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || { git rebase --abort || true; }
-            git push origin "HEAD:${GITHUB_REF_NAME}" || true
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(trader-ia): francotirador v7.0 estado, reporte y Excel [skip ci]"
+            CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
+              if git push origin "HEAD:$CURRENT_BRANCH"; then
+                echo "Push exitoso en intento $attempt."
+                exit 0
+              fi
+              sleep 3
+            done
           fi
