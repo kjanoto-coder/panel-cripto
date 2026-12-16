@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.2-RELEVO-CALIENTE-3X3 (CARRIL RÁPIDO ROJAS)
+TRADER IA AUTÓNOMO • V7.3-COMPRIMIDAS-RELEVO-3X3 (CARRIL RÁPIDO ROJAS)
 ==================================================================
-Francotirador Puro con Relevo Caliente 3x3, Gatillo Híbrido (Historial + Chispa 5m)
+Francotirador Puro con Relevo Caliente 3x3, Gatillo Híbrido (Matriz + Pre-Explosión + 5m)
 y Tolerancia 0 a Pérdida:
-1. Colchón Jefe: recibe hasta 20 monedas ROJAS pre-validadas (`pase_trader_ia.json`).
+1. Colchón Jefe: recibe hasta 20 monedas ROJAS pre-validadas desde `pase_trader_ia.json`,
+   `estado_matriz_central.json` y/o hojas `5B_COMPRIMIDAS_TRADER` / `6_PREGATILLO_5M_CARRIL2`
+   del Excel de Auditoría/Pre-Explosión.
 2. Relevo Caliente 3x3: cada uno de los 3 cupos opera 1 moneda y simultáneamente
    monitorea en vivo 3 relevos propios en recámara (5m). Al cerrar una posición
    por trailing, dispara el relevo listo en el mismo ciclo (0 segundos muertos).
@@ -37,9 +39,10 @@ for mod, pkg in [("requests", "requests"), ("openpyxl", "openpyxl")]:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
 
 import requests
+from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.2-RELEVO-CALIENTE-3X3"
+VERSION_BOT = "V7.3-COMPRIMIDAS-RELEVO-3X3"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -152,7 +155,7 @@ class ConfiguracionCarrilRapido:
     pase_jefe_fuentes: list = field(default_factory=lambda: [
         p.strip() for p in (
             os.getenv("PASE_JEFE_FUENTES")
-            or "pase_trader_ia.json,estado_matriz_central.json"
+            or "pase_trader_ia.json,estado_matriz_central.json,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
         ).split(",") if p.strip()
     ])
 
@@ -168,6 +171,7 @@ class ConfiguracionCarrilRapido:
     max_extension_desde_base_5m_pct: float = field(default_factory=lambda: float(os.getenv("MAX_EXTENSION_DESDE_BASE_5M_PCT") or 2.20))
     max_mecha_superior_ratio: float = field(default_factory=lambda: float(os.getenv("MAX_MECHA_SUPERIOR_RATIO") or 0.45))
     techo_cambio_24h_entrada_pct: float = field(default_factory=lambda: float(os.getenv("TECHO_CAMBIO_24H_ENTRADA_PCT") or 25.0))
+    max_bb_1h_compresion_pct: float = field(default_factory=lambda: float(os.getenv("MAX_BB_1H_COMPRESION_PCT") or 6.5))
 
     comision_ida_vuelta_pct: float = field(default_factory=lambda: float(os.getenv("COMISION_IDA_VUELTA_PCT") or 0.20))
     stop_perdida_max_pct: float = field(default_factory=lambda: min(0.80, max(0.25, float(os.getenv("STOP_PERDIDA_MAX_PCT") or 0.50))))
@@ -241,7 +245,7 @@ def _rsi_ultimo(cierres: list, periodo: int = 14) -> float:
     return round(100.0 - (100.0 / (1.0 + (avg_g / avg_p))), 2)
 
 
-def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido) -> dict:
+def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido, bb_1h_pct: float = 0.0, ind_comp: float = 0.0) -> dict:
     if not isinstance(klines, list) or len(klines) < 25:
         return {
             "estado_grafico": "ESPERANDO_VELAS",
@@ -291,11 +295,18 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido) -> 
     score_4 = int(c1_soporte_ema7) + int(c2_flujo_real) + int(c3_ventana_temprana) + int(c4_impulso_limpio)
     es_rechazo = (c_act < o_act and mecha_sup_ratio > 0.65) or (mecha_sup_ratio > 0.78 and vol_surge >= 2.0)
 
+    bonus_comp = 0.0
+    if 0.0 < bb_1h_pct <= cfg.max_bb_1h_compresion_pct:
+        bonus_comp += 6.0
+    if ind_comp >= 70.0:
+        bonus_comp += 4.0
+
     calor = round(
         min(40.0, vol_surge * 18.0)
         + min(30.0, max(0.0, taker_buy_pct - 45.0) * 1.5)
         + (20.0 if c1_soporte_ema7 else 0.0)
-        + (10.0 if c3_ventana_temprana else 0.0),
+        + (10.0 if c3_ventana_temprana else 0.0)
+        + bonus_comp,
         1,
     )
 
@@ -329,33 +340,94 @@ def _evaluar_chispa_hibrida_5m(klines: list, cfg: ConfiguracionCarrilRapido) -> 
     }
 
 
+def _cargar_hojas_comprimidas_xlsx(ruta_xlsx: str, rojas_map: dict, orden_rojas: list) -> None:
+    """Lee `5B_COMPRIMIDAS_TRADER` y `6_PREGATILLO_5M_CARRIL2` desde el Excel de Auditoría/Pre-Explosión."""
+    try:
+        wb = load_workbook(ruta_xlsx, data_only=True)
+    except Exception:
+        return
+
+    hojas_objetivo = [h for h in ("5B_COMPRIMIDAS_TRADER", "6_PREGATILLO_5M_CARRIL2") if h in wb.sheetnames]
+    for h_name in hojas_objetivo:
+        ws = wb[h_name]
+        header_row = None
+        col_map = {}
+        for r_idx in range(1, min(15, ws.max_row + 1)):
+            vals = [str(ws.cell(r_idx, c_idx).value or "").strip() for c_idx in range(1, ws.max_column + 1)]
+            lower_vals = [v.lower() for v in vals]
+            if "moneda" in lower_vals:
+                header_row = r_idx
+                for c_idx, v in enumerate(vals, 1):
+                    if v:
+                        col_map[v] = c_idx
+                break
+        if not header_row:
+            continue
+
+        def _val(row_idx: int, *names):
+            for nm in names:
+                if nm in col_map:
+                    return ws.cell(row_idx, col_map[nm]).value
+            return None
+
+        for r_idx in range(header_row + 1, ws.max_row + 1):
+            tk = normalizar_ticker(_val(r_idx, "Moneda"))
+            if not tk or tk == "BTC":
+                continue
+            p_act = a_float(_val(r_idx, "Precio_Actual", "Precio Actual", "Precio Ref. ($)"), 0.0)
+            bb_1h = a_float(_val(r_idx, "BB_Width_1H_Pct", "BB Width 1h %", "BB Width 1H %"), 0.0)
+            ind_comp = a_float(_val(r_idx, "Indice_Compresion", "Índice Potencial"), 0.0)
+            urg = a_float(_val(r_idx, "Urgencia_Pct"), 0.0)
+            sl_sug = a_float(_val(r_idx, "SL_Sugerido", "Stop Loss"), 0.0)
+            tp1 = a_float(_val(r_idx, "TP1_15_5_Pct", "TP1 (+15.5%)"), 0.0)
+            estado_pg = str(_val(r_idx, "Seguimiento_En_Vivo", "Estado Pre-Gatillo 5m") or "COMPRIMIDA_PRE_GATILLO").strip()
+
+            score = max(70.0, min(99.5, ind_comp if ind_comp > 0 else (65.0 + urg * 0.3)))
+            if tk not in rojas_map:
+                orden_rojas.append(tk)
+                rojas_map[tk] = {
+                    "ticker": tk,
+                    "symbol": f"{tk}USDT",
+                    "rama": "ROJO",
+                    "score": round(score, 1),
+                    "precio_ref": p_act,
+                    "soporte_compresion": sl_sug,
+                    "bb_1h_pct": bb_1h,
+                    "indice_compresion": ind_comp,
+                    "tp1_precio": tp1,
+                    "origen_jefe": f"{h_name} ({estado_pg})",
+                }
+            else:
+                rojas_map[tk]["score"] = max(rojas_map[tk]["score"], round(score, 1))
+                if rojas_map[tk].get("precio_ref", 0.0) <= 0 and p_act > 0:
+                    rojas_map[tk]["precio_ref"] = p_act
+                if bb_1h > 0:
+                    rojas_map[tk]["bb_1h_pct"] = bb_1h
+                if ind_comp > 0:
+                    rojas_map[tk]["indice_compresion"] = max(rojas_map[tk].get("indice_compresion", 0.0), ind_comp)
+                if tp1 > 0:
+                    rojas_map[tk]["tp1_precio"] = tp1
+                rojas_map[tk]["origen_jefe"] = f"{rojas_map[tk]['origen_jefe']} | {h_name}"
+
+    wb.close()
+
+
 def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
-    mejor_ruta = ""
-    mejor_mtime = -1.0
+    rutas_validas = []
     for f in cfg.pase_jefe_fuentes:
         ruta = buscar_archivo_mas_reciente(f)
         if ruta and os.path.isfile(ruta):
-            mt = os.path.getmtime(ruta)
-            if mt > mejor_mtime:
-                mejor_mtime = mt
-                mejor_ruta = ruta
+            rutas_validas.append(ruta)
 
-    if not mejor_ruta:
+    if not rutas_validas:
         return [], "", "SIN_PASE_JEFE"
 
-    try:
-        with open(mejor_ruta, "r", encoding="utf-8") as fp:
-            data = json.load(fp)
-    except Exception:
-        return [], "", "ERROR_LECTURA_PASE"
-
-    stamp = datetime.fromtimestamp(mejor_mtime, TZ_ART).strftime("%H:%M:%S")
-    origen_label = f"{os.path.basename(mejor_ruta)} ({stamp} ART)"
-
+    rutas_validas.sort(key=lambda p: os.path.getmtime(p))
     rojas_map = {}
     orden_rojas = []
+    origenes = []
 
-    def _ingestar_roja(item: dict):
+    def _ingestar_roja(item: dict, fuente_tag: str):
         if not isinstance(item, dict):
             return
         tk = normalizar_ticker(item.get("ticker") or item.get("coin") or item.get("moneda") or item.get("symbol"))
@@ -365,10 +437,12 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
         if "VERDE" in carril and "ROJ" not in carril:
             return
 
-        score = a_float(item.get("score") or item.get("prioridad") or item.get("precision_pct"), 85.0)
+        score = a_float(item.get("score") or item.get("prioridad") or item.get("precision_pct") or item.get("Indice_Compresion"), 85.0)
         p_ref = a_float(item.get("precio_entrada") or item.get("precio_ref") or item.get("precio_actual") or item.get("precio"), 0.0)
-        sop = a_float(item.get("stop_loss") or item.get("soporte") or item.get("limit_2"), 0.0)
-        motivo = str(item.get("senales") or item.get("accion") or item.get("motivo") or "PRE_EXPLOSION_ROJA")
+        sop = a_float(item.get("stop_loss") or item.get("soporte") or item.get("limit_2") or item.get("SL_Sugerido"), 0.0)
+        bb_1h = a_float(item.get("bb_1h") or item.get("BB_Width_1H_Pct"), 0.0)
+        ind_comp = a_float(item.get("indice_compresion") or item.get("Indice_Compresion"), 0.0)
+        motivo = str(item.get("senales") or item.get("accion") or item.get("motivo") or fuente_tag)
 
         if tk not in rojas_map:
             orden_rojas.append(tk)
@@ -379,24 +453,48 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
                 "score": score,
                 "precio_ref": p_ref,
                 "soporte_compresion": sop,
+                "bb_1h_pct": bb_1h,
+                "indice_compresion": ind_comp,
                 "origen_jefe": motivo,
             }
         else:
             rojas_map[tk]["score"] = max(rojas_map[tk]["score"], score)
             if rojas_map[tk]["precio_ref"] <= 0 and p_ref > 0:
                 rojas_map[tk]["precio_ref"] = p_ref
+            if bb_1h > 0 and rojas_map[tk].get("bb_1h_pct", 0.0) <= 0:
+                rojas_map[tk]["bb_1h_pct"] = bb_1h
+            if ind_comp > 0:
+                rojas_map[tk]["indice_compresion"] = max(rojas_map[tk].get("indice_compresion", 0.0), ind_comp)
 
-    for lista_key in ("ordenes_ejecutables", "listas_trader_activas", "relevos_urgentes_explotar", "top_10_priorizadas"):
-        arr = data.get(lista_key)
-        if isinstance(arr, list):
-            for it in arr:
-                _ingestar_roja(it)
-
-    e4 = data.get("etapa_4_mesa_trader_rojas")
-    if isinstance(e4, dict):
-        for k_sub in ("ordenes_listas_p1_p2", "top_10_priorizadas"):
-            for it in (e4.get(k_sub) or []):
-                _ingestar_roja(it)
+    for ruta in rutas_validas:
+        mt = os.path.getmtime(ruta)
+        stamp = datetime.fromtimestamp(mt, TZ_ART).strftime("%H:%M:%S")
+        bn = os.path.basename(ruta)
+        if ruta.lower().endswith(".xlsx"):
+            _cargar_hojas_comprimidas_xlsx(ruta, rojas_map, orden_rojas)
+            origenes.append(f"{bn} ({stamp} ART)")
+        else:
+            try:
+                with open(ruta, "r", encoding="utf-8") as fp:
+                    data = json.load(fp)
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+            origenes.append(f"{bn} ({stamp} ART)")
+            for lista_key in (
+                "ordenes_ejecutables", "listas_trader_activas", "relevos_urgentes_explotar",
+                "top_10_priorizadas", "ordenes_rojas", "comprimidas_pre_gatillo",
+            ):
+                arr = data.get(lista_key)
+                if isinstance(arr, list):
+                    for it in arr:
+                        _ingestar_roja(it, f"{bn}:{lista_key}")
+            e4 = data.get("etapa_4_mesa_trader_rojas")
+            if isinstance(e4, dict):
+                for k_sub in ("ordenes_listas_p1_p2", "top_10_priorizadas"):
+                    for it in (e4.get(k_sub) or []):
+                        _ingestar_roja(it, f"{bn}:e4.{k_sub}")
 
     colchon_rojas = sorted([rojas_map[t] for t in orden_rojas], key=lambda x: (-x["score"], x["ticker"]))[:20]
     for idx, item in enumerate(colchon_rojas, 1):
@@ -404,7 +502,7 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
 
     firma_raw = json.dumps([{"t": x["ticker"], "s": round(x["score"], 2)} for x in colchon_rojas], sort_keys=True)
     firma = hashlib.sha256(firma_raw.encode("utf-8")).hexdigest()[:16]
-    return colchon_rojas, firma, origen_label
+    return colchon_rojas, firma, " + ".join(origenes)
 
 
 def consultar_radar_vivo_binance(
@@ -412,7 +510,9 @@ def consultar_radar_vivo_binance(
     tickers_precio: list,
     tickers_klines_5m: list,
     cfg: ConfiguracionCarrilRapido,
+    meta_por_ticker: dict = None,
 ) -> dict:
+    meta_por_ticker = meta_por_ticker or {}
     objetivos = [t for t in dict.fromkeys(normalizar_ticker(x) for x in (tickers_precio or [])) if t]
     if "BTC" not in objetivos:
         objetivos.append("BTC")
@@ -466,7 +566,13 @@ def consultar_radar_vivo_binance(
             params={"symbol": f"{tk}USDT", "interval": "5m", "limit": 40},
             timeout=4.5,
         )
-        analisis_5m[tk] = _evaluar_chispa_hibrida_5m(klines or [], cfg)
+        m_info = meta_por_ticker.get(tk) or {}
+        analisis_5m[tk] = _evaluar_chispa_hibrida_5m(
+            klines or [],
+            cfg,
+            bb_1h_pct=a_float(m_info.get("bb_1h_pct"), 0.0),
+            ind_comp=a_float(m_info.get("indice_compresion"), 0.0),
+        )
 
     return {
         "mapa": mapa,
@@ -761,7 +867,8 @@ def gestionar_3_francotiradores_relevo_caliente(
             p_act = a_float(m.get("precio"), p_prev)
             var_24h = a_float(m.get("cambio_24h"), a_float(prev.get("var_24h"), 0.0))
             pico = max(a_float(prev.get("pico_subida"), p_ent), p_act, p_ent)
-            soporte_ini = a_float(prev.get("soporte_compresion"), 0.0)
+            sop_raw = a_float(prev.get("soporte_compresion"), 0.0)
+            soporte_ini = sop_raw if 0 < sop_raw < p_ent else 0.0
             asig_usd = a_float(prev.get("asignacion_usd"), _capital_dinamico_cupo(nombre_tr, aprendizaje, cfg))
 
             eval_sal = evaluar_tolerancia_cero_y_trailing(p_ent, pico, p_act, p_prev, cfg, soporte_ini)
@@ -850,7 +957,8 @@ def gestionar_3_francotiradores_relevo_caliente(
             tk_nuevo = elegido_disparo["ticker"]
             tickers_en_posicion.add(tk_nuevo)
             p_ent_nuevo = a_float(elegido_disparo["precio_actual"], 0.0)
-            sop_nuevo = a_float(elegido_disparo.get("soporte_compresion"), 0.0)
+            sop_raw_n = a_float(elegido_disparo.get("soporte_compresion"), 0.0)
+            sop_nuevo = sop_raw_n if 0 < sop_raw_n < p_ent_nuevo else 0.0
             eval_ini = evaluar_tolerancia_cero_y_trailing(p_ent_nuevo, p_ent_nuevo, p_ent_nuevo, p_ent_nuevo, cfg, sop_nuevo)
             asig_usd = _capital_dinamico_cupo(nombre_tr, aprendizaje, cfg)
             pnl_ini_neto = round(asig_usd * (-cfg.comision_ida_vuelta_pct / 100.0), 2)
@@ -1026,7 +1134,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
             )
 
     lines = [
-        f"🤖 <b>TRADER IA CARRIL RÁPIDO V7.2</b> • <code>{ts_art}</code>",
+        f"🤖 <b>TRADER IA CARRIL RÁPIDO V7.3</b> • <code>{ts_art}</code>",
         "",
         "<blockquote>" + "\n".join(bloque_top) + "</blockquote>",
     ] + traders_lines
@@ -1072,11 +1180,6 @@ def escribir_texto_atomico(ruta: str, texto: str) -> None:
 
 
 def invocar_constructor_maestro_9_vinetas(estado_nuevo: dict, cfg: ConfiguracionCarrilRapido) -> str:
-    """
-    Genera y actualiza el Excel Maestro de 9 viñetas usando `constructor_excel_unificado_v2`
-    (o `constructor_excel_unificado` si está disponible) y tomando como base `REGISTRO_TRADER_IA_MAESTRO-v4.xlsx`
-    cuando exista en el repositorio.
-    """
     ruta_base_v4 = buscar_archivo_mas_reciente(cfg.archivo_excel_base)
     ruta_lento = buscar_archivo_mas_reciente("estado_trader_lento.json") or "estado_trader_lento.json"
     ruta_pase = buscar_archivo_mas_reciente("pase_trader_ia.json") or "pase_trader_ia.json"
@@ -1121,6 +1224,23 @@ def invocar_constructor_maestro_9_vinetas(estado_nuevo: dict, cfg: Configuracion
     )
 
 
+def _post_tg_con_429(session: requests.Session, url: str, **kwargs):
+    for intento in range(4):
+        r = session.post(url, **kwargs)
+        if r.status_code == 429 and intento < 3:
+            espera = 15
+            try:
+                ra = r.json().get("parameters", {}).get("retry_after")
+                if ra is not None:
+                    espera = max(2, int(ra)) + 2
+            except Exception:
+                pass
+            time.sleep(espera)
+            continue
+        return r
+    return None
+
+
 def enviar_telegram_si_configurado(session: requests.Session, texto_html: str, cfg: ConfiguracionCarrilRapido, ruta_excel: str = "", incluir_excel: bool = False) -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
         return False
@@ -1133,15 +1253,16 @@ def enviar_telegram_si_configurado(session: requests.Session, texto_html: str, c
         }
         if cfg.telegram_topic_id > 0:
             payload["message_thread_id"] = cfg.telegram_topic_id
-        r = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage", json=payload, timeout=10)
-        if r.status_code != 200:
+        r = _post_tg_con_429(session, f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage", json=payload, timeout=10)
+        if r is None or r.status_code != 200:
             return False
         if incluir_excel and ruta_excel and os.path.isfile(ruta_excel):
             data_doc = {"chat_id": cfg.telegram_chat_id}
             if "message_thread_id" in payload:
                 data_doc["message_thread_id"] = payload["message_thread_id"]
             with open(ruta_excel, "rb") as f_xlsx:
-                session.post(
+                _post_tg_con_429(
+                    session,
                     f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument",
                     data=data_doc,
                     files={"document": (os.path.basename(ruta_excel), f_xlsx)},
@@ -1169,10 +1290,13 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
             estado_previo = {}
 
     colchon_rojas_raw, firma_jefe, origen_pase = recibir_colchon_rojas_del_jefe(cfg)
+    meta_por_ticker = {x["ticker"]: x for x in colchon_rojas_raw if x.get("ticker")}
     tickers_precio = [x["ticker"] for x in colchon_rojas_raw]
     tickers_klines = [x["ticker"] for x in colchon_rojas_raw]
 
     for tr in ((estado_previo.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []):
+        if not isinstance(tr, dict):
+            continue
         tk = normalizar_ticker(tr.get("ticker"))
         if tk:
             tickers_precio.append(tk)
@@ -1187,6 +1311,7 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         tickers_precio=tickers_precio,
         tickers_klines_5m=tickers_klines,
         cfg=cfg,
+        meta_por_ticker=meta_por_ticker,
     )
     mapa_mercado = mercado.get("mapa") or {}
     analisis_5m = mercado.get("analisis_5m") or {}
