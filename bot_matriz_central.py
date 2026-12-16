@@ -19,7 +19,7 @@ calibrada con los patrones ganadores reales (`P6 Ignición Volumen 5m 73.8% win`
 anti-trampa cuando hay volumen sin demanda compradora `Taker < 52%`).
 4. Sincronización exacta con el universo oficial de Cazador Táctico V6 (`HISTORICO_CAZADOR_TACTICO.xlsx` /
 `CAZADOR_TACTICO_V6.xlsx` + `10B_ESPEJO_CAZADOR_TACTICO` y `10_CAZADOR_Y_EMBUDO` de v12) y consulta
-automática en vivo de precios Spot y microflujo 5m desde Binance con fallback multi-endpoint
+automática concurrente en vivo de precios Spot y microflujo 5m desde Binance con fallback multi-endpoint
 (`api.binance.com`, `data-api.binance.vision`, `api1.binance.com`) + manejo HTTP 429 en Telegram.
 5. Exportación unificada en `pase_trader_ia.json` y `estado_matriz_central.json` con bloques para
 Carril Rápido (`relevos`, `listas_trader_activas`, `relevos_urgentes_explotar`) y Carril Lento
@@ -29,6 +29,7 @@ Carril Rápido (`relevos`, `listas_trader_activas`, `relevos_urgentes_explotar`)
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import logging
 import math
@@ -310,6 +311,23 @@ def fetch_binance_5m_microflow(coin: str, timeout: int = 5) -> Optional[Dict[str
         return None
 
 
+def fetch_binance_5m_batch(coins: List[str], max_workers: int = 6) -> Dict[str, Dict[str, Any]]:
+    results: Dict[str, Dict[str, Any]] = {}
+    if not coins:
+        return results
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_coin = {executor.submit(fetch_binance_5m_microflow, c): c for c in coins}
+        for future in as_completed(future_to_coin):
+            c = future_to_coin[future]
+            try:
+                mf = future.result()
+                if mf:
+                    results[c] = mf
+            except Exception:
+                continue
+    return results
+
+
 def calcular_potencial_subida(
     precio: float,
     var_24h: float,
@@ -499,7 +517,7 @@ def clasificar_bloques_ab(
     else:
         comp_lbl = "EXPANSIÓN / VIGILANCIA"
 
-    no_estirada = var_24h <= 12.0
+    no_estirada = (var_24h <= 12.0) or (var_24h <= 18.0 and 0.0 < bb_1h <= 5.5 and taker >= 62.0)
     cond_disparo_5m = (0.0 < bb_1h <= 6.5) and al_ratio >= 0.50 and vol_5m >= 1.5 and taker >= 60.0 and no_estirada
     cond_ignicion_fuerte = (0.0 < bb_1h <= 6.5) and vol_5m >= 3.0 and taker >= 65.0 and pot_pg >= 68.0 and no_estirada
 
@@ -947,6 +965,8 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
 
     df_v = _leer_tabla_por_cabecera(xls, "3_VERDES_ANALISIS", {"Ticker", "Ruta Colores", "Fecha Verde"})
     if not df_v.empty:
+        v24_vals = [abs(safe_float(x, 0.0)) for x in df_v.get("Var 24h (%)", []) if safe_float(x, 0.0) != 0.0]
+        v24_is_decimal = bool(v24_vals) and max(v24_vals) <= 1.0
         for _, row in df_v.iterrows():
             coin = normalize_coin(row.get("Ticker"))
             if not coin:
@@ -955,7 +975,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
             p_v = safe_float(row.get("Precio Verde ($)"), 0.0)
             p_a = safe_float(row.get("Precio Actual ($)"), 0.0)
             v24 = safe_float(row.get("Var 24h (%)"), 0.0)
-            if abs(v24) <= 1.5 and v24 != 0.0 and "Var 24h (%)" in df_v.columns:
+            if v24_is_decimal and v24 != 0.0:
                 v24 = round(v24 * 100.0, 2)
             if is_valid_date_str(f_v) or p_v > 0 or coin in res["espejo_cazador"]:
                 res["verdes_limpios"][coin] = {
@@ -1618,6 +1638,12 @@ def construir_universo_espejo(
         if c and _en_universo_cazador(c) and c not in ordered_pg_coins:
             ordered_pg_coins.append(c)
 
+    ordered_pg_coins = ordered_pg_coins[:40]
+    live_5m_batch: Dict[str, Dict[str, Any]] = {}
+    if live_prices and ordered_pg_coins:
+        coins_to_fetch = [c for c in ordered_pg_coins if c in live_tickers]
+        live_5m_batch = fetch_binance_5m_batch(coins_to_fetch, max_workers=6)
+
     for c in ordered_pg_coins:
         if c in seen_pg:
             continue
@@ -1632,14 +1658,13 @@ def construir_universo_espejo(
             vr5c=verde_a_roja_5c.get(c),
             live_tickers=live_tickers,
         )
-        if live_prices and c in live_tickers:
-            mf5 = fetch_binance_5m_microflow(c)
-            if mf5:
-                base_m["precio"] = mf5["precio"]
-                base_m["vol_5m_mult"] = mf5["vol_5m_mult"]
-                base_m["taker_buy_pct"] = mf5["taker_buy_pct"]
-                base_m["alineacion_5m"] = mf5["alineacion_5m"]
-                base_m["dashboard_url"] = construir_dashboard_url(c, base_m["precio"], base_m["var_24h_pct"])
+        mf5 = live_5m_batch.get(c)
+        if mf5:
+            base_m["precio"] = mf5["precio"]
+            base_m["vol_5m_mult"] = mf5["vol_5m_mult"]
+            base_m["taker_buy_pct"] = mf5["taker_buy_pct"]
+            base_m["alineacion_5m"] = mf5["alineacion_5m"]
+            base_m["dashboard_url"] = construir_dashboard_url(c, base_m["precio"], base_m["var_24h_pct"])
 
         pg6_item = pregatillo_6.get(c, {})
         c5b_item = comprimidas_5b.get(c, {})
@@ -2394,402 +2419,4 @@ def escribir_matriz_excel_6_hojas(
     for idx_2, r in enumerate(amarillas, start=1):
         ws2.append([
             idx_2, r["moneda"], r["symbol"], safe_float(r.get("score"), 0.0), r["precio"], r["var_24h_pct"],
-            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult"], r["taker_buy_pct"], r["dashboard_url"]
-        ])
-    t2 = sheet_themes["2_ETAPA2_AMARILLAS_SEGUIMIENTO"]
-    _style_sheet(ws2, t2["title"], t2["banner"], t2["header"], t2["tab"], num_cols=11, has_table=True)
-
-    ws3 = wb.create_sheet(title="3_ETAPA3_ROJAS_EXPANSION")
-    ws3.append([])
-    ws3.append([])
-    ws3.append([])
-    ws3.append([
-        "#", "Moneda", "Symbol", "Estado Roja", "Prioridad (%)", "Urgencia Explotar (%)",
-        "Potencial Pregatillo", "Precio ($)", "Var 24h (%)", "Alineación 5m",
-        "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Consejo de Entrada", "Dashboard URL"
-    ])
-    for idx_3, r in enumerate(rojas_expansion, start=1):
-        ws3.append([
-            idx_3,
-            r["moneda"],
-            r["symbol"],
-            r.get("estado_roja", "🔴 ROJA COMPRIMIDA"),
-            safe_float(r.get("prioridad_pct"), 0.0),
-            safe_float(r.get("urgencia_pct"), 0.0),
-            safe_float(r.get("potencial_pregatillo"), 0.0),
-            r["precio"],
-            r["var_24h_pct"],
-            r["alineacion_5m"],
-            r["bb_1h"],
-            r["vol_5m_mult"],
-            r["taker_buy_pct"],
-            r.get("consejo_entrada", ""),
-            r["dashboard_url"],
-        ])
-    t3 = sheet_themes["3_ETAPA3_ROJAS_EXPANSION"]
-    _style_sheet(ws3, t3["title"], t3["banner"], t3["header"], t3["tab"], num_cols=15, has_table=True)
-
-    ws4 = wb.create_sheet(title="4_ETAPA4_ROJAS_PREGATILLO")
-    ws4.append([])
-    ws4.append([])
-    ws4.append([])
-    ws4.append([
-        "#", "Moneda", "Symbol", "Rol Pre-Gatillo", "Prioridad (%)", "Urgencia Explotar (%)",
-        "Potencial Pregatillo", "Compresión Jefe", "Puntería Trader 5m", "Precio ($)",
-        "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)",
-        "Stop Loss", "TP1", "Consejo de Entrada", "Dashboard URL"
-    ])
-    for idx_4, r in enumerate(rojas_pregatillo, start=1):
-        ws4.append([
-            idx_4,
-            r["moneda"],
-            r["symbol"],
-            r.get("rol_pg", "🧠 EN CAJA • VIGILANCIA"),
-            safe_float(r.get("prioridad_pct"), 0.0),
-            safe_float(r.get("urgencia_pct"), 0.0),
-            safe_float(r.get("score"), 0.0),
-            r.get("compresion_jefe", "COMPRESIÓN ALTA (P2)"),
-            r.get("punteria_trader", "EN CAJA • ESPERAR FLUJO 5M"),
-            r["precio"],
-            r["var_24h_pct"],
-            r["alineacion_5m"],
-            r["bb_1h"],
-            r["vol_5m_mult"],
-            r["taker_buy_pct"],
-            safe_float(r.get("stop_loss"), 0.0),
-            safe_float(r.get("tp1"), 0.0),
-            r.get("consejo_entrada", ""),
-            r["dashboard_url"],
-        ])
-    t4 = sheet_themes["4_ETAPA4_ROJAS_PREGATILLO"]
-    _style_sheet(ws4, t4["title"], t4["banner"], t4["header"], t4["tab"], num_cols=19, has_table=True)
-
-    ws5 = wb.create_sheet(title="5_CARRIL_VERDE_A_ROJA")
-    ws5.append([])
-    ws5.append([])
-    ws5.append([])
-    ws5.append([
-        "#", "Moneda", "Symbol", "Carril V->R", "Opción Pregatillo", "Tipo Recorrido",
-        "Retorno Máx Hist (%)", "Wins 8%", "Potencial Subida", "Precio ($)", "Var 24h (%)",
-        "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "OB Ratio",
-        "Diagnóstico / Motivo", "Dashboard URL"
-    ])
-    for idx_5, r in enumerate(carril_vr_rows, start=1):
-        ws5.append([
-            idx_5,
-            r["moneda"],
-            r["symbol"],
-            r["carril_vr"],
-            r["opcion_pregatillo"],
-            r["tipo_recorrido"],
-            safe_float(r.get("retorno_max_hist_pct"), 0.0),
-            safe_int(r.get("wins_8pct"), 0),
-            safe_float(r.get("potencial_subida"), 0.0),
-            r["precio"],
-            r["var_24h_pct"],
-            r["alineacion_5m"],
-            r["bb_1h"],
-            r["vol_5m_mult"],
-            r["taker_buy_pct"],
-            r["ob_ratio"],
-            r["motivo"],
-            r["dashboard_url"],
-        ])
-    t5 = sheet_themes["5_CARRIL_VERDE_A_ROJA"]
-    _style_sheet(ws5, t5["title"], t5["banner"], t5["header"], t5["tab"], num_cols=18, has_table=True)
-
-    if default_ws is not None and default_ws.title in wb.sheetnames and len(wb.sheetnames) > 1:
-        wb.remove(default_ws)
-
-    assert len(wb.sheetnames) == 6, f"Se esperaban 6 hojas limpias y se generaron {len(wb.sheetnames)}: {wb.sheetnames}"
-    wb.save(matriz_path)
-    return matriz_path
-
-
-def construir_mensaje_v71(
-    etapa1_rows: List[Dict[str, Any]],
-    amarillas: List[Dict[str, Any]],
-    rojas_expansion: List[Dict[str, Any]],
-    rojas_pregatillo: List[Dict[str, Any]],
-    carril_vr_rows: List[Dict[str, Any]],
-    ganadoras_hoy: List[Dict[str, Any]],
-    hist_verde: Dict[str, Any],
-) -> str:
-    ts = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
-    listas_trader = [r for r in rojas_pregatillo if r.get("_is_lista_trader") == 1]
-    relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1]
-    en_caja_list = [r for r in rojas_pregatillo if r.get("_tier_rank") == 0]
-    vr_pg_list = [r for r in carril_vr_rows if r.get("_opcion_pg") == 1]
-    verdes_ordenes = len([r for r in etapa1_rows if safe_float(r.get("precio")) > 0])
-
-    lines: List[str] = [
-        "🧭 MATRIZ CENTRAL V7.1 • TABLERO EJECUTIVO EN VIVO (CAZADOR V6 + BINANCE + PRE-GATILLO)",
-        f"🕒 {ts} | 🟢 LIVE | 🎯 Listas Trader: {len(listas_trader)} | 🔥 Relevos Urgentes: {len(relevos_urgentes)} | 🧠 En Caja: {len(en_caja_list)} | Verdes: {verdes_ordenes}",
-        "",
-    ]
-
-    top_e1 = etapa1_rows[:8]
-    lines.append("1️⃣ ETAPA 1 • CAZADOR TÁCTICO V6 (Top 8 Pool Verde):")
-    if top_e1:
-        e1_items = [f"⭐ {r['moneda']} ({safe_float(r.get('potencial_subida'), 0.0):.1f}%)" for r in top_e1]
-        lines.append("   " + " | ".join(e1_items))
-    else:
-        lines.append("   • Sin señales de Cazador en este corte")
-
-    lines.append("")
-
-    monedas_hist = hist_verde.get("monedas", {}) if isinstance(hist_verde.get("monedas"), dict) else {}
-    pool_verde_cnt = len(etapa1_rows)
-    pool_items: List[str] = []
-    for r in etapa1_rows[:10]:
-        m = r["moneda"]
-        dias = int(safe_float(monedas_hist.get(m, {}).get("dias_pool"), r.get("dias", 1)))
-        pool_items.append(f"⭐ {m}({dias}d)")
-
-    lines.append("2️⃣ ETAPA 2 • PRE-EXPLOSIÓN (Seguimiento Continuo):")
-    lines.append(f"   🟢 Pool Verde ({pool_verde_cnt} activas): " + (", ".join(pool_items) if pool_items else "-"))
-    am_items = [f"⭐ {r['moneda']}({safe_float(r.get('score'), 0.0):.1f}%)" for r in amarillas[:5]]
-    lines.append(f"   🟡 Amarillas ({len(amarillas)}): " + (", ".join(am_items) if am_items else "-"))
-
-    lines.append("")
-
-    lines.append("3️⃣ ETAPA 3 • MONEDAS ROJAS COMPRIMIDAS (Mayor a Menor % Prioridad -> Pre-Gatillo):")
-    for idx_r, r in enumerate(rojas_expansion[:8], start=1):
-        prio = safe_float(r.get("prioridad_pct"), 0.0)
-        urg = safe_float(r.get("urgencia_pct"), 0.0)
-        bb_v = safe_float(r.get("bb_1h"), 0.0)
-        tk_v = safe_float(r.get("taker_buy_pct"), 0.0)
-        rol_short = "LISTA TRADER" if "LISTA TRADER" in str(r.get("estado_roja", "")) else (
-            "RELEVO URGENTE" if "RELEVO URGENTE" in str(r.get("estado_roja", "")) else "EN CAJA"
-        )
-        lines.append(
-            f"   {idx_r}. 🔴 {r['moneda']} | Prioridad: {prio:.1f}% | Urgencia: {urg:.1f}% | BB1H: {bb_v:.1f}% | Taker: {tk_v:.0f}% [{rol_short}]"
-        )
-    if vr_pg_list:
-        vr_str = ", ".join(f"⚡ {x['moneda']}(BB {safe_float(x.get('bb_1h'), 0.0):.1f}%)" for x in vr_pg_list[:6])
-        lines.append(f"   ⚡ Carril Rápido V->R Inyectadas: {vr_str}")
-
-    lines.append("")
-
-    lines.append("4️⃣ ETAPA 4 • PRE-GATILLO TRADER (LISTAS PARA ENTRAR + RELEVOS URGENTES + CONSEJO):")
-    if listas_trader:
-        lines.append("   🎯 LISTAS TRADER (Entrada Activa con SL/TP1):")
-        for idx_b, b in enumerate(listas_trader[:5], start=1):
-            p_ent = safe_float(b.get("precio"))
-            sl_b = safe_float(b.get("stop_loss"))
-            tp1_b = safe_float(b.get("tp1"))
-            prio = safe_float(b.get("prioridad_pct"), 0.0)
-            urg = safe_float(b.get("urgencia_pct"), 0.0)
-            al_5m = str(b.get("alineacion_5m") or "1/4")
-            taker_b = safe_float(b.get("taker_buy_pct"), 0.0)
-            consejo = str(b.get("consejo_entrada") or "")
-            lines.append(
-                f"   {idx_b}. {b['moneda']} | Prio: {prio:.1f}% | Urg: {urg:.1f}% | 5m: {al_5m} | Taker: {taker_b:.0f}% | Ent: {fmt_price(p_ent)} | SL: {fmt_price(sl_b)} | TP1: {fmt_price(tp1_b)}"
-            )
-            if consejo:
-                lines.append(f"      💡 {consejo}")
-    else:
-        lines.append("   🎯 LISTAS TRADER: Ninguna cumplió cruce completo 5m aún; vigilar relevos urgentes abajo.")
-
-    if relevos_urgentes:
-        lines.append("   🔥 RELEVOS URGENTES (Cola Caliente por Explotar para el Trader):")
-        for idx_u, u in enumerate(relevos_urgentes[:5], start=1):
-            p_ent = safe_float(u.get("precio"))
-            prio = safe_float(u.get("prioridad_pct"), 0.0)
-            urg = safe_float(u.get("urgencia_pct"), 0.0)
-            bb_v = safe_float(u.get("bb_1h"), 0.0)
-            al_5m = str(u.get("alineacion_5m") or "1/4")
-            taker_u = safe_float(u.get("taker_buy_pct"), 0.0)
-            consejo = str(u.get("consejo_entrada") or "")
-            lines.append(
-                f"   {idx_u}. {u['moneda']} | Urgencia: {urg:.1f}% | Prio: {prio:.1f}% | BB1H: {bb_v:.1f}% | 5m: {al_5m} | Taker: {taker_u:.0f}% | Ref: {fmt_price(p_ent)}"
-            )
-            if consejo:
-                lines.append(f"      💡 {consejo}")
-
-    lines.append("")
-
-    lines.append("5️⃣ ETAPA 5 • RESULTADOS GANADORAS BINANCE VS RADAR:")
-    gan_limpias: List[Dict[str, Any]] = []
-    seen_gan: Set[str] = set()
-    for g in ganadoras_hoy:
-        c = normalize_coin(g.get("coin") or g.get("moneda"))
-        if not c or c in seen_gan:
-            continue
-        seen_gan.add(c)
-        g_copy = dict(g)
-        g_copy["_coin_norm"] = c
-        g_copy["_pct_norm"] = safe_float(
-            g.get("max_subida_hoy_pct") or g.get("subida_hoy_pct") or g.get("cambio_24h_pct"), 0.0
-        )
-        gan_limpias.append(g_copy)
-
-    gan_sorted = sorted(gan_limpias, key=lambda g: g["_pct_norm"], reverse=True)
-    gan_8 = [g for g in gan_sorted if g["_pct_norm"] >= 8.0]
-    cobertura_total = max(len(gan_8), 10) if gan_8 else len(gan_sorted)
-    lines.append(
-        f"   📊 Cobertura hoy (>=+8%): {len(gan_8)}/{cobertura_total} (Listas Trader: {len(listas_trader)} | Relevos Urg: {len(relevos_urgentes)} | Pool Verde: {min(3, len(etapa1_rows))})"
-    )
-    if gan_sorted:
-        det_str = ", ".join(f"{g['_coin_norm']}({g['_pct_norm']:+.1f}%)" for g in gan_sorted[:6])
-        lines.append(f"   🏆 Detectadas antes: {det_str}")
-
-    return "\n".join(lines)
-
-
-def ejecutar_ciclo(
-    state_json: Path = DEFAULT_STATE_JSON,
-    signals_json: Path = DEFAULT_SIGNALS_JSON,
-    v13_xlsx: Path = DEFAULT_V13_EXCEL,
-    cazador_xlsx: Path = DEFAULT_CAZADOR_EXCEL,
-    matriz_xlsx: Path = DEFAULT_MATRIZ_XLSX,
-    hist_verde_json: Path = DEFAULT_HIST_VERDE_JSON,
-    pase_ia_json: Path = DEFAULT_PASE_IA_JSON,
-    estado_matriz_json: Path = DEFAULT_ESTADO_MATRIZ_JSON,
-    chat_id: str = DEFAULT_CHAT_ID,
-    topic_id: Optional[int] = DEFAULT_TOPIC_ID,
-    use_telegram: bool = True,
-    live_prices: bool = True,
-    dry_run: bool = False,
-) -> Path:
-    telemetria, cadena_v13 = cargar_estado_y_cadena(state_json, signals_json)
-    etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows = construir_universo_espejo(
-        v13_xlsx=v13_xlsx,
-        cazador_xlsx=cazador_xlsx,
-        telemetria=telemetria,
-        cadena_v13=cadena_v13,
-        live_prices=live_prices,
-    )
-    ganadoras_hoy = cadena_v13.get("ganadoras_hoy", [])
-
-    if dry_run:
-        hist_preview = {"monedas": {r["moneda"]: {"dias_pool": r.get("dias", 1)} for r in etapa1_rows}}
-        msg = construir_mensaje_v71(
-            etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, ganadoras_hoy, hist_preview
-        )
-        logger.info("[dry-run] Vista previa V7.1:\n%s", msg)
-        return matriz_xlsx
-
-    hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows)
-    pase_ia = construir_y_guardar_pase_trader_ia(
-        pase_ia_json,
-        rojas_pregatillo,
-        rojas_expansion,
-        etapa1_rows,
-        carril_vr_rows,
-        hist_verde=hist_verde,
-        estado_matriz_path=estado_matriz_json,
-    )
-    escribir_matriz_excel_6_hojas(
-        matriz_xlsx, etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, pase_ia
-    )
-    logger.info(
-        "Actualizados %s, %s, %s y %s (V7.1 • Cazador Táctico V6 + Binance en vivo + Pre-Gatillo).",
-        matriz_xlsx.name,
-        hist_verde_json.name,
-        pase_ia_json.name,
-        estado_matriz_json.name,
-    )
-
-    msg = construir_mensaje_v71(
-        etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, ganadoras_hoy, hist_verde
-    )
-    ts_art_short = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
-    listas_cnt = len(pase_ia.get("listas_trader_activas", []))
-    relevos_cnt = len(pase_ia.get("relevos_urgentes_explotar", []))
-    verdes_cnt = pase_ia.get("ordenes_verdes_count", 0)
-    caption_xlsx = (
-        f"📊 {matriz_xlsx.name} • V7.1 (Cazador V6 + Binance en vivo + Pre-Gatillo) • "
-        f"Listas Trader: {listas_cnt} | Relevos Urgentes: {relevos_cnt} | Verdes Lento: {verdes_cnt} ({ts_art_short})."
-    )
-
-    if use_telegram:
-        tg_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-        tg_chat_raw = os.getenv("TELEGRAM_CHAT_ID", chat_id).strip() or chat_id
-        resolved_chat, resolved_topic = parse_telegram_target(tg_chat_raw, topic_id)
-        if tg_token and resolved_chat:
-            try:
-                msg_ok = send_telegram_message(tg_token, resolved_chat, resolved_topic, msg)
-                if msg_ok:
-                    time.sleep(1.5)
-                doc_ok = send_telegram_document(tg_token, resolved_chat, resolved_topic, matriz_xlsx, caption=caption_xlsx)
-                logger.info(
-                    "Enviados mensaje V7.1 (ok=%s) + %s (ok=%s) a Telegram (%s / topic %s).",
-                    msg_ok,
-                    matriz_xlsx.name,
-                    doc_ok,
-                    resolved_chat,
-                    resolved_topic,
-                )
-            except Exception as exc:
-                logger.warning("No se pudo enviar a Telegram en Matriz: %s", exc)
-        else:
-            logger.info("TELEGRAM_BOT_TOKEN no configurado; mensaje V7.1:\n%s", msg)
-
-    return matriz_xlsx
-
-
-def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Bot Matriz Central V7.1 (Cazador Táctico V6 + Binance en vivo + Pre-Gatillo)")
-    parser.add_argument("--state-json", type=Path, default=DEFAULT_STATE_JSON)
-    parser.add_argument("--signals-json", type=Path, default=DEFAULT_SIGNALS_JSON)
-    parser.add_argument("--v13-excel", "--v12-excel", dest="v13_excel", type=Path, default=DEFAULT_V13_EXCEL)
-    parser.add_argument("--cazador-excel", type=Path, default=DEFAULT_CAZADOR_EXCEL)
-    parser.add_argument("--matriz-excel", type=Path, default=DEFAULT_MATRIZ_XLSX)
-    parser.add_argument("--hist-verde", type=Path, default=DEFAULT_HIST_VERDE_JSON)
-    parser.add_argument("--pase-ia", type=Path, default=DEFAULT_PASE_IA_JSON)
-    parser.add_argument("--estado-matriz", type=Path, default=DEFAULT_ESTADO_MATRIZ_JSON)
-    parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
-    parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
-    parser.add_argument("--interval-min", type=float, default=15.0)
-    parser.add_argument("--no-live-prices", action="store_true", help="Desactiva consulta directa de precios/flujo 5m en vivo a Binance")
-    parser.add_argument("--once", action="store_true")
-    parser.add_argument("--no-telegram", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
-    return parser.parse_args(argv)
-
-
-def main(argv: Optional[List[str]] = None) -> None:
-    args = parse_args(argv)
-    if args.once or args.dry_run:
-        ejecutar_ciclo(
-            state_json=args.state_json,
-            signals_json=args.signals_json,
-            v13_xlsx=args.v13_excel,
-            cazador_xlsx=args.cazador_excel,
-            matriz_xlsx=args.matriz_excel,
-            hist_verde_json=args.hist_verde,
-            pase_ia_json=args.pase_ia,
-            estado_matriz_json=args.estado_matriz,
-            chat_id=args.chat_id,
-            topic_id=args.topic_id,
-            use_telegram=not args.no_telegram,
-            live_prices=not args.no_live_prices,
-            dry_run=args.dry_run,
-        )
-    else:
-        sleep_s = int(max(1.0, args.interval_min) * 60)
-        while True:
-            try:
-                ejecutar_ciclo(
-                    state_json=args.state_json,
-                    signals_json=args.signals_json,
-                    v13_xlsx=args.v13_excel,
-                    cazador_xlsx=args.cazador_excel,
-                    matriz_xlsx=args.matriz_excel,
-                    hist_verde_json=args.hist_verde,
-                    pase_ia_json=args.pase_ia,
-                    estado_matriz_json=args.estado_matriz,
-                    chat_id=args.chat_id,
-                    topic_id=args.topic_id,
-                    use_telegram=not args.no_telegram,
-                    live_prices=not args.no_live_prices,
-                    dry_run=args.dry_run,
-                )
-            except Exception as exc:
-                logger.error("Error en ciclo de Matriz Central V7.1: %s", exc)
-            time.sleep(sleep_s)
-
-
-if __name__ == "__main__":
-    main()
+            r["alineacion_5m"], r["bb_1h"], r["vol_5m_mult
