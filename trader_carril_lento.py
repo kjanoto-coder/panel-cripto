@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.1
+TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.2
 ===================================================================
 Motor independiente para monedas de maduración lenta (Verdes / Acumulación en piso):
-  1. Lee `historial_maestro_blindado.json`, `pase_trader_ia.json` y `estado_matriz_central.json`.
-  2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD).
-  3. Compra sin apuros en zona de piso/soporte estructural 4H (ignora ruido intradía 5m).
-  4. Sostiene días/semanas HASTA QUE SUBA:
-     - Toma parcial 50% al alcanzar +25% neto.
-     - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
-     - Invalidación estructural solo si pierde soporte mayor (-8.0%).
-  5. Actualiza el Excel Maestro Unificado (`REGISTRO_TRADER_IA_MAESTRO.xlsx`) combinando
-     ambos carriles y reporta en el Topic 18574 de Telegram ante eventos reales.
+1. Lee `historial_maestro_blindado.json`, `pase_trader_ia.json` y `estado_matriz_central.json`.
+2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD).
+3. Compra sin apuros en zona de piso/soporte estructural 4H (ignora ruido intradía 5m).
+4. Sostiene días/semanas HASTA QUE SUBA:
+   - Toma parcial 50% al alcanzar +25% neto.
+   - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
+   - Invalidación estructural solo si pierde soporte mayor (-8.0%).
+5. Vuelca la información combinada de ambos carriles al Excel Maestro Unificado
+   (`REGISTRO_TRADER_IA_MAESTRO.xlsx`) y reporta en Telegram ante eventos reales.
 """
 
 import os
@@ -39,7 +39,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V1.1-CARRIL-LENTO-SWING"
+VERSION_BOT = "V1.2-CARRIL-LENTO-SWING"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -153,7 +153,11 @@ class ConfiguracionCarrilLento:
     archivo_estado_lento: str = field(default_factory=lambda: (os.getenv("ARCHIVO_ESTADO_LENTO") or "estado_trader_lento.json").strip())
     archivo_estado_rapido: str = field(default_factory=lambda: (os.getenv("ARCHIVO_SALIDA_TRADER") or "estado_trader_ia_autonomo.json").strip())
     archivo_reporte_lento: str = field(default_factory=lambda: (os.getenv("ARCHIVO_REPORTE_LENTO") or "reporte_trader_lento.txt").strip())
-    archivo_excel_lento: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_LENTO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
+    archivo_excel_maestro: str = field(default_factory=lambda: (
+        os.getenv("ARCHIVO_EXCEL_MAESTRO")
+        or os.getenv("ARCHIVO_EXCEL_LENTO")
+        or "REGISTRO_TRADER_IA_MAESTRO.xlsx"
+    ).strip())
 
     # Capital y cupos del Carril Lento ($1,700 USD -> 5 cupos de $340 USD)
     capital_lento_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_LENTO_USD") or 1700.0))
@@ -578,8 +582,8 @@ def construir_reporte_lento_html(est: dict, cfg: ConfiguracionCarrilLento) -> st
     return "\n".join(lines)
 
 
-def generar_excel_respaldo_lento(est: dict, ruta_excel: str) -> str:
-    """Fallback local si no está presente constructor_excel_unificado.py."""
+def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -> str:
+    """Fallback local combinando Carril Lento y Carril Rápido si no existe constructor_excel_unificado.py."""
     wb = Workbook()
     wb.remove(wb.active)
     ts_art = str(est.get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
@@ -590,10 +594,11 @@ def generar_excel_respaldo_lento(est: dict, ruta_excel: str) -> str:
     fill_header = PatternFill(fill_type="solid", start_color="FF065F46", end_color="FF065F46")
     font_data = Font(name="Calibri", size=10, bold=False, color="FF0F172A")
     fill_verde = PatternFill(fill_type="solid", start_color="FFDCFCE7", end_color="FFDCFCE7")
+    fill_azul = PatternFill(fill_type="solid", start_color="FFE0F2FE", end_color="FFE0F2FE")
     thin_side = Side(style="thin", color="FFCBD5E1")
     border_cell = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
-    def _hoja(nombre: str, banner: str, headers: list, filas: list):
+    def _hoja(nombre: str, banner: str, headers: list, filas: list, fill_row=fill_verde):
         ws = wb.create_sheet(nombre)
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
         c = ws.cell(1, 1, banner)
@@ -610,10 +615,53 @@ def generar_excel_respaldo_lento(est: dict, ruta_excel: str) -> str:
             for c_idx in range(1, len(headers) + 1):
                 cc = ws.cell(r_idx, c_idx, fila[c_idx - 1] if c_idx - 1 < len(fila) else "")
                 cc.font = font_data
-                cc.fill = fill_verde
+                cc.fill = fill_row
                 cc.border = border_cell
         for i in range(1, len(headers) + 1):
-            ws.column_dimensions[ws.cell(3, i).column_letter].width = 20
+            ws.column_dimensions[ws.cell(3, i).column_letter].width = 22
+
+    stats_l = est.get("estadisticas") or {}
+    cupos_l = est.get("cupos_acumulacion") or []
+    pnl_cerr_l = a_float(stats_l.get("pnl_cerrado_usd"), 0.0)
+    pnl_vivo_l = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_l), 2)
+
+    stats_r = (est_rapido or {}).get("estadisticas") or {}
+    cupos_r = (est_rapido or {}).get("cupos_operativos") or (est_rapido or {}).get("cupos") or []
+    pnl_cerr_r = a_float(stats_r.get("pnl_cerrado_usd"), 0.0)
+    pnl_vivo_r = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_r), 2)
+
+    _hoja(
+        "0_RESUMEN_CONSOLIDADO",
+        f"REGISTRO MAESTRO UNIFICADO • CARRIL LENTO + CARRIL RÁPIDO • {ts_art}",
+        ["Carril", "Capital ($)", "PnL Cerrado ($)", "PnL Vivo ($)", "PnL Neto Total ($)", "Operaciones Cerradas"],
+        [
+            [
+                "CARRIL LENTO (SWING)",
+                a_float(est.get("capital_lento_usd"), 1700.0),
+                pnl_cerr_l,
+                pnl_vivo_l,
+                round(pnl_cerr_l + pnl_vivo_l, 2),
+                int(a_float(stats_l.get("cerradas"), 0)),
+            ],
+            [
+                "CARRIL RÁPIDO (INTRADÍA)",
+                a_float((est_rapido or {}).get("capital_usd"), 0.0),
+                pnl_cerr_r,
+                pnl_vivo_r,
+                round(pnl_cerr_r + pnl_vivo_r, 2),
+                int(a_float(stats_r.get("cerradas"), 0)),
+            ],
+            [
+                "TOTAL CONSOLIDADO",
+                round(a_float(est.get("capital_lento_usd"), 1700.0) + a_float((est_rapido or {}).get("capital_usd"), 0.0), 2),
+                round(pnl_cerr_l + pnl_cerr_r, 2),
+                round(pnl_vivo_l + pnl_vivo_r, 2),
+                round(pnl_cerr_l + pnl_vivo_l + pnl_cerr_r + pnl_vivo_r, 2),
+                int(a_float(stats_l.get("cerradas"), 0)) + int(a_float(stats_r.get("cerradas"), 0)),
+            ],
+        ],
+        fill_verde,
+    )
 
     _hoja(
         "1_CARTERA_CARRIL_LENTO",
@@ -625,8 +673,43 @@ def generar_excel_respaldo_lento(est: dict, ruta_excel: str) -> str:
                 c.get("fraccion_viva"), c.get("precio_entrada"), c.get("pico_subida"),
                 c.get("precio_actual"), c.get("rend_neto_pct"), c.get("pnl_vivo_usd"), c.get("stop_estructural"),
             ]
-            for c in (est.get("cupos_acumulacion") or [])
+            for c in cupos_l
         ],
+        fill_verde,
+    )
+
+    _hoja(
+        "2_CARTERA_CARRIL_RAPIDO",
+        f"CARRIL RÁPIDO • OPERATIVA ACTIVA • {ts_art}",
+        ["Cupo", "Estado", "Moneda", "Entrada ($)", "Actual ($)", "Rend Neto %", "PnL Vivo ($)"],
+        [
+            [
+                c.get("trader") or c.get("cupo"),
+                c.get("estado"),
+                c.get("ticker") or c.get("moneda"),
+                c.get("precio_entrada"),
+                c.get("precio_actual"),
+                c.get("rend_neto_pct"),
+                c.get("pnl_vivo_usd"),
+            ]
+            for c in cupos_r
+        ],
+        fill_azul,
+    )
+
+    _hoja(
+        "3_CIERRES_CARRIL_LENTO",
+        f"HISTORIAL DE CIERRES • CARRIL LENTO • {ts_art}",
+        ["Hora Cierre", "Cupo", "Moneda", "Tipo Salida", "Entrada ($)", "Pico ($)", "Salida ($)", "Rend %", "PnL ($)", "Días"],
+        [
+            [
+                h.get("hora_cierre"), h.get("trader"), h.get("ticker"), h.get("tipo_salida"),
+                h.get("precio_entrada"), h.get("pico_subida"), h.get("precio_salida"),
+                h.get("rend_pct"), h.get("pnl_usd"), h.get("dias_hold"),
+            ]
+            for h in (est.get("historial_cierres") or [])
+        ],
+        fill_verde,
     )
 
     tmp_xlsx = f"{ruta_excel}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp.xlsx"
@@ -643,17 +726,39 @@ def generar_excel_respaldo_lento(est: dict, ruta_excel: str) -> str:
 
 
 def construir_excel_salida(est_lento: dict, cfg: ConfiguracionCarrilLento) -> str:
+    est_rapido = {}
+    ruta_rap = buscar_archivo_mas_reciente(cfg.archivo_estado_rapido) or cfg.archivo_estado_rapido
+    if ruta_rap and os.path.isfile(ruta_rap):
+        try:
+            with open(ruta_rap, "r", encoding="utf-8") as f:
+                d_rap = json.load(f)
+                if isinstance(d_rap, dict):
+                    est_rapido = d_rap
+        except Exception:
+            est_rapido = {}
+
     try:
         from constructor_excel_unificado import generar_excel_maestro_unificado
-        ruta_rap = buscar_archivo_mas_reciente(cfg.archivo_estado_rapido) or cfg.archivo_estado_rapido
         return generar_excel_maestro_unificado(
             ruta_estado_rapido=ruta_rap,
             ruta_estado_lento=cfg.archivo_estado_lento,
-            ruta_excel_salida=cfg.archivo_excel_lento,
+            ruta_excel_salida=cfg.archivo_excel_maestro,
             estado_lento_override=est_lento,
+            estado_rapido_override=est_rapido if est_rapido else None,
         )
+    except TypeError:
+        try:
+            from constructor_excel_unificado import generar_excel_maestro_unificado
+            return generar_excel_maestro_unificado(
+                ruta_estado_rapido=ruta_rap,
+                ruta_estado_lento=cfg.archivo_estado_lento,
+                ruta_excel_salida=cfg.archivo_excel_maestro,
+                estado_lento_override=est_lento,
+            )
+        except Exception:
+            return generar_excel_respaldo_lento(est_lento, est_rapido, cfg.archivo_excel_maestro)
     except Exception:
-        return generar_excel_respaldo_lento(est_lento, cfg.archivo_excel_lento)
+        return generar_excel_respaldo_lento(est_lento, est_rapido, cfg.archivo_excel_maestro)
 
 
 def escribir_json_atomico(ruta: str, payload: dict) -> None:
