@@ -49,7 +49,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_THREAD_ID: "2464"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
@@ -71,7 +71,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: "33812"
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
@@ -82,9 +82,14 @@ jobs:
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
         run: |
-          if [ -f "matriz_central_unificada_sincronizada.py" ]; then
+          if [ -f "bot_matriz_central.py" ]; then
+            echo "Ejecutando bot_matriz_central.py (V7.1)..."
+            python bot_matriz_central.py --once
+          elif [ -f "matriz_central_unificada_sincronizada.py" ]; then
+            echo "Ejecutando matriz_central_unificada_sincronizada.py (V7.1)..."
             python matriz_central_unificada_sincronizada.py --once
           elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
+            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
             python matriz_central_unificada_sincronizada_v7_1.py --once
           elif [ -f "matriz_central_unificada.py" ]; then
             echo "Aviso: usando matriz_central_unificada.py"
