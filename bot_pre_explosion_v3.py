@@ -1,33 +1,32 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v4.6 - Blindaje Completo: SL/TP Vivo en 5B + Radar Vivo Binance + Cero Defaults Silenciosos)
+bot_pre_explosion_v3_sincronizado.py (v4.7 - Blindaje Completo: SL/TP Vivo en 5B + Radar Vivo Binance + Cero Defaults Silenciosos)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Cazador & Espejo v12):
-- Lee senales_en_vivo.json, estado_alertas_cripto.json y todos los *.json locales de alertas/estado.
-- Excluye estrictamente High-Caps (BTC, ETH, BNB, SOL, QNT, COMP) y tokens sintéticos terminados en B
+     - Lee senales_en_vivo.json, estado_alertas_cripto.json, reporte_ia_tactico.json y todos los *.json locales de alertas/estado.
+     - Excluye estrictamente High-Caps (BTC, ETH, BNB, SOL, QNT, COMP) y tokens sintéticos terminados en B
        (MSTRB, SNDKB, SOXLB, NVDAB, QQQB, TSLAB, TSMB, EWYB, BNCB, ANTB, etc.).
-- Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO (incluyendo saltos directos VERDE->ROJO) y
-       recalcula/depura 10B_ESPEJO_CAZADOR_TACTICO (además de HISTORICO_CAZADOR_TACTICO.xlsx si está presente).
+     - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO (incluyendo saltos directos VERDE->ROJO) y
+       recalcula/depura 10B_ESPEJO_CAZADOR_TACTICO (además de HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx si está presente).
   2) Eslabón 2 (Reparación y Fórmulas Motor Patrones):
-- Corrige automáticamente las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13)
+     - Corrige automáticamente las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13)
        usando _xlfn.AGGREGATE(16, 6, .../ISNUMBER(SEARCH(...)), 0.5) para eliminar #VALUE! en Excel.
   3) Eslabón 3 (Binance Spot Vivo + Filtro Estricto 100% Cazador Táctico + Detección Salto Verde->Rojo):
-- 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A): actualiza Precio_Actual, Subida_Hoy_% y Max_Subida_Hoy_Pct.
-- 5_ROJAS_Y_COMPRIMIDAS (Bloque B): depura monedas ajenas a Cazador Táctico o excluidas (BTC, SOL, COMP, MSTRB, SNDKB)
+     - 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A): actualiza Precio_Actual, Subida_Hoy_% y Max_Subida_Hoy_Pct.
+     - 5_ROJAS_Y_COMPRIMIDAS (Bloque B): depura monedas ajenas a Cazador Táctico o excluidas (BTC, SOL, COMP, MSTRB, SNDKB)
        y actualiza conteos/cabeceras.
-- 6_PREGATILLO_5M_CARRIL2 (Bloque 1): garantiza que 100% de las monedas pertenezcan a Cazador Táctico (elimina BTC, MSTRB
-       u otras ajenas), compacta filas y actualiza Precio Actual, Stop Loss (-3.5%) y TP1 (+15.5%).
-- 5B_COMPRIMIDAS_TRADER: valida origen Cazador Táctico, actualiza Precio_Actual, recalcula SIEMPRE SL_Sugerido (-3.5%),
-       TP1 (+15.5%) y TP2 (+23.5%) sobre el precio vivo (eliminando SL invertidos), actualiza conteo (XV/YA/ZR) y
+     - 6_PREGATILLO_5M_CARRIL2 (Bloque 1): garantiza que 100% de las monedas pertenezcan a Cazador Táctico,
+       compacta filas y actualiza Precio Actual, Stop Loss (-3.5%) y TP1 (+15.5%).
+     - 5B_COMPRIMIDAS_TRADER: valida origen Cazador Táctico, actualiza Precio_Actual, recalcula SIEMPRE SL_Sugerido (-3.5%),
+       TP1 (+15.5%) y TP2 (+23.5%) sobre el precio vivo, actualiza conteo (XV/YA/ZR) y
        recalcula dinámicamente la referencia de fila hacia 6_PREGATILLO_5M_CARRIL2.
-- 7_AUTOPSIA_1_CORTE_345: actualiza Precio Actual ($), Retorno Desde Verde (%) y Var 24h (%).
-- 0_DASHBOARD_EJECUTIVO: actualiza cabecera A2, rangos dinámicos B10/B11, corte A18 y precios/SL/TP1/Var24h del Top 10 (filas 20:29).
+     - 7_AUTOPSIA_1_CORTE_345: actualiza Precio Actual ($), Retorno Desde Verde (%) y Var 24h (%).
+     - 0_DASHBOARD_EJECUTIVO: actualiza cabecera A2, rangos dinámicos B10/B11, corte A18 y precios/SL/TP1/Var24h del Top 10 (filas 20:29).
   4) Eslabón 4 (Estado JSON Atómico con cadena_v12 + radar_vivo_binance + saltos_verde_a_rojo + Telegram Topic 2464 con manejo HTTP 429):
-- Guarda estado_alertas_cripto.json de forma atómica (tmp + os.replace) con activos completos, `radar_vivo_binance`
-       (pulso temprano de ganadoras Binance limpias +3.5% a +18% para evitar fugas como BARD/SENT), `saltos_verde_a_rojo`
-       en raíz y dentro de `cadena_v12`, marcando explícitamente `dato_5m_valido` para evitar defaults silenciosos.
-- Envía primero el Excel v12 y luego el resumen ejecutivo directo al tópico 2464 (t.me/c/3937091631/2464),
+     - Guarda estado_alertas_cripto.json de forma atómica (tmp + os.replace) con activos completos, `radar_vivo_binance`,
+       `saltos_verde_a_rojo` en raíz y dentro de `cadena_v12`, marcando explícitamente `dato_5m_valido`.
+     - Envía primero el Excel v12 (si existe) y luego el resumen ejecutivo directo al tópico 2464,
        respetando retry_after ante HTTP 429 sin interrumpir el flujo hacia Matriz Central ni el commit en GitHub.
 """
 
@@ -39,7 +38,6 @@ import logging
 import math
 import os
 import re
-import shutil
 import tempfile
 import time
 import urllib.parse
@@ -50,7 +48,6 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.error import HTTPError
 from urllib.parse import quote
 
-import numpy as np
 import openpyxl
 import pandas as pd
 
@@ -60,9 +57,10 @@ try:
 except Exception:
     ART_TZ = timezone.utc
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.6-BLINDADO-CAZADOR-100-SYNC)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.7-BLINDADO-CAZADOR-100-SYNC)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
-DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO.xlsx").strip()
+DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
+DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
 DEFAULT_STATE_JSON_FILE = os.getenv("STATE_JSON_PATH", "estado_alertas_cripto.json").strip()
 DEFAULT_INTERVAL_MIN = float(os.getenv("REPORT_INTERVAL_MIN", "15"))
@@ -74,45 +72,14 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
 EXCLUDED_HIGH_CAP: Set[str] = {
-    "BTC",
-    "ETH",
-    "BNB",
-    "SOL",
-    "QNT",
-    "MSTRB",
-    "COMP",
-    "USDT",
-    "USDC",
-    "FDUSD",
-    "TUSD",
-    "BUSD",
-    "DAI",
-    "USDE",
-    "XUSD",
-    "EUR",
-    "PAXG",
-    "WBTC",
-    "WETH",
+    "BTC", "ETH", "BNB", "SOL", "QNT", "MSTRB", "COMP",
+    "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDE", "XUSD",
+    "EUR", "PAXG", "WBTC", "WETH",
 }
 
 EXCLUDED_SYNTHETIC_B: Set[str] = {
-    "SOXLB",
-    "NVDAB",
-    "QQQB",
-    "TSLAB",
-    "TSMB",
-    "EWYB",
-    "BNCB",
-    "ANTB",
-    "SNDKB",
-    "CBRSB",
-    "SNXXB",
-    "COINB",
-    "AAPLB",
-    "AMZNB",
-    "GOOGLB",
-    "METAB",
-    "MSFTB",
+    "SOXLB", "NVDAB", "QQQB", "TSLAB", "TSMB", "EWYB", "BNCB", "ANTB",
+    "SNDKB", "CBRSB", "SNXXB", "COINB", "AAPLB", "AMZNB", "GOOGLB", "METAB", "MSFTB",
 }
 
 EXCLUDED_ALL: Set[str] = EXCLUDED_HIGH_CAP | EXCLUDED_SYNTHETIC_B
@@ -132,6 +99,7 @@ MAX_BB_1H_COMPRESION_PCT = float(os.getenv("MAX_BB_1H_COMPRESION_PCT", "6.5"))
 MIN_VOL_SALTO_VR = float(os.getenv("MIN_VOL_SALTO_VR", "1.65"))
 MIN_TAKER_SALTO_VR = float(os.getenv("MIN_TAKER_SALTO_VR", "55.0"))
 MIN_VOL_24H_RADAR_VIVO = float(os.getenv("MIN_VOL_24H_RADAR_VIVO", "1500000.0"))
+MAX_TECH_SCAN_COINS = int(os.getenv("MAX_TECH_SCAN_COINS", "18"))
 
 logging.basicConfig(
     level=logging.INFO,
@@ -172,7 +140,6 @@ def normalize_coin(raw: Any) -> str:
     s = s.strip()
     if s in EXCLUDED_ALL:
         return ""
-    # Bloqueo preventivo de bStocks sintéticos terminados en B (ej. CBRSB, SNXXB, MSTRB)
     if len(s) >= 5 and s.endswith("B") and s[:-1].isalpha() and s not in {"BNB", "BGB", "SCB"}:
         if s in EXCLUDED_SYNTHETIC_B or s.endswith(("XB", "LB", "SB", "AB", "DB", "KB", "TB", "NB", "MB")):
             return ""
@@ -198,7 +165,7 @@ def ahora_art() -> datetime:
 
 
 def parse_telegram_target(raw_target: str, raw_topic: Optional[int] = None) -> Tuple[str, Optional[int]]:
-    """Acepta un chat_id como -1003937091631 o un enlace t.me/c/3937091631/2464 (Topic Pre explosion = 2464)."""
+    """Acepta un chat_id como -1003937091631 o un enlace t.me/c/3937091631/2464."""
     s = (raw_target or DEFAULT_CHAT_ID).strip()
     m = re.search(r"t\.me/c/(\d+)(?:/(\d+))?", s)
     if m:
@@ -235,6 +202,24 @@ def escribir_json_atomico(target_path: Path, payload: Dict[str, Any]) -> None:
         raise
 
 
+def guardar_excel_atomico(wb: openpyxl.Workbook, target_path: Path) -> None:
+    """Guarda un libro Excel de forma atómica para evitar corrupción ante interrupciones."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target_path.name}.", suffix=".tmp.xlsx", dir=str(target_path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        wb.save(tmp_path)
+        os.replace(str(tmp_path), str(target_path))
+    except Exception:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except Exception:
+            pass
+        raise
+
+
 def detectar_salto_verde_a_rojo(
     catalogacion: str,
     bb_1h: float,
@@ -247,7 +232,7 @@ def detectar_salto_verde_a_rojo(
 ) -> bool:
     """
     Detecta monedas comprimidas que saltan directo de VERDE a ROJO sin hacer escalera intermedia
-    (Verde -> Amarilla -> Naranja -> Roja), por ignición súbita de volumen y presión compradora.
+    por ignición súbita de volumen y presión compradora.
     """
     cat_u = str(catalogacion or "").strip().upper()
     txt_u = str(texto_senales or "").strip().upper()
@@ -277,10 +262,9 @@ def construir_radar_vivo_binance(
     top_n: int = 15,
 ) -> List[Dict[str, Any]]:
     """
-    Módulo Radar Vivo Binance (Blindaje Punto 2):
-    Detecta monedas Spot limpias (sin High-Caps ni bStocks) que muestran impulso temprano
-    en Binance (+3.5% a +18.0% en 24h con liquidez >= $1.5M USDT) para cruzarlas contra
-    la bóveda de monedas comprimidas y evitar fugas como BARD o SENT.
+    Módulo Radar Vivo Binance:
+    Detecta monedas Spot limpias que muestran impulso temprano en Binance (+3.5% a +18.5% en 24h
+    con liquidez >= $1.5M USDT) para cruzarlas contra la bóveda de monedas comprimidas.
     """
     candidatas: List[Dict[str, Any]] = []
     for raw_coin, t in tickers_24h.items():
@@ -291,14 +275,11 @@ def construir_radar_vivo_binance(
         chg_24h = safe_float(t.get("priceChangePercent"), 0.0)
         q_vol = safe_float(t.get("quoteVolume"), 0.0)
         high_p = safe_float(t.get("highPrice"), p_act)
-        low_p = safe_float(t.get("lowPrice"), p_act)
 
         if p_act <= 0 or q_vol < MIN_VOL_24H_RADAR_VIVO:
             continue
-        # Filtro anti-techo: impulso temprano (+3.5% a +18.5%), descarta ya explotadas > +20%
         if not (3.5 <= chg_24h <= 18.5):
             continue
-        # Evitar monedas que ya retrocedieron > 5% desde el máximo del día (como MOVR tras el pico)
         retroceso_pico_pct = ((p_act - high_p) / high_p * 100.0) if high_p > 0 else 0.0
         if retroceso_pico_pct < -5.0:
             continue
@@ -309,7 +290,6 @@ def construir_radar_vivo_binance(
         taker_pct = safe_float(tm.get("taker_buy_pct"), 0.0)
         dato_5m_ok = bool(tm)
 
-        # Prioridad máxima si además está en el universo Cazador / Comprimidas
         score_radar = round(
             min(100.0, (chg_24h * 3.2) + (15.0 if en_cazador else 0.0) + min(25.0, math.log10(max(1.0, q_vol / 1e6)) * 18.0)),
             1,
@@ -662,7 +642,12 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
     prompt = f"Resume en 1 frase objetiva spot (sin apalancamiento) y precaución ante entradas impulsivas: {json.dumps(analisis, ensure_ascii=False)}"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     try:
-        req = urllib.request.Request(f"{ep}?key={quote(GEMINI_API_KEY)}", data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+        req = urllib.request.Request(
+            f"{ep}?key={quote(GEMINI_API_KEY)}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with urllib.request.urlopen(req, timeout=6) as resp:
             res = json.loads(resp.read().decode("utf-8"))
             parts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
@@ -674,14 +659,15 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
 
 
 # ==============================================================================
-# ESLABON 1: CONEXION CON ARCHIVOS JSON (senales_en_vivo.json, estado_alertas_cripto.json, *.json)
+# ESLABON 1: CONEXION CON ARCHIVOS JSON
 # ==============================================================================
 def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons: Optional[List[Path]] = None) -> List[Path]:
     """Detecta todos los archivos JSON relevantes en el directorio de trabajo sin duplicados."""
     candidates: List[Path] = []
-    for p in ([primary_signals, state_json] + (extra_jsons or [])) + [
+    for p in ([primary_signals, state_json, Path(DEFAULT_REPORTE_IA_FILE)] + (extra_jsons or [])) + [
         Path("senales_en_vivo.json"),
         Path("estado_alertas_cripto.json"),
+        Path("reporte_ia_tactico.json"),
         Path("alertas_cripto.json"),
         Path("cazador_tactico.json"),
         Path("aprendizaje_trader_ia_beta.json"),
@@ -695,7 +681,7 @@ def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons
             candidates.append(p)
     for p in sorted(Path(".").glob("*.json")):
         name_l = p.name.lower()
-        if any(k in name_l for k in ("senal", "señal", "alerta", "estado", "cripto", "crypto", "cazador", "pre_explosion", "explosion", "matriz", "trader", "aprendizaje")):
+        if any(k in name_l for k in ("senal", "señal", "alerta", "estado", "cripto", "crypto", "cazador", "pre_explosion", "explosion", "matriz", "trader", "aprendizaje", "tactico")):
             candidates.append(p)
     seen: Set[str] = set()
     ordered: List[Path] = []
@@ -714,7 +700,7 @@ def _extraer_items_desde_json(obj: Any, source_name: str) -> List[Dict[str, Any]
     if isinstance(obj, list):
         raw_list = obj
     elif isinstance(obj, dict):
-        for key in ("activos", "senales", "señales", "alertas", "items", "data", "monedas", "resultados", "candidatas", "saltos_verde_a_rojo"):
+        for key in ("activos", "senales", "señales", "alertas", "items", "data", "monedas", "resultados", "candidatas", "saltos_verde_a_rojo", "top_candidatas"):
             if isinstance(obj.get(key), list):
                 raw_list.extend(obj[key])
         if not raw_list and any(k in obj for k in ("moneda", "symbol", "coin")):
@@ -785,7 +771,7 @@ def cargar_y_sincronizar_jsons(
     extra_jsons: Optional[List[Path]] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    """Lee todos los JSON conectados, inyecta novedades en Cazador Tactico (si existe) y devuelve contexto JSON."""
+    """Lee todos los JSON conectados, inyecta novedades en Cazador Táctico (si existe) y devuelve contexto JSON."""
     json_files = descubrir_archivos_json(primary_signals, state_json, extra_jsons)
     collected_items: List[Dict[str, Any]] = []
     loaded_names: List[str] = []
@@ -806,52 +792,55 @@ def cargar_y_sincronizar_jsons(
             logger.warning("No se pudo leer JSON %s: %s", jf.name, exc)
 
     added_to_cazador = 0
-    if collected_items and cazador_xlsx.exists():
-        wb_c = openpyxl.load_workbook(cazador_xlsx)
-        if "3_REGISTRO_MAESTRO" in wb_c.sheetnames:
-            ws_reg = wb_c["3_REGISTRO_MAESTRO"]
-            existing_keys = set()
-            last_id = 0
-            for r in range(5, ws_reg.max_row + 1):
-                row_id = int(safe_float(ws_reg.cell(r, 1).value, 0))
-                if row_id > last_id:
-                    last_id = row_id
-                f_val = str(ws_reg.cell(r, 2).value or "")[:10]
-                h_val = str(ws_reg.cell(r, 5).value or "")
-                m_val = normalize_coin(ws_reg.cell(r, 6).value)
-                c_val = str(ws_reg.cell(r, 7).value or "").strip().upper()
-                if m_val:
-                    existing_keys.add((f_val, h_val, m_val, c_val))
+    if collected_items and cazador_xlsx and cazador_xlsx.exists():
+        try:
+            wb_c = openpyxl.load_workbook(cazador_xlsx)
+            if "3_REGISTRO_MAESTRO" in wb_c.sheetnames:
+                ws_reg = wb_c["3_REGISTRO_MAESTRO"]
+                existing_keys = set()
+                last_id = 0
+                for r in range(5, ws_reg.max_row + 1):
+                    row_id = int(safe_float(ws_reg.cell(r, 1).value, 0))
+                    if row_id > last_id:
+                        last_id = row_id
+                    f_val = str(ws_reg.cell(r, 2).value or "")[:10]
+                    h_val = str(ws_reg.cell(r, 5).value or "")
+                    m_val = normalize_coin(ws_reg.cell(r, 6).value)
+                    c_val = str(ws_reg.cell(r, 7).value or "").strip().upper()
+                    if m_val:
+                        existing_keys.add((f_val, h_val, m_val, c_val))
 
-            for item in collected_items:
-                mon = normalize_coin(item["moneda"])
-                if not mon:
-                    continue
-                key = (item["fecha"], item["hora"], mon, item["catalogacion"])
-                if key in existing_keys:
-                    continue
-                last_id += 1
-                nr = ws_reg.max_row + 1
-                ws_reg.cell(nr, 1, last_id)
-                ws_reg.cell(nr, 2, datetime.strptime(item["fecha"], "%Y-%m-%d"))
-                ws_reg.cell(nr, 3, item["fecha"][:7])
-                ws_reg.cell(nr, 4, f"{item['fecha'][:7]} • JSON ({item['origen_json']})")
-                ws_reg.cell(nr, 5, item["hora"])
-                ws_reg.cell(nr, 6, mon)
-                ws_reg.cell(nr, 7, item["catalogacion"])
-                ws_reg.cell(nr, 8, item["etapa"])
-                ws_reg.cell(nr, 9, item["precio_inicial"])
-                ws_reg.cell(nr, 10, item["var_24h"])
-                ws_reg.cell(nr, 11, item["vol_1h"])
-                ws_reg.cell(nr, 12, item["taker_buy"])
-                ws_reg.cell(nr, 13, item["contexto_btc"])
-                ws_reg.cell(nr, 14, item["precio_maximo"])
-                existing_keys.add(key)
-                added_to_cazador += 1
+                for item in collected_items:
+                    mon = normalize_coin(item["moneda"])
+                    if not mon:
+                        continue
+                    key = (item["fecha"], item["hora"], mon, item["catalogacion"])
+                    if key in existing_keys:
+                        continue
+                    last_id += 1
+                    nr = ws_reg.max_row + 1
+                    ws_reg.cell(nr, 1, last_id)
+                    ws_reg.cell(nr, 2, datetime.strptime(item["fecha"], "%Y-%m-%d"))
+                    ws_reg.cell(nr, 3, item["fecha"][:7])
+                    ws_reg.cell(nr, 4, f"{item['fecha'][:7]} • JSON ({item['origen_json']})")
+                    ws_reg.cell(nr, 5, item["hora"])
+                    ws_reg.cell(nr, 6, mon)
+                    ws_reg.cell(nr, 7, item["catalogacion"])
+                    ws_reg.cell(nr, 8, item["etapa"])
+                    ws_reg.cell(nr, 9, item["precio_inicial"])
+                    ws_reg.cell(nr, 10, item["var_24h"])
+                    ws_reg.cell(nr, 11, item["vol_1h"])
+                    ws_reg.cell(nr, 12, item["taker_buy"])
+                    ws_reg.cell(nr, 13, item["contexto_btc"])
+                    ws_reg.cell(nr, 14, item["precio_maximo"])
+                    existing_keys.add(key)
+                    added_to_cazador += 1
 
-            if added_to_cazador > 0 and not dry_run:
-                wb_c.save(cazador_xlsx)
-                logger.info("Sincronizadas %d señales desde JSON hacia %s", added_to_cazador, cazador_xlsx.name)
+                if added_to_cazador > 0 and not dry_run:
+                    guardar_excel_atomico(wb_c, cazador_xlsx)
+                    logger.info("Sincronizadas %d señales desde JSON hacia %s", added_to_cazador, cazador_xlsx.name)
+        except Exception as exc:
+            logger.warning("No se pudo actualizar %s con señales JSON: %s", cazador_xlsx.name, exc)
 
     return {
         "archivos_json": loaded_names,
@@ -863,7 +852,7 @@ def cargar_y_sincronizar_jsons(
 
 
 def depurar_espejo_cazador_v12(wb: openpyxl.Workbook) -> int:
-    """Elimina tokens excluidos/sintéticos (MSTRB, SNDKB, SOXLB, BNCB, BTC, etc.) de 10B_ESPEJO_CAZADOR_TACTICO y renumera Rank."""
+    """Elimina tokens excluidos/sintéticos de 10B_ESPEJO_CAZADOR_TACTICO y renumera Rank."""
     if "10B_ESPEJO_CAZADOR_TACTICO" not in wb.sheetnames:
         return 0
     ws10b = wb["10B_ESPEJO_CAZADOR_TACTICO"]
@@ -902,8 +891,7 @@ def sincronizar_cazador_en_libro_v12(
     tickers_24h: Dict[str, Dict[str, float]],
 ) -> int:
     """
-    Encadena señales nuevas de los JSONs hacia 10_CAZADOR_Y_EMBUDO (sin duplicar por Fecha+Moneda+Catalogación,
-    promoviendo saltos directos VERDE->ROJO a ENVIADA_PRE_EXPLOSION) y actualiza 10B_ESPEJO_CAZADOR_TACTICO.
+    Encadena señales nuevas de los JSONs hacia 10_CAZADOR_Y_EMBUDO y actualiza 10B_ESPEJO_CAZADOR_TACTICO.
     """
     depurar_espejo_cazador_v12(wb)
     items = json_ctx.get("items_lista", [])
@@ -1010,10 +998,7 @@ def sincronizar_cazador_en_libro_v12(
 # ESLABON 2: REPARACION DE FORMULAS MEDIANA EN 1_MOTOR_PATRONES_ACUMULATIVO
 # ==============================================================================
 def reparar_formulas_motor_patrones(wb: openpyxl.Workbook) -> int:
-    """
-    Reemplaza las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11 y H13)
-    que producían #VALUE! por _xlfn.AGGREGATE(16, 6, .../ISNUMBER(SEARCH(...)), 0.5).
-    """
+    """Reemplaza las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11 y H13)."""
     if "1_MOTOR_PATRONES_ACUMULATIVO" not in wb.sheetnames:
         return 0
     ws = wb["1_MOTOR_PATRONES_ACUMULATIVO"]
@@ -1047,7 +1032,7 @@ def reparar_formulas_motor_patrones(wb: openpyxl.Workbook) -> int:
 class BinanceSpotClient:
     """Cliente Spot con soporte multi-endpoint, reintentos/backoff y tickers 24h + klines + depth."""
 
-    def __init__(self, base_url: str = "https://api.binance.com", retries: int = 1, backoff: float = 0.3, timeout: int = 6):
+    def __init__(self, base_url: str = "https://api.binance.com", retries: int = 2, backoff: float = 0.4, timeout: int = 8):
         endpoints = [base_url.strip().rstrip("/"), "https://data-api.binance.vision", "https://api1.binance.com"]
         self.endpoints: List[str] = []
         for ep in endpoints:
@@ -1064,7 +1049,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.6", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.7", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1321,14 +1306,15 @@ class TelegramNotifier:
 
 
 def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Path] = None) -> Tuple[set, Dict[str, Dict[str, Any]], pd.DataFrame]:
-    """
-    Lee el espejo oficial de Cazador Tactico (filtrando strictly EXCLUDED_ALL):
-- Si existe cazador_xlsx y tiene 3_REGISTRO_MAESTRO, lo usa.
-- Si no existe, lee 10B_ESPEJO_CAZADOR_TACTICO y 10_CAZADOR_Y_EMBUDO directamente desde master_xlsx (v12).
-    """
+    """Lee el espejo oficial de Cazador Táctico (filtrando estrictamente EXCLUDED_ALL)."""
     stats: Dict[str, Dict[str, Any]] = {}
     candidate_cazador: Optional[Path] = None
-    for cand in [cazador_xlsx, Path("HISTORICO_CAZADOR_TACTICO.xlsx"), Path("CAZADOR_TACTICO_PRECISION_V3.xlsx")]:
+    for cand in [
+        cazador_xlsx,
+        Path("HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"),
+        Path("HISTORICO_CAZADOR_TACTICO.xlsx"),
+        Path("CAZADOR_TACTICO_PRECISION_V3.xlsx"),
+    ]:
         if cand and cand.exists():
             candidate_cazador = cand
             break
@@ -1410,16 +1396,6 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
     return set(), {}, pd.DataFrame(columns=["Moneda_Norm", "Cat_Norm", "Fecha_dt", "Precio Inicial ($)", "Var. 24h Detec. (%)"])
 
 
-def resumir_fuentes_extra(cazador_path: Path, caz_coins: set, json_ctx: Dict[str, Any]) -> str:
-    partes: List[str] = []
-    if cazador_path.exists():
-        partes.append(f"{cazador_path.name} ({len(caz_coins)} monedas)")
-    js_list = json_ctx.get("archivos_json", [])
-    if js_list:
-        partes.append(f"JSONs: {', '.join(js_list)} ({json_ctx.get('total_items_json', 0)} items)")
-    return " | ".join(partes) if partes else "solo libro v12"
-
-
 # ==============================================================================
 # ESLABON 3: ACTUALIZACION EN CADENA DE TODAS LAS HOJAS OPERATIVAS DEL EXCEL V12
 # ==============================================================================
@@ -1432,10 +1408,7 @@ def actualizar_libro_en_vivo(
     json_ctx: Dict[str, Any],
     tech_map: Dict[str, Dict[str, Any]],
 ) -> Dict[str, int]:
-    """
-    Actualiza en cadena todas las pestañas operativas del libro v12 manteniendo relación 100%
-    con las monedas del universo oficial de Cazador Táctico y blindando SL/TP sobre precio vivo.
-    """
+    """Actualiza en cadena todas las pestañas operativas del libro v12."""
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     ts_short = ahora_art().strftime("%Y-%m-%d %H:%M ART")
     metrics = {
@@ -1477,7 +1450,7 @@ def actualizar_libro_en_vivo(
                         ws8.cell(r, 7, sub_pct)
                 metrics["ganadoras_act"] += 1
 
-    # 2) 5_ROJAS_Y_COMPRIMIDAS (Bloque B: 100% alineado con Cazador Táctico)
+    # 2) 5_ROJAS_Y_COMPRIMIDAS (Bloque B)
     rojas_activas_count = 0
     if "5_ROJAS_Y_COMPRIMIDAS" in wb.sheetnames:
         ws5 = wb["5_ROJAS_Y_COMPRIMIDAS"]
@@ -1526,7 +1499,7 @@ def actualizar_libro_en_vivo(
                 title_b_r = hdr_row_b - 1
                 ws5.cell(title_b_r, 1).value = re.sub(r"\d+\s+MONEDAS", f"{rojas_activas_count} MONEDAS", str(ws5.cell(title_b_r, 1).value or ""))
 
-    # 3) 6_PREGATILLO_5M_CARRIL2 (Bloque 1: 100% monedas comprimidas en Roja / Salto Verde->Rojo de Cazador Táctico)
+    # 3) 6_PREGATILLO_5M_CARRIL2 (Bloque 1)
     coin_to_row_6: Dict[str, int] = {}
     pregatillo_activas_count = 0
     if "6_PREGATILLO_5M_CARRIL2" in wb.sheetnames:
@@ -1578,7 +1551,7 @@ def actualizar_libro_en_vivo(
             hdr6_new = re.sub(r"\d+\s+MONEDAS", f"{pregatillo_activas_count} MONEDAS", hdr6_new)
             ws6.cell(4, 1, hdr6_new)
 
-    # 4) 5B_COMPRIMIDAS_TRADER (100% Cazador Táctico + RECÁLCULO OBLIGATORIO DE SL/TP1/TP2 SOBRE PRECIO VIVO)
+    # 4) 5B_COMPRIMIDAS_TRADER
     if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
         ws5b = wb["5B_COMPRIMIDAS_TRADER"]
         end_5b = 4
@@ -1608,8 +1581,6 @@ def actualizar_libro_en_vivo(
                 row_vals[6] = p_act
                 metrics["comprimidas_act"] += 1
 
-            # BLINDAJE CRÍTICO: Recalcular siempre SL (-3.5%), TP1 (+15.5%) y TP2 (+23.5%) desde Precio_Actual
-            # Evita SL invertidos (SL > Precio_Actual) detectados en la auditoría
             if p_act > 0 and len(row_vals) >= 18:
                 sl_v, tp1_v, tp2_v = calcular_niveles_spot(p_act)
                 row_vals[15] = sl_v
@@ -1708,10 +1679,7 @@ def _extraer_cadena_v12_desde_libro(
     tech_map: Dict[str, Dict[str, Any]],
     json_ctx: Dict[str, Any],
 ) -> Dict[str, List[Dict[str, Any]]]:
-    """
-    Construye el bloque cadena_v12 (pregatillo_5m, comprimidas, saltos_verde_a_rojo, ganadoras_hoy)
-    sin defaults silenciosos (marca dato_5m_valido=False cuando faltan velas en vivo).
-    """
+    """Construye el bloque cadena_v12 sin defaults silenciosos."""
     por_json = json_ctx.get("por_moneda", {})
 
     def enrich_coin(
@@ -1951,10 +1919,13 @@ def construir_resumen_telegram(
     ganadoras.sort(key=lambda x: -x[1])
     top_winners = ganadoras[:4]
 
-    valid_reg = df_reg[df_reg["Moneda_Norm"].isin(caz_coins)].copy()
-    valid_reg = valid_reg.sort_values("Fecha_dt", ascending=False)
+    valid_reg = df_reg[df_reg["Moneda_Norm"].isin(caz_coins)].copy() if not df_reg.empty else pd.DataFrame()
+    if not valid_reg.empty:
+        valid_reg = valid_reg.sort_values("Fecha_dt", ascending=False)
 
     def pick_two_by_color(cat_name: str) -> List[Tuple[str, float, float, str]]:
+        if valid_reg.empty:
+            return []
         sub_df = valid_reg[valid_reg["Cat_Norm"] == cat_name]
         picked: List[Tuple[str, float, float, str]] = []
         seen = set()
@@ -2055,11 +2026,8 @@ def guardar_estado_json_vivo(
     chain_metrics: Dict[str, int],
     dry_run: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """
-    Guarda estado_alertas_cripto.json de forma atómica con todos los activos,
-    `radar_vivo_binance`, `saltos_verde_a_rojo` en nivel raíz y dentro de `cadena_v12`.
-    """
-    logger.info("[4/4] Guardando estado JSON atómico y enviando a Telegram...")
+    """Guarda estado_alertas_cripto.json de forma atómica."""
+    logger.info("[4/4] Guardando estado JSON atómico y preparando envío a Telegram...")
     cadena_v12 = _extraer_cadena_v12_desde_libro(wb, caz_coins, caz_stats, tickers_24h, tech_map, json_ctx)
     radar_vivo = construir_radar_vivo_binance(tickers_24h, caz_coins, tech_map, top_n=15)
     saltos_vr = cadena_v12.get("saltos_verde_a_rojo", [])
@@ -2219,19 +2187,80 @@ def guardar_estado_json_vivo(
 
     if dry_run:
         logger.info(
-            "Modo --dry-run: estado JSON listo con %d activos, %d radar_vivo_binance y cadena_v12 (%d pregatillo / %d comprimidas / %d saltos V->R / %d ganadoras).",
+            "Modo --dry-run: estado JSON listo con %d activos, %d radar_vivo_binance y %d saltos V->R.",
             len(activos),
             len(radar_vivo),
-            len(cadena_v12["pregatillo_5m"]),
-            len(cadena_v12["comprimidas"]),
             len(saltos_vr),
-            len(cadena_v12["ganadoras_hoy"]),
         )
         return saltos_vr, radar_vivo
 
     escribir_json_atomico(state_path, payload)
     logger.info("Guardado %s de forma atómica (%d activos | %d radar vivo | %d saltos V->R).", state_path.name, len(activos), len(radar_vivo), len(saltos_vr))
     return saltos_vr, radar_vivo
+
+
+def _resolver_o_inicializar_excel(excel_path: Path) -> Tuple[Path, openpyxl.Workbook, bool]:
+    """Busca el Excel v12 o un equivalente en la raíz; si no existe, crea uno base operativo."""
+    if excel_path.exists():
+        return excel_path, openpyxl.load_workbook(excel_path), True
+
+    candidatos = sorted(Path(".").glob("*AUDITORIA_MAESTRA*.xlsx"))
+    if candidatos:
+        chosen = candidatos[-1]
+        logger.info("Usando libro maestro detectado en raíz: %s", chosen.name)
+        return chosen, openpyxl.load_workbook(chosen), True
+
+    logger.warning("No se encontró %s en el repositorio; creando libro operativo mínimo en memoria.", excel_path.name)
+    wb = openpyxl.Workbook()
+    ws0 = wb.active
+    ws0.title = "0_DASHBOARD_EJECUTIVO"
+    ws10 = wb.create_sheet("10_CAZADOR_Y_EMBUDO")
+    ws10.append(["Fecha", "Moneda", "Catalogación", "Prob_IA", "Precio Inicial ($)", "Timeframe", "Accion", "Madurez", "Detalle", "Reps"])
+    return excel_path, wb, False
+
+
+def _seleccionar_candidatas_tech_scan(
+    wb: openpyxl.Workbook,
+    caz_coins: set,
+    tickers_24h: Dict[str, Dict[str, float]],
+    json_ctx: Dict[str, Any],
+    max_coins: int = MAX_TECH_SCAN_COINS,
+) -> List[str]:
+    """Selecciona de forma priorizada las monedas para análisis técnico profundo (15m/1h/4h/1d + orderbook)."""
+    prioridad: List[str] = []
+    seen: Set[str] = set()
+
+    def add_coin(raw: Any) -> None:
+        c = normalize_coin(raw)
+        if c and c not in seen and (not tickers_24h or c in tickers_24h):
+            seen.add(c)
+            prioridad.append(c)
+
+    # 1. Monedas presentes en JSONs tácticos en vivo
+    for c in json_ctx.get("por_moneda", {}).keys():
+        add_coin(c)
+
+    # 2. Monedas en hojas operativas 5B y 6
+    for sheet_name, col_idx, start_r in (("5B_COMPRIMIDAS_TRADER", 2, 5), ("6_PREGATILLO_5M_CARRIL2", 1, 6)):
+        if sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            for r in range(start_r, min(ws.max_row + 1, start_r + 30)):
+                val = str(ws.cell(r, col_idx).value or "").strip().upper()
+                if not val or val.startswith("2.") or val in ("MONEDA", "RANK"):
+                    break
+                add_coin(val)
+
+    # 3. Top Radar Vivo Binance que además estén en Cazador
+    if tickers_24h:
+        radar_tmp = construir_radar_vivo_binance(tickers_24h, caz_coins, {}, top_n=10)
+        for rv in radar_tmp:
+            add_coin(rv["coin"])
+
+    # 4. Watchlist por defecto
+    for w in WATCHLIST_DEFAULT:
+        add_coin(w)
+
+    return prioridad[:max_coins]
 
 
 def ejecutar_ciclo(
@@ -2248,6 +2277,160 @@ def ejecutar_ciclo(
     thread_id: Optional[int] = DEFAULT_THREAD_ID,
     dry_run: bool = False,
 ) -> Path:
-    if not excel_path.exists():
-        raise FileNotFoundError(f"No se encontro el Excel maestro: {excel_path}")
-    if no
+    logger.info("=== Iniciando ciclo %s ===", BOT_NAME)
+    target_excel, wb, existed_excel = _resolver_o_inicializar_excel(excel_path)
+    save_target = output_path or target_excel
+
+    # [1/4] Sincronizar JSONs -> Cazador Táctico
+    logger.info("[1/4] Leyendo y sincronizando archivos JSON tácticos...")
+    json_ctx = cargar_y_sincronizar_jsons(
+        primary_signals=signals_json,
+        state_json=state_json,
+        cazador_xlsx=cazador_path,
+        extra_jsons=extra_jsons,
+        dry_run=dry_run,
+    )
+    caz_coins, caz_stats, df_reg = cargar_espejo_cazador(cazador_path, master_xlsx=target_excel if existed_excel else None)
+    logger.info("Universo Cazador cargado: %d monedas | JSONs leídos: %d (%d items).", len(caz_coins), len(json_ctx["archivos_json"]), json_ctx["total_items_json"])
+
+    # [2/4] Obtener precios 24h y escaneo técnico desde Binance Spot
+    tickers_24h: Dict[str, Dict[str, float]] = {}
+    tech_map: Dict[str, Dict[str, Any]] = {}
+    if use_binance:
+        logger.info("[2/4] Consultando mercado Binance Spot (tickers 24h)...")
+        client = BinanceSpotClient()
+        try:
+            tickers_24h = client.get_all_24h_tickers()
+            logger.info("Tickers 24h USDT obtenidos: %d pares.", len(tickers_24h))
+        except Exception as exc:
+            logger.warning("No se pudieron descargar tickers 24h de Binance (%s); continúa con datos locales.", exc)
+
+        if use_tech_scan and tickers_24h:
+            candidatas = _seleccionar_candidatas_tech_scan(wb, caz_coins, tickers_24h, json_ctx)
+            logger.info("Ejecutando escaneo técnico profundo sobre %d monedas: %s", len(candidatas), ", ".join(candidatas))
+            for coin in candidatas:
+                sym = f"{coin}USDT"
+                try:
+                    tech_map[coin] = analizar_simbolo_tecnico(client, sym, tickers_24h.get(coin))
+                    time.sleep(0.15)
+                except Exception as exc:
+                    logger.warning("Fallo escaneo técnico en %s: %s", sym, exc)
+
+    # [3/4] Encadenar novedades en libro Excel y actualizar hojas operativas
+    logger.info("[3/4] Actualizando libro maestro y hojas operativas...")
+    sincronizar_cazador_en_libro_v12(wb, json_ctx, tickers_24h)
+    chain_metrics = actualizar_libro_en_vivo(wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map)
+
+    if not dry_run:
+        guardar_excel_atomico(wb, save_target)
+        logger.info("Excel guardado de forma atómica en: %s", save_target)
+
+    # [4/4] Guardar JSON de estado atómico + enviar reporte a Telegram
+    saltos_vr, radar_vivo = guardar_estado_json_vivo(
+        state_path=state_json,
+        wb=wb,
+        caz_coins=caz_coins,
+        caz_stats=caz_stats,
+        tickers_24h=tickers_24h,
+        tech_map=tech_map,
+        json_ctx=json_ctx,
+        chain_metrics=chain_metrics,
+        dry_run=dry_run,
+    )
+
+    if use_telegram and not dry_run:
+        token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+        cid, tid = parse_telegram_target(chat_id, thread_id)
+        notifier = TelegramNotifier(token=token, chat_id=cid, thread_id=tid)
+        if notifier.enabled:
+            resumen_txt = construir_resumen_telegram(
+                wb=wb,
+                caz_coins=caz_coins,
+                caz_stats=caz_stats,
+                df_reg=df_reg,
+                tickers_24h=tickers_24h,
+                json_ctx=json_ctx,
+                tech_map=tech_map,
+                excel_filename=save_target.name,
+                saltos_vr=saltos_vr,
+                radar_vivo=radar_vivo,
+            )
+            if save_target.exists():
+                notifier.send_document(save_target, caption=f"📘 {save_target.name} • {ahora_art().strftime('%Y-%m-%d %H:%M ART')}")
+                time.sleep(1.0)
+            ok_msg = notifier.send_message(resumen_txt)
+            logger.info("Envío Telegram (chat=%s, topic=%s): %s", cid, tid, "OK" if ok_msg else "OMITIDO/FALLIDO")
+        else:
+            logger.info("TELEGRAM_BOT_TOKEN no configurado; se omite envío a Telegram.")
+
+    logger.info("=== Ciclo finalizado correctamente ===")
+    return save_target
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado")
+    parser.add_argument("--once", action="store_true", help="Ejecuta un único ciclo y termina.")
+    parser.add_argument("--tech-scan", action="store_true", help="Activa el análisis técnico multi-timeframe y libro de órdenes.")
+    parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID, help="ID del tópico de Telegram (ej. 2464).")
+    parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID, help="ID del grupo/canal de Telegram.")
+    parser.add_argument("--excel", type=str, default=DEFAULT_EXCEL_FILE, help="Ruta del Excel maestro v12.")
+    parser.add_argument("--cazador", type=str, default=DEFAULT_CAZADOR_FILE, help="Ruta del Excel de Cazador Táctico.")
+    parser.add_argument("--signals", type=str, default=DEFAULT_SIGNALS_FILE, help="Ruta de senales_en_vivo.json.")
+    parser.add_argument("--state-json", type=str, default=DEFAULT_STATE_JSON_FILE, help="Ruta de estado_alertas_cripto.json.")
+    parser.add_argument("--extra-json", action="append", default=[], help="JSONs adicionales a ingerir.")
+    parser.add_argument("--output", type=str, default="", help="Ruta alternativa de salida para el Excel.")
+    parser.add_argument("--no-binance", action="store_true", help="Desactiva consultas en vivo a Binance.")
+    parser.add_argument("--no-telegram", action="store_true", help="Desactiva notificaciones a Telegram.")
+    parser.add_argument("--dry-run", action="store_true", help="Simula ejecución sin sobrescribir archivos ni enviar Telegram.")
+    parser.add_argument("--interval", type=float, default=DEFAULT_INTERVAL_MIN, help="Intervalo en minutos para modo continuo.")
+    args = parser.parse_args()
+
+    excel_p = Path(args.excel)
+    cazador_p = Path(args.cazador)
+    signals_p = Path(args.signals)
+    state_p = Path(args.state_json)
+    extra_p = [Path(x) for x in args.extra_json if x]
+    out_p = Path(args.output) if args.output.strip() else None
+
+    if args.once:
+        ejecutar_ciclo(
+            excel_path=excel_p,
+            cazador_path=cazador_p,
+            signals_json=signals_p,
+            state_json=state_p,
+            extra_jsons=extra_p,
+            output_path=out_p,
+            use_binance=not args.no_binance,
+            use_telegram=not args.no_telegram,
+            use_tech_scan=args.tech_scan,
+            chat_id=args.chat_id,
+            thread_id=args.thread_id,
+            dry_run=args.dry_run,
+        )
+        return
+
+    sleep_secs = max(60, int(args.interval * 60))
+    while True:
+        try:
+            ejecutar_ciclo(
+                excel_path=excel_p,
+                cazador_path=cazador_p,
+                signals_json=signals_p,
+                state_json=state_p,
+                extra_jsons=extra_p,
+                output_path=out_p,
+                use_binance=not args.no_binance,
+                use_telegram=not args.no_telegram,
+                use_tech_scan=args.tech_scan,
+                chat_id=args.chat_id,
+                thread_id=args.thread_id,
+                dry_run=args.dry_run,
+            )
+        except Exception as exc:
+            logger.exception("Error inesperado en ciclo continuo: %s", exc)
+        logger.info("Esperando %d segundos para el próximo ciclo...", sleep_secs)
+        time.sleep(sleep_secs)
+
+
+if __name__ == "__main__":
+    main()
