@@ -18,7 +18,7 @@ jobs:
   ejecutar-cadena-sincronizada:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repositorio actualizado
@@ -41,9 +41,20 @@ jobs:
             pip install -r requirements.txt
           fi
 
-      - name: Verificar insumos de Cazador Táctico V6
+      - name: "Paso 0: Sellar y Sincronizar Bóveda Histórica Blindada"
+        env:
+          PYTHONUNBUFFERED: "1"
+          BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
+          STATE_JSON_PATH: "estado_alertas_cripto.json"
+          SIGNALS_JSON_PATH: "senales_en_vivo.json"
+          HISTORICO_ALERTAS_CSV: "historico_alertas.csv"
         run: |
-          ls -lh HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json 2>/dev/null || true
+          if [ -f "inicializar_boveda.py" ]; then
+            python inicializar_boveda.py
+          fi
+          if [ -f "gestor_memoria_blindada.py" ]; then
+            python gestor_memoria_blindada.py
+          fi
 
       - name: "Paso 1: Pre-Explosión v3 Sincronizado -> Telegram Topic 2464"
         env:
@@ -66,6 +77,9 @@ jobs:
             ls -la
             exit 1
           fi
+          if [ -f "gestor_memoria_blindada.py" ]; then
+            python gestor_memoria_blindada.py
+          fi
 
       - name: "Paso 2: Matriz Central Unificada Sincronizada V7.1 -> Telegram Topic 33812"
         env:
@@ -83,10 +97,10 @@ jobs:
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.1)..."
+            echo "Ejecutando bot_matriz_central.py..."
             python bot_matriz_central.py --once
           elif [ -f "matriz_central_unificada_sincronizada.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada.py (V7.1)..."
+            echo "Ejecutando matriz_central_unificada_sincronizada.py..."
             python matriz_central_unificada_sincronizada.py --once
           elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
             echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
@@ -100,7 +114,7 @@ jobs:
             exit 1
           fi
 
-      - name: "Commit y Push único al final del ciclo"
+      - name: "Commit y Push blindado al final del ciclo"
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -111,10 +125,10 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): sincronizacion pre-explosion + matriz central v7.1 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
           for attempt in 1 2 3; do
-            git pull --rebase --autostash -X ours origin "$CURRENT_BRANCH" || true
+            git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
             if git push origin "HEAD:$CURRENT_BRANCH"; then
               echo "Push exitoso en intento $attempt."
               exit 0
