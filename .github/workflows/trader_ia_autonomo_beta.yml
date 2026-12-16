@@ -47,7 +47,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install requests openpyxl
+          pip install requests openpyxl pandas
 
       - name: Ejecutar Carril Rápido Relevo 3x3 (Rojas)
         env:
@@ -66,6 +66,7 @@ jobs:
           ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
           ARCHIVO_REPORTE_TXT: "reporte_trader_ia_autonomo.txt"
           ARCHIVO_EXCEL_REGISTRO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
+          ARCHIVO_EXCEL_BASE: "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx"
 
           CAPITAL_RAPIDO_USD: "1800.0"
           META_SEMANAL_USD: "400.0"
@@ -109,6 +110,7 @@ jobs:
 
           ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
           git add -f $ARCHIVOS || true
+          git status --short
 
           if ! git diff --staged --quiet; then
             git commit -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]"
