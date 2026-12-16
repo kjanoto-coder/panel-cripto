@@ -8,7 +8,7 @@
     "symbol": "DEXEUSDT",
     "rol_pg": "🎯 LISTA TRADER • ENTRADA ACTIVA",
     "bloque_ab": "LISTA TRADER • DISPARO / CEBO ACTIVO",
-    "compresion_jefe": "COMPRESIÓN EXTREMA (P1) • V->R",
+    "compresion_jefe": "COMPRESIÓN EXTREMA (P1)",
     "punteria_trader": "DISPARO SPOT 5M • SL/TP1 LISTOS",
     "prioridad_pct": 80.8,
     "urgencia_pct": 76.8,
@@ -36,7 +36,7 @@
       "symbol": "DEXEUSDT",
       "rol_pg": "🎯 LISTA TRADER • ENTRADA ACTIVA",
       "bloque_ab": "LISTA TRADER • DISPARO / CEBO ACTIVO",
-      "compresion_jefe": "COMPRESIÓN EXTREMA (P1) • V->R",
+      "compresion_jefe": "COMPRESIÓN EXTREMA (P1)",
       "punteria_trader": "DISPARO SPOT 5M • SL/TP1 LISTOS",
       "prioridad_pct": 80.8,
       "urgencia_pct": 76.8,
@@ -383,15 +383,13 @@
       "_tier_rank": 1,
       "_is_lista_trader": 0,
       "_is_relevo_urgente": 1
-    }
-  ],
-  "relevos": [
+    },
     {
-      "moneda": "SAPIEN",
-      "symbol": "SAPIENUSDT",
+      "moneda": "MOVE",
+      "symbol": "MOVEUSDT",
       "rol_pg": "🔥 RELEVO URGENTE • POR EXPLOTAR",
       "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
-      "compresion_jefe": "COMPRESIÓN EXTREMA (P1)",
+      "compresion_jefe": "COMPRESIÓN EXTREMA (P1) • V->R",
       "punteria_trader": "URGENTE POR ESTRUCTURA • FALTA VOL 5M",
       "prioridad_pct": 67.1,
       "urgencia_pct": 63.2,
@@ -472,7 +470,7 @@
       "symbol": "PYTHUSDT",
       "rol_pg": "🔥 RELEVO URGENTE • POR EXPLOTAR",
       "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
-      "compresion_jefe": "COMPRESIÓN EXTREMA (P1) • V->R",
+      "compresion_jefe": "COMPRESIÓN ALTA (P2) • V->R",
       "punteria_trader": "RELEVO INMINENTE • PREPARAR LIMIT / 5M",
       "prioridad_pct": 61.8,
       "urgencia_pct": 60.6,
@@ -493,7 +491,9 @@
       "_tier_rank": 1,
       "_is_lista_trader": 0,
       "_is_relevo_urgente": 1
-    },
+    }
+  ],
+  "relevos": [
     {
       "moneda": "BAT",
       "symbol": "BATUSDT",
@@ -659,8 +659,8 @@
       "_is_relevo_urgente": 0
     },
     {
-      "moneda": "PUMP",
-      "symbol": "PUMPUSDT",
+      "moneda": "ACE",
+      "symbol": "ACEUSDT",
       "rol_pg": "🧠 EN CAJA • VIGILANCIA",
       "bloque_ab": "EN CAJA • SEGUIMIENTO COMPRESIÓN",
       "compresion_jefe": "COMPRESIÓN EXTREMA (P1) • V->R",
@@ -942,7 +942,7 @@
     {
       "moneda": "ACE",
       "symbol": "ACEUSDT",
-      "carril_vr": "CARRIL RÁPIDO V->R (PATRÓN DIRECTO + CAJA)",
+      "carril_vr": "CARRIL RÁPIDO V->R (VIVO + HISTÓRICO)",
       "opcion_pregatillo": "SÍ • INYECTADA A E4",
       "tipo_recorrido": "VERDE -> ROJA DIRECTA (🟢->🔴)",
       "retorno_max_hist_pct": 62.89,
@@ -1066,9 +1066,9 @@
       "_opcion_pg": 1
     },
     {
-      "moneda": "PUMP",
-      "symbol": "PUMPUSDT",
-      "carril_vr": "CARRIL RÁPIDO V->R (COMPRESIÓN VIVA)",
+      "moneda": "ACM",
+      "symbol": "ACMUSDT",
+      "carril_vr": "CARRIL RÁPIDO V->R (VIVO + HISTÓRICO)",
       "opcion_pregatillo": "SÍ • INYECTADA A E4",
       "tipo_recorrido": "VERDE -> AMARILLA -> ROJA",
       "retorno_max_hist_pct": 29.71,
