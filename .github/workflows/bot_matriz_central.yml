@@ -1,10 +1,6 @@
-name: Etapa 2 - Matriz Central V7.1 (Encadenada)
+name: Etapa 2 - Matriz Central V7.1 (Manual / Respaldo)
 
 on:
-  workflow_run:
-    workflows: ["Etapa 1 - Cazador Tactico"]
-    types:
-      - completed
   workflow_dispatch:
 
 concurrency:
@@ -16,7 +12,6 @@ permissions:
 
 jobs:
   run-matriz-central:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
 
@@ -41,14 +36,14 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: "-1003937091631"
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: "33812"
-          DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
           MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
+          ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
         run: |
           if [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
             echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
@@ -69,22 +64,37 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json"
+          ARCHIVOS="MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json estado_matriz_central.json"
           for f in $ARCHIVOS; do
             if [ -f "$f" ]; then
               git add -f "$f"
             fi
           done
 
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(matriz-central-v7.1): actualizar matriz, pool verde y pase ia [skip ci]"
-            for i in 1 2 3; do
-              git pull --rebase --autostash -X ours origin main || true
-              if git push origin main; then
-                break
-              fi
-              sleep 2
-            done
-          else
+          if git diff --cached --quiet; then
             echo "Sin cambios nuevos para subir."
+            exit 0
           fi
+
+          git commit -m "chore(matriz-central-v7.1): actualizar matriz, pool verde y pase ia [skip ci]"
+          CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+          for i in 1 2 3; do
+            git fetch origin "$CURRENT_BRANCH"
+            if ! git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+              git checkout --theirs $ARCHIVOS 2>/dev/null || true
+              for f in $ARCHIVOS; do
+                if [ -f "$f" ]; then
+                  git add -f "$f"
+                fi
+              done
+              GIT_EDITOR=true git rebase --continue || git rebase --abort 2>/dev/null || true
+            fi
+            if git push origin "HEAD:$CURRENT_BRANCH"; then
+              echo "Push exitoso en intento $i."
+              exit 0
+            fi
+            echo "Reintentando push ($i/3)..."
+            sleep 3
+          done
+          echo "ERROR: No se pudo hacer push tras 3 intentos."
+          exit 1
