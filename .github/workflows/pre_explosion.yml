@@ -63,8 +63,11 @@ jobs:
           TELEGRAM_THREAD_ID: "2464"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
+          AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
+          STATE_JSON_PATH: "estado_alertas_cripto.json"
+          SIGNALS_JSON_PATH: "senales_en_vivo.json"
         run: |
           if [ -f "bot_pre_explosion_v3_sincronizado.py" ]; then
             python bot_pre_explosion_v3_sincronizado.py --once --tech-scan --thread-id 2464
@@ -118,6 +121,9 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          # Proteger archivos propiedad exclusiva de Etapa 1 - Cazador Tactico
+          git checkout -- HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json 2>/dev/null || true
+
           git add -A
           if git diff --staged --quiet; then
             echo "Sin cambios en archivos del repositorio."
@@ -127,7 +133,9 @@ jobs:
           git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
           for attempt in 1 2 3; do
-            git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
+            if ! git pull --rebase --autostash origin "$CURRENT_BRANCH"; then
+              git rebase --abort 2>/dev/null || true
+            fi
             if git push origin "HEAD:$CURRENT_BRANCH"; then
               echo "Push exitoso en intento $attempt."
               exit 0
