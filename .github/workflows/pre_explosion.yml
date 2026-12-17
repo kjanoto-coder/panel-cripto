@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: cadena-pre-explosion-main
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write
