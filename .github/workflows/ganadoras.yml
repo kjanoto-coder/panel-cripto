@@ -15,16 +15,23 @@ on:
         required: false
         default: "1"
 
+concurrency:
+  group: bot-monedas-ganadoras-main
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   run-ganadoras:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Configurar Python
@@ -39,10 +46,12 @@ jobs:
 
       - name: Ejecutar bot monedas ganadoras
         env:
+          PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TOPIC_ID_GANADORAS: ${{ secrets.TOPIC_ID_GANADORAS }}
           TOPIC_ID_CENTRAL: ${{ secrets.TOPIC_ID_CENTRAL }}
+          DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           ENVIAR_EXCEL_SIEMPRE: ${{ github.event.inputs.enviar_excel_siempre || '1' }}
           FORZAR_SEMANAL: ${{ github.event.inputs.forzar_semanal || '0' }}
         run: |
@@ -50,11 +59,40 @@ jobs:
 
       - name: Guardar cambios en repositorio
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git pull --rebase origin main || true
-          git add -A
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y viñetas"
-            git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -- \
+            "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx" \
+            "historial_ganadoras.json" \
+            "dashboard_monedas_ganadoras.png" 2>/dev/null || true
+
+          if git diff --staged --quiet; then
+            echo "Sin cambios en archivos de Monedas Ganadoras."
+            exit 0
           fi
+
+          git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y viñetas [skip ci]"
+          CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+          for attempt in 1 2 3; do
+            git fetch origin "$CURRENT_BRANCH"
+            if ! git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+              git checkout --theirs \
+                "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx" \
+                "historial_ganadoras.json" \
+                "dashboard_monedas_ganadoras.png" 2>/dev/null || true
+              git add -- \
+                "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx" \
+                "historial_ganadoras.json" \
+                "dashboard_monedas_ganadoras.png" 2>/dev/null || true
+              GIT_EDITOR=true git rebase --continue || git rebase --abort 2>/dev/null || true
+            fi
+            if git push origin "HEAD:$CURRENT_BRANCH"; then
+              echo "Push exitoso en intento $attempt."
+              exit 0
+            fi
+            echo "Reintentando push ($attempt/3)..."
+            sleep 3
+          done
+          echo "ERROR: No se pudo hacer push tras 3 intentos."
+          exit 1
