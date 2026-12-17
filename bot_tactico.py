@@ -1,4 +1,3 @@
-import copy
 import gc
 import glob
 import html
@@ -6,14 +5,14 @@ import json
 import os
 import re
 import socket
-socket.setdefaulttimeout(6.0)
 import subprocess
 import sys
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_DOWN
+
+socket.setdefaulttimeout(6.0)
 
 # ==============================================================================
 # AUTO-INSTALACIÓN BLINDADA DE DEPENDENCIAS (CON FALLBACK SIN CORTE)
@@ -32,21 +31,17 @@ for mod, pkg in [
     except Exception:
       pass
 
-import requests
 import matplotlib
+import openpyxl
+import requests
+from openpyxl.styles import Border, Font, PatternFill, Side
 
 matplotlib.use("Agg")
-import openpyxl
-from openpyxl.styles import Border, Font, PatternFill, Side
 
 # ==============================================================================
 # CONFIGURACIÓN GLOBAL Y VARIABLES DE ENTORNO
 # ==============================================================================
-try:
-  from datetime import timezone as _tz_cls
-except ImportError:
-  _tz_cls = None
-TZ_ART = _tz_cls(timedelta(hours=-3)) if _tz_cls else None
+TZ_ART = timezone(timedelta(hours=-3))
 TELEGRAM_BOT_TOKEN = (
     os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or ""
 ).strip()
@@ -105,6 +100,16 @@ LEYES_CONFIG = {
     "STOP_OPTIMO_PCT": -7.5,
 }
 
+# Lista maestra única de sintéticos/acciones *B (sincronizada con los 4 bots)
+EXCLUDED_SYNTHETIC_B = {
+    "SOXLB", "SOXSB", "AXTIB", "BABAB", "BMNRB", "BNCB", "BOTB", "BRKBB",
+    "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB", "CYPHB",
+    "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB", "GLWB", "HOODB",
+    "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB", "LITEB", "LLYB",
+    "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB", "NBISB",
+    "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB",
+}
+
 EXCL_RADAR = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "BUSD", "USD1",
     "AEUR", "EURI", "USDE", "RLUSD", "RWUSD", "XUSD", "BFUSD", "U", "USDG",
@@ -135,7 +140,7 @@ BINANCE_ENDPOINTS = [
 
 
 def ahora_art():
-  return datetime.now(TZ_ART) if TZ_ART is not None else datetime.now()
+  return datetime.now(TZ_ART)
 
 
 def _parsear_fecha_excel(val):
@@ -187,8 +192,17 @@ def _ventana_tiempo_similitud(etapa_num, estructura_1d=""):
   return "4-10 días"
 
 
+def es_ticker_excluido_spot(base):
+  b = (base or "").strip().upper()
+  if not b or not re.match(r"^[A-Z0-9]+$", b):
+    return True
+  return b in EXCLUDED_SYNTHETIC_B or b in EXCL_RADAR
+
+
 def es_token_accion_o_estancado(base, precio_f, cambio_f, vol_f, es_confluencia):
-  b = (base or "").upper()
+  b = (base or "").strip().upper()
+  if b in EXCLUDED_SYNTHETIC_B:
+    return True
   if re.match(r"^[A-Z]{2,6}[BX]$", b) and precio_f >= 20.0:
     return True
   if not es_confluencia and precio_f >= 25.0:
@@ -255,7 +269,7 @@ def calcular_rsi(cierres, p=14):
 
 
 def analizar_historia_y_tecnico(symbol):
-  """Usa solo 2 consultas (1d + 1h) sobre data-api.binance.vision para máxima rapidez."""
+  """Usa 2 consultas (1d + 1h) sobre data-api.binance.vision para máxima rapidez."""
   headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
   for base_url in BINANCE_ENDPOINTS:
     try:
@@ -414,17 +428,16 @@ def cargar_contexto_excel_v6():
     wb = openpyxl.load_workbook(EXCEL_TACTICO_FILE, read_only=True, data_only=True)
     if "3_REGISTRO_MAESTRO" in wb.sheetnames:
       ws3 = wb["3_REGISTRO_MAESTRO"]
-      # FIX: Leer TODAS las filas históricas sin cortar en 2500
       for row in ws3.iter_rows(min_row=5, max_row=ws3.max_row, min_col=6, max_col=6, values_only=True):
         mon = str(row[0] or "").strip().upper()
-        if mon and re.match(r"^[A-Z0-9]+$", mon):
+        if mon and not es_ticker_excluido_spot(mon):
           rep_excel[mon] += 1
 
     if "7_SEGUIMIENTO_GRADUADAS_30D" in wb.sheetnames:
       ws7 = wb["7_SEGUIMIENTO_GRADUADAS_30D"]
       for row in ws7.iter_rows(min_row=5, max_row=ws7.max_row, min_col=2, max_col=11, values_only=True):
         mon = str(row[0] or "").strip().upper()
-        if mon and re.match(r"^[A-Z0-9]+$", mon):
+        if mon and not es_ticker_excluido_spot(mon):
           mapa_v6_conf[mon] = {
               "en_pre_explosion": True,
               "ganadora_30d": True,
@@ -436,7 +449,8 @@ def cargar_contexto_excel_v6():
       ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
       for row in ws11.iter_rows(min_row=14, max_row=ws11.max_row, min_col=2, max_col=7, values_only=True):
         mon = str(row[1] or "").strip().upper()
-        if mon and re.match(r"^[A-Z0-9]+$", mon):
+        tipo = str(row[2] or "SPOT_PURO").strip().upper()
+        if mon and tipo == "SPOT_PURO" and not es_ticker_excluido_spot(mon):
           sub = round(float(row[5] or 0.0) * 100.0, 2) if isinstance(row[5], (int, float)) else 0.0
           prev = mapa_v6_conf.get(mon, {})
           mapa_v6_conf[mon] = {
@@ -462,7 +476,7 @@ def cargar_mapa_pre_explosion(mapa_v6_conf=None):
       if isinstance(dg, dict):
         for sym, info in (dg.get("registro_verdes") or {}).items():
           tk = str(info.get("ticker") or (sym[:-4] if sym.endswith("USDT") else sym)).strip().upper()
-          if tk and not re.match(r"^\d+(\.\d+)?$", tk):
+          if tk and not re.match(r"^\d+(\.\d+)?$", tk) and tk not in EXCLUDED_SYNTHETIC_B:
             mapa_pre[tk] = {
                 "en_pre_explosion": True,
                 "ganadora_30d": True,
@@ -472,6 +486,23 @@ def cargar_mapa_pre_explosion(mapa_v6_conf=None):
     except Exception as e:
       print(f"⚠️ Error leyendo {HISTORIAL_GANADORAS_FILE}: {e}")
   return mapa_pre
+
+
+def _guardar_json_atomico(ruta, data):
+  tmp = f"{ruta}.tmp"
+  try:
+    with open(tmp, "w", encoding="utf-8") as f:
+      json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, ruta)
+    return True
+  except Exception as e:
+    print(f"⚠️ Error guardando {ruta}: {e}")
+    if os.path.exists(tmp):
+      try:
+        os.remove(tmp)
+      except Exception:
+        pass
+    return False
 
 
 def cargar_historial():
@@ -510,11 +541,7 @@ def cargar_historial():
 
 
 def guardar_historial(historial):
-  try:
-    with open(HISTORIAL_FILE, "w", encoding="utf-8") as f:
-      json.dump(historial, f, ensure_ascii=False, indent=2)
-  except Exception as e:
-    print(f"⚠️ Error guardando historial: {e}")
+  _guardar_json_atomico(HISTORIAL_FILE, historial)
 
 
 def _conv_historica_estimada(rep_ef, etapa, en_confluencia):
@@ -540,7 +567,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
   rep_json = Counter(
       str(r.get("ticker") or "").strip().upper()
       for r in hist_comp.values()
-      if r.get("ticker")
+      if r.get("ticker") and str(r.get("ticker")).strip().upper() not in EXCLUDED_SYNTHETIC_B
   )
   rep_map = Counter(rep_excel or {})
   for tk, cnt in rep_json.items():
@@ -553,7 +580,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     if not sym.endswith("USDT") or sym not in activos:
       continue
     base = sym[:-4]
-    if base in EXCL_RADAR or not re.match(r"^[A-Z0-9]+$", base):
+    if es_ticker_excluido_spot(base):
       continue
     try:
       p = float(t["lastPrice"])
@@ -588,6 +615,11 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
       continue
 
   posta = historial.get("posta", {})
+  # Limpiar cualquier sintético heredado en posta
+  for sym_old in list(posta.keys()):
+    if sym_old.endswith("USDT") and sym_old[:-4] in EXCLUDED_SYNTHETIC_B:
+      del posta[sym_old]
+
   hoy_iso = ahora_art().strftime("%Y-%m-%d")
   hoy_corta = ahora_art().strftime("%d/%m")
   alertas = []
@@ -737,7 +769,9 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     p_act_it = float(mkt["precio_f"])
     var_seq_it = round(((p_act_it - p_ini_it) / p_ini_it) * 100, 2) if p_ini_it > 0 else 0.0
     prob_it = max(94, int(d.get("prob_actual", 94))) if et == 3 else int(d.get("prob_actual", 50))
-    graduada_hoy = (et == 3 and str(d.get("fecha_graduacion_rojo") or d.get("fecha_iso") or hoy_iso)[:10] == hoy_iso)
+    graduada_hoy = (
+        et == 3 and str(d.get("fecha_graduacion_rojo") or d.get("fecha_iso") or hoy_iso)[:10] == hoy_iso
+    )
 
     if et == 3:
       motivo_ok = (
@@ -781,7 +815,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
   historial["mencionadas"] = menc
   historial["posta"] = posta
   guardar_historial(historial)
-  dictamen = "Ciclo Cazador Táctico activo: prioridad a recurrencia, escalada y confluencia."
+  dictamen = "Ciclo Cazador Táctico activo (SPOT PURO): prioridad a recurrencia, escalada y confluencia."
   return (
       {
           "ROJO": rojas_fmt[: LEYES_CONFIG["CUPO_MAX_MODO2"]],
@@ -801,6 +835,10 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
   keys_borrar = []
   for k_old, r_old in list(hist_comp.items()):
+    tk_old = str(r_old.get("ticker") or r_old.get("symbol", "")[:-4]).strip().upper()
+    if tk_old in EXCLUDED_SYNTHETIC_B:
+      keys_borrar.append(k_old)
+      continue
     pi_old = float(r_old.get("precio_inicio") or 0.0)
     pa_old = float(r_old.get("precio_actual") or 0.0)
     pm_old = float(r_old.get("precio_max") or 0.0)
@@ -818,6 +856,9 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
   for grp in ("ROJO", "AMARILLO", "VERDE"):
     for it in grupos.get(grp, []):
       sym = it["symbol"]
+      base = str(it.get("base", sym[:-4])).strip().upper()
+      if base in EXCLUDED_SYNTHETIC_B:
+        continue
       key = f"{sym}_{hoy_iso}"
       p_ini = float(it.get("precio_inicio") or it.get("precio_f") or 0.0)
       p_act = float(it.get("precio_f") or p_ini)
@@ -839,7 +880,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
       hist_comp[key] = {
           "id": key,
           "symbol": sym,
-          "ticker": it.get("base", sym[:-4]),
+          "ticker": base,
           "fecha_deteccion": hoy_iso,
           "fecha_inicio_posta": str(it.get("fecha_iso") or hoy_iso)[:10],
           "etapa_max": max(prev_et, et_max),
@@ -856,7 +897,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
           "estructura_1d": it.get("estructura_1d", "1d"),
           "fib_tag": it.get("fib_tag", "Fib N/D"),
           "rsi_1h": float(it.get("rsi_1h") or 50.0),
-          "en_confluencia": bool(it.get("en_confluencia") or (it.get("base", "") in mapa_pre)),
+          "en_confluencia": bool(it.get("en_confluencia") or (base in mapa_pre)),
           "resultado_real": (
               "GANADORA_OBJETIVO (>=+10%)"
               if max_g >= 10.0
@@ -871,6 +912,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
 
 def ejecutar_asistente_ia_tactico(hist_comp, grupos):
+  corte_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
   regs = list(hist_comp.values())
   total = len(regs)
   exitosos = [r for r in regs if float(r.get("max_gain_pct") or 0.0) >= 6.0]
@@ -898,7 +940,10 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
           "dictamen_ia": it.get("motivo_ia", ""),
       })
   return {
-      "fecha_actualizacion": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+      "fecha_actualizacion": corte_art,
+      "corte_vivo_art": corte_art,
+      "spot_puro_only": True,
+      "excluidos_sinteticos_count": len(EXCLUDED_SYNTHETIC_B),
       "excel_maestro": EXCEL_TACTICO_FILE,
       "total_senales_historicas": total,
       "tasa_exito_6pct": tasa_exito,
@@ -918,8 +963,6 @@ def _ultima_fila_real(ws, col_idx=2, start_row=5):
 
 
 def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
-  """Preserva el universo completo de 2_RADAR_ACTIVO_IA (~350+ monedas), actualiza
-  precios/etapas/blindaje/estrellas en vivo y limpia rellenos residuales."""
   THIN = Side(style="thin", color="CBD5E1")
   BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
@@ -945,7 +988,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
   last_r2 = _ultima_fila_real(ws2, col_idx=1, start_row=5)
   for r in range(5, last_r2 + 1):
     tk = str(ws2.cell(r, 1).value or "").strip().upper()
-    if not tk or not re.match(r"^[A-Z0-9]+$", tk):
+    if not tk or not re.match(r"^[A-Z0-9]+$", tk) or tk in EXCLUDED_SYNTHETIC_B:
       continue
     et_base, et_lbl, est_num = _etapa_con_estrellas(ws2.cell(r, 2).value)
     b_raw = ws2.cell(r, 3).value
@@ -988,7 +1031,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
 
   for idx_new, a in enumerate(reporte_ia.get("senales_activas_evaluadas") or []):
     tk = str(a.get("ticker") or "").strip().upper()
-    if not tk:
+    if not tk or tk in EXCLUDED_SYNTHETIC_B:
       continue
     et_base, et_lbl, est_num = _etapa_con_estrellas(a.get("etapa_actual"))
     b_dec = round(float(a.get("blindaje_pct", 50)) / 100.0, 4)
@@ -1038,7 +1081,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
   else:
     ws2["A2"] = (
         f"Diagnóstico Global IA ({ahora_art().strftime('%d/%m/%Y %H:%M ART')}): "
-        f"{len(lista_final)} monedas activas en Radar • {len(rojas_lista)} en ROJO ➔ PRE-EXPLOSIÓN ETAPA VERDE | "
+        f"{len(lista_final)} monedas SPOT activas en Radar • {len(rojas_lista)} en ROJO ➔ PRE-EXPLOSIÓN ETAPA VERDE | "
         f"Stop óptimo: {LEYES_CONFIG['STOP_OPTIMO_PCT']:.1f}%."
     )
 
@@ -1096,6 +1139,8 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
 
 
 def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
+  """Sincroniza ganadoras desde AUDITORIA_VERDE_GANADORAS_UNIFICADA filtrando
+  estrictamente SPOT_PURO y excluyendo sintéticos *B."""
   if "11_BITACORA_GANADORAS_VIVO" not in wb.sheetnames:
     return 0
   ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
@@ -1139,10 +1184,12 @@ def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
       mon = str(row[2] or "").strip().upper()
       if not mon or not re.match(r"^[A-Z0-9]+$", mon):
         continue
+      tipo = str(row[3] or "SPOT_PURO").strip().upper()
+      if tipo != "SPOT_PURO" or mon in EXCLUDED_SYNTHETIC_B:
+        continue
       f_s = str(row[1] or "").strip()[:10]
       if not f_s or (f_s, mon) in existentes:
         continue
-      tipo = str(row[3] or "SPOT_PURO").strip()
       hist_txt = str(row[5] or "")
       m = re.search(r"Base\s+([0-9.]+)\s*->\s*Cierre\s+([0-9.]+)", hist_txt)
       p_base = float(m.group(1)) if m else 0.0
@@ -1199,7 +1246,7 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
 
     for it in grupos.get("ROJO", []):
       mon = str(it.get("base") or "").strip().upper()
-      if not mon or mon in grad_existentes:
+      if not mon or mon in grad_existentes or mon in EXCLUDED_SYNTHETIC_B:
         continue
       p_ini = float(it.get("precio_inicio") or it.get("precio_f") or 0.0)
       p_act = float(it.get("precio_f") or p_ini)
@@ -1243,7 +1290,7 @@ def _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt, hoy_dt):
 
     for it in grupos.get("ROJO", []):
       mon = str(it.get("base") or "").strip().upper()
-      if not mon or mon in existentes_10:
+      if not mon or mon in existentes_10 or mon in EXCLUDED_SYNTHETIC_B:
         continue
       p_ini = float(it.get("precio_inicio") or it.get("precio_f") or 0.0)
       p_act = float(it.get("precio_f") or p_ini)
@@ -1308,9 +1355,11 @@ def _actualizar_registro_diario_hoja_9(wb, ws3, last_r3, grupos, hoy_dt):
     f_d = _parsear_fecha_excel(f_val)
     if f_d != hoy_date:
       continue
+    mon = str(ws3.cell(r, 6).value or "").strip().upper()
+    if mon in EXCLUDED_SYNTHETIC_B:
+      continue
     tot_s += 1
     cat = str(ws3.cell(r, 7).value or "").upper()
-    mon = str(ws3.cell(r, 6).value or "").upper()
     p_i = float(ws3.cell(r, 9).value or 0.0)
     p_m = float(ws3.cell(r, 14).value or p_i)
     sub = ((p_m - p_i) / p_i) if p_i > 0 else 0.0
@@ -1333,7 +1382,7 @@ def _actualizar_registro_diario_hoja_9(wb, ws3, last_r3, grupos, hoy_dt):
 
   for it in grupos.get("ROJO", []):
     b = str(it.get("base", "")).upper()
-    if b and b not in rojas_dia:
+    if b and b not in rojas_dia and b not in EXCLUDED_SYNTHETIC_B:
       rojas_dia.append(b)
 
   rojas_txt = ", ".join(rojas_dia) if rojas_dia else "-"
@@ -1371,7 +1420,7 @@ def _actualizar_registro_diario_hoja_9(wb, ws3, last_r3, grupos, hoy_dt):
 
 
 def _actualizar_ranking_monedas_hoja_4(wb, ws3, last_r3):
-  """Mantiene 4_RANKING_MONEDAS sincronizada sin duplicar ni dejar filas fantasmas."""
+  """Mantiene 4_RANKING_MONEDAS limpia de sintéticos *B y sin filas fantasmas."""
   if "4_RANKING_MONEDAS" not in wb.sheetnames:
     return
   ws4 = wb["4_RANKING_MONEDAS"]
@@ -1382,7 +1431,7 @@ def _actualizar_ranking_monedas_hoja_4(wb, ws3, last_r3):
   stats = {}
   for r in range(5, last_r3 + 1):
     mon = str(ws3.cell(r, 6).value or "").strip().upper()
-    if not mon:
+    if not mon or mon in EXCLUDED_SYNTHETIC_B:
       continue
     per = str(ws3.cell(r, 3).value or "").strip()
     f_d = _parsear_fecha_excel(ws3.cell(r, 2).value)
@@ -1502,6 +1551,8 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     f_str = str(r.get("fecha_deteccion") or ahora_art().strftime("%Y-%m-%d"))[:10]
     f_dt = _parsear_fecha_excel(f_str)
     moneda = str(r.get("ticker") or r.get("symbol", "")[:-4]).upper()
+    if not moneda or moneda in EXCLUDED_SYNTHETIC_B:
+      continue
     et_max = int(r.get("etapa_max", 1))
     cat = "ROJA" if et_max == 3 else ("AMARILLA" if et_max == 2 else "VERDE")
     p_ini = float(r.get("precio_inicio") or 0.0)
@@ -1509,7 +1560,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     p_max = float(r.get("precio_max") or max(p_ini, p_act))
     if p_ini <= 0:
       p_ini = p_act if p_act > 0 else p_max
-    if p_ini <= 0 or not moneda:
+    if p_ini <= 0:
       continue
     if p_max < p_ini:
       p_max = max(p_ini, p_act)
@@ -1599,7 +1650,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
 
   if "8_AUDITORIA_ESCAPADAS" in wb.sheetnames:
     ws8 = wb["8_AUDITORIA_ESCAPADAS"]
-    ws8["A2"] = "Señales validadas con ganancia positiva real (> +0.5% hasta +400%) sin distorsiones de columnas."
+    ws8["A2"] = "Señales validadas SPOT PURO con ganancia positiva real (> +0.5% hasta +400%) sin distorsiones."
     for r_cl8 in range(5, ws8.max_row + 1):
       for c_cl8 in range(1, 8):
         c8 = ws8.cell(r_cl8, c_cl8)
@@ -1642,13 +1693,17 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
 
   wb.calculation.calcMode = "auto"
   wb.calculation.fullCalcOnLoad = True
-  wb.save(EXCEL_TACTICO_FILE)
+
+  tmp_xls = f"{EXCEL_TACTICO_FILE}.tmp.xlsx"
+  wb.save(tmp_xls)
   wb.close()
   del wb
   gc.collect()
+  os.replace(tmp_xls, EXCEL_TACTICO_FILE)
+
   print(
       f"✅ [+{time.time()-t0:.1f}s] Excel Maestro V6 actualizado ({last_r3 - 4} señales | "
-      f"+{nuevas_bitacora} ganadoras en Bitácora): {EXCEL_TACTICO_FILE}"
+      f"+{nuevas_bitacora} ganadoras SPOT en Bitácora): {EXCEL_TACTICO_FILE}"
   )
 
 
@@ -1717,7 +1772,7 @@ def enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, histo
     _tg_post("sendMessage", {"text": msg_al, "parse_mode": "HTML", "disable_web_page_preview": True})
 
   cabecera = (
-      f"🔥 <b>CAZADOR TÁCTICO • 6 LEYES IA (MAESTRO V6)</b>\n"
+      f"🔥 <b>CAZADOR TÁCTICO • 6 LEYES IA (MAESTRO V6 • SPOT PURO)</b>\n"
       f"🗓 <code>{ts_art}</code>\n"
       f"📊 Activas: 🔴 Rojo: <b>{len(grupos['ROJO'])}</b> | "
       f"🟡 Amarillo: <b>{len(grupos['AMARILLO'])}</b> | "
@@ -1788,11 +1843,7 @@ def main():
       historial, mapa_mkt, mapa_pre, grupos
   )
   reporte_ia = ejecutar_asistente_ia_tactico(hist_comp, grupos)
-  try:
-    with open(REPORTE_IA_TACTICO_FILE, "w", encoding="utf-8") as f_rep:
-      json.dump(reporte_ia, f_rep, ensure_ascii=False, indent=2)
-  except Exception as e:
-    print(f"⚠️ Error guardando {REPORTE_IA_TACTICO_FILE}: {e}")
+  _guardar_json_atomico(REPORTE_IA_TACTICO_FILE, reporte_ia)
 
   actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt, t0=t0)
   enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, historial)
