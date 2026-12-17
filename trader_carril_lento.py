@@ -9,9 +9,9 @@ Motor independiente para monedas de maduración lenta (Verdes / Acumulación en 
 2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD -> $340 c/u).
 3. Compra sin apuros en zona de piso/soporte estructural 4H (ignora ruido intradía 5m).
 4. Sostiene días/semanas HASTA QUE SUBA:
-   - Toma parcial 50% al alcanzar +25% neto.
-   - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
-   - Invalidación estructural solo si pierde soporte mayor (-8.0%).
+  - Toma parcial 50% al alcanzar +25% neto.
+  - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
+  - Invalidación estructural solo si pierde soporte mayor (-8.0%).
 5. Vuelca la información combinada de ambos carriles al Excel Maestro Unificado
    (`REGISTRO_TRADER_IA_MAESTRO.xlsx`) y reporta en Telegram ante eventos reales.
 """
@@ -275,7 +275,13 @@ def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
                 p_ref = a_float(it.get("precio") or it.get("precio_entrada") or it.get("precio_referencia"), 0.0)
                 p_piso = a_float(it.get("limit_2") or it.get("limit_1") or it.get("precio_piso") or p_ref, p_ref)
                 ap = int(a_float(it.get("dias_pool") or it.get("apariciones"), 2))
-                sc = a_float(it.get("score") or it.get("potencial_subida") or it.get("score_final"), 75.0)
+                sc = a_float(
+                    it.get("prioridad_pct")
+                    or it.get("score")
+                    or it.get("potencial_subida")
+                    or it.get("score_final"),
+                    75.0,
+                )
                 _registrar_candidato(
                     candidatos_map,
                     tk=tk,
@@ -313,7 +319,7 @@ def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
                 if apariciones < cfg.min_apariciones_boveda and "VERDE" not in fase:
                     continue
 
-                base_sc = a_float(info.get("potencial_subida"), 0.0)
+                base_sc = a_float(info.get("prioridad_pct") or info.get("potencial_subida"), 0.0)
                 score = base_sc if base_sc > 0 else min(
                     100.0, 55.0 + apariciones * 5.0 + (10.0 if bb_1h <= cfg.max_bb_1h_acumulacion_pct else 0.0)
                 )
@@ -622,7 +628,7 @@ def construir_reporte_lento_html(est: dict, cfg: ConfiguracionCarrilLento) -> st
 
 
 def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -> str:
-    """Fallback local combinando Carril Lento y Carril Rápido si no existe constructor_excel_unificado.py."""
+    """Fallback local combinando Carril Lento y Carril Rápido si no existe constructor_excel_unificado."""
     wb = Workbook()
     wb.remove(wb.active)
     ts_art = str((est or {}).get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
@@ -665,9 +671,10 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
     pnl_vivo_l = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_l), 2)
 
     est_rapido = est_rapido if isinstance(est_rapido, dict) else {}
-    stats_r = est_rapido.get("estadisticas") if isinstance(est_rapido.get("estadisticas"), dict) else {}
     v4 = est_rapido.get("vineta_4_aprendizaje_y_calculadora") if isinstance(est_rapido.get("vineta_4_aprendizaje_y_calculadora"), dict) else {}
+    apr_r = v4.get("aprendizaje") if isinstance(v4.get("aprendizaje"), dict) else {}
     calc_r = v4.get("calculadora_meta") if isinstance(v4.get("calculadora_meta"), dict) else {}
+    stats_r = est_rapido.get("estadisticas") if isinstance(est_rapido.get("estadisticas"), dict) else {}
     v2 = est_rapido.get("vineta_2_grupo_trader_rojo") if isinstance(est_rapido.get("vineta_2_grupo_trader_rojo"), dict) else {}
     cupos_r = [
         c for c in (
@@ -678,7 +685,8 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
         ) if isinstance(c, dict)
     ]
     cap_r = a_float(calc_r.get("capital_rapido_usd") or est_rapido.get("capital_usd"), 1800.0)
-    pnl_cerr_r = a_float(stats_r.get("pnl_cerrado_usd"), 0.0)
+    pnl_cerr_r = a_float(apr_r.get("pnl_cerrado_sprint_usd") or stats_r.get("pnl_cerrado_usd"), 0.0)
+    cerradas_r = int(a_float(apr_r.get("trades_cerrados") or stats_r.get("cerradas"), 0))
     pnl_vivo_r = round(sum(a_float(c.get("pnl_vivo_usd"), 0.0) for c in cupos_r), 2)
 
     _hoja(
@@ -700,7 +708,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
                 pnl_cerr_r,
                 pnl_vivo_r,
                 round(pnl_cerr_r + pnl_vivo_r, 2),
-                int(a_float(stats_r.get("cerradas"), 0)),
+                cerradas_r,
             ],
             [
                 "TOTAL CONSOLIDADO",
@@ -708,7 +716,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
                 round(pnl_cerr_l + pnl_cerr_r, 2),
                 round(pnl_vivo_l + pnl_vivo_r, 2),
                 round(pnl_cerr_l + pnl_vivo_l + pnl_cerr_r + pnl_vivo_r, 2),
-                int(a_float(stats_l.get("cerradas"), 0)) + int(a_float(stats_r.get("cerradas"), 0)),
+                int(a_float(stats_l.get("cerradas"), 0)) + cerradas_r,
             ],
         ],
         fill_verde,
@@ -740,7 +748,7 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
                 c.get("ticker") or c.get("moneda"),
                 c.get("precio_entrada"),
                 c.get("precio_actual"),
-                c.get("rend_neto_pct"),
+                c.get("rend_neto_pct") if c.get("rend_neto_pct") is not None else c.get("rend_actual_pct"),
                 c.get("pnl_vivo_usd"),
             ]
             for c in cupos_r
@@ -788,28 +796,33 @@ def construir_excel_salida(est_lento: dict, cfg: ConfiguracionCarrilLento) -> st
         except Exception:
             est_rapido = {}
 
-    try:
-        from constructor_excel_unificado import generar_excel_maestro_unificado
-        return generar_excel_maestro_unificado(
-            ruta_estado_rapido=ruta_rap,
-            ruta_estado_lento=cfg.archivo_estado_lento,
-            ruta_excel_salida=cfg.archivo_excel_maestro,
-            estado_lento_override=est_lento,
-            estado_rapido_override=est_rapido if est_rapido else None,
-        )
-    except TypeError:
+    for mod_name in ("constructor_excel_unificado_v2", "constructor_excel_unificado"):
         try:
-            from constructor_excel_unificado import generar_excel_maestro_unificado
-            return generar_excel_maestro_unificado(
-                ruta_estado_rapido=ruta_rap,
-                ruta_estado_lento=cfg.archivo_estado_lento,
-                ruta_excel_salida=cfg.archivo_excel_maestro,
-                estado_lento_override=est_lento,
-            )
-        except Exception:
-            return generar_excel_respaldo_lento(est_lento, est_rapido, cfg.archivo_excel_maestro)
-    except Exception:
-        return generar_excel_respaldo_lento(est_lento, est_rapido, cfg.archivo_excel_maestro)
+            mod = __import__(mod_name)
+            fn = getattr(mod, "generar_excel_maestro_unificado", None)
+            if not callable(fn):
+                continue
+            try:
+                return fn(
+                    ruta_estado_rapido=ruta_rap,
+                    ruta_estado_lento=cfg.archivo_estado_lento,
+                    ruta_excel_salida=cfg.archivo_excel_maestro,
+                    estado_lento_override=est_lento,
+                    estado_rapido_override=est_rapido if est_rapido else None,
+                )
+            except TypeError:
+                return fn(
+                    ruta_estado_rapido=ruta_rap,
+                    ruta_estado_lento=cfg.archivo_estado_lento,
+                    ruta_excel_salida=cfg.archivo_excel_maestro,
+                    estado_lento_override=est_lento,
+                )
+        except ImportError:
+            continue
+        except Exception as e:
+            print(f"⚠️ Error al invocar {mod_name}: {e}", flush=True)
+
+    return generar_excel_respaldo_lento(est_lento, est_rapido, cfg.archivo_excel_maestro)
 
 
 def escribir_json_atomico(ruta: str, payload: dict) -> None:
