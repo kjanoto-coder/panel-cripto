@@ -121,7 +121,6 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Proteger archivos propiedad exclusiva de Etapa 1 - Cazador Tactico
           git checkout -- HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json 2>/dev/null || true
 
           git add -A
@@ -134,4 +133,14 @@ jobs:
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
           for attempt in 1 2 3; do
             if ! git pull --rebase --autostash origin "$CURRENT_BRANCH"; then
-              git rebase --
+              git rebase --abort 2>/dev/null || true
+            fi
+            if git push origin "HEAD:$CURRENT_BRANCH"; then
+              echo "Push exitoso en intento $attempt."
+              exit 0
+            fi
+            echo "Reintentando push ($attempt/3)..."
+            sleep 3
+          done
+          echo "ERROR: No se pudo hacer push tras 3 intentos."
+          exit 1
