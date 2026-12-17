@@ -15,7 +15,7 @@ on:
           - "true"
 
 concurrency:
-  group: trader-carril-lento-swing
+  group: sync-repo-main
   cancel-in-progress: false
 
 permissions:
@@ -23,7 +23,7 @@ permissions:
 
 env:
   TZ: America/Argentina/Buenos_Aires
-  FUENTES_BOVEDA_LENTO: "historial_maestro_blindado.json,pase_trader_ia.json,estado_matriz_central.json"
+  FUENTES_BOVEDA_LENTO: "pase_trader_ia.json,estado_matriz_central.json,historial_pool_verde.json,historial_maestro_blindado.json"
   ARCHIVO_ESTADO_LENTO: "estado_trader_lento.json"
   ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
   ARCHIVO_REPORTE_LENTO: "reporte_trader_lento.txt"
@@ -45,17 +45,19 @@ env:
 jobs:
   ejecutar-carril-lento:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -64,22 +66,59 @@ jobs:
 
       - name: Ejecutar Trader IA Carril Lento y actualizar Excel Maestro
         env:
+          PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID_LENTO || secrets.TELEGRAM_TOPIC_ID_LENTO || vars.TELEGRAM_TOPIC_ID || secrets.TELEGRAM_TOPIC_ID || '18574' }}
-          FORZAR_ENVIO_TELEGRAM: ${{ inputs.forzar_envio_telegram || 'false' }}
+          FORZAR_ENVIO_TELEGRAM: ${{ github.event.inputs.forzar_envio_telegram || 'false' }}
         run: |
           python trader_carril_lento.py
+          if [ -f "reporte_trader_lento.txt" ]; then
+            cat reporte_trader_lento.txt
+          fi
 
       - name: Commit y push de estado, reporte y Excel Maestro
+        if: always()
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Limpiar .pyc modificados por Python para que no bloqueen el rebase
+          git restore --worktree -- __pycache__ 2>/dev/null || true
+          rm -rf __pycache__ 2>/dev/null || true
+
+          ARCHIVOS="estado_trader_lento.json reporte_trader_lento.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
+          for f in $ARCHIVOS; do
+            if [ -f "$f" ]; then
+              git add -f "$f"
+            fi
+          done
+          git status --short
+
           if git diff --staged --quiet; then
             echo "Sin cambios en archivos del repositorio para commitear."
-          else
-            git commit -m "chore(trader-lento): actualizar estado y REGISTRO_TRADER_IA_MAESTRO.xlsx [skip ci]"
-            git pull --rebase --autostash origin ${{ github.ref_name }} || true
-            git push origin HEAD:${{ github.ref_name }}
+            exit 0
           fi
+
+          git commit -m "chore(trader-lento): actualizar estado y REGISTRO_TRADER_IA_MAESTRO.xlsx [skip ci]"
+          CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+          for attempt in 1 2 3; do
+            git fetch origin "$CURRENT_BRANCH"
+            if ! git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
+              git checkout --theirs $ARCHIVOS 2>/dev/null || true
+              for f in $ARCHIVOS; do
+                if [ -f "$f" ]; then
+                  git add -f "$f"
+                fi
+              done
+              GIT_EDITOR=true git rebase --continue || git rebase --abort 2>/dev/null || true
+            fi
+            if git push origin "HEAD:$CURRENT_BRANCH"; then
+              echo "Push exitoso en intento $attempt."
+              exit 0
+            fi
+            echo "Reintentando push ($attempt/3)..."
+            sleep 3
+          done
+          echo "ERROR: No se pudo hacer push tras 3 intentos."
+          exit 1
