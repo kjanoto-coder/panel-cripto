@@ -42,7 +42,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -89,7 +88,11 @@ jobs:
           ESCUDO_BTC_CAIDA_5M_PCT: "-0.80"
         run: |
           python trader_ia_autonomo_beta.py
-          cat reporte_trader_ia_autonomo.txt
+          if [ -f "reporte_trader_ia_autonomo.txt" ]; then
+            cat reporte_trader_ia_autonomo.txt
+          else
+            echo "Sin reporte_trader_ia_autonomo.txt generado."
+          fi
 
       - name: Subir reporte y Excel Maestro como artifact
         if: always()
@@ -109,18 +112,37 @@ jobs:
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
-          git add -f $ARCHIVOS || true
+          for f in $ARCHIVOS; do
+            if [ -f "$f" ]; then
+              git add -f "$f"
+            fi
+          done
           git status --short
 
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]"
-            CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
-            for attempt in 1 2 3; do
-              git pull --rebase --autostash origin "$CURRENT_BRANCH" || true
-              if git push origin "HEAD:$CURRENT_BRANCH"; then
-                echo "Push exitoso en intento $attempt."
-                exit 0
-              fi
-              sleep 3
-            done
+          if git diff --staged --quiet; then
+            echo "Sin cambios nuevos para subir."
+            exit 0
           fi
+
+          git commit -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]"
+          CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+          for attempt in 1 2 3; do
+            git fetch origin "$CURRENT_BRANCH"
+            if ! git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+              git checkout --theirs $ARCHIVOS 2>/dev/null || true
+              for f in $ARCHIVOS; do
+                if [ -f "$f" ]; then
+                  git add -f "$f"
+                fi
+              done
+              GIT_EDITOR=true git rebase --continue || git rebase --abort 2>/dev/null || true
+            fi
+            if git push origin "HEAD:$CURRENT_BRANCH"; then
+              echo "Push exitoso en intento $attempt."
+              exit 0
+            fi
+            echo "Reintentando push ($attempt/3)..."
+            sleep 3
+          done
+          echo "ERROR: No se pudo hacer push tras 3 intentos."
+          exit 1
