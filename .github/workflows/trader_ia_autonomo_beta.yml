@@ -111,6 +111,10 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          # Limpiar .pyc modificados por Python para que no bloqueen el rebase
+          git restore --worktree -- __pycache__ 2>/dev/null || true
+          rm -rf __pycache__ 2>/dev/null || true
+
           ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
           for f in $ARCHIVOS; do
             if [ -f "$f" ]; then
@@ -128,7 +132,7 @@ jobs:
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
           for attempt in 1 2 3; do
             git fetch origin "$CURRENT_BRANCH"
-            if ! git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+            if ! git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
               git checkout --theirs $ARCHIVOS 2>/dev/null || true
               for f in $ARCHIVOS; do
                 if [ -f "$f" ]; then
