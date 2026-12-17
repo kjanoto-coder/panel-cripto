@@ -22,6 +22,10 @@ HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 RADAR_HISTORIAL_FILE = "radar_pre_explosion_historial.json"
 DASHBOARD_GANADORAS_IMG = "dashboard_monedas_ganadoras.png"
 
+DASHBOARD_BASE_URL = os.getenv(
+    "DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/"
+).strip().rstrip("/")
+
 HOJAS_UNIFICADAS = [
     "NOVIEMBRE 2026",
     "DICIEMBRE 2026",
@@ -31,6 +35,19 @@ HOJAS_UNIFICADAS = [
     "DETALLE_OPERACIONES",
     "CRUCE_Y_PATRONES",
 ]
+
+# Exclusiones explícitas de sintéticos / no-spot (sin falsos positivos como SHIB, JUP o SUPER)
+EXCLUDED_SYNTHETIC_B = {
+    "WBTC", "WBETH", "BETH", "FDUSD", "TUSD", "USDC", "USDP", "DAI", "EUR",
+    "AEUR", "EURI", "USD1", "RLUSD", "XUSD", "USTC",
+}
+EXCLUDED_HIGH_CAP = set(
+    s.strip().upper()
+    for s in os.getenv("EXCLUDED_HIGH_CAP", "").split(",")
+    if s.strip()
+)
+LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")
+SPOT_WHITELIST_CONTAINS_UP = {"JUP", "SUPER", "SYRUP", "PUP"}
 
 ZONA_ART = timezone(timedelta(hours=-3))
 UMBRAL_GANADORA_PCT = 5.0
@@ -77,12 +94,10 @@ def guardar_json(ruta: str, data):
 
 def normalizar_simbolo(raw: str) -> str:
     s = str(raw or "").strip().upper()
-    if s.endswith("USDT"):
-        s = s[:-4]
-    elif s.endswith("BUSD"):
-        s = s[:-4]
-    elif s.endswith("FDUSD"):
+    if s.endswith("FDUSD"):
         s = s[:-5]
+    elif s.endswith("USDT") or s.endswith("BUSD"):
+        s = s[:-4]
     return s.strip()
 
 
@@ -90,9 +105,9 @@ def es_spot_puro(simbolo: str) -> bool:
     s = normalizar_simbolo(simbolo)
     if not s:
         return False
-    if len(s) > 3 and s.endswith("B") and s[:-1].isalpha():
+    if s in EXCLUDED_SYNTHETIC_B or s in EXCLUDED_HIGH_CAP:
         return False
-    if any(k in s for k in ["UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S"]):
+    if s not in SPOT_WHITELIST_CONTAINS_UP and any(s.endswith(suf) for suf in LEVERAGED_SUFFIXES):
         return False
     return True
 
@@ -148,7 +163,7 @@ def obtener_tickers_binance() -> dict:
                 if not sym.endswith("USDT"):
                     continue
                 base = sym[:-4]
-                if any(base.endswith(suf) for suf in ["UP", "DOWN", "BULL", "BEAR"]):
+                if not es_spot_puro(base):
                     continue
                 try:
                     precio = float(item.get("lastPrice", 0) or 0)
@@ -186,7 +201,7 @@ def obtener_tickers_binance() -> dict:
         resultado = {}
         for c in coins:
             base = normalizar_simbolo(c.get("symbol", ""))
-            if not base:
+            if not base or not es_spot_puro(base):
                 continue
             try:
                 precio = float(c.get("current_price") or 0)
@@ -255,7 +270,8 @@ def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
                     cell_nom = ws.cell(rr, col_nombre).value
                     cell_base = ws.cell(rr, col_base).value
                     cell_act = ws.cell(rr, col_actual).value
-                    cell_pct = ws.cell(rr, col_pct).value
+                    cell_pct_obj = ws.cell(rr, col_pct)
+                    cell_pct = cell_pct_obj.value
                     if cell_nom is None and cell_base is None and cell_act is None:
                         if rr > header_r + 20:
                             break
@@ -272,7 +288,8 @@ def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
                         act_v = float(cell_act) if cell_act is not None else 0.0
                         if cell_pct is not None:
                             pct_v = float(cell_pct)
-                            if abs(pct_v) <= 2.5 and base_v > 0:
+                            num_fmt = str(cell_pct_obj.number_format or "")
+                            if "%" in num_fmt:
                                 pct_v = pct_v * 100.0
                         elif base_v > 0 and act_v > 0:
                             pct_v = ((act_v - base_v) / base_v) * 100.0
@@ -341,7 +358,7 @@ def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetim
         base = float(item.get("base", 0) or 0)
         actual = float(item.get("actual", 0) or 0)
         pct_raw = float(item.get("pct", 0) or 0)
-        pct_dec = pct_raw / 100.0 if abs(pct_raw) > 2.5 else pct_raw
+        pct_dec = pct_raw / 100.0
 
         c1 = ws.cell(rr, start_col, i)
         c2 = ws.cell(rr, start_col + 1, nom)
@@ -410,8 +427,6 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
             base = float(item.get("base", 0) or 0)
             actual = float(item.get("actual", 0) or 0)
             pct = float(item.get("pct", 0) or 0)
-            if abs(pct) <= 2.5 and base > 0:
-                pct = pct * 100.0
             spot = es_spot_puro(nom)
             rec = {
                 "fecha": f_str,
@@ -769,14 +784,12 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
 
 
 # ==============================================================================
-# NUEVO: VIÑETAS CONTINUAS (HISTORIAL + CRUCE PRE-EXPLOSIÓN + ZONAS DE REBOTE)
+# VIÑETAS CONTINUAS (HISTORIAL + CRUCE PRE-EXPLOSIÓN + ZONAS DE REBOTE)
 # ==============================================================================
 def _vinetas_aparicion(fecha_str: str, item: dict, win_n: int, win_tot: int, prev_info: tuple | None, radar_info: dict | None):
     base = float(item.get("base", 0) or 0)
     actual = float(item.get("actual", 0) or 0)
     pct = float(item.get("pct", 0) or 0)
-    if abs(pct) <= 2.5 and base > 0:
-        pct = pct * 100.0
 
     if prev_info:
         d_prev, v_prev = prev_info
@@ -830,7 +843,6 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             if m and m not in radar_map:
                 radar_map[m] = r
 
-    # 1. Historial completo en viñetas (de hoy hacia atrás + días futuros que se vayan agregando)
     ws_vh = wb["VINETAS_HISTORIAL_GANADORAS"]
     ws_vh.delete_rows(1, ws_vh.max_row + 5)
     ws_vh.cell(1, 1, "HISTORIAL CONTINUO DE MONEDAS GANADORAS EN VIÑETAS").font = Font(name="Arial", size=11, bold=True)
@@ -877,7 +889,7 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             vh, vr, vb, vg = _vinetas_aparicion(f_str, it, win_n, win_tot, prev_info, radar_map.get(m))
             tipo = "SPOT_PURO" if es_spot_puro(m) else "NO_SPOT"
             pct_v = float(it.get("pct", 0) or 0)
-            pct_dec = pct_v / 100.0 if abs(pct_v) > 2.5 else pct_v
+            pct_dec = pct_v / 100.0
 
             vals = [idx_dia, f_str, m, tipo, pct_dec, vh, vr, vb, vg]
             for c_i, val in enumerate(vals, 1):
@@ -889,7 +901,6 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             ws_vh.row_dimensions[fila_h].height = 46
             fila_h += 1
 
-    # 2. Resumen por moneda en viñetas
     ws_vp = wb["VINETAS_PERFIL_MONEDA"]
     ws_vp.delete_rows(1, ws_vp.max_row + 5)
     ws_vp.cell(1, 1, "PERFIL POR MONEDA EN VIÑETAS (HISTORIAL + PRE-EXPLOSIÓN + REBOTE)").font = Font(name="Arial", size=11, bold=True)
@@ -914,8 +925,6 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             b_m = float(it_m.get("base", 0) or 0)
             a_m = float(it_m.get("actual", 0) or 0)
             p_m = float(it_m.get("pct", 0) or 0)
-            if abs(p_m) <= 2.5 and b_m > 0:
-                p_m = p_m * 100.0
             pcts_m.append(p_m)
             if b_m > 0:
                 precios_m.append(b_m)
@@ -999,8 +1008,6 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
     radar_hist = cargar_json(RADAR_HISTORIAL_FILE, [])
     recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
-
-    # Solo se agrega la actualización continua en viñetas sin tocar el resto
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist)
 
     wb.save(EXCEL_UNIFICADO_FILE)
@@ -1018,13 +1025,23 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         lideres_spot = [k for k, _ in sorted(conteo_spot.items(), key=lambda x: (-x[1], x[0]))[:6]]
 
     ws_param = wb["PARAMETROS_RADAR"]
-    aciertos_txt = "364"
-    demora_txt = "prom 32.9d / mediana 41.0d / P75 47.0d"
+    aciertos_txt = "0"
+    prom_txt = "0.0 días"
+    med_txt = "0.0 días"
+    p75_txt = "0.0 días"
     for r in range(5, ws_param.max_row + 1):
         lbl = str(ws_param.cell(r, 1).value or "")
-        val = str(ws_param.cell(r, 2).value or "")
-        if "Aciertos Confirmados" in lbl and val.strip():
-            aciertos_txt = val.strip()
+        val = str(ws_param.cell(r, 2).value or "").strip()
+        if "Aciertos Confirmados" in lbl and val:
+            aciertos_txt = val
+        elif "TIEMPO PROMEDIO DE DEMORA" in lbl and val:
+            prom_txt = val.replace(" días", "d")
+        elif "MEDIANA DE DEMORA" in lbl and val:
+            med_txt = val.replace(" días", "d")
+        elif "PERCENTIL 75 DE DEMORA" in lbl and val:
+            p75_txt = val.replace(" días", "d")
+
+    demora_txt = f"prom {prom_txt} / mediana {med_txt} / P75 {p75_txt}"
 
     resumen_meta = {
         "dias_auditados": len(dias_combinados),
@@ -1179,7 +1196,9 @@ def main():
         tickers = obtener_tickers_binance()
         ganadoras = [
             v for v in tickers.values()
-            if v["pct_24h"] >= UMBRAL_GANADORA_PCT and v["volumen_usdt"] >= 100_000
+            if es_spot_puro(v["simbolo"])
+            and v["pct_24h"] >= UMBRAL_GANADORA_PCT
+            and v["volumen_usdt"] >= 100_000
         ]
         ganadoras.sort(key=lambda x: x["pct_24h"], reverse=True)
         datos_hoy = ganadoras[:20]
@@ -1213,8 +1232,8 @@ def main():
             f"📊 Base acumulada: {resumen_meta.get('dias_auditados', 0)} días registrados\n\n"
             f"💡 Mes con {resumen_meta.get('dias_auditados', 0)} días auditados. "
             f"Líderes reincidentes Spot: {lideres_str}. "
-            f"Conversión Radar->Ganadora: {resumen_meta.get('aciertos', '364')} aciertos "
-            f"(demora aciertos: {resumen_meta.get('demora', 'prom 32.9d / mediana 41.0d / P75 47.0d')}).\n"
+            f"Conversión Radar->Ganadora: {resumen_meta.get('aciertos', '0')} aciertos "
+            f"(demora aciertos: {resumen_meta.get('demora', 'prom 0.0d / mediana 0.0d / P75 0.0d')}).\n"
             f"🔁 <b>Líderes reincidentes:</b> {lideres_str}"
         )
         enviar_telegram_mensaje(encabezado, topic_id=topic_destino)
@@ -1226,7 +1245,7 @@ def main():
             precio_s = fmt_precio(item["precio"])
             vol_s = fmt_vol(item.get("volumen_usdt", 0))
             prefix = medallas.get(idx, f"#{idx}")
-            url_ia = f"https://gregarious-frangollo-0346c5.netlify.app/?coin={sim}&price={item['precio']}&change={pct_v:.2f}"
+            url_ia = f"{DASHBOARD_BASE_URL}/?coin={sim}&price={item['precio']}&change={pct_v:.2f}"
             url_tr = f"https://www.binance.com/es/trade/{sim}_USDT?type=spot"
             ficha = (
                 f"{prefix} <b>{sim}</b> (+{pct_v:.2f}%) | ${precio_s} | Vol: {vol_s}\n"
