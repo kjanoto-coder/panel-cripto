@@ -42,7 +42,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.error import HTTPError
-from urllib.parse import quote
 
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -72,7 +71,6 @@ DEFAULT_ESTADO_MATRIZ_JSON = Path(os.getenv("ESTADO_MATRIZ_JSON_PATH", "estado_m
 DEFAULT_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "-1003937091631").strip() or "-1003937091631"
 _raw_topic = os.getenv("TELEGRAM_TOPIC_ID", os.getenv("TELEGRAM_THREAD_ID", "33812")).strip()
 DEFAULT_TOPIC_ID: Optional[int] = int(_raw_topic) if _raw_topic.isdigit() else 33812
-DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/").strip()
 
 BINANCE_ENDPOINTS: List[str] = [
     "https://api.binance.com",
@@ -558,9 +556,7 @@ def clasificar_bloques_ab(
 
 
 def construir_dashboard_url(coin: str, price: float, change_24h: float) -> str:
-    c = normalize_coin(coin)
-    base = DASHBOARD_BASE_URL if DASHBOARD_BASE_URL.endswith("/") else f"{DASHBOARD_BASE_URL}/"
-    return f"{base}?coin={quote(c)}&price={price}&change={change_24h}"
+    return ""
 
 
 def escribir_json_atomico(target_path: Path, payload: Any) -> None:
@@ -1104,7 +1100,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado_5m_hoja": str(row.get("Estado Pre-Gatillo 5m") or "").strip(),
                 "stop_loss": safe_float(row.get("Stop Loss"), 0.0),
                 "tp1": safe_float(row.get("TP1 (+15.5%)"), 0.0),
-                "wins_8pct": safe_int(row.get("Wins_8Pct_Hist"), 0.0),
+                "wins_8pct": safe_int(row.get("Wins_8Pct_Hist"), 0),
             }
 
     return res
@@ -2365,8 +2361,6 @@ def escribir_matriz_excel_6_hojas(
                 v = ws.cell(r_i, col_idx).value
                 if v is not None:
                     s_v = str(v)
-                    if col_idx == num_cols and s_v.startswith("http"):
-                        s_v = "https://gregarious-frangollo-0346c5.netlify.app/"
                     max_len = max(max_len, len(s_v))
             ws.column_dimensions[col_letter].width = max(7 if col_idx == 1 else 12, min(44, max_len + 4))
 
