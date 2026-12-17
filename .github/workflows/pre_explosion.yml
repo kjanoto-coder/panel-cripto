@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: sync-repo-main
+  group: cadena-pre-explosion-main
   cancel-in-progress: false
 
 permissions:
@@ -134,14 +134,4 @@ jobs:
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
           for attempt in 1 2 3; do
             if ! git pull --rebase --autostash origin "$CURRENT_BRANCH"; then
-              git rebase --abort 2>/dev/null || true
-            fi
-            if git push origin "HEAD:$CURRENT_BRANCH"; then
-              echo "Push exitoso en intento $attempt."
-              exit 0
-            fi
-            echo "Reintentando push ($attempt/3)..."
-            sleep 3
-          done
-          echo "ERROR: No se pudo hacer push tras 3 intentos."
-          exit 1
+              git rebase --
