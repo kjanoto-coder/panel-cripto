@@ -481,7 +481,14 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
         if "VERDE" in carril and "ROJ" not in carril and not es_salto_verde_rojo:
             return
 
-        score = a_float(item.get("score") or item.get("prioridad") or item.get("precision_pct") or ind_comp, 85.0)
+        score = a_float(
+            item.get("prioridad_pct")
+            or item.get("score")
+            or item.get("prioridad")
+            or item.get("precision_pct")
+            or ind_comp,
+            85.0,
+        )
         p_ref = a_float(item.get("precio_entrada") or item.get("precio_ref") or item.get("precio_actual") or item.get("precio"), 0.0)
         sop = a_float(item.get("stop_loss") or item.get("soporte") or item.get("limit_2") or item.get("SL_Sugerido"), 0.0)
         motivo = str(item.get("senales") or item.get("accion") or item.get("motivo") or fuente_tag)
@@ -530,6 +537,7 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
             origenes.append(f"{bn} ({stamp} ART)")
             for lista_key in (
                 "ordenes_ejecutables", "listas_trader_activas", "relevos_urgentes_explotar",
+                "relevos", "carril_verde_a_roja_pregatillo",
                 "top_10_priorizadas", "ordenes_rojas", "comprimidas_pre_gatillo",
                 "saltos_verde_a_rojo", "saltos_directos_verde_rojo",
             ):
@@ -1457,7 +1465,10 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
     }
 
     escribir_json_atomico(cfg.archivo_salida_trader, estado_nuevo)
-    invocar_constructor_maestro_9_vinetas(estado_nuevo, cfg)
+    try:
+        invocar_constructor_maestro_9_vinetas(estado_nuevo, cfg)
+    except Exception as e:
+        print(f"⚠️ Excel no actualizado: {e}", flush=True)
 
     resumen_html = construir_resumen_ejecutivo_html(estado_nuevo, cfg)
     escribir_texto_atomico(cfg.archivo_reporte_txt, resumen_html + "\n")
