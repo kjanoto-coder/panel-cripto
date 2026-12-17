@@ -26,7 +26,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
 
       - name: Instalar dependencias Python
         run: pip install --disable-pip-version-check requests matplotlib openpyxl google-genai
@@ -48,31 +47,42 @@ jobs:
         run: |
           EXCEL_OBJ="HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           if [ -f "$EXCEL_OBJ" ]; then
-            python - << 'EOF'
+            python3 -c '
           import openpyxl
-          excel_file = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
-          wb = openpyxl.load_workbook(excel_file)
+          f = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+          wb = openpyxl.load_workbook(f)
           for ws in wb.worksheets:
               for row in ws.iter_rows():
                   for c in row:
                       if isinstance(c.value, str) and c.value.startswith("="):
-                          c.value = c.value.replace('">=0.08"', '">="&0.08').replace('">=0.06"', '">="&0.06')
-          wb.save(excel_file)
-          EOF
+                          c.value = c.value.replace("\">=0.08\"", "\">=\"&0.08").replace("\">=0.06\"", "\">=\"&0.06")
+          wb.save(f)
+          '
             if ! command -v libreoffice >/dev/null 2>&1; then
-              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
+              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc || true
             fi
-            libreoffice --headless --convert-to xlsx --outdir /tmp "$EXCEL_OBJ"
-            mv -f "/tmp/$EXCEL_OBJ" "$EXCEL_OBJ"
+            if command -v libreoffice >/dev/null 2>&1; then
+              libreoffice --headless --convert-to xlsx --outdir /tmp "$EXCEL_OBJ" && mv -f "/tmp/$EXCEL_OBJ" "$EXCEL_OBJ" || true
+            fi
           fi
 
       - name: Guardar historial, Excel táctico V6 y reporte IA sin conflictos
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ARCHIVOS="historial_perlas.json historial_ganadoras.json HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json"
-          HEREDADOS=("HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx" "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx" "HISTORICO_CAZADOR_TACTICO .xlsx")
-          for f in $ARCHIVOS; do
+
+          ARCHIVOS=(
+            "historial_perlas.json"
+            "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+            "reporte_ia_tactico.json"
+          )
+          HEREDADOS=(
+            "HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx"
+            "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx"
+            "HISTORICO_CAZADOR_TACTICO .xlsx"
+          )
+
+          for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
               git add -f "$f"
             fi
@@ -80,6 +90,7 @@ jobs:
           for old in "${HEREDADOS[@]}"; do
             git rm -f --ignore-unmatch "$old"
           done
+
           if ! git diff --staged --quiet; then
             git commit -m "chore: actualizar historial, excel tactico V6 y reporte IA [skip ci]"
             for i in 1 2 3; do
