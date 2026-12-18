@@ -9,7 +9,9 @@ bot_matriz_central.py (V7.2-UNIFICADO-ID-CICLO-BTC-VIVO)
      registra `dato_5m_valido` explícito y deja `None` cuando no hay lectura válida.
   3. Construye `Dashboard URL` real con `DASHBOARD_BASE_URL` (`?coin=...&price=...&change=...`).
   4. Unifica `EXCLUDED_HIGH_CAP` y `EXCLUDED_SYNTHETIC_B` con el universo de Pre-Explosión.
-  5. Mantiene ranking por `% Prioridad`, separación `LISTA TRADER / RELEVO URGENTE / EN CAJA`,
+  5. Normaliza colores a formato aRGB de 8 caracteres (`_to_argb`) para evitar ValueError
+     en `openpyxl` (`tabColor`, `banner_fill`, `header_fill`).
+  6. Mantiene ranking por `% Prioridad`, separación `LISTA TRADER / RELEVO URGENTE / EN CAJA`,
      consulta concurrente de Binance Spot 5m y reintentos HTTP 429 en Telegram.
 """
 
@@ -119,6 +121,15 @@ logger = logging.getLogger("matriz_central_v72")
 
 def ahora_art() -> datetime:
     return datetime.now(ART_TZ)
+
+
+def _to_argb(hex_color: Any, default: str = "FF1E3A8A") -> str:
+    s = str(hex_color or "").strip().lstrip("#").upper()
+    if len(s) == 6:
+        return f"FF{s}"
+    if len(s) == 8:
+        return s
+    return default
 
 
 def safe_float(val: Any, default: float = 0.0) -> float:
@@ -1821,46 +1832,46 @@ def escribir_matriz_excel_6_hojas(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     id_ciclo = str(pase_ia.get("id_ciclo") or "-")
 
-    thin_side = Side(border_style="thin", color="CBD5E1")
-    med_header_side = Side(border_style="medium", color="0F172A")
+    thin_side = Side(border_style="thin", color="FFCBD5E1")
+    med_header_side = Side(border_style="medium", color="FF0F172A")
     grid_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
     header_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=med_header_side)
     banner_border = Border(bottom=med_header_side)
 
-    font_title = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
-    font_sub = Font(name="Calibri", size=9, italic=True, color="E2E8F0")
-    font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    font_body = Font(name="Calibri", size=10, bold=False, color="0F172A")
-    font_bold = Font(name="Calibri", size=10, bold=True, color="0F172A")
-    font_muted = Font(name="Calibri", size=10, italic=True, color="64748B")
-    font_pos = Font(name="Calibri", size=10, bold=True, color="15803D")
-    font_neg = Font(name="Calibri", size=10, bold=True, color="B91C1C")
-    font_hi = Font(name="Calibri", size=10, bold=True, color="1D4ED8")
-    font_warn = Font(name="Calibri", size=10, bold=True, color="B45309")
-    font_link = Font(name="Calibri", size=9, underline="single", color="0369A1")
+    font_title = Font(name="Calibri", size=12, bold=True, color="FFFFFFFF")
+    font_sub = Font(name="Calibri", size=9, italic=True, color="FFE2E8F0")
+    font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFFFF")
+    font_body = Font(name="Calibri", size=10, bold=False, color="FF0F172A")
+    font_bold = Font(name="Calibri", size=10, bold=True, color="FF0F172A")
+    font_muted = Font(name="Calibri", size=10, italic=True, color="FF64748B")
+    font_pos = Font(name="Calibri", size=10, bold=True, color="FF15803D")
+    font_neg = Font(name="Calibri", size=10, bold=True, color="FFB91C1C")
+    font_hi = Font(name="Calibri", size=10, bold=True, color="FF1D4ED8")
+    font_warn = Font(name="Calibri", size=10, bold=True, color="FFB45309")
+    font_link = Font(name="Calibri", size=9, underline="single", color="FF0369A1")
 
-    fill_zebra = PatternFill("solid", fgColor="F8FAFC")
-    fill_white = PatternFill("solid", fgColor="FFFFFF")
-    fill_spacer = PatternFill("solid", fgColor="E2E8F0")
-    fill_muted = PatternFill("solid", fgColor="F1F5F9")
-    fill_pos_bg = PatternFill("solid", fgColor="DCFCE7")
-    fill_neg_bg = PatternFill("solid", fgColor="FEE2E2")
-    fill_hi_bg = PatternFill("solid", fgColor="DBEAFE")
-    fill_warn_bg = PatternFill("solid", fgColor="FEF3C7")
+    fill_zebra = PatternFill("solid", fgColor="FFF8FAFC")
+    fill_white = PatternFill("solid", fgColor="FFFFFFFF")
+    fill_spacer = PatternFill("solid", fgColor="FFE2E8F0")
+    fill_muted = PatternFill("solid", fgColor="FFF1F5F9")
+    fill_pos_bg = PatternFill("solid", fgColor="FFDCFCE7")
+    fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
+    fill_hi_bg = PatternFill("solid", fgColor="FFDBEAFE")
+    fill_warn_bg = PatternFill("solid", fgColor="FFFEF3C7")
 
     sheet_themes = {
-        "0_RESUMEN_EJECUTIVO": ("1E3A8A", "0F172A", "1E3A8A", "MATRIZ CENTRAL V7.2 — RESUMEN EJECUTIVO"),
-        "1_POOL_VERDE_ACUMULATIVO": ("15803D", "14532D", "166534", "ETAPA 1 • POOL VERDE ACUMULATIVO"),
-        "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("D97706", "78350F", "B45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO"),
-        "3_ETAPA3_ROJAS_EXPANSION": ("DC2626", "7F1D1D", "B91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
-        "4_ETAPA4_ROJAS_PREGATILLO": ("991B1B", "450A0A", "991B1B", "ETAPA 4 • PRE-GATILLO EN VIVO"),
-        "5_CARRIL_VERDE_A_ROJA": ("047857", "064E3B", "065F46", "ETAPA 5 • CARRIL RÁPIDO VERDE -> ROJA"),
+        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.2 — RESUMEN EJECUTIVO"),
+        "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO"),
+        "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO"),
+        "3_ETAPA3_ROJAS_EXPANSION": ("FFDC2626", "FF7F1D1D", "FFB91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
+        "4_ETAPA4_ROJAS_PREGATILLO": ("FF991B1B", "FF450A0A", "FF991B1B", "ETAPA 4 • PRE-GATILLO EN VIVO"),
+        "5_CARRIL_VERDE_A_ROJA": ("FF047857", "FF064E3B", "FF065F46", "ETAPA 5 • CARRIL RÁPIDO VERDE -> ROJA"),
     }
 
     def _style_sheet(ws: Any, title_text: str, banner_hex: str, header_hex: str, tab_hex: str, num_cols: int, has_table: bool = True) -> None:
         ws.views.sheetView[0].showGridLines = True
-        ws.sheet_properties.tabColor = tab_hex
-        banner_fill = PatternFill("solid", fgColor=banner_hex)
+        ws.sheet_properties.tabColor = _to_argb(tab_hex, "FF1E3A8A")
+        banner_fill = PatternFill("solid", fgColor=_to_argb(banner_hex, "FF1E3A8A"))
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=num_cols)
         c1 = ws.cell(1, 1, title_text)
         c1.font = font_title
@@ -1885,7 +1896,7 @@ def escribir_matriz_excel_6_hojas(
 
         header_row = 4
         ws.row_dimensions[header_row].height = 24
-        header_fill = PatternFill("solid", fgColor=header_hex)
+        header_fill = PatternFill("solid", fgColor=_to_argb(header_hex, "FF0F172A"))
         for col_idx in range(1, num_cols + 1):
             cell = ws.cell(header_row, col_idx)
             cell.font = font_header
