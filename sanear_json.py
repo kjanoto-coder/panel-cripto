@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sys
 
 # Zona horaria ART (UTC-3)
 ART = timezone(timedelta(hours=-3))
 
-# Lista negra de pares ya sin actividad / delisted si siguen reapareciendo
+# Pares congelados / sin actividad
 BLACKLIST_CONGELADAS = {
     "BAKE", "BNX", "ELF", "EOS", "EPIC", "ERN",
     "FTM", "HIFI", "LIT", "LOKA", "QUICK"
@@ -31,7 +32,6 @@ def es_placeholder_5m(item: dict) -> bool:
     if vol is None or taker is None:
         return True
 
-    # Firma típica de fallback/placeholder
     if vol == 1.0 and taker == 50.0 and (bb1h is None or bb1h == 0.0):
         return True
 
@@ -44,11 +44,9 @@ def detectar_anomalia(item: dict) -> str | None:
     taker = item.get("taker_buy_pct")
     chg24 = item.get("cambio_24h_pct", item.get("var_24h_pct", None))
 
-    # Outlier de bandas de Bollinger (ej. COS con bb_1h: 92.71)
     if isinstance(bb1h, (int, float)) and bb1h > 25:
         return f"outlier_bb1h:{bb1h}"
 
-    # Falso positivo de liquidez mínima (ej. FIDA: 100% taker buy, 0% en 24h)
     if (
         isinstance(vol, (int, float)) and vol >= 5
         and taker == 100.0
@@ -56,14 +54,12 @@ def detectar_anomalia(item: dict) -> str | None:
     ):
         return "falso_positivo_baja_liquidez"
 
-    # Pico extremo neutro (ej. MOVE 179x / STEEM 108x al 50% taker)
     if (
         isinstance(vol, (int, float)) and vol >= 25
         and isinstance(taker, (int, float)) and 48.0 <= taker <= 52.0
     ):
         return "pico_extremo_neutro"
 
-    # Volumen alto claramente vendedor / distribución (ej. SAPIEN, DEXE)
     if (
         isinstance(vol, (int, float)) and vol >= 10
         and isinstance(taker, (int, float)) and taker <= 35.0
@@ -77,9 +73,7 @@ def sanear_monedas(
     max_antiguedad_horas: int = 24,
     ahora_art: datetime | None = None
 ) -> tuple[list[dict], dict]:
-    """
-    Limpia el listado de monedas y devuelve (lista_limpia, reporte).
-    """
+    """Limpia el listado de monedas y devuelve (lista_limpia, reporte)."""
     ahora = ahora_art or datetime.now(ART)
     limite = ahora - timedelta(hours=max_antiguedad_horas)
 
@@ -93,6 +87,10 @@ def sanear_monedas(
     }
 
     for m in monedas:
+        if not isinstance(m, dict):
+            limpias.append(m)
+            continue
+
         sym = str(m.get("symbol") or m.get("moneda") or "").upper().replace("USDT", "")
 
         # 1. Purgar congeladas por timestamp o blacklist
@@ -108,7 +106,7 @@ def sanear_monedas(
             m["dato_5m_valido"] = False
             m["motivo_dato_invalido"] = "placeholder_o_nulo"
 
-        # 3. Marcar anomalías sin borrar la moneda (para mantener historial)
+        # 3. Marcar anomalías sin borrar historial
         anomalia = detectar_anomalia(m)
         m["anomalia_detectada"] = anomalia
         if anomalia:
@@ -119,28 +117,40 @@ def sanear_monedas(
     stats["total_salida"] = len(limpias)
     return limpias, stats
 
-def sanear_archivo_json(ruta_json: str | Path, max_antiguedad_horas: int = 24) -> dict:
-    """Lee, sanea y sobrescribe el JSON de forma segura."""
+def sanear_archivo_json(ruta_json: str | Path, max_antiguedad_horas: int = 24) -> dict | None:
+    """Lee, sanea y sobrescribe el JSON de forma atómica."""
     path = Path(ruta_json)
+    if not path.exists():
+        print(f"[SKIP] No existe: {path.name}")
+        return None
+
     data = json.loads(path.read_text(encoding="utf-8"))
 
-    # Soporta tanto lista directa como dict con clave 'monedas' / 'items' / 'data'
     if isinstance(data, list):
         limpias, stats = sanear_monedas(data, max_antiguedad_horas)
         data_out = limpias
-    else:
+    elif isinstance(data, dict):
         clave = next((k for k in ("monedas", "items", "data", "activos") if isinstance(data.get(k), list)), None)
         if not clave:
-            raise ValueError(f"No se encontró la lista de monedas en {path.name}")
+            print(f"[SKIP] {path.name} no tiene lista de monedas reconocible.")
+            return None
         limpias, stats = sanear_monedas(data[clave], max_antiguedad_horas)
         data[clave] = limpias
         data["total_monedas"] = len(limpias)
         data["reporte_saneamiento"] = stats
         data_out = data
+    else:
+        print(f"[SKIP] Formato no soportado en {path.name}")
+        return None
 
-    # Escritura atómica para evitar JSON corrupto si se corta el job
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data_out, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
 
+    print(f"[OK] {path.name} -> {stats}")
     return stats
+
+if __name__ == "__main__":
+    archivos = sys.argv[1:] if len(sys.argv) > 1 else [str(p) for p in Path(".").glob("*.json")]
+    for archivo in archivos:
+        sanear_archivo_json(archivo, max_antiguedad_horas=24)
