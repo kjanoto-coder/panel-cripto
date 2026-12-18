@@ -1,5 +1,5 @@
 # 🚀 Dashboard Cripto Automatizado
-**Última actualización:** `2026-12-18 05:49:10 UTC`
+**Última actualización:** `2026-12-18 17:49:55 UTC`
 
 ### 🧠 Dictamen Institucional (IA)
 > Sincronización completada.
