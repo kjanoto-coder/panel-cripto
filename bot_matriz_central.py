@@ -5,14 +5,16 @@ bot_matriz_central.py (V7.2-UNIFICADO-ID-CICLO-BTC-VIVO)
 - Evoluciona de V7.1 a V7.2 alineado con bot_pre_explosion_v3_sincronizado.py (v4.9):
   1. Lee y propaga `id_ciclo` y `btc_vivo` desde `estado_alertas_cripto.json` hacia
      `pase_trader_ia.json`, `estado_matriz_central.json`, `0_RESUMEN_EJECUTIVO` y Telegram.
-  2. Evita enmascarar huecos de microflujo como `taker = 50.0%` o `vol = 1.0x` en JSON;
-     registra `dato_5m_valido` explícito y deja `None` cuando no hay lectura válida.
-  3. Construye `Dashboard URL` real con `DASHBOARD_BASE_URL` (`?coin=...&price=...&change=...`).
-  4. Unifica `EXCLUDED_HIGH_CAP` y `EXCLUDED_SYNTHETIC_B` con el universo de Pre-Explosión.
-  5. Normaliza colores a formato aRGB de 8 caracteres (`_to_argb`) para evitar ValueError
-     en `openpyxl` (`tabColor`, `banner_fill`, `header_fill`).
-  6. Mantiene ranking por `% Prioridad`, separación `LISTA TRADER / RELEVO URGENTE / EN CAJA`,
-     consulta concurrente de Binance Spot 5m y reintentos HTTP 429 en Telegram.
+  2. Evita enmascarar huecos de microflujo como `taker = 50.0%` o `vol = 1.0x` en JSON/Excel;
+     registra `dato_5m_valido` explícito, deja `None` en JSON y `"N/D"` en Excel.
+  3. Respeta `"0/4"` como alineación bajista válida (no la convierte en `"N/D"`).
+  4. Calcula `dias_pool` por diferencia real de calendario desde `primera_vista_art`.
+  5. Limpia claves internas (`_...`) antes de escribir `pase_trader_ia.json` y `estado_matriz_central.json`.
+  6. Construye `Dashboard URL` real con `DASHBOARD_BASE_URL` (`?coin=...&price=...&change=...`).
+  7. Unifica `EXCLUDED_HIGH_CAP` y `EXCLUDED_SYNTHETIC_B` con el universo de Pre-Explosión.
+  8. Normaliza colores a formato aRGB de 8 caracteres (`_to_argb`) para `openpyxl`.
+  9. Prioriza `estado_alertas_cripto.json` en la lectura sin sobrescribir datos frescos con archivos viejos.
+ 10. No bloquea el microflujo 5m si `/api/v3/ticker/24hr` falla temporalmente.
 """
 
 from __future__ import annotations
@@ -755,7 +757,7 @@ def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
     ob_ratio = safe_float(item.get("ob_ratio") or ob.get("imbalance_bid_ask"), 0.0)
 
     al_raw = str(item.get("alineacion_5m") or "").strip()
-    al_5m = "" if (not al_raw or al_raw in ("-", "N/A", "N/D", "0/4", "nan", "None")) else al_raw
+    al_5m = "" if (not al_raw or al_raw in ("-", "N/A", "N/D", "nan", "None", "null")) else al_raw
 
     coin = normalize_coin(item.get("coin") or item.get("symbol") or item.get("moneda"))
     dato_5m_valido = bool(item.get("dato_5m_valido", vol_5m_mult is not None and taker_buy_pct is not None))
@@ -1091,7 +1093,8 @@ def cargar_estado_y_cadena(
         "btc_vivo": {},
     }
 
-    for jf in [signals_path, state_path, Path("reporte_ia_tactico.json")]:
+    # Prioridad de mayor a menor frescura: primero state_path, luego signals, por último reporte_ia
+    for jf in [state_path, signals_path, Path("reporte_ia_tactico.json")]:
         if not jf or not jf.exists():
             continue
         try:
@@ -1100,52 +1103,56 @@ def cargar_estado_y_cadena(
             logger.warning("No se pudo parsear %s: %s", jf.name, exc)
             continue
 
-        if isinstance(data, dict):
-            if data.get("id_ciclo") and not meta_ciclo["id_ciclo"]:
-                meta_ciclo["id_ciclo"] = str(data["id_ciclo"]).strip()
-            if (data.get("corte_vivo_art") or data.get("actualizado_art")) and not meta_ciclo["corte_vivo_art"]:
-                meta_ciclo["corte_vivo_art"] = str(data.get("corte_vivo_art") or data.get("actualizado_art")).strip()
-            if isinstance(data.get("btc_vivo"), dict) and data["btc_vivo"]:
-                meta_ciclo["btc_vivo"] = data["btc_vivo"]
+        if not isinstance(data, dict):
+            continue
 
-            raw_activos = data.get("activos") or data.get("top_candidatas") or data.get("candidatas")
-            if isinstance(raw_activos, list):
-                for entry in raw_activos:
-                    if not isinstance(entry, dict):
-                        continue
-                    c = normalize_coin(entry.get("coin") or entry.get("symbol") or entry.get("moneda"))
-                    if not c:
-                        continue
-                    m_info = _extraer_metricas_item(entry)
-                    m_info["coin"] = c
-                    m_info["symbol"] = f"{c}USDT"
-                    telemetria[c] = m_info
+        if data.get("id_ciclo") and not meta_ciclo["id_ciclo"]:
+            meta_ciclo["id_ciclo"] = str(data["id_ciclo"]).strip()
+        if (data.get("corte_vivo_art") or data.get("actualizado_art")) and not meta_ciclo["corte_vivo_art"]:
+            meta_ciclo["corte_vivo_art"] = str(data.get("corte_vivo_art") or data.get("actualizado_art")).strip()
+        if isinstance(data.get("btc_vivo"), dict) and data["btc_vivo"] and not meta_ciclo["btc_vivo"]:
+            meta_ciclo["btc_vivo"] = data["btc_vivo"]
 
-            c_node = data.get("cadena_v13") if isinstance(data.get("cadena_v13"), dict) else data.get("cadena_v12")
-            if isinstance(c_node, dict):
-                for sec in ("pregatillo_5m", "comprimidas", "ganadoras_hoy"):
-                    lst = c_node.get(sec)
-                    if isinstance(lst, list):
-                        norm_lst: List[Dict[str, Any]] = []
-                        seen_sec: Set[str] = set()
-                        for entry in lst:
-                            if not isinstance(entry, dict):
-                                continue
-                            c = normalize_coin(entry.get("coin") or entry.get("symbol") or entry.get("moneda"))
-                            if not c or c in seen_sec:
-                                continue
-                            seen_sec.add(c)
-                            m_info = _extraer_metricas_item(entry)
-                            m_info["coin"] = c
-                            m_info["symbol"] = f"{c}USDT"
-                            for extra_k in ("stop_loss", "tp1", "estado_cazador", "precio_inicial", "subida_hoy_pct", "max_subida_hoy_pct"):
-                                if extra_k in entry:
-                                    m_info[extra_k] = entry[extra_k]
-                            norm_lst.append(m_info)
-                            if c not in telemetria:
-                                telemetria[c] = dict(m_info)
-                        if norm_lst:
-                            cadena[sec] = norm_lst
+        raw_activos = data.get("activos") or data.get("top_candidatas") or data.get("candidatas")
+        if isinstance(raw_activos, list):
+            for entry in raw_activos:
+                if not isinstance(entry, dict):
+                    continue
+                c = normalize_coin(entry.get("coin") or entry.get("symbol") or entry.get("moneda"))
+                if not c or c in telemetria:
+                    continue
+                m_info = _extraer_metricas_item(entry)
+                m_info["coin"] = c
+                m_info["symbol"] = f"{c}USDT"
+                telemetria[c] = m_info
+
+        c_node = data.get("cadena_v13") if isinstance(data.get("cadena_v13"), dict) else data.get("cadena_v12")
+        if isinstance(c_node, dict):
+            for sec in ("pregatillo_5m", "comprimidas", "ganadoras_hoy"):
+                if cadena[sec]:
+                    continue
+                lst = c_node.get(sec)
+                if isinstance(lst, list):
+                    norm_lst: List[Dict[str, Any]] = []
+                    seen_sec: Set[str] = set()
+                    for entry in lst:
+                        if not isinstance(entry, dict):
+                            continue
+                        c = normalize_coin(entry.get("coin") or entry.get("symbol") or entry.get("moneda"))
+                        if not c or c in seen_sec:
+                            continue
+                        seen_sec.add(c)
+                        m_info = _extraer_metricas_item(entry)
+                        m_info["coin"] = c
+                        m_info["symbol"] = f"{c}USDT"
+                        for extra_k in ("stop_loss", "tp1", "estado_cazador", "precio_inicial", "subida_hoy_pct", "max_subida_hoy_pct"):
+                            if extra_k in entry:
+                                m_info[extra_k] = entry[extra_k]
+                        norm_lst.append(m_info)
+                        if c not in telemetria:
+                            telemetria[c] = dict(m_info)
+                    if norm_lst:
+                        cadena[sec] = norm_lst
 
     return telemetria, cadena, meta_ciclo
 
@@ -1232,7 +1239,7 @@ def _fusionar_metricas_espejo(
     al_5m = ""
     for cand_al in (tel.get("alineacion_5m"), pg6.get("alineacion_5m"), c5b.get("alineacion_5m")):
         s_al = str(cand_al or "").strip()
-        if s_al and s_al not in ("-", "N/A", "N/D", "0/4", "nan", "None"):
+        if s_al and s_al not in ("-", "N/A", "N/D", "nan", "None", "null"):
             al_5m = s_al
             break
     if not al_5m:
@@ -1515,7 +1522,8 @@ def construir_universo_espejo(
             ordered_pg_coins.append(c)
     ordered_pg_coins = ordered_pg_coins[:40]
 
-    live_5m_batch = fetch_binance_5m_batch([c for c in ordered_pg_coins if c in live_tickers], max_workers=6) if live_prices else {}
+    target_5m = [c for c in ordered_pg_coins if c in live_tickers] if live_tickers else ordered_pg_coins
+    live_5m_batch = fetch_binance_5m_batch(target_5m, max_workers=6) if live_prices else {}
 
     rojas_pregatillo: List[Dict[str, Any]] = []
     for c in ordered_pg_coins:
@@ -1680,6 +1688,7 @@ def construir_universo_espejo(
 def actualizar_historial_pool_verde(hist_path: Path, etapa1_rows: List[Dict[str, Any]], meta_ciclo: Dict[str, Any]) -> Dict[str, Any]:
     ts_iso = datetime.now(timezone.utc).isoformat()
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+    hoy_art = ahora_art().date()
     existing: Dict[str, Any] = {"actualizado_utc": ts_iso, "actualizado_art": ts_art, "monedas": {}}
     if hist_path.exists():
         try:
@@ -1699,14 +1708,20 @@ def actualizar_historial_pool_verde(hist_path: Path, etapa1_rows: List[Dict[str,
             continue
         prev = monedas_hist.get(c, {})
         apariciones = int(safe_float(prev.get("apariciones"), 0)) + 1
-        dias_pool = max(safe_int(r.get("dias"), 1), min(30, apariciones))
+        primera_str = str(prev.get("primera_vista_art") or ts_art)
+        try:
+            d0 = datetime.strptime(primera_str[:10], "%Y-%m-%d").date()
+            dias_calc = max(1, (hoy_art - d0).days + 1)
+        except Exception:
+            dias_calc = 1
+        dias_pool = max(safe_int(r.get("dias"), 1), dias_calc)
         r["dias"] = dias_pool
         monedas_hist[c] = {
             "moneda": c,
             "symbol": f"{c}USDT",
             "apariciones": apariciones,
             "dias_pool": dias_pool,
-            "primera_vista_art": prev.get("primera_vista_art") or ts_art,
+            "primera_vista_art": primera_str,
             "ultima_vista_art": ts_art,
             "ultimo_precio": r.get("precio", 0.0),
             "var_24h_pct": r.get("var_24h_pct", 0.0),
@@ -1741,6 +1756,11 @@ def construir_y_guardar_pase_trader_ia(
     estado_matriz_path: Path = DEFAULT_ESTADO_MATRIZ_JSON,
     meta_ciclo: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    def _clean(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if not isinstance(row, dict):
+            return None
+        return {k: v for k, v in row.items() if not k.startswith("_")}
+
     meta = meta_ciclo or {}
     listas_trader = [r for r in rojas_pregatillo if r.get("_is_lista_trader") == 1]
     relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1]
@@ -1802,12 +1822,12 @@ def construir_y_guardar_pase_trader_ia(
         "actualizado_art": ts_art,
         "mercado_vivo_ok": len(verdes_vivas) > 0,
         "modo_operativo": "SPOT_SIN_APALANCAMIENTO",
-        "moneda_principal": principal,
-        "listas_trader_activas": listas_trader,
-        "relevos_urgentes_explotar": relevos_urgentes,
-        "relevos": relevos,
-        "en_caja_vigilancia": en_caja,
-        "carril_verde_a_roja_pregatillo": vr_fast[:10],
+        "moneda_principal": _clean(principal),
+        "listas_trader_activas": [_clean(x) for x in listas_trader],
+        "relevos_urgentes_explotar": [_clean(x) for x in relevos_urgentes],
+        "relevos": [_clean(x) for x in relevos],
+        "en_caja_vigilancia": [_clean(x) for x in en_caja],
+        "carril_verde_a_roja_pregatillo": [_clean(x) for x in vr_fast[:10]],
         "pool_verde_carril_lento": pool_verde_lento,
         "ordenes_verdes": pool_verde_lento,
         "ordenes_verdes_count": len(pool_verde_lento),
@@ -1842,12 +1862,9 @@ def escribir_matriz_excel_6_hojas(
     font_sub = Font(name="Calibri", size=9, italic=True, color="FFE2E8F0")
     font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFFFF")
     font_body = Font(name="Calibri", size=10, bold=False, color="FF0F172A")
-    font_bold = Font(name="Calibri", size=10, bold=True, color="FF0F172A")
     font_muted = Font(name="Calibri", size=10, italic=True, color="FF64748B")
     font_pos = Font(name="Calibri", size=10, bold=True, color="FF15803D")
     font_neg = Font(name="Calibri", size=10, bold=True, color="FFB91C1C")
-    font_hi = Font(name="Calibri", size=10, bold=True, color="FF1D4ED8")
-    font_warn = Font(name="Calibri", size=10, bold=True, color="FFB45309")
     font_link = Font(name="Calibri", size=9, underline="single", color="FF0369A1")
 
     fill_zebra = PatternFill("solid", fgColor="FFF8FAFC")
@@ -1856,8 +1873,6 @@ def escribir_matriz_excel_6_hojas(
     fill_muted = PatternFill("solid", fgColor="FFF1F5F9")
     fill_pos_bg = PatternFill("solid", fgColor="FFDCFCE7")
     fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
-    fill_hi_bg = PatternFill("solid", fgColor="FFDBEAFE")
-    fill_warn_bg = PatternFill("solid", fgColor="FFFEF3C7")
 
     sheet_themes = {
         "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.2 — RESUMEN EJECUTIVO"),
@@ -1867,6 +1882,9 @@ def escribir_matriz_excel_6_hojas(
         "4_ETAPA4_ROJAS_PREGATILLO": ("FF991B1B", "FF450A0A", "FF991B1B", "ETAPA 4 • PRE-GATILLO EN VIVO"),
         "5_CARRIL_VERDE_A_ROJA": ("FF047857", "FF064E3B", "FF065F46", "ETAPA 5 • CARRIL RÁPIDO VERDE -> ROJA"),
     }
+
+    def _mf_val(val: Any) -> Any:
+        return val if val is not None else "N/D"
 
     def _style_sheet(ws: Any, title_text: str, banner_hex: str, header_hex: str, tab_hex: str, num_cols: int, has_table: bool = True) -> None:
         ws.views.sheetView[0].showGridLines = True
@@ -1979,27 +1997,27 @@ def escribir_matriz_excel_6_hojas(
     _build_sheet(
         "1_POOL_VERDE_ACUMULATIVO",
         ["#", "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"],
-        [[i, r["moneda"], r["symbol"], safe_float(r.get("potencial_subida")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], safe_float(r.get("vol_5m_mult")), safe_float(r.get("taker_buy_pct")), r["dashboard_url"]] for i, r in enumerate(etapa1_rows, 1)],
+        [[i, r["moneda"], r["symbol"], safe_float(r.get("potencial_subida")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], _mf_val(r.get("vol_5m_mult")), _mf_val(r.get("taker_buy_pct")), r["dashboard_url"]] for i, r in enumerate(etapa1_rows, 1)],
     )
     _build_sheet(
         "2_ETAPA2_AMARILLAS_SEGUIMIENTO",
         ["#", "Moneda", "Symbol", "Potencial Subida", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Dashboard URL"],
-        [[i, r["moneda"], r["symbol"], safe_float(r.get("score")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], safe_float(r.get("vol_5m_mult")), safe_float(r.get("taker_buy_pct")), r["dashboard_url"]] for i, r in enumerate(amarillas, 1)],
+        [[i, r["moneda"], r["symbol"], safe_float(r.get("score")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], _mf_val(r.get("vol_5m_mult")), _mf_val(r.get("taker_buy_pct")), r["dashboard_url"]] for i, r in enumerate(amarillas, 1)],
     )
     _build_sheet(
         "3_ETAPA3_ROJAS_EXPANSION",
         ["#", "Moneda", "Symbol", "Estado Roja", "Prioridad (%)", "Urgencia Explotar (%)", "Potencial Pregatillo", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "Consejo de Entrada", "Dashboard URL"],
-        [[i, r["moneda"], r["symbol"], r["estado_roja"], safe_float(r.get("prioridad_pct")), safe_float(r.get("urgencia_pct")), safe_float(r.get("potencial_pregatillo")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], safe_float(r.get("vol_5m_mult")), safe_float(r.get("taker_buy_pct")), r.get("consejo_entrada", ""), r["dashboard_url"]] for i, r in enumerate(rojas_expansion, 1)],
+        [[i, r["moneda"], r["symbol"], r["estado_roja"], safe_float(r.get("prioridad_pct")), safe_float(r.get("urgencia_pct")), safe_float(r.get("potencial_pregatillo")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], _mf_val(r.get("vol_5m_mult")), _mf_val(r.get("taker_buy_pct")), r.get("consejo_entrada", ""), r["dashboard_url"]] for i, r in enumerate(rojas_expansion, 1)],
     )
     _build_sheet(
         "4_ETAPA4_ROJAS_PREGATILLO",
         ["#", "Moneda", "Symbol", "Rol Pre-Gatillo", "Compresión Jefe", "Puntería Trader 5m", "Prioridad (%)", "Urgencia Explotar (%)", "Potencial Pregatillo", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "OB Ratio", "Stop Loss", "TP1", "Consejo de Entrada", "Dashboard URL"],
-        [[i, r["moneda"], r["symbol"], r["rol_pg"], r["compresion_jefe"], r["punteria_trader"], safe_float(r.get("prioridad_pct")), safe_float(r.get("urgencia_pct")), safe_float(r.get("score")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], safe_float(r.get("vol_5m_mult")), safe_float(r.get("taker_buy_pct")), r["ob_ratio"], r["stop_loss"], r["tp1"], r.get("consejo_entrada", ""), r["dashboard_url"]] for i, r in enumerate(rojas_pregatillo, 1)],
+        [[i, r["moneda"], r["symbol"], r["rol_pg"], r["compresion_jefe"], r["punteria_trader"], safe_float(r.get("prioridad_pct")), safe_float(r.get("urgencia_pct")), safe_float(r.get("score")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], _mf_val(r.get("vol_5m_mult")), _mf_val(r.get("taker_buy_pct")), r["ob_ratio"], r["stop_loss"], r["tp1"], r.get("consejo_entrada", ""), r["dashboard_url"]] for i, r in enumerate(rojas_pregatillo, 1)],
     )
     _build_sheet(
         "5_CARRIL_VERDE_A_ROJA",
         ["#", "Moneda", "Symbol", "Carril V->R", "Opción Pregatillo", "Tipo Recorrido", "Retorno Máx Hist (%)", "Wins 8%", "Potencial Subida", "Precio ($)", "Var 24h (%)", "Alineación 5m", "BB 1H (%)", "Vol 5m Mult", "Taker Buy (%)", "OB Ratio", "Diagnóstico / Motivo", "Dashboard URL"],
-        [[i, r["moneda"], r["symbol"], r["carril_vr"], r["opcion_pregatillo"], r["tipo_recorrido"], safe_float(r.get("retorno_max_hist_pct")), safe_int(r.get("wins_8pct")), safe_float(r.get("potencial_subida")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], safe_float(r.get("vol_5m_mult")), safe_float(r.get("taker_buy_pct")), r["ob_ratio"], r.get("motivo", ""), r["dashboard_url"]] for i, r in enumerate(carril_vr_rows, 1)],
+        [[i, r["moneda"], r["symbol"], r["carril_vr"], r["opcion_pregatillo"], r["tipo_recorrido"], safe_float(r.get("retorno_max_hist_pct")), safe_int(r.get("wins_8pct")), safe_float(r.get("potencial_subida")), r["precio"], r["var_24h_pct"], r["alineacion_5m"], r["bb_1h"], _mf_val(r.get("vol_5m_mult")), _mf_val(r.get("taker_buy_pct")), r["ob_ratio"], r.get("motivo", ""), r["dashboard_url"]] for i, r in enumerate(carril_vr_rows, 1)],
     )
 
     if default_ws in wb.worksheets and len(wb.worksheets) > 1:
