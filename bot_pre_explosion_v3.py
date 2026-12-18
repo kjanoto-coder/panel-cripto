@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v4.9 - Unificado SPOT PURO + BTC Vivo + id_ciclo + Cazador Solo Lectura)
+bot_pre_explosion_v3_sincronizado.py (v5.0 - Unificado SPOT PURO + BTC Vivo + id_ciclo + Depuración Estricta)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Espejo v12 en modo solo lectura respecto a Cazador V6):
-- Lee senales_en_vivo.json, estado_alertas_cripto.json, reporte_ia_tactico.json y todos los *.json locales de alertas/estado.
+- Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
 - Excluye estrictamente High-Caps y la lista maestra unificada de sintéticos *B.
 - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
 - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y depura 10B_ESPEJO_CAZADOR_TACTICO.
@@ -13,7 +13,7 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
   3) Eslabón 3 (Binance Spot Vivo + Filtro Estricto 100% Cazador Táctico + Salto Verde->Rojo):
 - Actualiza 8_AUTOPSIA_2_GANADORAS_HOY (incluyendo fecha de corte), 5_ROJAS_Y_COMPRIMIDAS, 6_PREGATILLO_5M_CARRIL2,
        5B_COMPRIMIDAS_TRADER (SL -3.5% / TP1 +15.5% / TP2 +23.5% vivos), 7_AUTOPSIA_1_CORTE_345 y 0_DASHBOARD_EJECUTIVO.
-  4) Eslabón 4 (BTC Vivo Blindado + id_ciclo + Estado JSON Atómico + Telegram Topic 2464 con manejo HTTP 429).
+  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Purga de Pares Muertos + Estado JSON Atómico + Telegram Topic 2464).
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v4.9-UNIFICADO-SPOT-PURO)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.0-UNIFICADO-SPOT-PURO-DEPURADO)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
@@ -90,6 +90,7 @@ VOLUME_SPIKE_RATIO = float(os.getenv("VOLUME_SPIKE_RATIO", "2.2"))
 ORDERBOOK_WALL_MULTIPLIER = float(os.getenv("ORDERBOOK_WALL_MULTIPLIER", "4.0"))
 WIN_THRESHOLD_PCT = float(os.getenv("WIN_THRESHOLD_PCT", "8.0"))
 MAX_BB_1H_COMPRESION_PCT = float(os.getenv("MAX_BB_1H_COMPRESION_PCT", "6.5"))
+MAX_BB_WIDTH_OUTLIER_PCT = float(os.getenv("MAX_BB_WIDTH_OUTLIER_PCT", "50.0"))
 MIN_VOL_SALTO_VR = float(os.getenv("MIN_VOL_SALTO_VR", "1.65"))
 MIN_TAKER_SALTO_VR = float(os.getenv("MIN_TAKER_SALTO_VR", "55.0"))
 MIN_VOL_24H_RADAR_VIVO = float(os.getenv("MIN_VOL_24H_RADAR_VIVO", "1500000.0"))
@@ -123,6 +124,13 @@ def safe_float(val: Any, default: float = 0.0) -> float:
         return fval if not (math.isnan(fval) or math.isinf(fval)) else default
     except Exception:
         return default
+
+
+def es_relleno_neutro_5m(bb_1h: Optional[float], vol_5m_mult: Optional[float], taker_buy_pct: Optional[float]) -> bool:
+    bb_n = bb_1h in (None, 0.0)
+    vol_n = vol_5m_mult in (None, 1.0)
+    tk_n = taker_buy_pct in (None, 50.0)
+    return bool(bb_n and vol_n and tk_n)
 
 
 def normalize_coin(raw: Any) -> str:
@@ -268,9 +276,9 @@ def construir_radar_vivo_binance(
 
         en_cazador = coin in caz_coins
         tm = tech_map.get(coin, {})
-        vol_mult = safe_float(tm.get("vol_5m_mult"), 0.0)
-        taker_pct = safe_float(tm.get("taker_buy_pct"), 0.0)
-        dato_5m_ok = bool(tm)
+        dato_5m_ok = bool(tm.get("dato_5m_valido", False))
+        vol_mult = tm.get("vol_5m_mult") if dato_5m_ok else None
+        taker_pct = tm.get("taker_buy_pct") if dato_5m_ok else None
 
         score_radar = round(
             min(100.0, (chg_24h * 3.2) + (15.0 if en_cazador else 0.0) + min(25.0, math.log10(max(1.0, q_vol / 1e6)) * 18.0)),
@@ -287,8 +295,8 @@ def construir_radar_vivo_binance(
             "prioridad_radar": "PRIORIDAD_MAXIMA_CRUCE" if en_cazador else "IGNICION_EXTERNA_TEMPRANA",
             "score_radar_vivo": score_radar,
             "dato_5m_valido": dato_5m_ok,
-            "vol_5m_mult": vol_mult if dato_5m_ok else None,
-            "taker_buy_pct": taker_pct if dato_5m_ok else None,
+            "vol_5m_mult": vol_mult,
+            "taker_buy_pct": taker_pct,
             "stop_loss": round(p_act * 0.965, 8),
             "tp1": round(p_act * 1.155, 8),
             "dashboard_url": construir_url_dashboard(f"{coin}USDT", p_act, chg_24h),
@@ -357,15 +365,24 @@ def macd_latest(closes: List[float], fast: int = 12, slow: int = 26, signal: int
     return {"macd": m_val, "signal": s_val, "histogram": (m_val - s_val) if (m_val is not None and s_val is not None) else None}
 
 
-def bollinger_latest(values: List[float], period: int = 20, mult: float = 2.0) -> Dict[str, Optional[float]]:
+def bollinger_latest(
+    values: List[float],
+    period: int = 20,
+    mult: float = 2.0,
+    max_width_pct: float = MAX_BB_WIDTH_OUTLIER_PCT,
+) -> Dict[str, Optional[float]]:
     if len(values) < period or period <= 1:
         return {"mid": None, "upper": None, "lower": None, "width_pct": None, "percent_b": None}
     win = values[-period:]
     mid = sum(win) / period
+    if mid <= 0:
+        return {"mid": None, "upper": None, "lower": None, "width_pct": None, "percent_b": None}
     std = math.sqrt(sum((x - mid) ** 2 for x in win) / period)
     upper = mid + mult * std
     lower = mid - mult * std
-    width_pct = ((upper - lower) / mid * 100.0) if mid > 0 else None
+    width_pct = (upper - lower) / mid * 100.0
+    if width_pct < 0 or width_pct > max_width_pct:
+        width_pct = None
     span = upper - lower
     pct_b = ((values[-1] - lower) / span) if span > 0 else None
     return {
@@ -451,7 +468,7 @@ def evaluar_candidata_ia_spot(analisis: Dict[str, Any]) -> Dict[str, Any]:
         faltantes.append("precio")
     if tf1h.get("rsi14") is None:
         faltantes.append("rsi14_1h")
-    if tf1h.get("vol_ratio") is None or float(tf1h.get("vol_ratio", 0)) <= 0:
+    if tf1h.get("vol_ratio") is None or float(tf1h.get("vol_ratio") or 0) <= 0:
         faltantes.append("vol_ratio_1h")
     if bb1h.get("width_pct") is None or bb1h.get("percent_b") is None:
         faltantes.append("bollinger_1h")
@@ -466,8 +483,8 @@ def evaluar_candidata_ia_spot(analisis: Dict[str, Any]) -> Dict[str, Any]:
         }
     chg24 = float(analisis.get("cambio_24h_pct", 0.0))
     rsi1h = float(tf1h.get("rsi14", 50.0))
-    vol1h = float(tf1h.get("vol_ratio", 0.0))
-    vol15m = float(tf15m.get("vol_ratio", 0.0))
+    vol1h = float(tf1h.get("vol_ratio") or 0.0)
+    vol15m = float(tf15m.get("vol_ratio") or 0.0)
     imb = float(ob.get("imbalance_bid_ask", 1.0))
     taker_raw = ob.get("taker_buy_pct")
     taker_pct = safe_float(taker_raw, 0.0) if taker_raw is not None else 0.0
@@ -646,10 +663,11 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
 # ESLABON 1: CONEXION CON ARCHIVOS JSON (CAZADOR V6 SOLO LECTURA)
 # ==============================================================================
 def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons: Optional[List[Path]] = None) -> List[Path]:
+    """Descubre JSONs externos excluyendo estrictamente el propio estado_alertas_cripto.json para evitar bucles."""
+    exclude_self = {state_json.name.lower(), "estado_alertas_cripto.json"}
     candidates: List[Path] = []
-    for p in ([primary_signals, state_json, Path(DEFAULT_REPORTE_IA_FILE)] + (extra_jsons or [])) + [
+    for p in ([primary_signals, Path(DEFAULT_REPORTE_IA_FILE)] + (extra_jsons or [])) + [
         Path("senales_en_vivo.json"),
-        Path("estado_alertas_cripto.json"),
         Path("reporte_ia_tactico.json"),
         Path("alertas_cripto.json"),
         Path("cazador_tactico.json"),
@@ -660,10 +678,12 @@ def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons
         Path("estado_trader_ia_autonomo_beta.json"),
         Path("reporte_ia_pre_explosion.json"),
     ]:
-        if p and p.exists():
+        if p and p.exists() and p.name.lower() not in exclude_self:
             candidates.append(p)
     for p in sorted(Path(".").glob("*.json")):
         name_l = p.name.lower()
+        if name_l in exclude_self:
+            continue
         if any(k in name_l for k in ("senal", "señal", "alerta", "estado", "cripto", "crypto", "cazador", "pre_explosion", "explosion", "matriz", "trader", "aprendizaje", "tactico")):
             candidates.append(p)
     seen: Set[str] = set()
@@ -720,13 +740,23 @@ def _extraer_items_desde_json(obj: Any, source_name: str) -> List[Dict[str, Any]
         p_ini = safe_float(item.get("precio_inicial") if item.get("precio_inicial") is not None else (item.get("precio_inicio") if item.get("precio_inicio") is not None else (item.get("precio_actual") if item.get("precio_actual") is not None else item.get("precio"))), 0.0)
         var24 = safe_float(item.get("var_24h") if item.get("var_24h") is not None else item.get("cambio_24h_pct"), 0.0)
         vol1h_raw = item.get("vol_1h") or item.get("vol_5m_mult") or item.get("timeframes", {}).get("1h", {}).get("vol_ratio")
-        vol1h = safe_float(vol1h_raw, 0.0)
+        vol1h = safe_float(vol1h_raw, 0.0) if vol1h_raw is not None else None
         prob_ia = safe_float(item.get("prob_ia") or item.get("blindaje_pct") or item.get("evaluacion_ia", {}).get("score_seleccion"), 75.0)
-        bb_1h = safe_float(item.get("bb_1h") if item.get("bb_1h") is not None else item.get("timeframes", {}).get("1h", {}).get("bollinger", {}).get("width_pct"), 0.0)
+        bb_1h_raw = item.get("bb_1h") if item.get("bb_1h") is not None else item.get("timeframes", {}).get("1h", {}).get("bollinger", {}).get("width_pct")
+        bb_1h = safe_float(bb_1h_raw, 0.0) if bb_1h_raw is not None else None
+        if bb_1h is not None and (bb_1h < 0 or bb_1h > MAX_BB_WIDTH_OUTLIER_PCT):
+            bb_1h = None
         taker_raw = item.get("taker_buy_pct") if item.get("taker_buy_pct") is not None else (item.get("taker_buy") or item.get("libro_ordenes", {}).get("taker_buy_pct"))
-        taker_buy_pct = safe_float(taker_raw, 0.0) if taker_raw is not None else 0.0
+        taker_buy_pct = safe_float(taker_raw, 0.0) if taker_raw is not None else None
         alineacion_5m = str(item.get("alineacion_5m") or "N/D").strip()
-        dato_5m_valido = bool(item.get("dato_5m_valido", vol1h_raw is not None and taker_raw is not None))
+
+        es_neutro = es_relleno_neutro_5m(bb_1h, vol1h, taker_buy_pct)
+        dato_5m_valido = bool(
+            item.get("dato_5m_valido", False)
+            and (vol1h is not None)
+            and (taker_buy_pct is not None)
+            and (not es_neutro)
+        )
 
         rows.append({
             "moneda": mon,
@@ -738,13 +768,13 @@ def _extraer_items_desde_json(obj: Any, source_name: str) -> List[Dict[str, Any]
             "precio_inicial": p_ini,
             "var_24h": var24,
             "vol_1h": vol1h,
-            "vol_5m_mult": safe_float(item.get("vol_5m_mult"), vol1h),
-            "bb_1h": bb_1h,
-            "taker_buy_pct": taker_buy_pct if taker_raw is not None else None,
-            "alineacion_5m": alineacion_5m,
+            "vol_5m_mult": safe_float(item.get("vol_5m_mult"), vol1h if vol1h is not None else 0.0) if (item.get("vol_5m_mult") is not None or vol1h is not None) else None,
+            "bb_1h": bb_1h if dato_5m_valido else None,
+            "taker_buy_pct": taker_buy_pct if dato_5m_valido else None,
+            "alineacion_5m": alineacion_5m if dato_5m_valido else "N/D",
             "dato_5m_valido": dato_5m_valido,
             "prob_ia": prob_ia,
-            "taker_buy": taker_buy_pct if taker_raw is not None else None,
+            "taker_buy": taker_buy_pct if dato_5m_valido else None,
             "contexto_btc": str(item.get("contexto_btc") or "SIN_DATO"),
             "precio_maximo": safe_float(item.get("precio_maximo"), p_ini),
             "lectura_ia": str(item.get("lectura_ia") or item.get("dictamen_ia") or ""),
@@ -761,7 +791,7 @@ def cargar_y_sincronizar_jsons(
     extra_jsons: Optional[List[Path]] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    """Lee todos los JSON conectados. NO modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (solo lectura)."""
+    """Lee todos los JSON conectados externos. NO modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (solo lectura)."""
     json_files = descubrir_archivos_json(primary_signals, state_json, extra_jsons)
     collected_items: List[Dict[str, Any]] = []
     loaded_names: List[str] = []
@@ -780,6 +810,8 @@ def cargar_y_sincronizar_jsons(
                 prev_it = json_by_coin.get(it["moneda"])
                 if prev_it and prev_it.get("salto_verde_rojo") and not it.get("salto_verde_rojo"):
                     it["salto_verde_rojo"] = True
+                if prev_it and prev_it.get("dato_5m_valido") and not it.get("dato_5m_valido"):
+                    continue
                 json_by_coin[it["moneda"]] = it
         except Exception as exc:
             logger.warning("No se pudo leer JSON %s: %s", jf.name, exc)
@@ -850,6 +882,8 @@ def sincronizar_cazador_en_libro_v12(
             cat = it["catalogacion"]
             f_str = it["fecha"]
             if not m or cat not in ("VERDE", "AMARILLA", "ROJA"):
+                continue
+            if tickers_24h and m not in tickers_24h:
                 continue
             key10 = (f_str, m, cat)
             if key10 in existing_10:
@@ -985,7 +1019,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/4.9", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.0", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1008,9 +1042,12 @@ class BinanceSpotClient:
             sym = str(item.get("symbol", "")).upper()
             if sym.endswith("USDT"):
                 base = sym[:-4]
+                last_p = safe_float(item.get("lastPrice"), 0.0)
+                if last_p <= 0:
+                    continue
                 out[base] = {
                     "symbol": sym,
-                    "lastPrice": safe_float(item.get("lastPrice"), 0.0),
+                    "lastPrice": last_p,
                     "openPrice": safe_float(item.get("openPrice"), 0.0),
                     "highPrice": safe_float(item.get("highPrice"), 0.0),
                     "lowPrice": safe_float(item.get("lowPrice"), 0.0),
@@ -1088,12 +1125,13 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
     tf_data: Dict[str, Dict[str, Any]] = {}
     for tf in TIMEFRAMES:
         klines = client.get_klines(symbol, tf, limit=105)
-        closes = [float(k[4]) for k in klines]
-        highs = [float(k[2]) for k in klines]
-        lows = [float(k[3]) for k in klines]
-        vols = [float(k[5]) for k in klines]
-        avg_vol = (sum(vols[:-1]) / len(vols[:-1])) if len(vols) > 1 else 0.0
-        vol_ratio = (vols[-1] / avg_vol) if (vols and avg_vol > 0) else 1.0
+        klines_closed = klines[:-1] if len(klines) > 25 else klines
+        closes = [float(k[4]) for k in klines_closed]
+        highs = [float(k[2]) for k in klines_closed]
+        lows = [float(k[3]) for k in klines_closed]
+        vols = [float(k[5]) for k in klines_closed]
+        avg_vol = (sum(vols[:-1]) / len(vols[:-1])) if len(vols) > 10 else 0.0
+        vol_ratio: Optional[float] = (vols[-1] / avg_vol) if (vols and avg_vol > 0) else None
         if precio_actual <= 0 and closes:
             precio_actual = closes[-1]
         tf_data[tf] = {
@@ -1105,19 +1143,25 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
             "macd": macd_latest(closes),
             "bollinger": bollinger_latest(closes, 20, 2.0),
             "supertrend": supertrend_latest(highs, lows, closes),
-            "vol_ratio": round(vol_ratio, 2),
+            "vol_ratio": round(vol_ratio, 2) if vol_ratio is not None else None,
         }
     ob = analizar_libro_ordenes(client.get_orderbook(symbol, limit=30), precio_actual)
     soporte_ref = ob["muro_soporte"]["precio"] if ob["muro_soporte"] else tf_data.get("4h", {}).get("ma25")
     cebos = calcular_niveles_escalonados(precio_actual, soporte_ref)
     rsi_1h = tf_data.get("1h", {}).get("rsi14")
-    vol_1h = tf_data.get("1h", {}).get("vol_ratio", 1.0)
+    vol_1h = safe_float(tf_data.get("1h", {}).get("vol_ratio"), 0.0)
     st_4h = tf_data.get("4h", {}).get("supertrend")
 
     al_pts, al_txt = calcular_alineacion_5m(precio_actual, cambio_24h, tf_data, ob)
-    bb_1h_val = safe_float(tf_data.get("1h", {}).get("bollinger", {}).get("width_pct"), 0.0)
-    vol_5m_mult = safe_float(tf_data.get("5m", {}).get("vol_ratio"), vol_1h)
+    bb_1h_raw = tf_data.get("1h", {}).get("bollinger", {}).get("width_pct")
+    vol_5m_raw = tf_data.get("5m", {}).get("vol_ratio")
     taker_raw = ob.get("taker_buy_pct")
+
+    es_neutro = es_relleno_neutro_5m(bb_1h_raw, vol_5m_raw, taker_raw)
+    dato_5m_ok = (bb_1h_raw is not None) and (vol_5m_raw is not None) and (taker_raw is not None) and (not es_neutro)
+
+    bb_1h_val = safe_float(bb_1h_raw, 0.0) if bb_1h_raw is not None else 0.0
+    vol_5m_mult = safe_float(vol_5m_raw, 0.0) if vol_5m_raw is not None else 0.0
     taker_buy_pct = safe_float(taker_raw, 0.0) if taker_raw is not None else 0.0
 
     salto_vr = detectar_salto_verde_a_rojo(
@@ -1126,8 +1170,8 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
         vol_mult=vol_5m_mult,
         taker_buy_pct=taker_buy_pct,
         var_24h=cambio_24h,
-        alineacion_pts=al_pts,
-    )
+        alineacion_pts=al_pts if dato_5m_ok else 0,
+    ) if dato_5m_ok else False
 
     tipo_alerta = "MONITOREO"
     if salto_vr:
@@ -1150,12 +1194,12 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
         "volumen_24h_usdt": vol_24h,
         "tipo_alerta": tipo_alerta,
         "salto_verde_rojo": salto_vr,
-        "dato_5m_valido": True,
-        "alineacion_5m": al_txt,
-        "alineacion_5m_pts": al_pts,
-        "bb_1h": bb_1h_val,
-        "vol_5m_mult": round(vol_5m_mult, 2),
-        "taker_buy_pct": taker_raw,
+        "dato_5m_valido": dato_5m_ok,
+        "alineacion_5m": al_txt if dato_5m_ok else "N/D",
+        "alineacion_5m_pts": al_pts if dato_5m_ok else 0,
+        "bb_1h": bb_1h_raw if dato_5m_ok else None,
+        "vol_5m_mult": round(vol_5m_raw, 2) if (dato_5m_ok and vol_5m_raw is not None) else None,
+        "taker_buy_pct": taker_raw if dato_5m_ok else None,
         "timeframes": tf_data,
         "libro_ordenes": ob,
         "cebos_limit": cebos,
@@ -1552,9 +1596,9 @@ def actualizar_libro_en_vivo(
                 row_vals[17] = tp2_v
                 metrics["sl_tp_recalculados_5b"] += 1
 
-            if mon in tech_map:
+            if mon in tech_map and tech_map[mon].get("dato_5m_valido"):
                 t_info = tech_map[mon]
-                bb_w = t_info.get("timeframes", {}).get("1h", {}).get("bollinger", {}).get("width_pct")
+                bb_w = t_info.get("bb_1h")
                 ob_r = t_info.get("libro_ordenes", {}).get("imbalance_bid_ask")
                 al_5m = t_info.get("alineacion_5m")
                 vol_5m = t_info.get("vol_5m_mult")
@@ -1562,7 +1606,7 @@ def actualizar_libro_en_vivo(
                     row_vals[3] = bb_w
                 if ob_r is not None:
                     row_vals[8] = ob_r
-                if al_5m:
+                if al_5m and al_5m != "N/D":
                     row_vals[9] = al_5m
                 if vol_5m is not None:
                     row_vals[12] = vol_5m
@@ -1664,52 +1708,68 @@ def _extraer_cadena_v12_desde_libro(
         precio = safe_float(t.get("lastPrice"), 0.0) or safe_float(tm.get("precio"), 0.0) or precio_base or safe_float(jm.get("precio_inicial"), 0.0)
         var_24h = safe_float(t.get("priceChangePercent"), 0.0) if t else (safe_float(tm.get("cambio_24h_pct"), 0.0) or var24_base or safe_float(jm.get("var_24h"), 0.0))
 
-        has_live_5m = bool(tm) or bool(jm.get("dato_5m_valido")) or (vol_base is not None and vol_base > 0)
+        tm_ok = bool(tm.get("dato_5m_valido", False))
+        jm_ok = bool(jm.get("dato_5m_valido", False))
 
-        bb_1h_tm = tm.get("bb_1h")
-        if bb_1h_tm is None:
-            bb_1h_tm = tm.get("timeframes", {}).get("1h", {}).get("bollinger", {}).get("width_pct")
-        bb_1h = safe_float(bb_1h_tm, safe_float(bb_base, safe_float(jm.get("bb_1h"), 0.0)))
+        bb_1h_val: Optional[float] = None
+        vol_5m_val: Optional[float] = None
+        taker_val: Optional[float] = None
+        al_5m = "N/D"
 
-        vol_5m_tm = tm.get("vol_5m_mult")
-        if vol_5m_tm is None:
-            vol_5m_tm = tm.get("timeframes", {}).get("5m", {}).get("vol_ratio") or tm.get("timeframes", {}).get("1h", {}).get("vol_ratio")
-        vol_5m_mult = safe_float(vol_5m_tm, safe_float(vol_base, safe_float(jm.get("vol_5m_mult"), safe_float(jm.get("vol_1h"), 0.0))))
+        if tm_ok:
+            bb_1h_val = tm.get("bb_1h")
+            vol_5m_val = tm.get("vol_5m_mult")
+            taker_val = tm.get("taker_buy_pct")
+            al_5m = str(tm.get("alineacion_5m") or "N/D").strip()
+        elif jm_ok:
+            bb_1h_val = jm.get("bb_1h")
+            vol_5m_val = jm.get("vol_5m_mult")
+            taker_val = jm.get("taker_buy_pct")
+            al_5m = str(jm.get("alineacion_5m") or "N/D").strip()
+        elif vol_base is not None and vol_base > 0:
+            bb_1h_val = bb_base if (bb_base is not None and 0 < bb_base <= MAX_BB_WIDTH_OUTLIER_PCT) else None
+            vol_5m_val = vol_base
+            taker_val = taker_base
+            al_5m = str(alineacion_base or "N/D").strip()
 
-        taker_tm = tm.get("taker_buy_pct")
-        if taker_tm is None:
-            taker_tm = tm.get("libro_ordenes", {}).get("taker_buy_pct")
-        taker_raw = taker_tm if taker_tm is not None else (taker_base if taker_base is not None else jm.get("taker_buy_pct"))
-        taker_buy_pct = safe_float(taker_raw, 0.0) if taker_raw is not None else 0.0
+        if bb_1h_val is not None and (bb_1h_val < 0 or bb_1h_val > MAX_BB_WIDTH_OUTLIER_PCT):
+            bb_1h_val = None
 
-        al_5m = str(tm.get("alineacion_5m") or alineacion_base or jm.get("alineacion_5m") or "").strip()
-        if not al_5m or al_5m in ("0/4", "N/D"):
-            if tm.get("timeframes"):
-                _, al_5m = calcular_alineacion_5m(precio, var_24h, tm.get("timeframes", {}), tm.get("libro_ordenes", {}))
-            elif has_live_5m:
-                pts = 0
-                if var_24h > 0:
-                    pts += 1
-                if vol_5m_mult >= 1.2:
-                    pts += 1
-                if taker_buy_pct >= 55.0:
-                    pts += 1
-                if 0 < bb_1h <= 12.0:
-                    pts += 1
-                al_5m = f"{max(1, pts)}/4" if (precio > 0 or var_24h != 0) else "0/4"
-            else:
-                al_5m = "N/D"
+        es_neutro = es_relleno_neutro_5m(bb_1h_val, vol_5m_val, taker_val)
+        has_live_5m = bool(
+            (bb_1h_val is not None)
+            and (vol_5m_val is not None)
+            and (taker_val is not None)
+            and (not es_neutro)
+        )
 
-        al_pts = int(safe_float(al_5m, 0))
+        if not has_live_5m:
+            bb_1h_val = None
+            vol_5m_val = None
+            taker_val = None
+            al_5m = "N/D"
+        elif al_5m in ("", "0/4", "N/D"):
+            pts = 0
+            if var_24h > 0:
+                pts += 1
+            if (vol_5m_val or 0.0) >= 1.2:
+                pts += 1
+            if (taker_val or 0.0) >= 55.0:
+                pts += 1
+            if bb_1h_val is not None and 0 < bb_1h_val <= 12.0:
+                pts += 1
+            al_5m = f"{max(1, pts)}/4" if (precio > 0 or var_24h != 0) else "N/D"
+
+        al_pts = int(safe_float(al_5m, 0)) if has_live_5m else 0
         cat_ref = str(jm.get("catalogacion") or ("VERDE" if st_caz.get("veces_verde", 0) > 0 and st_caz.get("veces_amarilla", 0) == 0 else "ROJA"))
-        es_salto_vr = (
+        es_salto_vr = has_live_5m and (
             bool(tm.get("salto_verde_rojo"))
             or bool(jm.get("salto_verde_rojo"))
             or detectar_salto_verde_a_rojo(
                 catalogacion=cat_ref,
-                bb_1h=bb_1h,
-                vol_mult=vol_5m_mult,
-                taker_buy_pct=taker_buy_pct,
+                bb_1h=safe_float(bb_1h_val, 0.0),
+                vol_mult=safe_float(vol_5m_val, 0.0),
+                taker_buy_pct=safe_float(taker_val, 0.0),
                 var_24h=var_24h,
                 alineacion_pts=al_pts,
                 historial_cazador=st_caz,
@@ -1726,9 +1786,9 @@ def _extraer_cadena_v12_desde_libro(
             "cambio_24h_pct": round(var_24h, 2),
             "dato_5m_valido": has_live_5m,
             "alineacion_5m": al_5m,
-            "bb_1h": round(bb_1h, 2) if bb_1h > 0 else None,
-            "vol_5m_mult": round(vol_5m_mult, 2) if vol_5m_mult > 0 else None,
-            "taker_buy_pct": round(taker_buy_pct, 1) if taker_raw is not None and taker_buy_pct > 0 else None,
+            "bb_1h": round(bb_1h_val, 2) if bb_1h_val is not None else None,
+            "vol_5m_mult": round(vol_5m_val, 2) if vol_5m_val is not None else None,
+            "taker_buy_pct": round(taker_val, 1) if taker_val is not None else None,
             "salto_verde_rojo": es_salto_vr,
             "carril": "SALTO_VERDE_ROJO" if es_salto_vr else "ROJO",
             "senales": "SALTO_VERDE_ROJO | IGNICION_COMPRIMIDA" if es_salto_vr else "PREGATILLO_CAZADOR",
@@ -2092,23 +2152,26 @@ def guardar_estado_json_vivo(
         c = normalize_coin(coin)
         if not c or c in activos_map:
             continue
+        if tickers_24h and c not in tickers_24h:
+            continue
         p_val = safe_float(info.get("precio_inicial"))
         chg_val = safe_float(info.get("var_24h"))
-        if p_val <= 0 and c in tickers_24h:
-            p_val = safe_float(tickers_24h[c].get("lastPrice"))
+        if c in tickers_24h:
+            p_val = safe_float(tickers_24h[c].get("lastPrice")) or p_val
             chg_val = safe_float(tickers_24h[c].get("priceChangePercent"))
         es_salto = bool(info.get("salto_verde_rojo")) or (c in saltos_set)
         sl_v, tp1_v, tp2_v = calcular_niveles_spot(p_val)
+        dato_ok = bool(info.get("dato_5m_valido", False))
         activos_map[c] = {
             "coin": c,
             "symbol": f"{c}USDT",
             "precio": p_val,
             "cambio_24h_pct": chg_val,
-            "dato_5m_valido": bool(info.get("dato_5m_valido", False)),
-            "alineacion_5m": info.get("alineacion_5m", "N/D"),
-            "bb_1h": safe_float(info.get("bb_1h")) or None,
-            "vol_5m_mult": safe_float(info.get("vol_5m_mult")) or None,
-            "taker_buy_pct": info.get("taker_buy_pct"),
+            "dato_5m_valido": dato_ok,
+            "alineacion_5m": info.get("alineacion_5m", "N/D") if dato_ok else "N/D",
+            "bb_1h": info.get("bb_1h") if dato_ok else None,
+            "vol_5m_mult": info.get("vol_5m_mult") if dato_ok else None,
+            "taker_buy_pct": info.get("taker_buy_pct") if dato_ok else None,
             "salto_verde_rojo": es_salto,
             "carril": "SALTO_VERDE_ROJO" if es_salto else "ROJO",
             "stop_loss": sl_v,
@@ -2145,6 +2208,18 @@ def guardar_estado_json_vivo(
                     "origen_ticker": "binance_watchlist",
                 }
 
+    # Purga estricta de monedas viejas/deslistadas que no operan hoy en Binance Spot USDT
+    purgadas_inactivas = 0
+    if tickers_24h:
+        antes = len(activos_map)
+        activos_map = {
+            k: v for k, v in activos_map.items()
+            if k in tickers_24h and safe_float(tickers_24h[k].get("lastPrice"), 0.0) > 0
+        }
+        purgadas_inactivas = antes - len(activos_map)
+        if purgadas_inactivas > 0:
+            logger.info("Purgadas %d monedas viejas/deslistadas sin ticker vivo en Binance.", purgadas_inactivas)
+
     activos = [activos_map[k] for k in sorted(activos_map.keys())]
 
     payload = {
@@ -2157,6 +2232,7 @@ def guardar_estado_json_vivo(
         "btc_vivo": btc_vivo,
         "spot_puro_only": True,
         "excluidos_sinteticos_count": len(EXCLUDED_SYNTHETIC_B),
+        "purgadas_inactivas_count": purgadas_inactivas,
         "dashboard_base_url": DASHBOARD_BASE_URL,
         "jsons_conectados": json_ctx.get("archivos_json", []),
         "metricas_cadena_excel": chain_metrics,
@@ -2342,7 +2418,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v4.9)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.0)")
     parser.add_argument("--once", action="store_true", help="Ejecuta un único ciclo y termina.")
     parser.add_argument("--tech-scan", action="store_true", help="Activa el análisis técnico multi-timeframe y libro de órdenes.")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID, help="ID del tópico de Telegram (ej. 2464).")
