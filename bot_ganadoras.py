@@ -2,6 +2,8 @@ import os
 import re
 import json
 import math
+import time
+import tempfile
 import statistics
 from datetime import datetime, timedelta, timezone
 import requests
@@ -36,16 +38,29 @@ HOJAS_UNIFICADAS = [
     "CRUCE_Y_PATRONES",
 ]
 
-# Exclusiones explícitas de sintéticos / no-spot (sin falsos positivos como SHIB, JUP o SUPER)
+# Exclusiones explícitas alineadas con Pre-Explosión y Matriz Central
 EXCLUDED_SYNTHETIC_B = {
-    "WBTC", "WBETH", "BETH", "FDUSD", "TUSD", "USDC", "USDP", "DAI", "EUR",
-    "AEUR", "EURI", "USD1", "RLUSD", "XUSD", "USTC",
+    "WBTC", "WBETH", "BETH", "WETH", "FDUSD", "TUSD", "USDC", "USDP", "BUSD",
+    "DAI", "USDE", "EUR", "AEUR", "EURI", "USD1", "RLUSD", "XUSD", "USTC",
+    "PAXG", "SOXLB", "SOXSB", "AXTIB", "BABAB", "BMNRB", "BNCB", "BOTB",
+    "BRKBB", "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB",
+    "CYPHB", "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB", "GLWB",
+    "HOODB", "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB", "LITEB",
+    "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB",
+    "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB",
+    "BEB", "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB",
+    "GOOGLB", "METAB", "MSFTB",
 }
-EXCLUDED_HIGH_CAP = set(
+_DEFAULT_HIGH_CAP = {
+    "BTC", "ETH", "BNB", "SOL", "QNT", "COMP", "XRP", "ADA", "DOGE", "TRX",
+}
+_ENV_HIGH_CAP = {
     s.strip().upper()
     for s in os.getenv("EXCLUDED_HIGH_CAP", "").split(",")
     if s.strip()
-)
+}
+EXCLUDED_HIGH_CAP = _DEFAULT_HIGH_CAP | _ENV_HIGH_CAP
+
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")
 SPOT_WHITELIST_CONTAINS_UP = {"JUP", "SUPER", "SYRUP", "PUP"}
 
@@ -88,8 +103,20 @@ def cargar_json(ruta: str, default):
 
 
 def guardar_json(ruta: str, data):
-    with open(ruta, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    dir_name = os.path.dirname(os.path.abspath(ruta)) or "."
+    os.makedirs(dir_name, exist_ok=True)
+    raw = json.dumps(data, ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=dir_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, ruta)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.remove(tmp_name)
+        raise
 
 
 def normalizar_simbolo(raw: str) -> str:
@@ -977,9 +1004,14 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
             dias_combinados[f_str] = lista
 
     for f_str, lista in historial_json.items():
-        if isinstance(lista, list) and lista:
-            if f_str not in dias_combinados or len(lista) >= len(dias_combinados[f_str]):
-                dias_combinados[f_str] = lista
+        if not isinstance(lista, list) or not lista:
+            continue
+        validos = [
+            it for it in lista
+            if isinstance(it, dict) and normalizar_simbolo(it.get("nombre") or it.get("simbolo") or "")
+        ]
+        if validos and (f_str not in dias_combinados or len(validos) > len(dias_combinados[f_str])):
+            dias_combinados[f_str] = validos
 
     if datos_hoy:
         limpios = []
@@ -1010,7 +1042,17 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist)
 
-    wb.save(EXCEL_UNIFICADO_FILE)
+    dir_xlsx = os.path.dirname(os.path.abspath(EXCEL_UNIFICADO_FILE)) or "."
+    fd, tmp_xlsx = tempfile.mkstemp(prefix=".tmp_", suffix=".xlsx", dir=dir_xlsx)
+    os.close(fd)
+    try:
+        wb.save(tmp_xlsx)
+        os.replace(tmp_xlsx, EXCEL_UNIFICADO_FILE)
+    except Exception:
+        if os.path.exists(tmp_xlsx):
+            os.remove(tmp_xlsx)
+        raise
+
     print(f"[OK] Archivo unificado actualizado: {EXCEL_UNIFICADO_FILE} ({len(dias_combinados)} días)")
 
     conteo_spot = {}
@@ -1117,7 +1159,7 @@ def generar_grafico_top10(datos_hoy: list, hora_art_str: str) -> str:
     return DASHBOARD_GANADORAS_IMG
 
 
-def enviar_telegram_mensaje(texto: str, topic_id: str = ""):
+def enviar_telegram_mensaje(texto: str, topic_id: str = "", max_retries: int = 3):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         print("[INFO] Telegram no configurado; omitiendo envío de texto.")
         return
@@ -1133,15 +1175,24 @@ def enviar_telegram_mensaje(texto: str, topic_id: str = ""):
             payload["message_thread_id"] = int(topic_id)
         except Exception:
             pass
-    try:
-        r = requests.post(url, json=payload, timeout=15)
-        if not r.ok:
-            print(f"[WARN] Telegram sendMessage status={r.status_code}: {r.text}")
-    except Exception as e:
-        print(f"[WARN] Error enviando mensaje a Telegram: {e}")
+    for intento in range(1, max_retries + 1):
+        try:
+            r = requests.post(url, json=payload, timeout=15)
+            if r.status_code == 429 and intento < max_retries:
+                wait_s = int(r.json().get("parameters", {}).get("retry_after", 5)) + 1
+                time.sleep(wait_s)
+                continue
+            if not r.ok:
+                print(f"[WARN] Telegram sendMessage status={r.status_code}: {r.text}")
+            return
+        except Exception as e:
+            if intento < max_retries:
+                time.sleep(3)
+                continue
+            print(f"[WARN] Error enviando mensaje a Telegram: {e}")
 
 
-def enviar_telegram_foto(ruta_imagen: str, caption: str = "", topic_id: str = ""):
+def enviar_telegram_foto(ruta_imagen: str, caption: str = "", topic_id: str = "", max_retries: int = 3):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not ruta_imagen or not os.path.exists(ruta_imagen):
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
@@ -1151,16 +1202,25 @@ def enviar_telegram_foto(ruta_imagen: str, caption: str = "", topic_id: str = ""
             data["message_thread_id"] = int(topic_id)
         except Exception:
             pass
-    try:
-        with open(ruta_imagen, "rb") as f:
-            r = requests.post(url, data=data, files={"photo": f}, timeout=25)
+    for intento in range(1, max_retries + 1):
+        try:
+            with open(ruta_imagen, "rb") as f:
+                r = requests.post(url, data=data, files={"photo": f}, timeout=25)
+            if r.status_code == 429 and intento < max_retries:
+                wait_s = int(r.json().get("parameters", {}).get("retry_after", 5)) + 1
+                time.sleep(wait_s)
+                continue
             if not r.ok:
                 print(f"[WARN] Telegram sendPhoto status={r.status_code}: {r.text}")
-    except Exception as e:
-        print(f"[WARN] Error enviando foto a Telegram: {e}")
+            return
+        except Exception as e:
+            if intento < max_retries:
+                time.sleep(3)
+                continue
+            print(f"[WARN] Error enviando foto a Telegram: {e}")
 
 
-def enviar_telegram_documento(ruta_archivo: str, caption: str = "", topic_id: str = ""):
+def enviar_telegram_documento(ruta_archivo: str, caption: str = "", topic_id: str = "", max_retries: int = 3):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(ruta_archivo):
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
@@ -1170,13 +1230,22 @@ def enviar_telegram_documento(ruta_archivo: str, caption: str = "", topic_id: st
             data["message_thread_id"] = int(topic_id)
         except Exception:
             pass
-    try:
-        with open(ruta_archivo, "rb") as f:
-            r = requests.post(url, data=data, files={"document": f}, timeout=30)
+    for intento in range(1, max_retries + 1):
+        try:
+            with open(ruta_archivo, "rb") as f:
+                r = requests.post(url, data=data, files={"document": f}, timeout=30)
+            if r.status_code == 429 and intento < max_retries:
+                wait_s = int(r.json().get("parameters", {}).get("retry_after", 5)) + 1
+                time.sleep(wait_s)
+                continue
             if not r.ok:
                 print(f"[WARN] Telegram sendDocument status={r.status_code}: {r.text}")
-    except Exception as e:
-        print(f"[WARN] Error enviando documento a Telegram: {e}")
+            return
+        except Exception as e:
+            if intento < max_retries:
+                time.sleep(3)
+                continue
+            print(f"[WARN] Error enviando documento a Telegram: {e}")
 
 
 def ejecutar_etapa_3_auditoria_verde(datos_hoy: list = None, fecha_hoy_str: str = None) -> str:
@@ -1219,11 +1288,13 @@ def main():
             f"{EXCEL_UNIFICADO_FILE} • NOVIEMBRE 2026 + DICIEMBRE 2026 + Comparativa + Asistente IA + Cruce Pre-Explosión."
         )
         enviar_telegram_documento(ruta_excel, caption=caption_excel, topic_id=topic_destino)
+        time.sleep(0.6)
 
     if datos_hoy:
         img_path = generar_grafico_top10(datos_hoy, hora_art_str)
         if img_path and os.path.exists(img_path):
             enviar_telegram_foto(img_path, topic_id=topic_destino)
+            time.sleep(0.5)
 
         lideres_str = ", ".join(resumen_meta.get("lideres_spot", []))
         encabezado = (
@@ -1237,6 +1308,7 @@ def main():
             f"🔁 <b>Líderes reincidentes:</b> {lideres_str}"
         )
         enviar_telegram_mensaje(encabezado, topic_id=topic_destino)
+        time.sleep(0.4)
 
         medallas = {1: "🥇", 2: "🥈", 3: "🥉"}
         for idx, item in enumerate(datos_hoy[:10], 1):
@@ -1252,6 +1324,7 @@ def main():
                 f"└ 📊 <a href=\"{url_ia}\">Resumen IA</a> | 🔶 <a href=\"{url_tr}\">Tradear</a>"
             )
             enviar_telegram_mensaje(ficha, topic_id=topic_destino)
+            time.sleep(0.4)
 
 
 if __name__ == "__main__":
