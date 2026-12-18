@@ -18,7 +18,24 @@ jobs:
   ejecutar-cadena-sincronizada:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+
+    env:
+      PYTHONUNBUFFERED: "1"
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
+      BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
+      HISTORICO_ALERTAS_CSV: "historico_alertas.csv"
+      AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
+      CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+      REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
+      STATE_JSON_PATH: "estado_alertas_cripto.json"
+      SIGNALS_JSON_PATH: "senales_en_vivo.json"
+      MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
+      HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
+      PASE_TRADER_IA_PATH: "pase_trader_ia.json"
 
     steps:
       - name: Checkout repositorio actualizado
@@ -41,12 +58,6 @@ jobs:
           fi
 
       - name: "Paso 0: Sellar y Sincronizar Bóveda Histórica Blindada"
-        env:
-          PYTHONUNBUFFERED: "1"
-          BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
-          STATE_JSON_PATH: "estado_alertas_cripto.json"
-          SIGNALS_JSON_PATH: "senales_en_vivo.json"
-          HISTORICO_ALERTAS_CSV: "historico_alertas.csv"
         run: |
           if [ -f "inicializar_boveda.py" ]; then
             python inicializar_boveda.py
@@ -57,17 +68,7 @@ jobs:
 
       - name: "Paso 1: Pre-Explosión v3 Sincronizado -> Telegram Topic 2464"
         env:
-          PYTHONUNBUFFERED: "1"
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_THREAD_ID: "2464"
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
-          AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
-          CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
-          REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
-          STATE_JSON_PATH: "estado_alertas_cripto.json"
-          SIGNALS_JSON_PATH: "senales_en_vivo.json"
         run: |
           if [ -f "bot_pre_explosion_v3_sincronizado.py" ]; then
             python bot_pre_explosion_v3_sincronizado.py --once --tech-scan --thread-id 2464
@@ -79,51 +80,47 @@ jobs:
             ls -la
             exit 1
           fi
-          if [ -f "gestor_memoria_blindada.py" ]; then
-            python gestor_memoria_blindada.py
-          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("estado_alertas_cripto.json")
+          if p.exists():
+              d = json.loads(p.read_text(encoding="utf-8"))
+              btc = d.get("btc_vivo") or {}
+              print(f"Ciclo={d.get('id_ciclo')} | BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
+          PY
 
       - name: "Paso 2: Matriz Central Unificada Sincronizada V7.1 -> Telegram Topic 33812"
         env:
-          PYTHONUNBUFFERED: "1"
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: "33812"
-          DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
-          CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
-          REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
-          STATE_JSON_PATH: "estado_alertas_cripto.json"
-          SIGNALS_JSON_PATH: "senales_en_vivo.json"
-          MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
-          HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
-          PASE_TRADER_IA_PATH: "pase_trader_ia.json"
         run: |
-          if [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
-            python matriz_central_unificada_sincronizada_v7_1.py --once
-          elif [ -f "matriz_central_unificada_sincronizada.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada.py..."
-            python matriz_central_unificada_sincronizada.py --once
-          elif [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py..."
-            python bot_matriz_central.py --once
-          elif [ -f "matriz_central_unificada.py" ]; then
-            echo "Aviso: usando matriz_central_unificada.py"
-            python matriz_central_unificada.py --once
-          else
-            echo "ERROR: No se encontró script de Matriz Central en la raíz del repo."
-            ls -la
-            exit 1
-          fi
+          for script in \
+            "matriz_central_unificada_sincronizada_v7_1.py" \
+            "matriz_central_unificada_sincronizada.py" \
+            "bot_matriz_central.py" \
+            "matriz_central_unificada.py"
+          do
+            if [ -f "$script" ]; then
+              echo "Ejecutando $script..."
+              python "$script" --once
+              exit 0
+            fi
+          done
+          echo "ERROR: No se encontró script de Matriz Central en la raíz del repo."
+          ls -la
+          exit 1
 
       - name: "Commit y Push blindado al final del ciclo"
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          # Proteger archivos de solo lectura (Cazador V6)
           git checkout -- HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json 2>/dev/null || true
 
           git add -A
+          git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
+
           if git diff --staged --quiet; then
             echo "Sin cambios en archivos del repositorio."
             exit 0
@@ -131,22 +128,19 @@ jobs:
 
           git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+
           for attempt in 1 2 3; do
             git fetch origin "$CURRENT_BRANCH"
-            if ! git rebase -X theirs "origin/$CURRENT_BRANCH"; then
-              git checkout --theirs \
-                MATRIZ_CENTRAL_MAESTRA.xlsx \
-                AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx \
-                historial_pool_verde.json \
-                pase_trader_ia.json \
-                estado_alertas_cripto.json \
-                senales_en_vivo.json 2>/dev/null || true
-              git add -A
-              GIT_EDITOR=true git rebase --continue || git rebase --abort 2>/dev/null || true
-            fi
-            if git push origin "HEAD:$CURRENT_BRANCH"; then
-              echo "Push exitoso en intento $attempt."
-              exit 0
+            if git rebase "origin/$CURRENT_BRANCH"; then
+              if git push origin "HEAD:$CURRENT_BRANCH"; then
+                echo "Push exitoso en intento $attempt."
+                exit 0
+              fi
+            else
+              echo "Conflicto en rebase; abortando para reintentar limpio..."
+              git rebase --abort 2>/dev/null || true
+              git fetch origin "$CURRENT_BRANCH"
+              git reset --soft "origin/$CURRENT_BRANCH" 2>/dev/null || true
             fi
             echo "Reintentando push ($attempt/3)..."
             sleep 3
