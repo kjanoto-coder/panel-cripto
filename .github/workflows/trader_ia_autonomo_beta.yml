@@ -2,7 +2,9 @@ name: Trader IA • Carril Rápido Relevo 3x3 (Rojas)
 
 on:
   workflow_run:
-    workflows: ["Cadena Pre-Explosion y Matriz Central", "Etapa 2 - Matriz Central V7.2 (Manual / Respaldo)"]
+    workflows:
+      - "Cadena Pre-Explosion y Matriz Central"
+      - "Etapa 2 - Matriz Central V7.2 (Manual / Respaldo)"
     types:
       - completed
   schedule:
@@ -22,7 +24,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: sync-repo-main
+  group: trader-ia-carril-rapido-3x3
   cancel-in-progress: false
 
 jobs:
@@ -49,6 +51,7 @@ jobs:
           pip install requests openpyxl pandas
 
       - name: Ejecutar Carril Rápido Relevo 3x3 (Rojas)
+        id: run_trader
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -109,13 +112,13 @@ jobs:
           if-no-files-found: ignore
 
       - name: Guardar estado, reporte y Excel Maestro en el repositorio
-        if: always()
+        if: steps.run_trader.outcome == 'success'
         run: |
+          set -e
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git restore --worktree -- __pycache__ 2>/dev/null || true
-          rm -rf __pycache__ 2>/dev/null || true
+          rm -rf __pycache__
 
           ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
           for f in $ARCHIVOS; do
@@ -125,30 +128,36 @@ jobs:
           done
           git status --short
 
-          if git diff --staged --quiet; then
+          if git diff --cached --quiet; then
             echo "Sin cambios nuevos para subir."
             exit 0
           fi
 
           git commit -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+
           for attempt in 1 2 3; do
             git fetch origin "$CURRENT_BRANCH"
-            if ! git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
-              git checkout --theirs $ARCHIVOS 2>/dev/null || true
+            if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+              if git push origin "HEAD:$CURRENT_BRANCH"; then
+                echo "Push exitoso en intento $attempt."
+                exit 0
+              fi
+            else
+              echo "Conflicto en rebase (intento $attempt/3); resolviendo con artefactos locales..."
+              git rebase --abort 2>/dev/null || true
+              git fetch origin "$CURRENT_BRANCH"
+              git reset --soft "origin/$CURRENT_BRANCH"
               for f in $ARCHIVOS; do
                 if [ -f "$f" ]; then
                   git add -f "$f"
                 fi
               done
-              GIT_EDITOR=true git rebase --continue || git rebase --abort 2>/dev/null || true
-            fi
-            if git push origin "HEAD:$CURRENT_BRANCH"; then
-              echo "Push exitoso en intento $attempt."
-              exit 0
+              git commit --amend -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]" || true
             fi
             echo "Reintentando push ($attempt/3)..."
             sleep 3
           done
+
           echo "ERROR: No se pudo hacer push tras 3 intentos."
           exit 1
