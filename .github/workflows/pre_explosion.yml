@@ -26,6 +26,7 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
+      DEPURAR_VERDES_SIN_PASE: "1"
       BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
       HISTORICO_ALERTAS_CSV: "historico_alertas.csv"
       AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
@@ -87,7 +88,9 @@ jobs:
           if p.exists():
               d = json.loads(p.read_text(encoding="utf-8"))
               btc = d.get("btc_vivo") or {}
+              m = d.get("metricas_cadena_excel") or {}
               print(f"Ciclo={d.get('id_ciclo')} | BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
+              print(f"Sync345 -> 3_VERDES(+{m.get('agregadas_3',0)}/-{m.get('depuradas_3',0)}) | 4_AMARILLAS(+{m.get('agregadas_4a',0)}) | 5_ROJAS(+{m.get('agregadas_5a',0)})")
           PY
 
       - name: "Paso 2: Matriz Central Unificada Sincronizada V7.1 -> Telegram Topic 33812"
