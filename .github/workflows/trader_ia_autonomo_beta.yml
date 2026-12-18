@@ -24,7 +24,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: trader-ia-carril-rapido-3x3
+  group: panel-cripto-main-write
   cancel-in-progress: false
 
 jobs:
@@ -49,6 +49,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install requests openpyxl pandas
+
+      - name: Sanear pase del jefe antes de ejecutar
+        run: |
+          if [ -f "sanear_pase_trader_ia.py" ] && [ -f "pase_trader_ia.json" ]; then
+            python sanear_pase_trader_ia.py --input pase_trader_ia.json --output pase_trader_ia.json
+          fi
 
       - name: Ejecutar Carril Rápido Relevo 3x3 (Rojas)
         id: run_trader
@@ -114,50 +120,69 @@ jobs:
       - name: Guardar estado, reporte y Excel Maestro en el repositorio
         if: steps.run_trader.outcome == 'success'
         run: |
-          set -e
+          set -euo pipefail
+
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          rm -rf __pycache__
+          rm -rf __pycache__ */__pycache__ .pytest_cache
 
-          ARCHIVOS="estado_trader_ia_autonomo.json reporte_trader_ia_autonomo.txt REGISTRO_TRADER_IA_MAESTRO.xlsx"
-          for f in $ARCHIVOS; do
+          ARCHIVOS=(
+            "estado_trader_ia_autonomo.json"
+            "reporte_trader_ia_autonomo.txt"
+            "REGISTRO_TRADER_IA_MAESTRO.xlsx"
+          )
+
+          # Respaldar artefactos generados en /tmp para no perderlos al sincronizar con main
+          TMP_DIR="$(mktemp -d)"
+          for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
-              git add -f "$f"
+              cp -f "$f" "$TMP_DIR/$f"
             fi
           done
-          git status --short
 
-          if git diff --cached --quiet; then
-            echo "Sin cambios nuevos para subir."
-            exit 0
-          fi
-
-          git commit -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+          PUSH_OK=0
 
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
+            echo "Intento de sync/push ${attempt}/5 en ${CURRENT_BRANCH}..."
             git fetch origin "$CURRENT_BRANCH"
-            if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
-              if git push origin "HEAD:$CURRENT_BRANCH"; then
-                echo "Push exitoso en intento $attempt."
-                exit 0
+            git reset --hard "origin/$CURRENT_BRANCH"
+
+            COPIADOS=0
+            for f in "${ARCHIVOS[@]}"; do
+              if [ -f "$TMP_DIR/$f" ]; then
+                cp -f "$TMP_DIR/$f" "./$f"
+                git add -f "$f"
+                COPIADOS=1
               fi
-            else
-              echo "Conflicto en rebase (intento $attempt/3); resolviendo con artefactos locales..."
-              git rebase --abort 2>/dev/null || true
-              git fetch origin "$CURRENT_BRANCH"
-              git reset --soft "origin/$CURRENT_BRANCH"
-              for f in $ARCHIVOS; do
-                if [ -f "$f" ]; then
-                  git add -f "$f"
-                fi
-              done
-              git commit --amend -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]" || true
+            done
+
+            if [ "$COPIADOS" -eq 0 ]; then
+              echo "Sin archivos de salida para guardar."
+              rm -rf "$TMP_DIR"
+              exit 0
             fi
-            echo "Reintentando push ($attempt/3)..."
-            sleep 3
+
+            if git diff --cached --quiet; then
+              echo "Sin cambios nuevos para subir."
+              rm -rf "$TMP_DIR"
+              exit 0
+            fi
+
+            git commit -m "chore(carril-rapido): relevo 3x3 + excel maestro unificado [skip ci]"
+            if git push origin "HEAD:$CURRENT_BRANCH"; then
+              echo "Push exitoso en intento ${attempt}."
+              PUSH_OK=1
+              break
+            fi
+
+            sleep $((attempt * 2))
           done
 
-          echo "ERROR: No se pudo hacer push tras 3 intentos."
-          exit 1
+          rm -rf "$TMP_DIR"
+
+          if [ "$PUSH_OK" -ne 1 ]; then
+            echo "ERROR: No se pudo hacer push tras 5 intentos."
+            exit 1
+          fi
