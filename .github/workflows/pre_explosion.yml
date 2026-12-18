@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: cadena-pre-explosion-main
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -112,6 +112,7 @@ jobs:
 
       - name: "Commit y Push blindado al final del ciclo"
         run: |
+          set -e
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -130,20 +131,19 @@ jobs:
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for attempt in 1 2 3; do
+            echo "Intento de push ($attempt/3)..."
             git fetch origin "$CURRENT_BRANCH"
-            if git rebase "origin/$CURRENT_BRANCH"; then
+            if git rebase -X ours "origin/$CURRENT_BRANCH"; then
               if git push origin "HEAD:$CURRENT_BRANCH"; then
                 echo "Push exitoso en intento $attempt."
                 exit 0
               fi
             else
-              echo "Conflicto en rebase; abortando para reintentar limpio..."
+              echo "Conflicto en rebase; abortando limpio para reintentar..."
               git rebase --abort 2>/dev/null || true
-              git fetch origin "$CURRENT_BRANCH"
-              git reset --soft "origin/$CURRENT_BRANCH" 2>/dev/null || true
             fi
-            echo "Reintentando push ($attempt/3)..."
-            sleep 3
+            sleep 4
           done
+
           echo "ERROR: No se pudo hacer push tras 3 intentos."
           exit 1
