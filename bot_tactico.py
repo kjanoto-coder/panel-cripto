@@ -34,7 +34,8 @@ for mod, pkg in [
 import matplotlib
 import openpyxl
 import requests
-from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 matplotlib.use("Agg")
 
@@ -953,7 +954,7 @@ def ejecutar_asistente_ia_tactico(hist_comp, grupos):
 
 
 # ==============================================================================
-# EXCEL MAESTRO V6 (11 HOJAS CONECTADAS • SIN PÉRDIDA DE UNIVERSO NI RESIDUOS)
+# EXCEL MAESTRO V6 (14 HOJAS CONECTADAS • SIN PÉRDIDA DE UNIVERSO NI RESIDUOS)
 # ==============================================================================
 def _ultima_fila_real(ws, col_idx=2, start_row=5):
   for r in range(ws.max_row, start_row - 1, -1):
@@ -1512,6 +1513,257 @@ def _actualizar_ranking_monedas_hoja_4(wb, ws3, last_r3):
       cell4.border = Border()
 
 
+# ==============================================================================
+# NUEVAS GRILLAS DIARIAS: 12_PASE_PREEXPLOSION_DIA, 13_AMARILLAS, 14_ROJAS
+# ==============================================================================
+def _cargar_mapa_ganadoras_top10(wb):
+  """Devuelve (win_t10_by_coin, win_all_by_coin) con fecha >= fecha_pase."""
+  registros = []
+  candidatos_bot = sorted(glob.glob("AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx"))
+  if candidatos_bot:
+    try:
+      wb_g = openpyxl.load_workbook(candidatos_bot[-1], read_only=True, data_only=True)
+      if "VINETAS_HISTORIAL_GANADORAS" in wb_g.sheetnames:
+        ws_vh = wb_g["VINETAS_HISTORIAL_GANADORAS"]
+        for row in ws_vh.iter_rows(min_row=4, max_row=ws_vh.max_row, max_col=5, values_only=True):
+          f_s = str(row[1] or "").strip()[:10]
+          mon = str(row[2] or "").strip().upper()
+          sub = float(row[4]) if isinstance(row[4], (int, float)) else 0.0
+          if f_s and mon and mon not in EXCLUDED_SYNTHETIC_B:
+            registros.append((f_s, mon, sub))
+      wb_g.close()
+    except Exception as e:
+      print(f"⚠️ Aviso leyendo Ganadoras para 12/13/14: {e}")
+
+  if not registros and "11_BITACORA_GANADORAS_VIVO" in wb.sheetnames:
+    ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
+    for row in ws11.iter_rows(min_row=14, max_row=ws11.max_row, min_col=2, max_col=7, values_only=True):
+      f_val, mon_val, _, _, p_b, p_c = row
+      if not mon_val:
+        continue
+      f_s = f_val.strftime("%Y-%m-%d") if hasattr(f_val, "strftime") else str(f_val or "")[:10]
+      mon = str(mon_val).strip().upper()
+      sub = ((float(p_c) - float(p_b)) / float(p_b)) if (isinstance(p_b, (int, float)) and isinstance(p_c, (int, float)) and p_b > 0) else 0.0
+      if f_s and mon and mon not in EXCLUDED_SYNTHETIC_B:
+        registros.append((f_s, mon, sub))
+
+  por_fecha = {}
+  win_all = {}
+  for f_s, mon, sub in registros:
+    por_fecha.setdefault(f_s, []).append((sub, mon))
+    win_all.setdefault(mon, []).append(f_s)
+
+  win_t10 = {}
+  for f_s, lista in por_fecha.items():
+    for _, mon in sorted(lista, key=lambda x: x[0], reverse=True)[:10]:
+      win_t10.setdefault(mon, []).append(f_s)
+
+  return win_t10, win_all
+
+
+def _escribir_grilla_semanal(wb, sheet_name, titulo_banner, banner_color, items_dedup):
+  if sheet_name in wb.sheetnames:
+    del wb[sheet_name]
+  ws = wb.create_sheet(title=sheet_name)
+
+  NAVY = "1E293B"
+  SLATE = "334155"
+  CARD_HDR = "E2E8F0"
+  TOP10_BG = "BBF7D0"
+  GAN_BG = "DCFCE7"
+  AMBER_BG = "FEF3C7"
+  ZEBRA = "F8FAFC"
+  thin = Side(style="thin", color="CBD5E1")
+  border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+  MESES_UP = {k: v.upper() for k, v in MESES_ES.items()}
+  DIAS_UP = {k + 1: v.upper() for k, v in DIAS_SEMANA_ES.items()}
+
+  fechas = sorted({it["fecha"] for it in items_dedup})
+  n_t10 = sum(1 for it in items_dedup if it["res"] == "TOP 10")
+  n_gan = sum(1 for it in items_dedup if it["res"] == "GANADORA")
+  n_8 = sum(1 for it in items_dedup if it["res"] == ">=+8%")
+  n_no = sum(1 for it in items_dedup if it["res"] == "NO")
+
+  ws.merge_cells("A1:AD1")
+  ws["A1"] = titulo_banner
+  ws["A1"].font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+  ws["A1"].fill = PatternFill("solid", fgColor=banner_color)
+  ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+  ws.row_dimensions[1].height = 28
+
+  rango_txt = f"{fechas[0]} a {fechas[-1]}" if fechas else "sin datos"
+  ws.merge_cells("A2:AD2")
+  ws["A2"] = (
+      f"Únicas (Fecha+Moneda): {len(items_dedup)} | Días: {len(fechas)} ({rango_txt}) | "
+      f"TOP 10: {n_t10} | GANADORA: {n_gan} | >=+8%: {n_8} | NO: {n_no} | "
+      f"Columnas: N° | NOMBRE | Base 0% | % Subida | Result."
+  )
+  ws["A2"].font = Font(name="Arial", size=9, italic=True, color="334155")
+  ws["A2"].fill = PatternFill("solid", fgColor=CARD_HDR)
+  ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+  ws.row_dimensions[2].height = 18
+
+  semanas = {}
+  for it in items_dedup:
+    d_obj = _parsear_fecha_excel(it["fecha"])
+    iy, iw, iwd = d_obj.isocalendar()
+    it["d_obj"] = d_obj
+    semanas.setdefault((iy, iw), {}).setdefault(iwd, []).append(it)
+
+  cur_row = 4
+  for iy, iw in sorted(semanas.keys()):
+    dias_sem = semanas[(iy, iw)]
+    wds = sorted(dias_sem.keys())
+    slots = wds[:5]
+    extra_slots = wds[5:]
+    grupos_fila = [(slots, cur_row)]
+    if extra_slots:
+      max_h = max(len(dias_sem[wd]) for wd in slots) if slots else 0
+      grupos_fila.append((extra_slots, cur_row + 3 + max_h + 1))
+
+    max_block_end = cur_row
+    for grp_wds, start_r in grupos_fila:
+      ws.cell(start_r, 1, f"SEMANA {iy}-W{iw:02d}").font = Font(name="Arial", size=9, bold=True, color=NAVY)
+      hdr_r, sub_r = start_r + 1, start_r + 2
+      ws.row_dimensions[hdr_r].height = 20
+      ws.row_dimensions[sub_r].height = 19
+
+      max_len = 0
+      for slot_idx, wd in enumerate(grp_wds):
+        sub = sorted(dias_sem[wd], key=lambda x: (-x["subida"], x["moneda"]))
+        d_obj = sub[0]["d_obj"]
+        t10_d = sum(1 for x in sub if x["res"] == "TOP 10")
+        gan_d = sum(1 for x in sub if x["res"] == "GANADORA")
+        title = f"{d_obj.day} {MESES_UP.get(d_obj.month, '')} - {DIAS_UP.get(wd, '')} ({len(sub)} | T10:{t10_d} | G:{gan_d})"
+        c0 = slot_idx * 6 + 1
+
+        ws.merge_cells(start_row=hdr_r, start_column=c0, end_row=hdr_r, end_column=c0 + 4)
+        ct = ws.cell(hdr_r, c0, title)
+        ct.font = Font(name="Arial", size=9, bold=True, color="0F172A")
+        ct.fill = PatternFill("solid", fgColor=CARD_HDR)
+        ct.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        for cc in range(c0, c0 + 5):
+          ws.cell(hdr_r, cc).border = border
+
+        for k, lbl in enumerate(["N°", "NOMBRE", "Base 0%", "% Subida", "Result."]):
+          ch = ws.cell(sub_r, c0 + k, lbl)
+          ch.font = Font(name="Arial", size=8, bold=True, color="FFFFFF")
+          ch.fill = PatternFill("solid", fgColor=SLATE)
+          ch.alignment = Alignment(horizontal="center", vertical="center")
+          ch.border = border
+
+        for i_r, r in enumerate(sub):
+          rr = sub_r + 1 + i_r
+          ws.row_dimensions[rr].height = 17
+          res_v = r["res"]
+          vals = [i_r + 1, r["moneda"], round(r["base"], 6), r["subida"], res_v]
+          for k, v in enumerate(vals):
+            cell = ws.cell(rr, c0 + k, v)
+            cell.font = Font(name="Arial", size=8, bold=(k == 1 or (k == 4 and res_v == "TOP 10")))
+            cell.border = border
+            if k in (1, 4) and res_v == "TOP 10":
+              cell.fill = PatternFill("solid", fgColor=TOP10_BG)
+            elif k in (1, 4) and res_v == "GANADORA":
+              cell.fill = PatternFill("solid", fgColor=GAN_BG)
+            elif k in (1, 4) and res_v == ">=+8%":
+              cell.fill = PatternFill("solid", fgColor=AMBER_BG)
+            elif i_r % 2 == 1:
+              cell.fill = PatternFill("solid", fgColor=ZEBRA)
+            if k == 3:
+              cell.number_format = "0.0%"
+            elif k == 2:
+              cell.number_format = "0.000000"
+            cell.alignment = Alignment(
+                horizontal="center" if k in (0, 4) else ("right" if k in (2, 3) else "left"),
+                vertical="center",
+            )
+        max_len = max(max_len, len(sub))
+      max_block_end = max(max_block_end, sub_r + max_len)
+    cur_row = max_block_end + 3
+
+  for slot_idx in range(5):
+    c0 = slot_idx * 6 + 1
+    ws.column_dimensions[get_column_letter(c0)].width = 5
+    ws.column_dimensions[get_column_letter(c0 + 1)].width = 13
+    ws.column_dimensions[get_column_letter(c0 + 2)].width = 12
+    ws.column_dimensions[get_column_letter(c0 + 3)].width = 10
+    ws.column_dimensions[get_column_letter(c0 + 4)].width = 10
+    if slot_idx < 4:
+      ws.column_dimensions[get_column_letter(c0 + 5)].width = 3
+  ws.freeze_panes = "A4"
+
+
+def _actualizar_grillas_diarias_12_13_14(wb, ws3, last_r3):
+  """Regenera 12_PASE_PREEXPLOSION_DIA, 13_AMARILLAS_POR_DIA y 14_ROJAS_POR_DIA."""
+  win_t10, win_all = _cargar_mapa_ganadoras_top10(wb)
+  buckets = {"12": {}, "13": {}, "14": {}}
+
+  for r in range(5, last_r3 + 1):
+    f_val = ws3.cell(r, 2).value
+    f_s = f_val.strftime("%Y-%m-%d") if hasattr(f_val, "strftime") else str(f_val or "")[:10]
+    mon = str(ws3.cell(r, 6).value or "").strip().upper()
+    if not f_s or not mon or mon in EXCLUDED_SYNTHETIC_B:
+      continue
+
+    cat = str(ws3.cell(r, 7).value or "").strip().upper()
+    p_ini = float(ws3.cell(r, 9).value or 0.0)
+    p_max = float(ws3.cell(r, 14).value or p_ini)
+    sub_val = ((p_max - p_ini) / p_ini) if (p_ini > 0 and p_max >= p_ini) else 0.0
+    paso_txt = str(ws3.cell(r, 25).value or "").upper()
+    es_pase_real = ("SÍ" in paso_txt) or ("SI" in paso_txt)
+
+    if any(wd >= f_s for wd in win_t10.get(mon, [])):
+      res = "TOP 10"
+    elif any(wd >= f_s for wd in win_all.get(mon, [])):
+      res = "GANADORA"
+    elif sub_val >= 0.08:
+      res = ">=+8%"
+    else:
+      res = "NO"
+
+    def _put(b_key):
+      clave = (f_s, mon)
+      prev = buckets[b_key].get(clave)
+      if prev is None or sub_val > prev["subida"]:
+        buckets[b_key][clave] = {
+            "fecha": f_s,
+            "moneda": mon,
+            "base": p_ini,
+            "subida": sub_val,
+            "res": res,
+        }
+
+    if es_pase_real:
+      _put("12")
+    if cat == "AMARILLA":
+      _put("13")
+    if cat == "ROJA":
+      _put("14")
+
+  _escribir_grilla_semanal(
+      wb,
+      "12_PASE_PREEXPLOSION_DIA",
+      "CAZADOR TÁCTICO • PASE DIARIO REAL A PRE-EXPLOSIÓN (SOLO ¿PASÓ A PRE-EXP? = SÍ • OCT–DIC 2026)",
+      "1E293B",
+      list(buckets["12"].values()),
+  )
+  _escribir_grilla_semanal(
+      wb,
+      "13_AMARILLAS_POR_DIA",
+      "CAZADOR TÁCTICO • MONEDAS AMARILLAS POR DÍA (VALIDADAS VS. TOP 10 GANADORAS BINANCE • OCT–DIC 2026)",
+      "B45309",
+      list(buckets["13"].values()),
+  )
+  _escribir_grilla_semanal(
+      wb,
+      "14_ROJAS_POR_DIA",
+      "CAZADOR TÁCTICO • MONEDAS ROJAS POR DÍA (VALIDADAS VS. TOP 10 GANADORAS BINANCE • OCT–DIC 2026)",
+      "991B1B",
+      list(buckets["14"].values()),
+  )
+
+
 def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.0):
   if not os.path.exists(EXCEL_TACTICO_FILE):
     raise FileNotFoundError(
@@ -1690,6 +1942,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
   _actualizar_graduadas_en_hojas_7_y_10(wb, grupos, mapa_mkt or {}, hoy_dt)
   _actualizar_registro_diario_hoja_9(wb, ws3, last_r3, grupos, hoy_dt)
   nuevas_bitacora = _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt)
+  _actualizar_grillas_diarias_12_13_14(wb, ws3, last_r3)
 
   wb.calculation.calcMode = "auto"
   wb.calculation.fullCalcOnLoad = True
@@ -1703,7 +1956,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
 
   print(
       f"✅ [+{time.time()-t0:.1f}s] Excel Maestro V6 actualizado ({last_r3 - 4} señales | "
-      f"+{nuevas_bitacora} ganadoras SPOT en Bitácora): {EXCEL_TACTICO_FILE}"
+      f"+{nuevas_bitacora} ganadoras SPOT en Bitácora | hojas 12/13/14 al día): {EXCEL_TACTICO_FILE}"
   )
 
 
