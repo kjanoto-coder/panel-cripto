@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: matriz-central-sync
+  group: cadena-pre-explosion-main
   cancel-in-progress: false
 
 permissions:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   run-matriz-central:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repositorio actualizado
@@ -36,20 +36,18 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID_SECRET: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: "33812"
-          DASHBOARD_BASE_URL: "https://gregarious-frangollo-0346c5.netlify.app/"
+          DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           STATE_JSON_PATH: "estado_alertas_cripto.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
+          AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
           ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
         run: |
-          export TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID_SECRET:- -1003937091631}"
-          TELEGRAM_CHAT_ID="$(echo "$TELEGRAM_CHAT_ID" | xargs)"
-
           if [ -f "bot_matriz_central.py" ]; then
             echo "Ejecutando bot_matriz_central.py (V7.2)..."
             python bot_matriz_central.py --once --topic-id 33812
@@ -66,6 +64,7 @@ jobs:
 
       - name: Commit y Push sincronizado
         run: |
+          set -e
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -85,24 +84,18 @@ jobs:
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for i in 1 2 3; do
+            echo "Intento de push ($i/3)..."
             git fetch origin "$CURRENT_BRANCH"
-            if git push origin "HEAD:$CURRENT_BRANCH"; then
-              echo "Push exitoso en intento $i."
-              exit 0
-            fi
-            echo "Rebase/sync tras push rechazado (intento $i/3)..."
-            git pull --rebase -X theirs origin "$CURRENT_BRANCH" || {
+            if git rebase -X ours "origin/$CURRENT_BRANCH"; then
+              if git push origin "HEAD:$CURRENT_BRANCH"; then
+                echo "Push exitoso en intento $i."
+                exit 0
+              fi
+            else
+              echo "Conflicto en rebase; abortando limpio para reintentar..."
               git rebase --abort 2>/dev/null || true
-              git fetch origin "$CURRENT_BRANCH"
-              git reset --soft "origin/$CURRENT_BRANCH"
-              for f in $ARCHIVOS; do
-                if [ -f "$f" ]; then
-                  git add -f "$f"
-                fi
-              done
-              git commit --amend -m "chore(matriz-central-v7.2): actualizar matriz, pool verde y pase ia [skip ci]" || true
-            }
-            sleep 3
+            fi
+            sleep 4
           done
 
           echo "ERROR: No se pudo hacer push tras 3 intentos."
