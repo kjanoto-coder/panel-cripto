@@ -2358,7 +2358,7 @@ def construir_resumen_telegram(
                 j_item = json_ctx["por_moneda"][m]
                 if j_item.get("precio_inicial", 0) > 0:
                     p_val = safe_float(j_item["precio_inicial"])
-               chg_val = safe_float(j_item["var_24h"])
+                chg_val = safe_float(j_item["var_24h"])
             estado_ia = tech_map.get(m, {}).get("evaluacion_ia", {}).get("estado_candidata", "")
             picked.append((m, chg_val, p_val, estado_ia))
             if len(picked) >= 2:
