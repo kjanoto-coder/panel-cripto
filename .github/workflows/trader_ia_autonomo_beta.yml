@@ -2,7 +2,7 @@ name: Trader IA • Carril Rápido Relevo 3x3 (Rojas)
 
 on:
   workflow_run:
-    workflows: ["Cadena Pre-Explosion y Matriz Central"]
+    workflows: ["Cadena Pre-Explosion y Matriz Central", "Etapa 2 - Matriz Central V7.2 (Manual / Respaldo)"]
     types:
       - completed
   schedule:
@@ -61,7 +61,7 @@ jobs:
           DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '300' }}
           POLL_VIVO_SEGUNDOS: "4"
 
-          PASE_JEFE_FUENTES: "pase_trader_ia.json,estado_matriz_central.json"
+          PASE_JEFE_FUENTES: "pase_trader_ia.json,estado_matriz_central.json,MATRIZ_CENTRAL_MAESTRA.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
           ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
           ARCHIVO_REPORTE_TXT: "reporte_trader_ia_autonomo.txt"
           ARCHIVO_EXCEL_REGISTRO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
@@ -72,6 +72,9 @@ jobs:
 
           MIN_VOL_SURGE_5M: "1.35"
           MIN_TAKER_BUY_5M_PCT: "53.0"
+          MIN_VOL_SALTO_VERDE_ROJO_5M: "1.65"
+          MIN_TAKER_SALTO_VERDE_ROJO_PCT: "55.0"
+          MAX_BB_1H_COMPRESION_PCT: "6.5"
           RSI_MIN_IGNICION_5M: "45.0"
           RSI_MAX_IGNICION_5M: "70.0"
           MAX_EXTENSION_DESDE_BASE_5M_PCT: "2.20"
@@ -111,7 +114,6 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Limpiar .pyc modificados por Python para que no bloqueen el rebase
           git restore --worktree -- __pycache__ 2>/dev/null || true
           rm -rf __pycache__ 2>/dev/null || true
 
