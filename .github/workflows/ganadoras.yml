@@ -59,40 +59,47 @@ jobs:
 
       - name: Guardar cambios en repositorio
         run: |
+          set -e
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -- \
-            "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx" \
-            "historial_ganadoras.json" \
-            "dashboard_monedas_ganadoras.png" 2>/dev/null || true
+          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx historial_ganadoras.json dashboard_monedas_ganadoras.png"
+          for f in $ARCHIVOS; do
+            if [ -f "$f" ]; then
+              git add -f "$f"
+            fi
+          done
 
-          if git diff --staged --quiet; then
+          if git diff --cached --quiet; then
             echo "Sin cambios en archivos de Monedas Ganadoras."
             exit 0
           fi
 
           git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y viñetas [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
+
           for attempt in 1 2 3; do
             git fetch origin "$CURRENT_BRANCH"
-            if ! git rebase -X theirs "origin/$CURRENT_BRANCH"; then
-              git checkout --theirs \
-                "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx" \
-                "historial_ganadoras.json" \
-                "dashboard_monedas_ganadoras.png" 2>/dev/null || true
-              git add -- \
-                "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx" \
-                "historial_ganadoras.json" \
-                "dashboard_monedas_ganadoras.png" 2>/dev/null || true
-              GIT_EDITOR=true git rebase --continue || git rebase --abort 2>/dev/null || true
-            fi
-            if git push origin "HEAD:$CURRENT_BRANCH"; then
-              echo "Push exitoso en intento $attempt."
-              exit 0
+            if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+              if git push origin "HEAD:$CURRENT_BRANCH"; then
+                echo "Push exitoso en intento $attempt."
+                exit 0
+              fi
+            else
+              echo "Conflicto en rebase (intento $attempt/3); resolviendo con artefactos locales..."
+              git rebase --abort 2>/dev/null || true
+              git fetch origin "$CURRENT_BRANCH"
+              git reset --soft "origin/$CURRENT_BRANCH"
+              for f in $ARCHIVOS; do
+                if [ -f "$f" ]; then
+                  git add -f "$f"
+                fi
+              done
+              git commit --amend -m "chore(ganadoras): actualizar archivo unificado, comparativa y viñetas [skip ci]" || true
             fi
             echo "Reintentando push ($attempt/3)..."
             sleep 3
           done
+
           echo "ERROR: No se pudo hacer push tras 3 intentos."
           exit 1
