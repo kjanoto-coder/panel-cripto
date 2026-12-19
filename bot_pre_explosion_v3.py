@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.5 - Unificado SPOT PURO + Sync Integral + 15_COMPRIMIDAS_SEG_CONTINUO)
+bot_pre_explosion_v3_sincronizado.py (v5.6 - Unificado SPOT PURO + Sync Integral + 15_COMPRIMIDAS_SEG_CONTINUO)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Espejo v12 en modo solo lectura respecto a Cazador V6):
@@ -18,7 +18,7 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
 - Actualiza y ordena 5C_VERDE_A_ROJA, 5E_TESOROS_CICLO_COMPLETO y 7_AUTOPSIA_1_CORTE_345 por fecha desc.
 - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real.
 - Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO y ordena por fecha desc.
-- Genera y actualiza 15_COMPRIMIDAS_SEG_CONTINUO (bloque fijo histórico A:E + seguimiento vivo F:L por semana desde oct 2026).
+- Genera y actualiza 15_COMPRIMIDAS_SEG_CONTINUO (bloque fijo histórico A:E unificado + seguimiento vivo F:L por semana desde oct 2026).
   4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Purga de Pares Muertos + Estado JSON Atómico + Telegram Topic 2464).
 """
 
@@ -51,7 +51,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.5-UNIFICADO-SEG-CONTINUO-15)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.6-UNIFICADO-SEG-CONTINUO-15)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
@@ -1277,7 +1277,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.5", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.6", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -2022,8 +2022,8 @@ def actualizar_seguimiento_continuo_15(
 ) -> int:
     """
     Crea/actualiza la pestaña 15_COMPRIMIDAS_SEG_CONTINUO desde octubre 2026 hasta hoy:
-      - Bloque FIJO (A:E): N° | NOMBRE | Base 0% | % Subida | Result. (idéntico e inamovible a 14_ROJAS_POR_DIA)
-      - Bloque VIVO (F:L): Actual ($) | % Hoy | % Máx. | % Mín. | BB 1H % | Días | Estado Vivo
+- Bloque FIJO (A:E): N° | NOMBRE | Base 0% | % Subida | Result. (TOP 10 / GANADORA / NO unificado)
+- Bloque VIVO (F:L): Actual ($) | % Hoy | % Máx. | % Mín. | BB 1H % | Días | Estado Vivo
     """
     sheet_name = "15_COMPRIMIDAS_SEG_CONTINUO"
     if df_reg is None or df_reg.empty or "Cat_Norm" not in df_reg.columns:
@@ -2183,14 +2183,12 @@ def actualizar_seguimiento_continuo_15(
                 base_p = float(rr["Precio_Ini"])
                 sub_hist_pct = round(float(rr["Max_Sub_Pct"]), 1)
 
-                # Etiqueta fija Result.
+                # Etiqueta fija Result. (unificada: TOP 10 / GANADORA / NO)
                 raw_res = str(rr[res_col]).strip().upper() if (res_col and pd.notna(rr.get(res_col))) else ""
                 if "TOP 10" in raw_res or "TOP10" in raw_res:
                     res_lbl = "TOP 10"
-                elif "GANADORA" in raw_res:
+                elif "GANADORA" in raw_res or sub_hist_pct >= 8.0:
                     res_lbl = "GANADORA"
-                elif sub_hist_pct >= 8.0:
-                    res_lbl = ">=+8%"
                 else:
                     res_lbl = "NO"
 
@@ -2250,7 +2248,10 @@ def actualizar_seguimiento_continuo_15(
                     estado_vivo = "SIN DATO VIVO"
                     bg_vivo = fill_white if idx_pos % 2 == 1 else fill_zebra
 
-                bg_fijo = fill_top10 if res_lbl in ("TOP 10", "GANADORA") else (fill_win if res_lbl == ">=+8%" else (fill_white if idx_pos % 2 == 1 else fill_zebra))
+                bg_fijo = (
+                    fill_top10 if res_lbl in ("TOP 10", "GANADORA")
+                    else (fill_white if idx_pos % 2 == 1 else fill_zebra)
+                )
 
                 row_vals = [
                     idx_pos,
@@ -2714,10 +2715,10 @@ def sincronizar_y_ordenar_todo_v54(
         ws10["A1"] = f"PUENTE CAZADOR TÁCTICO (ETAPA 1) -> PRE-EXPLOSIÓN ({len(rows_10)} REGISTROS • HASTA {fecha_corte})"
         out["embudo10_total"] = len(rows_10)
 
-    # 8) 15_COMPRIMIDAS_SEG_CONTINUO (NUEVA PESTAÑA V5.5)
+    # 8) 15_COMPRIMIDAS_SEG_CONTINUO
     out["seg_continuo_15"] = actualizar_seguimiento_continuo_15(wb, caz_coins, df_reg, tickers_24h, tech_map)
 
-    logger.info("Sync integral v5.5 -> %s", out)
+    logger.info("Sync integral v5.6 -> %s", out)
     return out
 
 
@@ -3037,7 +3038,7 @@ def construir_resumen_telegram(
 
     js_list = ", ".join(json_ctx.get("archivos_json", [])) or "ninguno"
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.5 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.6 (SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {js_list}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -3466,7 +3467,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.5)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.6)")
     parser.add_argument("--once", action="store_true", help="Ejecuta un único ciclo y termina.")
     parser.add_argument("--tech-scan", action="store_true", help="Activa el análisis técnico multi-timeframe y libro de órdenes.")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID, help="ID del tópico de Telegram (ej. 2464).")
