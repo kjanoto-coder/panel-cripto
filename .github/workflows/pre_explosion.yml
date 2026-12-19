@@ -136,17 +136,20 @@ jobs:
 
           for attempt in 1 2 3; do
             echo "Intento de push ($attempt/3)..."
-            git fetch origin "$CURRENT_BRANCH"
-            if git rebase -X ours "origin/$CURRENT_BRANCH"; then
-              if git push origin "HEAD:$CURRENT_BRANCH"; then
-                echo "Push exitoso en intento $attempt."
-                exit 0
+            if timeout 60 git fetch origin "$CURRENT_BRANCH"; then
+              if git rebase -X ours "origin/$CURRENT_BRANCH"; then
+                if timeout 60 git push origin "HEAD:$CURRENT_BRANCH"; then
+                  echo "Push exitoso en intento $attempt."
+                  exit 0
+                fi
+              else
+                echo "Conflicto en rebase; abortando limpio para reintentar..."
+                git rebase --abort 2>/dev/null || true
               fi
             else
-              echo "Conflicto en rebase; abortando limpio para reintentar..."
-              git rebase --abort 2>/dev/null || true
+              echo "Fallo de conexión en fetch; reintentando..."
             fi
-            sleep 4
+            sleep 10
           done
 
           echo "ERROR: No se pudo hacer push tras 3 intentos."
