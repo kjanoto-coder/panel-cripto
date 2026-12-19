@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.3 - Unificado SPOT PURO + Sync Integral y Orden por Fecha)
+bot_pre_explosion_v3_sincronizado.py (v5.4 - Unificado SPOT PURO + Sync Integral y Orden por Fecha)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Espejo v12 en modo solo lectura respecto a Cazador V6):
-     - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
-     - Excluye estrictamente High-Caps y la lista maestra unificada de sintéticos *B (incluye SQQQB y TQQQB).
-     - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
-     - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y depura 10B_ESPEJO_CAZADOR_TACTICO.
+- Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
+- Excluye estrictamente High-Caps y la lista maestra unificada de sintéticos *B (incluye SQQQB y TQQQB).
+- No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
+- Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y depura 10B_ESPEJO_CAZADOR_TACTICO.
   2) Eslabón 2 (Reparación y Sincronización Hojas 1, 3, 4 y 5):
-     - Corrige las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13) con _xlfn.AGGREGATE.
-     - Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS, 4_AMARILLAS_ANALISIS y 5_ROJAS_Y_COMPRIMIDAS (Bloque A).
-     - Depura en 3_VERDES_ANALISIS monedas viejas sin pase SÍ en Cazador Táctico.
+- Corrige las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13) con _xlfn.AGGREGATE.
+- Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS, 4_AMARILLAS_ANALISIS y 5_ROJAS_Y_COMPRIMIDAS (Bloque A).
+- Depura en 3_VERDES_ANALISIS monedas viejas sin pase SÍ en Cazador Táctico.
   3) Eslabón 3 (Binance Spot Vivo + Sync Real 5B/5C/5D/5E/6/7/8/9/10 + Orden por Fecha Descendente):
-     - Actualiza 5B_COMPRIMIDAS_TRADER y 5D_SEGUIMIENTO_ROJAS_DIARIO hasta el último corte real.
-     - Sincroniza 6_PREGATILLO_5M_CARRIL2 con las mismas monedas exactas de 5B_COMPRIMIDAS_TRADER.
-     - Actualiza y ordena 5C_VERDE_A_ROJA, 5E_TESOROS_CICLO_COMPLETO y 7_AUTOPSIA_1_CORTE_345 por fecha desc.
-     - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real.
-     - Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO y ordena por fecha desc.
+- Actualiza 5B_COMPRIMIDAS_TRADER y 5D_SEGUIMIENTO_ROJAS_DIARIO hasta el último corte real.
+- Sincroniza 6_PREGATILLO_5M_CARRIL2 con las mismas monedas exactas de 5B_COMPRIMIDAS_TRADER y actualiza la referencia de fila en 5B.
+- Actualiza y ordena 5C_VERDE_A_ROJA, 5E_TESOROS_CICLO_COMPLETO y 7_AUTOPSIA_1_CORTE_345 por fecha desc.
+- Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real.
+- Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO y ordena por fecha desc.
   4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Purga de Pares Muertos + Estado JSON Atómico + Telegram Topic 2464).
 """
 
@@ -48,7 +48,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.3-UNIFICADO-SPOT-PURO-SYNC-INTEGRAL)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.4-UNIFICADO-SPOT-PURO-SYNC-INTEGRAL)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
@@ -64,7 +64,7 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
 # Lista maestra unificada (sincronizada con Cazador Táctico y Ganadoras)
 EXCLUDED_HIGH_CAP: Set[str] = {
-    "BTC", "ETH", "BNB", "SOL", "QNT", "MSTRB", "COMP",
+    "BTC", "ETH", "BNB", "SOL", "QNT", "COMP",
     "XRP", "ADA", "DOGE", "TRX",
     "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDE", "XUSD",
     "EUR", "PAXG", "WBTC", "WETH",
@@ -1266,7 +1266,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.3", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.4", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1669,7 +1669,6 @@ def actualizar_libro_en_vivo(
         "depuradas_3": 0,
         "agregadas_4a": 0,
         "agregadas_5a": 0,
-        "ganadoras_act": 0,
         "rojas_depuradas": 0,
         "comprimidas_act": 0,
         "sl_tp_recalculados_5b": 0,
@@ -1691,35 +1690,12 @@ def actualizar_libro_en_vivo(
     corte_rojas_fecha, rojas_hoy = obtener_rojas_ultimo_corte(df_reg, caz_coins)
     fecha_corte_5b = corte_rojas_fecha or fecha_hoy
 
-    # 1) 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A - actualización preliminar de precios vivos)
-    if "8_AUTOPSIA_2_GANADORAS_HOY" in wb.sheetnames:
-        ws8 = wb["8_AUTOPSIA_2_GANADORAS_HOY"]
-        hdr_a = str(ws8.cell(4, 1).value or "")
-        if "BLOQUE A" in hdr_a.upper():
-            ws8.cell(4, 1).value = re.sub(r"\d{4}-\d{2}-\d{2}", fecha_hoy, hdr_a)
-        for r in range(6, ws8.max_row + 1):
-            c1 = str(ws8.cell(r, 1).value or "").strip().upper()
-            mon = normalize_coin(ws8.cell(r, 2).value)
-            if not c1 or c1.startswith("BLOQUE B") or not mon:
-                break
-            if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
-                p_act = tickers_24h[mon]["lastPrice"]
-                p_ini = safe_float(ws8.cell(r, 3).value, p_act)
-                ws8.cell(r, 4, p_act)
-                if p_ini > 0:
-                    sub_pct = round(((p_act - p_ini) / p_ini) * 100.0, 2)
-                    ws8.cell(r, 5, sub_pct)
-                    prev_max = safe_float(ws8.cell(r, 7).value, sub_pct)
-                    if sub_pct > prev_max:
-                        ws8.cell(r, 7, sub_pct)
-                metrics["ganadoras_act"] += 1
-
-    # 2) 5_ROJAS_Y_COMPRIMIDAS (Bloque B)
+    # 1) 5_ROJAS_Y_COMPRIMIDAS (Bloque B - búsqueda dinámica desde fila 15)
     rojas_activas_count = 0
     if "5_ROJAS_Y_COMPRIMIDAS" in wb.sheetnames:
         ws5 = wb["5_ROJAS_Y_COMPRIMIDAS"]
         hdr_row_b = None
-        for r in range(250, ws5.max_row + 1):
+        for r in range(15, ws5.max_row + 1):
             if str(ws5.cell(r, 1).value or "").strip().upper() == "MONEDA":
                 hdr_row_b = r
                 break
@@ -1763,59 +1739,7 @@ def actualizar_libro_en_vivo(
                 title_b_r = hdr_row_b - 1
                 ws5.cell(title_b_r, 1).value = re.sub(r"\d+\s+MONEDAS", f"{rojas_activas_count} MONEDAS", str(ws5.cell(title_b_r, 1).value or ""))
 
-    # 3) 6_PREGATILLO_5M_CARRIL2 (Bloque 1)
-    coin_to_row_6: Dict[str, int] = {}
-    pregatillo_activas_count = 0
-    if "6_PREGATILLO_5M_CARRIL2" in wb.sheetnames:
-        ws6 = wb["6_PREGATILLO_5M_CARRIL2"]
-        end_b1 = 6
-        for r in range(6, ws6.max_row + 1):
-            raw_c1 = str(ws6.cell(r, 1).value or "").strip().upper()
-            if not raw_c1 or raw_c1.startswith("2.") or raw_c1 == "RANK":
-                break
-            end_b1 = r
-        total_b1 = (end_b1 - 6 + 1) if end_b1 >= 6 else 0
-        max_c6 = ws6.max_column
-
-        kept_6: List[List[Any]] = []
-        for r in range(6, end_b1 + 1):
-            raw_m = ws6.cell(r, 1).value
-            mon = normalize_coin(raw_m)
-            if not mon or (caz_coins and mon not in caz_coins):
-                metrics["pregatillo_depuradas"] += 1
-                continue
-            row_vals = [ws6.cell(r, c).value for c in range(1, max_c6 + 1)]
-            row_vals[0] = mon
-            p_act = safe_float(row_vals[1], 0.0)
-            if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
-                p_act = tickers_24h[mon]["lastPrice"]
-                row_vals[1] = p_act
-                metrics["pregatillo_act"] += 1
-            if p_act > 0:
-                sl_v, tp1_v, _ = calcular_niveles_spot(p_act)
-                if len(row_vals) > 12 and not (isinstance(row_vals[12], str) and str(row_vals[12]).startswith("=")):
-                    row_vals[12] = sl_v
-                if len(row_vals) > 13 and not (isinstance(row_vals[13], str) and str(row_vals[13]).startswith("=")):
-                    row_vals[13] = tp1_v
-            kept_6.append(row_vals)
-
-        pregatillo_activas_count = len(kept_6)
-        for idx, row_vals in enumerate(kept_6):
-            target_r = 6 + idx
-            coin_to_row_6[str(row_vals[0]).strip().upper()] = target_r
-            for c, val in enumerate(row_vals, start=1):
-                ws6.cell(target_r, c).value = val
-
-        if total_b1 > pregatillo_activas_count:
-            ws6.delete_rows(6 + pregatillo_activas_count, total_b1 - pregatillo_activas_count)
-
-        hdr6 = str(ws6.cell(4, 1).value or "")
-        if "CORTE VIVO" in hdr6:
-            hdr6_new = re.sub(r"CORTE VIVO [^•]+•", f"CORTE VIVO {ts_short} •", hdr6)
-            hdr6_new = re.sub(r"\d+\s+MONEDAS", f"{pregatillo_activas_count} MONEDAS", hdr6_new)
-            ws6.cell(4, 1, hdr6_new)
-
-    # 4) 5B_COMPRIMIDAS_TRADER (REEMPLAZA lista vieja por las ROJAS del último corte vivo + FECHA DE HOY en A2)
+    # 2) 5B_COMPRIMIDAS_TRADER (REEMPLAZA lista vieja por las ROJAS del último corte vivo + FECHA DE HOY en A2)
     comprimidas_hoy_set: Set[str] = set()
     if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
         ws5b = wb["5B_COMPRIMIDAS_TRADER"]
@@ -1914,10 +1838,7 @@ def actualizar_libro_en_vivo(
                 metrics["sl_tp_recalculados_5b"] += 1
 
             if len(row_vals) >= 21:
-                if mon in coin_to_row_6:
-                    row_vals[20] = f"6_PREGATILLO_5M_CARRIL2 (Fila {coin_to_row_6[mon]})"
-                else:
-                    row_vals[20] = f"CORTE VIVO {fecha_corte_5b} • ROJA CAZADOR"
+                row_vals[20] = f"CORTE VIVO {fecha_corte_5b} • ROJA CAZADOR"
             kept_5b.append(row_vals)
 
         for idx, row_vals in enumerate(kept_5b):
@@ -1933,7 +1854,7 @@ def actualizar_libro_en_vivo(
             f"Ver historial diario de cada Roja en 5D_SEGUIMIENTO_ROJAS_DIARIO."
         )
 
-    # 4b) 5D_SEGUIMIENTO_ROJAS_DIARIO (Sincroniza TODOS los eventos ROJA hasta la fecha más reciente)
+    # 3) 5D_SEGUIMIENTO_ROJAS_DIARIO (Sincroniza TODOS los eventos ROJA hasta la fecha más reciente)
     if "5D_SEGUIMIENTO_ROJAS_DIARIO" in wb.sheetnames and df_reg is not None and not df_reg.empty:
         ws5d = wb["5D_SEGUIMIENTO_ROJAS_DIARIO"]
         df_r_all = df_reg[df_reg["Cat_Norm"] == "ROJA"].copy()
@@ -1972,7 +1893,7 @@ def actualizar_libro_en_vivo(
                     est_gan = "SIN CONVERSIÓN / FALSO ROJO"
                     diag_fr = "FALSO ROJO / SIN IMPULSO"
 
-                en_pregatillo = (mon in coin_to_row_6) or (mon in comprimidas_hoy_set and f_str == fecha_corte_5b)
+                en_pregatillo = (mon in comprimidas_hoy_set and f_str == fecha_corte_5b)
                 pasa_5m = "SÍ — EN PRE-GATILLO 5M" if en_pregatillo else "NO EN CORTE VIVO 5M"
                 estado_graf = f"LISTA/EN PRE-GATILLO 5M ({fecha_hoy})" if en_pregatillo else "HISTÓRICO ROJA (SIN PASE ACTIVO A 5M)"
 
@@ -2001,7 +1922,7 @@ def actualizar_libro_en_vivo(
             )
             metrics["seguimiento_rojas_5d"] = total_5d
 
-    # 5) 7_AUTOPSIA_1_CORTE_345 (Bloque A - precios vivos)
+    # 4) 7_AUTOPSIA_1_CORTE_345 (Bloque A - precios vivos)
     if "7_AUTOPSIA_1_CORTE_345" in wb.sheetnames:
         ws7 = wb["7_AUTOPSIA_1_CORTE_345"]
         for r in range(6, ws7.max_row + 1):
@@ -2018,7 +1939,7 @@ def actualizar_libro_en_vivo(
                 ws7.cell(r, 8, round(tickers_24h[mon]["priceChangePercent"] / 100.0, 4))
                 metrics["autopsia1_act"] += 1
 
-    # 6) 0_DASHBOARD_EJECUTIVO
+    # 5) 0_DASHBOARD_EJECUTIVO
     if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames:
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
         js_cnt = len(json_ctx.get("archivos_json", []))
@@ -2028,10 +1949,6 @@ def actualizar_libro_en_vivo(
         )
         if rojas_activas_count > 0:
             ws0["C10"] = f"Pestaña 5_ROJAS_Y_COMPRIMIDAS (históricas + {rojas_activas_count} activas Cazador)"
-        if pregatillo_activas_count > 0:
-            last_r6 = 6 + pregatillo_activas_count - 1
-            ws0["B11"] = f"=COUNTA('6_PREGATILLO_5M_CARRIL2'!A6:A{last_r6})"
-            ws0["C11"] = f"Pestaña 6_PREGATILLO_5M_CARRIL2 ({pregatillo_activas_count} vivas Cazador + 10 corte 09/12)"
         ws0["A18"] = f"3. TOP 10 OPERATIVO EN VIVO (CORTE {ts_short})"
         for r in range(20, 30):
             mon = normalize_coin(ws0.cell(r, 2).value)
@@ -2056,7 +1973,7 @@ def actualizar_libro_en_vivo(
     return metrics
 
 
-def sincronizar_y_ordenar_todo_v53(
+def sincronizar_y_ordenar_todo_v54(
     wb: openpyxl.Workbook,
     caz_coins: set,
     caz_stats: Dict[str, Dict[str, Any]],
@@ -2066,13 +1983,13 @@ def sincronizar_y_ordenar_todo_v53(
 ) -> Dict[str, int]:
     """
     Sincroniza y ordena de una sola vez:
-      - 6_PREGATILLO_5M_CARRIL2 (exactamente las mismas monedas que 5B_COMPRIMIDAS_TRADER)
-      - 5C_VERDE_A_ROJA (hasta hoy + ordenada por Fecha_Referencia desc)
-      - 5E_TESOROS_CICLO_COMPLETO (todas las Rojas de Cazador + ordenada por 1ra_Fecha_Roja desc)
-      - 7_AUTOPSIA_1_CORTE_345 (Bloque A ordenado por Fecha Verde desc)
-      - 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A con ganadoras reales del último corte)
-      - 9_AUTOPSIA_3_FORENSE_24H (Bloque A con eventos >= +8% del último corte)
-      - 10_CAZADOR_Y_EMBUDO (reconstruye faltantes desde 3_REGISTRO_MAESTRO + ordena por Fecha desc)
+- 6_PREGATILLO_5M_CARRIL2 (exactamente las mismas monedas que 5B_COMPRIMIDAS_TRADER) + ref de fila en 5B
+- 5C_VERDE_A_ROJA (hasta hoy + ordenada por Fecha_Referencia desc)
+- 5E_TESOROS_CICLO_COMPLETO (todas las Rojas de Cazador + ordenada por 1ra_Fecha_Roja desc)
+- 7_AUTOPSIA_1_CORTE_345 (Bloque A ordenado por Fecha Verde desc)
+- 8_AUTOPSIA_2_GANADORAS_HOY (Bloque A con ganadoras reales del último corte)
+- 9_AUTOPSIA_3_FORENSE_24H (Bloque A con eventos >= +8% del último corte)
+- 10_CAZADOR_Y_EMBUDO (reconstruye faltantes desde 3_REGISTRO_MAESTRO + ordena por Fecha desc)
     """
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     ts_short = ahora_art().strftime("%Y-%m-%d %H:%M ART")
@@ -2102,8 +2019,8 @@ def sincronizar_y_ordenar_todo_v53(
     df["Cat_Norm"] = df["Cat_Norm"].astype(str).str.strip().str.upper()
     df["Fecha_dt"] = pd.to_datetime(df["Fecha_dt"], errors="coerce")
     df["Fecha_S"] = df["Fecha_dt"].dt.strftime("%Y-%m-%d").fillna(fecha_hoy)
-    df["Precio_Ini"] = pd.to_numeric(df.get("Precio Inicial ($)", 0), errors="coerce").fillna(0.0)
-    df["Max_Sub_Pct"] = pd.to_numeric(df.get("Máx. Subida (%)", 0), errors="coerce").fillna(0.0) * 100.0
+    df["Precio_Ini"] = pd.to_numeric(df["Precio Inicial ($)"], errors="coerce").fillna(0.0) if "Precio Inicial ($)" in df.columns else 0.0
+    df["Max_Sub_Pct"] = pd.to_numeric(df["Máx. Subida (%)"], errors="coerce").fillna(0.0) * 100.0 if "Máx. Subida (%)" in df.columns else 0.0
 
     df_valid_dt = df[df["Fecha_dt"].notna()]
     corte_dt = df_valid_dt["Fecha_dt"].max() if not df_valid_dt.empty else None
@@ -2136,8 +2053,10 @@ def sincronizar_y_ordenar_todo_v53(
         elif old_b1_cnt > len(coins_5b):
             ws6.delete_rows(6 + len(coins_5b), old_b1_cnt - len(coins_5b))
 
+        coin_to_row_6: Dict[str, int] = {}
         for i, mon in enumerate(coins_5b):
             rr = 6 + i
+            coin_to_row_6[mon] = rr
             t_info = tech_map.get(mon, {})
             p_act = tickers_24h[mon]["lastPrice"] if (mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0) else safe_float(t_info.get("precio"), 0.0)
             ob_r = t_info.get("libro_ordenes", {}).get("imbalance_bid_ask")
@@ -2169,6 +2088,17 @@ def sincronizar_y_ordenar_todo_v53(
         ws6.cell(4, 1, f"1. ROJAS COMPRIMIDAS ACTIVAS EN PRE-GATILLO 5M (CORTE VIVO {ts_short} • {len(coins_5b)} MONEDAS • SYNC 5B)")
         out["pregatillo_sync_5b"] = len(coins_5b)
 
+        # Actualizar referencia exacta de fila en 5B_COMPRIMIDAS_TRADER (col. 21)
+        if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
+            ws5b = wb["5B_COMPRIMIDAS_TRADER"]
+            for r in range(5, ws5b.max_row + 1):
+                raw_m = str(ws5b.cell(r, 2).value or "").strip().upper()
+                if not raw_m or raw_m.startswith("2.") or raw_m == "MONEDA":
+                    break
+                mc = normalize_coin(raw_m)
+                if mc in coin_to_row_6:
+                    ws5b.cell(r, 21, f"6_PREGATILLO_5M_CARRIL2 (Fila {coin_to_row_6[mc]})")
+
     # Actualizar vínculo exacto en Dashboard para Pre-Gatillo 5M
     if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames and coins_5b:
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
@@ -2199,7 +2129,7 @@ def sincronizar_y_ordenar_todo_v53(
                 except Exception:
                     pass
             if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
-                sub_r = df[(df["Moneda_Norm"] == mon) & (df["Cat_Norm"] == "ROJA")]
+                sub_r = df[(df["Moneda_Norm"] == mon) & (df["Cat_Norm"] == "ROJA")].sort_values("Fecha_dt")
                 if not sub_r.empty and sub_r["Precio_Ini"].iloc[-1] > 0:
                     vals[6] = round(((tickers_24h[mon]["lastPrice"] - sub_r["Precio_Ini"].iloc[-1]) / sub_r["Precio_Ini"].iloc[-1]) * 100.0, 2)
             rows_5c.append(vals)
@@ -2448,7 +2378,7 @@ def sincronizar_y_ordenar_todo_v53(
         ws10["A1"] = f"PUENTE CAZADOR TÁCTICO (ETAPA 1) -> PRE-EXPLOSIÓN ({len(rows_10)} REGISTROS • HASTA {fecha_corte})"
         out["embudo10_total"] = len(rows_10)
 
-    logger.info("Sync integral v5.3 -> %s", out)
+    logger.info("Sync integral v5.4 -> %s", out)
     return out
 
 
@@ -3147,7 +3077,7 @@ def ejecutar_ciclo(
     logger.info("[3/4] Actualizando libro maestro v12 y hojas operativas...")
     sincronizar_cazador_en_libro_v12(wb, json_ctx, tickers_24h)
     chain_metrics = actualizar_libro_en_vivo(wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map)
-    chain_metrics.update(sincronizar_y_ordenar_todo_v53(wb, caz_coins, caz_stats, df_reg, tickers_24h, tech_map))
+    chain_metrics.update(sincronizar_y_ordenar_todo_v54(wb, caz_coins, caz_stats, df_reg, tickers_24h, tech_map))
 
     if not dry_run:
         guardar_excel_atomico(wb, save_target)
@@ -3197,7 +3127,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.3)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.4)")
     parser.add_argument("--once", action="store_true", help="Ejecuta un único ciclo y termina.")
     parser.add_argument("--tech-scan", action="store_true", help="Activa el análisis técnico multi-timeframe y libro de órdenes.")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID, help="ID del tópico de Telegram (ej. 2464).")
