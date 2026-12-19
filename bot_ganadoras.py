@@ -450,7 +450,7 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
         cache = {}
     btc_kl5 = _binance_klines("BTCUSDT", "5m", limit=288) if datos_hoy else []
 
-    for item in (datos_hoy or [])[:15]:
+    for item in (datos_hoy or [])[:20]:
         mon = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
         if not mon or not es_spot_puro(mon):
             continue
@@ -1333,7 +1333,28 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
             guardar_json(HISTORIAL_GANADORAS_FILE, historial_json)
 
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
+
     radar_hist = cargar_json(RADAR_HISTORIAL_FILE, [])
+    if not isinstance(radar_hist, list):
+        radar_hist = []
+    if len(radar_hist) < 100 and "DETALLE_OPERACIONES" in wb.sheetnames:
+        ws_det_old = wb["DETALLE_OPERACIONES"]
+        for rr in range(2, ws_det_old.max_row + 1):
+            m_old = normalizar_simbolo(ws_det_old.cell(rr, 1).value)
+            f_old = str(ws_det_old.cell(rr, 4).value or "")[:10]
+            if m_old and es_spot_puro(m_old) and re.match(r"^\d{4}-\d{2}-\d{2}$", f_old):
+                try:
+                    p_old = float(ws_det_old.cell(rr, 5).value or 0)
+                except Exception:
+                    p_old = 0.0
+                radar_hist.append({
+                    "moneda": m_old,
+                    "fecha_radar": f_old,
+                    "precio_radar": p_old,
+                    "categoria": ws_det_old.cell(rr, 3).value or "🏆 TOP ORO",
+                    "estado": ws_det_old.cell(rr, 6).value or "HISTORIAL",
+                })
+
     radar_hist = sincronizar_radar_con_pre_explosion(radar_hist)
     recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
     autopsia_cache = actualizar_autopsia_viva(wb, datos_hoy, fecha_hoy_str)
