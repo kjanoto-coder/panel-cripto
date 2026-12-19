@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (V7.4-UNIFICADO-BLINDADO)
+bot_matriz_central.py (V7.5-UNIFICADO-BLINDADO)
 -----------------------------------------------
-- Evoluciona de V7.3 a V7.4:
-  1. Corrige títulos en Fila 1 de las 6 hojas Excel (desempaquetado de sheet_themes).
-  2. Propaga live_5m_batch a TODAS las hojas (consistencia total por moneda).
-  3. Evita contaminar vol_5m_mult con ratios de 15m/1h y preserva None como "N/D".
-  4. Prioriza live_tickers["BTC"] para btc_vivo en Excel y JSONs.
-  5. Calcula bb_1h en vivo desde Binance 1h si falta en Pre-Gatillo.
-  6. Detecta formato decimal de max_sub_raw a nivel columna (sin falsos >= +8%).
-  7. Fusiona campos faltantes entre los 3 JSONs de entrada en cargar_estado_y_cadena().
-  8. En pase_trader_ia.json solo pasa blancos verificados (dato_5m_valido=True),
-     sin rellenar moneda_principal/relevos con en_caja.
+- Evoluciona de V7.4 a V7.5:
+  1. Escanea BB 1H en vivo de TODAS las monedas V->R históricas sin caja viva
+     (evita que queden en BB 1H = 0.0 / N/D sin revisar).
+  2. Promueve automáticamente a Etapa 4 (con flujo 5m vivo) las V->R históricas
+     que hoy estén comprimidas (0 < BB 1H <= 8.5%) y en rango sano (-5% a +12%).
+  3. Amplía el tope de ordered_pg_coins de 40 a 80 para no recortar candidatas.
+  4. Mantiene todas las correcciones de V7.4 (títulos Fila 1, consistencia entre
+     hojas, estricto 5m, BTC vivo, detección decimal por columna y blancos verificados
+     en pase_trader_ia.json).
 """
 
 from __future__ import annotations
@@ -92,10 +91,10 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v74] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v75] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v74")
+logger = logging.getLogger("matriz_central_v75")
 
 
 def ahora_art() -> datetime:
@@ -216,7 +215,7 @@ def _binance_get_json(path_with_query: str, timeout: int = 8) -> Any:
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "MatrizCentralV74/1.0", "Accept": "application/json"},
+                headers={"User-Agent": "MatrizCentralV75/1.0", "Accept": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -363,6 +362,26 @@ def fetch_binance_5m_batch(
             except Exception:
                 continue
     return results
+
+
+def fetch_binance_bb1h_batch(
+    coins: List[str],
+    max_workers: int = 8,
+) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    if not coins:
+        return out
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_coin = {executor.submit(fetch_binance_bb_1h, c): c for c in coins}
+        for future in as_completed(future_to_coin):
+            c = future_to_coin[future]
+            try:
+                bb = future.result()
+                if bb is not None and bb > 0:
+                    out[c] = bb
+            except Exception:
+                continue
+    return out
 
 
 def calcular_potencial_subida(
@@ -694,7 +713,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV74{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV75{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -1556,7 +1575,7 @@ def construir_universo_espejo(
     ):
         if c and _en_universo_cazador(c) and c not in ordered_pg_coins:
             ordered_pg_coins.append(c)
-    ordered_pg_coins = ordered_pg_coins[:40]
+    ordered_pg_coins = ordered_pg_coins[:80]
 
     target_5m = [c for c in ordered_pg_coins if c in live_tickers] if live_tickers else ordered_pg_coins
     need_bb1h = {
@@ -1564,6 +1583,46 @@ def construir_universo_espejo(
         if safe_float((pool_verde_map.get(c) or {}).get("bb_1h"), 0.0) <= 0
     }
     live_5m_batch = fetch_binance_5m_batch(target_5m, need_bb1h=need_bb1h, max_workers=6) if live_prices else {}
+
+    # Escanear BB 1H vivo de TODAS las V->R históricas sin caja (sin perder ninguna)
+    if live_prices:
+        vr_sin_bb = [
+            c for c in verde_a_roja_5c.keys()
+            if c not in target_5m
+            and _en_universo_cazador(c)
+            and (not live_tickers or c in live_tickers)
+            and safe_float((pool_verde_map.get(c) or {}).get("bb_1h"), 0.0) <= 0
+        ]
+        if vr_sin_bb:
+            bb_vr_map = fetch_binance_bb1h_batch(vr_sin_bb, max_workers=8)
+            for c, bb_val in bb_vr_map.items():
+                if c in pool_verde_map:
+                    pool_verde_map[c]["bb_1h"] = bb_val
+                if c in telemetria:
+                    telemetria[c]["bb_1h"] = bb_val
+                else:
+                    telemetria[c] = {"coin": c, "symbol": f"{c}USDT", "bb_1h": bb_val}
+
+            # Solo las que HOY estén comprimidas (0 < BB 1H <= 8.5%) piden flujo 5m y suben a E4
+            vr_comprimidas_hoy = [
+                c for c, bb_val in bb_vr_map.items()
+                if 0.0 < bb_val <= 8.5
+                and -5.0 <= safe_float(
+                    (pool_verde_map.get(c) or live_tickers.get(c) or {}).get("var_24h_pct"),
+                    0.0,
+                ) <= 12.0
+            ]
+            if vr_comprimidas_hoy:
+                mf_vr = fetch_binance_5m_batch(vr_comprimidas_hoy, need_bb1h=set(), max_workers=6)
+                live_5m_batch.update(mf_vr)
+                for c in vr_comprimidas_hoy:
+                    if c not in ordered_pg_coins:
+                        ordered_pg_coins.append(c)
+                logger.info(
+                    "V->R históricas promovidas hoy por compresión viva: %d (%s)",
+                    len(vr_comprimidas_hoy),
+                    ", ".join(vr_comprimidas_hoy),
+                )
 
     # Propagar lectura viva 5m a pool_verde_map ANTES de armar el resto de las hojas
     for c, row in pool_verde_map.items():
@@ -1666,7 +1725,7 @@ def construir_universo_espejo(
 
     # Sumar inyectadas de V->R que aún no estuvieran en ordered_pg_coins
     for r in carril_vr_rows:
-        if r["_opcion_pg"] == 1 and r["moneda"] not in ordered_pg_coins and len(ordered_pg_coins) < 40:
+        if r["_opcion_pg"] == 1 and r["moneda"] not in ordered_pg_coins and len(ordered_pg_coins) < 80:
             ordered_pg_coins.append(r["moneda"])
 
     rojas_pregatillo: List[Dict[str, Any]] = []
@@ -1986,7 +2045,7 @@ def construir_y_guardar_pase_trader_ia(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
     payload = {
-        "version": "V7.4-UNIFICADO-BLINDADO",
+        "version": "V7.5-UNIFICADO-BLINDADO",
         "id_ciclo": meta.get("id_ciclo", ""),
         "fecha_corte_rojas": meta.get("fecha_corte_rojas", ""),
         "rojas_corte_hoy": meta.get("rojas_corte_hoy", []),
@@ -2051,7 +2110,7 @@ def escribir_matriz_excel_6_hojas(
     fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
 
     sheet_themes = {
-        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.4 — RESUMEN EJECUTIVO"),
+        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.5 — RESUMEN EJECUTIVO"),
         "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO"),
         "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO"),
         "3_ETAPA3_ROJAS_EXPANSION": ("FFDC2626", "FF7F1D1D", "FFB91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
@@ -2248,7 +2307,7 @@ def construir_resumen_telegram_matriz(
     vr_fast = [r for r in carril_vr_rows if r.get("_opcion_pg") == 1]
 
     lines = [
-        f"🧭 MATRIZ CENTRAL V7.4 EN VIVO • {ts} | Ciclo {id_ciclo}",
+        f"🧭 MATRIZ CENTRAL V7.5 EN VIVO • {ts} | Ciclo {id_ciclo}",
         btc_line,
         f"📅 Corte Rojas: {fecha_corte} ({len(rojas_hoy)} total | {len(ganadoras_hoy)} >=+8%: {', '.join(ganadoras_hoy[:6]) or 'ninguna'})",
         f"📘 Excel: {matriz_filename}",
@@ -2288,7 +2347,7 @@ def ejecutar_ciclo(
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    logger.info("=== Iniciando ciclo Matriz Central V7.4 ===")
+    logger.info("=== Iniciando ciclo Matriz Central V7.5 ===")
     telemetria, cadena_v13, meta_ciclo = cargar_estado_y_cadena(state_json, signals_json)
     logger.info("Telemetría JSON: %d monedas | Ciclo=%s", len(telemetria), meta_ciclo.get("id_ciclo") or "-")
 
@@ -2326,12 +2385,12 @@ def ejecutar_ciclo(
                 time.sleep(1.0)
             send_telegram_message(token, cid, tid, resumen_txt)
 
-    logger.info("=== Ciclo Matriz Central V7.4 finalizado ===")
+    logger.info("=== Ciclo Matriz Central V7.5 finalizado ===")
     return pase_ia
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central V7.4")
+    parser = argparse.ArgumentParser(description="Matriz Central V7.5")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
