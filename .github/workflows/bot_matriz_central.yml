@@ -1,4 +1,4 @@
-name: Etapa 2 - Matriz Central V7.2 (Manual / Respaldo)
+name: Etapa 2 - Matriz Central V7.4 (Manual / Respaldo)
 
 on:
   workflow_dispatch:
@@ -30,9 +30,9 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install openpyxl pandas
+          pip install openpyxl pandas tzdata
 
-      - name: Ejecutar Matriz Central V7.2 -> Topic 33812
+      - name: Ejecutar Matriz Central V7.4 -> Topic 33812
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -41,7 +41,7 @@ jobs:
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           STATE_JSON_PATH: "estado_alertas_cripto.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
-          AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
+          AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx"
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
@@ -49,7 +49,7 @@ jobs:
           ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.2)..."
+            echo "Ejecutando bot_matriz_central.py (V7.4)..."
             python bot_matriz_central.py --once --topic-id 33812
           elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
             echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
@@ -80,13 +80,13 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(matriz-central-v7.2): actualizar matriz, pool verde y pase ia [skip ci]"
+          git commit -m "chore(matriz-central-v7.4): actualizar matriz, pool verde y pase ia [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for i in 1 2 3; do
             echo "Intento de push ($i/3)..."
             git fetch origin "$CURRENT_BRANCH"
-            if git rebase -X ours "origin/$CURRENT_BRANCH"; then
+            if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
               if git push origin "HEAD:$CURRENT_BRANCH"; then
                 echo "Push exitoso en intento $i."
                 exit 0
