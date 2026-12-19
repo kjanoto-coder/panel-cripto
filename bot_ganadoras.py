@@ -22,6 +22,8 @@ EXCEL_AUDITORIA_FILE = EXCEL_UNIFICADO_FILE
 
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 RADAR_HISTORIAL_FILE = "radar_pre_explosion_historial.json"
+ESTADO_PRE_EXP_FILE = "estado_alertas_cripto.json"
+AUTOPSIA_CACHE_FILE = "autopsia_ganadoras_cache.json"
 DASHBOARD_GANADORAS_IMG = "dashboard_monedas_ganadoras.png"
 
 DASHBOARD_BASE_URL = os.getenv(
@@ -36,6 +38,7 @@ HOJAS_UNIFICADAS = [
     "PARAMETROS_RADAR",
     "DETALLE_OPERACIONES",
     "CRUCE_Y_PATRONES",
+    "AUTOPSIA_VIVA_GANADORAS",
 ]
 
 # Exclusiones explícitas alineadas con Pre-Explosión y Matriz Central
@@ -49,7 +52,7 @@ EXCLUDED_SYNTHETIC_B = {
     "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB",
     "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB",
     "BEB", "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB",
-    "GOOGLB", "METAB", "MSFTB",
+    "GOOGLB", "METAB", "MSFTB", "SQQQB", "TQQQB",
 }
 _DEFAULT_HIGH_CAP = {
     "BTC", "ETH", "BNB", "SOL", "QNT", "COMP", "XRP", "ADA", "DOGE", "TRX",
@@ -251,6 +254,257 @@ def obtener_tickers_binance() -> dict:
         errores.append(f"CoinGecko -> {e}")
 
     raise RuntimeError("Sin acceso a endpoints de mercado: " + " | ".join(errores))
+
+
+# ==============================================================================
+# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.6)
+# ==============================================================================
+def _binance_klines(par: str, interval: str = "5m", limit: int = 288) -> list:
+    """Obtiene klines con fallback ante HTTP 451."""
+    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+    endpoints = [
+        "https://data-api.binance.vision/api/v3/klines",
+        "https://api-gcp.binance.com/api/v3/klines",
+        "https://api1.binance.com/api/v3/klines",
+        "https://api.binance.com/api/v3/klines",
+    ]
+    for url in endpoints:
+        try:
+            r = requests.get(
+                url,
+                params={"symbol": par, "interval": interval, "limit": limit},
+                headers=headers,
+                timeout=15,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                if isinstance(data, list) and data:
+                    return data
+        except Exception:
+            continue
+    return []
+
+
+def _rsi_simple(closes: list, period: int = 14):
+    if len(closes) <= period:
+        return None
+    gains = [max(closes[i] - closes[i - 1], 0.0) for i in range(1, len(closes))]
+    losses = [max(closes[i - 1] - closes[i], 0.0) for i in range(1, len(closes))]
+    ag = sum(gains[:period]) / period
+    al = sum(losses[:period]) / period
+    for i in range(period, len(gains)):
+        ag = (ag * (period - 1) + gains[i]) / period
+        al = (al * (period - 1) + losses[i]) / period
+    if al == 0:
+        return 100.0 if ag > 0 else 50.0
+    return round(100.0 - (100.0 / (1.0 + ag / al)), 1)
+
+
+def _bb_width_pct(closes: list, period: int = 20):
+    if len(closes) < period:
+        return None
+    win = closes[-period:]
+    mid = sum(win) / period
+    if mid <= 0:
+        return None
+    std = math.sqrt(sum((x - mid) ** 2 for x in win) / period)
+    return round(((mid + 2 * std) - (mid - 2 * std)) / mid * 100.0, 2)
+
+
+def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
+    """Fusiona detecciones limpias de estado_alertas_cripto.json en el radar local."""
+    estado_pe = cargar_json(ESTADO_PRE_EXP_FILE, {})
+    vistos = set()
+    limpios = []
+    for x in (radar_hist if isinstance(radar_hist, list) else []):
+        m = normalizar_simbolo(x.get("moneda") or x.get("simbolo") or "")
+        f = str(x.get("fecha_radar") or x.get("fecha") or "")[:10]
+        if not m or not es_spot_puro(m):
+            continue
+        if (m, f) in vistos:
+            continue
+        limpios.append(x)
+        vistos.add((m, f))
+
+    fecha_pe = str(estado_pe.get("corte_vivo_art") or ahora_art().strftime("%Y-%m-%d"))[:10]
+    agregadas = 0
+    for item in estado_pe.get("activos", []):
+        mon = normalizar_simbolo(item.get("coin") or item.get("symbol") or "")
+        if not mon or not es_spot_puro(mon):
+            continue
+        if (mon, fecha_pe) in vistos:
+            continue
+        cat = "3⭐⭐⭐ ROJO CERTIFICADO" if item.get("salto_verde_rojo") else "2⭐⭐ AMARILLO"
+        limpios.append({
+            "moneda": mon,
+            "fecha_radar": fecha_pe,
+            "precio_radar": float(item.get("precio") or 0),
+            "categoria": cat,
+            "estado": item.get("carril") or "PRE_EXPLOSION",
+        })
+        vistos.add((mon, fecha_pe))
+        agregadas += 1
+
+    guardar_json(RADAR_HISTORIAL_FILE, limpios)
+    if agregadas > 0:
+        print(f"[INFO] Radar sincronizado con {ESTADO_PRE_EXP_FILE}: +{agregadas} detecciones nuevas ({len(limpios)} totales).")
+    return limpios
+
+
+def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list) -> dict:
+    """Reconstruye hora exacta (ART) de explosión y foto técnica previa al salto."""
+    par = f"{normalizar_simbolo(simbolo)}USDT"
+    kl5 = _binance_klines(par, "5m", limit=288)
+    kl1h = _binance_klines(par, "1h", limit=48)
+    if len(kl5) < 30:
+        return {}
+
+    closes5 = [float(k[4]) for k in kl5]
+    highs5 = [float(k[2]) for k in kl5]
+    vols5 = [float(k[5]) for k in kl5]
+    takers5 = [float(k[9]) for k in kl5]
+
+    base_p = float(kl5[0][1]) or closes5[0]
+    if base_p <= 0:
+        return {}
+
+    idx_5 = next((i for i, h in enumerate(highs5) if (h - base_p) / base_p * 100 >= 5.0), None)
+    idx_8 = next((i for i, h in enumerate(highs5) if (h - base_p) / base_p * 100 >= 8.0), None)
+    idx_15 = next((i for i, h in enumerate(highs5) if (h - base_p) / base_p * 100 >= 15.5), None)
+    idx_pico = max(range(len(highs5)), key=lambda i: highs5[i])
+    idx_ign = idx_8 if idx_8 is not None else (idx_5 if idx_5 is not None else idx_pico)
+
+    def _hora_art(idx):
+        if idx is None or idx >= len(kl5):
+            return "-"
+        ts_ms = int(kl5[idx][0])
+        return datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).astimezone(ZONA_ART).strftime("%H:%M")
+
+    # Foto previa T-1 (velas cerradas antes del despegue)
+    pre_start = max(0, idx_ign - 24)
+    pre_vols = vols5[pre_start:idx_ign] if idx_ign > pre_start else vols5[:idx_ign + 1]
+    avg_vol_pre = (sum(pre_vols) / len(pre_vols)) if pre_vols else 0.0
+    vol_mult_t0 = round(vols5[idx_ign] / avg_vol_pre, 2) if avg_vol_pre > 0 else None
+    taker_pct_t0 = round((takers5[idx_ign] / vols5[idx_ign]) * 100.0, 1) if vols5[idx_ign] > 0 else None
+
+    closes_pre5 = closes5[:max(20, idx_ign)]
+    ma7 = sum(closes_pre5[-7:]) / 7 if len(closes_pre5) >= 7 else None
+    ma25 = sum(closes_pre5[-25:]) / 25 if len(closes_pre5) >= 25 else None
+    cruce_ma = "ALCISTA (MA7>MA25)" if (ma7 and ma25 and ma7 > ma25) else "COMPRIMIDA (MA7<=MA25)"
+    rsi_5m_pre = _rsi_simple(closes_pre5, 14)
+
+    bb_1h_pre = None
+    rsi_1h_pre = None
+    if len(kl1h) >= 22:
+        closes1h = [float(k[4]) for k in kl1h[:-1]]
+        bb_1h_pre = _bb_width_pct(closes1h, 20)
+        rsi_1h_pre = _rsi_simple(closes1h, 14)
+
+    # Contexto BTC en esa misma vela
+    btc_1h_pct = None
+    if btc_klines_5m and idx_ign < len(btc_klines_5m) and idx_ign >= 12:
+        b_now = float(btc_klines_5m[idx_ign][4])
+        b_prev = float(btc_klines_5m[idx_ign - 12][4])
+        if b_prev > 0:
+            btc_1h_pct = round(((b_now - b_prev) / b_prev) * 100.0, 2)
+
+    motivos = []
+    if bb_1h_pre is not None and bb_1h_pre <= 7.5:
+        motivos.append(f"COMPRESIÓN BB1H ({bb_1h_pre}%)")
+    if vol_mult_t0 is not None and vol_mult_t0 >= 1.8:
+        motivos.append(f"VOL 5M {vol_mult_t0}x")
+    if taker_pct_t0 is not None and taker_pct_t0 >= 55.0:
+        motivos.append(f"TAKER BUY {taker_pct_t0}%")
+    if rsi_1h_pre is not None and 35 <= rsi_1h_pre <= 65:
+        motivos.append(f"RSI1H {rsi_1h_pre}")
+    if btc_1h_pct is not None:
+        motivos.append(f"BTC 1H {btc_1h_pct:+.2f}%")
+    diagnostico = " + ".join(motivos) if motivos else "IMPULSO ESCALONADO SIN COMPRESIÓN EXTREMA"
+
+    return {
+        "hora_quiebre_5": _hora_art(idx_5),
+        "hora_quiebre_8": _hora_art(idx_8),
+        "hora_quiebre_15": _hora_art(idx_15),
+        "hora_pico": _hora_art(idx_pico),
+        "precio_base_24h": round(base_p, 8),
+        "precio_pico_24h": round(highs5[idx_pico], 8),
+        "bb_1h_pre": bb_1h_pre,
+        "vol_5m_mult_t0": vol_mult_t0,
+        "taker_buy_t0": taker_pct_t0,
+        "rsi_5m_pre": rsi_5m_pre,
+        "rsi_1h_pre": rsi_1h_pre,
+        "cruce_ma": cruce_ma,
+        "btc_1h_pct": btc_1h_pct,
+        "diagnostico": diagnostico,
+    }
+
+
+def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_str: str) -> dict:
+    """Crea/actualiza la hoja AUTOPSIA_VIVA_GANADORAS persistiendo la foto previa real."""
+    sheet_name = "AUTOPSIA_VIVA_GANADORAS"
+    if sheet_name not in wb.sheetnames:
+        wb.create_sheet(title=sheet_name)
+    ws = wb[sheet_name]
+    cache = cargar_json(AUTOPSIA_CACHE_FILE, {})
+    if not isinstance(cache, dict):
+        cache = {}
+    btc_kl5 = _binance_klines("BTCUSDT", "5m", limit=288) if datos_hoy else []
+
+    for item in (datos_hoy or [])[:15]:
+        mon = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
+        if not mon or not es_spot_puro(mon):
+            continue
+        key = f"{fecha_hoy_str}|{mon}"
+        # Solo descarga velas si aún no tenemos la foto fija del día
+        if key not in cache:
+            info = analizar_autopsia_5m(mon, btc_kl5)
+            if info:
+                cache[key] = info
+                time.sleep(0.12)
+        if key in cache:
+            p_act = float(item.get("precio") or item.get("actual") or 0)
+            p_pico = float(cache[key].get("precio_pico_24h") or p_act)
+            p_base = float(cache[key].get("precio_base_24h") or p_act)
+            cache[key]["precio_vivo"] = p_act
+            cache[key]["pct_vivo"] = round(((p_act - p_base) / p_base) * 100.0, 2) if p_base > 0 else 0.0
+            cache[key]["retroceso_pico_pct"] = round(((p_act - p_pico) / p_pico) * 100.0, 2) if p_pico > 0 else 0.0
+
+    guardar_json(AUTOPSIA_CACHE_FILE, cache)
+
+    ws.delete_rows(1, ws.max_row + 5)
+    ws.cell(
+        1, 1,
+        "AUTOPSIA VIVA DE MONEDAS GANADORAS • HORA EXACTA (ART) + GRÁFICOS PREVIOS + POR QUÉ GANÓ"
+    ).font = Font(name="Arial", size=11, bold=True)
+    ws.cell(2, 1, f"Actualizado: {ahora_art().strftime('%Y-%m-%d %H:%M:%S')} ART | Eventos auditados: {len(cache)}")
+
+    headers = [
+        "FECHA", "MONEDA", "HORA +5%", "HORA +8%", "HORA +15.5%", "HORA PICO",
+        "BASE 24H", "PICO 24H", "ACTUAL VIVO", "% VIVO", "RETROCESO PICO %",
+        "BB 1H PRE %", "VOL 5M T0 (x)", "TAKER BUY T0 %", "RSI 1H PRE",
+        "CRUCE MA 5M", "BTC 1H EN T0 %", "POR QUÉ GANÓ (DIAGNÓSTICO)"
+    ]
+    for c_i, h in enumerate(headers, 1):
+        ws.cell(3, c_i, h).font = Font(name="Arial", size=9, bold=True)
+
+    r_out = 4
+    for key in sorted(cache.keys(), reverse=True):
+        if "|" not in key:
+            continue
+        f_s, mon = key.split("|", 1)
+        d = cache[key]
+        vals = [
+            f_s, mon, d.get("hora_quiebre_5"), d.get("hora_quiebre_8"), d.get("hora_quiebre_15"), d.get("hora_pico"),
+            d.get("precio_base_24h"), d.get("precio_pico_24h"), d.get("precio_vivo"), d.get("pct_vivo"), d.get("retroceso_pico_pct"),
+            d.get("bb_1h_pre"), d.get("vol_5m_mult_t0"), d.get("taker_buy_t0"), d.get("rsi_1h_pre"),
+            d.get("cruce_ma"), d.get("btc_1h_pct"), d.get("diagnostico"),
+        ]
+        for c_i, v in enumerate(vals, 1):
+            ws.cell(r_out, c_i, v)
+        r_out += 1
+
+    print(f"[INFO] {sheet_name} actualizada ({len(cache)} eventos con foto técnica previa).")
+    return cache
 
 
 def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
@@ -580,9 +834,9 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
         r_idx = 2
         for entry in radar_hist:
             mon = normalizar_simbolo(entry.get("moneda") or entry.get("simbolo") or "")
-            if not mon:
+            if not mon or not es_spot_puro(mon):
                 continue
-            tipo = "SPOT_PURO" if es_spot_puro(mon) else "NO_SPOT"
+            tipo = "SPOT_PURO"
             cat = entry.get("categoria") or "🏆 TOP ORO"
             f_rad = str(entry.get("fecha_radar") or entry.get("fecha") or ahora_dt.strftime("%Y-%m-%d"))[:10]
             try:
@@ -811,9 +1065,46 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
 
 
 # ==============================================================================
-# VIÑETAS CONTINUAS (HISTORIAL + CRUCE PRE-EXPLOSIÓN + ZONAS DE REBOTE)
+# VIÑETAS CONTINUAS (MISMO RADAR QUE CRUCE_Y_PATRONES + AUTOPSIA REAL 5M/1H)
 # ==============================================================================
-def _vinetas_aparicion(fecha_str: str, item: dict, win_n: int, win_tot: int, prev_info: tuple | None, radar_info: dict | None):
+def _construir_mapa_radar_unificado(wb: openpyxl.Workbook, radar_hist: list) -> dict:
+    """Combina DETALLE_OPERACIONES y radar_hist para evitar desfasajes ✅ SÍ vs ➖ NO."""
+    radar_map = {}
+    if isinstance(radar_hist, list):
+        for r in radar_hist:
+            m = normalizar_simbolo(r.get("moneda") or r.get("simbolo") or "")
+            if m and es_spot_puro(m):
+                f_r = str(r.get("fecha_radar") or r.get("fecha") or "")[:10]
+                if m not in radar_map or (f_r and f_r < str(radar_map[m].get("fecha_radar") or "9999")):
+                    radar_map[m] = r
+    if "DETALLE_OPERACIONES" in wb.sheetnames:
+        ws_det = wb["DETALLE_OPERACIONES"]
+        for rr in range(2, ws_det.max_row + 1):
+            m = normalizar_simbolo(ws_det.cell(rr, 1).value)
+            if not m or not es_spot_puro(m):
+                continue
+            f_r = str(ws_det.cell(rr, 4).value or "")[:10]
+            p_r = ws_det.cell(rr, 5).value or 0
+            est = str(ws_det.cell(rr, 6).value or "EN RADAR")
+            if m not in radar_map or (f_r and f_r < str(radar_map[m].get("fecha_radar") or "9999")):
+                radar_map[m] = {
+                    "moneda": m,
+                    "fecha_radar": f_r,
+                    "precio_radar": p_r,
+                    "estado": est,
+                }
+    return radar_map
+
+
+def _vinetas_aparicion(
+    fecha_str: str,
+    item: dict,
+    win_n: int,
+    win_tot: int,
+    prev_info: tuple | None,
+    radar_info: dict | None,
+    autopsia_info: dict | None,
+):
     base = float(item.get("base", 0) or 0)
     actual = float(item.get("actual", 0) or 0)
     pct = float(item.get("pct", 0) or 0)
@@ -850,25 +1141,28 @@ def _vinetas_aparicion(fecha_str: str, item: dict, win_n: int, win_tot: int, pre
             f"• Regla: Validar estructura en 1H/4H y volumen en 5m/15m antes de entrar"
         )
 
-    v_graf = (
-        "• Gráficos 5m–1D: Registrar estructura previa, volumen y soportes para futuros rebotes\n"
-        "• Estado continuo: Activo — se actualiza en cada corrida diaria"
-    )
+    if autopsia_info:
+        v_graf = (
+            f"• Quiebre (ART): +5% {autopsia_info.get('hora_quiebre_5', '-')} | "
+            f"+8% {autopsia_info.get('hora_quiebre_8', '-')} | Pico {autopsia_info.get('hora_pico', '-')}\n"
+            f"• Por qué ganó: {autopsia_info.get('diagnostico', '-')}"
+        )
+    else:
+        v_graf = (
+            "• Gráficos 5m–1D: Sin autopsia 5m guardada para esta fecha previa\n"
+            "• Estado continuo: Activo — se captura en cada nueva ganadora diaria"
+        )
     return v_hist, v_rad, v_buy, v_graf
 
 
-def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list):
+def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, autopsia_cache: dict = None):
     """Agrega y actualiza de forma continua VINETAS_HISTORIAL_GANADORAS y VINETAS_PERFIL_MONEDA."""
     for h_name in ["VINETAS_HISTORIAL_GANADORAS", "VINETAS_PERFIL_MONEDA"]:
         if h_name not in wb.sheetnames:
             wb.create_sheet(title=h_name)
 
-    radar_map = {}
-    if isinstance(radar_hist, list):
-        for r in radar_hist:
-            m = normalizar_simbolo(r.get("moneda") or r.get("simbolo") or "")
-            if m and m not in radar_map:
-                radar_map[m] = r
+    radar_map = _construir_mapa_radar_unificado(wb, radar_hist)
+    acache = autopsia_cache if isinstance(autopsia_cache, dict) else {}
 
     ws_vh = wb["VINETAS_HISTORIAL_GANADORAS"]
     ws_vh.delete_rows(1, ws_vh.max_row + 5)
@@ -878,7 +1172,7 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
         "HISTORIAL Y CICLO (VIÑETAS)",
         "CRUCE PRE-EXPLOSIÓN (VIÑETAS)",
         "CUÁNDO Y DÓNDE COMPRAR EN REBOTE (VIÑETAS)",
-        "GRÁFICOS 5m–1D Y SEGUIMIENTO (VIÑETAS)"
+        "GRÁFICOS 5m–1D Y AUTOPSIA (VIÑETAS)"
     ]
     for c_i, h in enumerate(headers_vh, 1):
         ws_vh.cell(3, c_i, h).font = Font(name="Arial", size=10, bold=True)
@@ -913,7 +1207,8 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
                 v_p = round(((p_act - p_prev) / p_prev) * 100.0, 2) if p_prev > 0 else "-"
                 prev_info = (d_p, v_p)
 
-            vh, vr, vb, vg = _vinetas_aparicion(f_str, it, win_n, win_tot, prev_info, radar_map.get(m))
+            aut_info = acache.get(f"{f_str}|{m}")
+            vh, vr, vb, vg = _vinetas_aparicion(f_str, it, win_n, win_tot, prev_info, radar_map.get(m), aut_info)
             tipo = "SPOT_PURO" if es_spot_puro(m) else "NO_SPOT"
             pct_v = float(it.get("pct", 0) or 0)
             pct_dec = pct_v / 100.0
@@ -1039,8 +1334,10 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
 
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
     radar_hist = cargar_json(RADAR_HISTORIAL_FILE, [])
+    radar_hist = sincronizar_radar_con_pre_explosion(radar_hist)
     recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
-    actualizar_vinetas_continuas(wb, dias_combinados, radar_hist)
+    autopsia_cache = actualizar_autopsia_viva(wb, datos_hoy, fecha_hoy_str)
+    actualizar_vinetas_continuas(wb, dias_combinados, radar_hist, autopsia_cache)
 
     dir_xlsx = os.path.dirname(os.path.abspath(EXCEL_UNIFICADO_FILE)) or "."
     fd, tmp_xlsx = tempfile.mkstemp(prefix=".tmp_", suffix=".xlsx", dir=dir_xlsx)
@@ -1258,7 +1555,7 @@ def main():
     fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
     hora_art_str = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     hora_corta_art = ahora_dt.strftime("%Y-%m-%d %H:%M ART")
-    print(f"=== Inicio bot_ganadoras (Unificado) — {hora_art_str} ===")
+    print(f"=== Inicio bot_ganadoras (Unificado + Autopsia Viva 5m/1h) — {hora_art_str} ===")
 
     datos_hoy = []
     try:
@@ -1285,7 +1582,7 @@ def main():
     if debe_enviar_excel and os.path.exists(ruta_excel):
         caption_excel = (
             f"Planilla Unificada Actualizada ({hora_corta_art}): "
-            f"{EXCEL_UNIFICADO_FILE} • NOVIEMBRE 2026 + DICIEMBRE 2026 + Comparativa + Asistente IA + Cruce Pre-Explosión."
+            f"{EXCEL_UNIFICADO_FILE} • NOVIEMBRE 2026 + DICIEMBRE 2026 + Comparativa + Asistente IA + Cruce Pre-Explosión + Autopsia Viva."
         )
         enviar_telegram_documento(ruta_excel, caption=caption_excel, topic_id=topic_destino)
         time.sleep(0.6)
