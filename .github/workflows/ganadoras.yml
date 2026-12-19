@@ -63,7 +63,7 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx historial_ganadoras.json dashboard_monedas_ganadoras.png"
+          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx historial_ganadoras.json radar_pre_explosion_historial.json autopsia_ganadoras_cache.json dashboard_monedas_ganadoras.png"
           for f in $ARCHIVOS; do
             if [ -f "$f" ]; then
               git add -f "$f"
@@ -75,7 +75,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa y viñetas [skip ci]"
+          git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa, autopsia y viñetas [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for attempt in 1 2 3; do
@@ -95,7 +95,7 @@ jobs:
                   git add -f "$f"
                 fi
               done
-              git commit --amend -m "chore(ganadoras): actualizar archivo unificado, comparativa y viñetas [skip ci]" || true
+              git commit --amend -m "chore(ganadoras): actualizar archivo unificado, comparativa, autopsia y viñetas [skip ci]" || true
             fi
             echo "Reintentando push ($attempt/3)..."
             sleep 3
