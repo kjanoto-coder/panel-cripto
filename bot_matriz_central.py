@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (V7.6-UNIFICADO-ESPEJO)
+bot_matriz_central.py (V7.7-UNIFICADO-ESPEJO)
 ---------------------------------------------
-- Evoluciona de V7.5 a V7.6:
+- Evoluciona de V7.6 a V7.7:
   1. Cupo reservado e intocable para TODAS las Rojas del corte de hoy en 4_ETAPA4.
   2. 5_CARRIL_VERDE_A_ROJA exige dato 5m vivo (Vol/Taker > 0) para inyectar a E4,
      ordena por calidad viva y resincroniza la etiqueta "SÍ • INYECTADA A E4"
      contra lo que realmente entró a 4_ETAPA4.
-  3. Endurece LISTA TRADER • ENTRADA ACTIVA (máx. 6): exige Prioridad >= 72%,
+  3. Conteo exacto sincronizado de V->R Inyectadas entre hoja 5, 0_RESUMEN_EJECUTIVO,
+     JSON y Telegram.
+  4. Endurece LISTA TRADER • ENTRADA ACTIVA (máx. 6): exige Prioridad >= 72%,
      BB 1H <= 6.5%, Vol 5m >= 1.5x, Taker >= 60%, Alineación >= 2/4 y OB >= 1.0
      (consulta /api/v3/depth en vivo si falta OB Ratio).
-  4. Reintento 5m prioritario (timeout=8s) para Rojas del Día sin dato 5m válido.
-  5. Sincronía exacta de conteos entre Excel, JSON y Telegram + timeout 90s/30s.
-  6. Suma 2 pestañas espejo:
-     - 6_PRE_EXPLOSION_PROCESO (Hoy vs Días Anteriores)
-     - 7_AUTOPSIA_GANADORAS (Estadísticas de ganadoras + respaldo 5C_VERDE_A_ROJA)
+  5. Reintento 5m prioritario (timeout=8s) para Rojas del Día sin dato 5m válido.
+  6. Suma 9.ª pestaña espejo:
+     - 8_AUTOPSIA_ROJAS_MENSUAL (Autopsia desde el 1.º del mes en curso, sin cupo,
+       con bucle continuo de seguimiento y detección de RE-COMPRESIÓN / RE-ENTRADA).
 """
 
 from __future__ import annotations
@@ -95,10 +96,10 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v76] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v77] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v76")
+logger = logging.getLogger("matriz_central_v77")
 
 
 def ahora_art() -> datetime:
@@ -219,7 +220,7 @@ def _binance_get_json(path_with_query: str, timeout: int = 8) -> Any:
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "MatrizCentralV76/1.0", "Accept": "application/json"},
+                headers={"User-Agent": "MatrizCentralV77/1.0", "Accept": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -784,7 +785,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV76{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV77{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -980,6 +981,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
         "comprimidas_5b": {},
         "pregatillo_6": {},
         "rojas_corte_fallback": [],
+        "rojas_mes_eventos": [],
         "fecha_corte_fallback": "",
         "proceso_15": [],
         "autopsia_rows": [],
@@ -1026,12 +1028,14 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
             max_sub_pct = (max_sub_raw * 100.0) if sub_is_decimal else max_sub_raw
 
             if cat == "ROJO" and is_valid_date_str(f_str):
-                rojas_fechas_10.setdefault(f_str, []).append({
+                ev_r = {
                     "moneda": coin,
                     "fecha_roja": f_str,
                     "precio_deteccion": p_ini,
                     "max_subida_hist_pct": round(max_sub_pct, 2),
-                })
+                }
+                rojas_fechas_10.setdefault(f_str, []).append(ev_r)
+                res["rojas_mes_eventos"].append(ev_r)
 
             rec = agg_10.setdefault(coin, {"reps": 0, "v": 0, "a": 0, "r": 0, "f1": f_str, "last_cat": cat, "precio": 0.0})
             rec["reps"] += 1
@@ -1240,7 +1244,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "wins_8pct": safe_int(row.get("Wins_8Pct_Hist"), 0),
             }
 
-    # Espejo Pre-Explosión: 15_COMPRIMIDAS_SEG_CONTINUO
     df_15 = _leer_hoja_simple(xls, "15_COMPRIMIDAS_SEG_CONTINUO")
     if not df_15.empty:
         for _, row in df_15.iterrows():
@@ -1259,7 +1262,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado": str(row.get("Estado") or row.get("Veredicto") or "").strip(),
             })
 
-    # Espejo Autopsia: buscar cabecera real en autopsia1_ordenadas, autopsia2_hoy, autopsia3_hoy
     for sheet_aut in ("autopsia1_ordenadas", "autopsia2_hoy", "autopsia3_hoy"):
         if sheet_aut not in xls.sheet_names:
             continue
@@ -1288,7 +1290,6 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "retorno_pct": safe_float(row.get("Retorno_Max_Pct") or row.get("Max_Subida_Pct") or row.get("Ganancia_Pct"), 0.0),
             })
 
-    # Respaldo: si autopsia1/2/3 no están o están vacías, nutrir con ganadoras de 5C_VERDE_A_ROJA
     if not res["autopsia_rows"] and res["verde_a_roja_5c"]:
         for coin_vr, vr in res["verde_a_roja_5c"].items():
             if vr.get("wins_8pct", 0) > 0:
@@ -1733,6 +1734,154 @@ def _construir_proceso_pre_explosion(
     return filas
 
 
+def _construir_autopsia_rojas_mensual(
+    eventos_rojas: List[Dict[str, Any]],
+    fecha_corte_rojas: str,
+    pg_map_by_coin: Dict[str, Dict[str, Any]],
+    live_tickers: Dict[str, Dict[str, float]],
+    live_5m_batch: Dict[str, Dict[str, Any]],
+    pool_verde_map: Dict[str, Dict[str, Any]],
+    autopsia_stats: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    hoy_dt = ahora_art().date()
+    corte_str = fecha_corte_rojas or hoy_dt.strftime("%Y-%m-%d")
+    try:
+        corte_dt = datetime.strptime(corte_str[:10], "%Y-%m-%d").date()
+    except Exception:
+        corte_dt = hoy_dt
+
+    inicio_mes_str = corte_dt.strftime("%Y-%m-01")
+    por_moneda: Dict[str, List[Dict[str, Any]]] = {}
+    for ev in eventos_rojas:
+        f_r = str(ev.get("fecha_roja") or "")[:10]
+        coin = normalize_coin(ev.get("moneda"))
+        if not coin or not is_valid_date_str(f_r) or f_r < inicio_mes_str:
+            continue
+        por_moneda.setdefault(coin, []).append(ev)
+
+    filas: List[Dict[str, Any]] = []
+    for coin, evs in por_moneda.items():
+        evs_sorted = sorted(evs, key=lambda x: str(x.get("fecha_roja") or ""))
+        fechas_unicas = sorted({str(x["fecha_roja"])[:10] for x in evs_sorted})
+        f_primera = fechas_unicas[0]
+        f_ultima = fechas_unicas[-1]
+
+        try:
+            d_primera = datetime.strptime(f_primera, "%Y-%m-%d").date()
+            dias_desde = max(1, (corte_dt - d_primera).days + 1)
+        except Exception:
+            dias_desde = 1
+
+        try:
+            d_ultima = datetime.strptime(f_ultima, "%Y-%m-%d").date()
+            delta_ult = (corte_dt - d_ultima).days
+        except Exception:
+            delta_ult = 99
+
+        if delta_ult <= 0:
+            cohorte = "A • HOY"
+        elif delta_ult == 1:
+            cohorte = "B • AYER"
+        elif delta_ult == 2:
+            cohorte = "C • ANTES DE AYER"
+        else:
+            cohorte = "D • DÍAS PREVIOS MES"
+
+        p_primera = next((safe_float(x.get("precio_deteccion")) for x in evs_sorted if safe_float(x.get("precio_deteccion")) > 0), 0.0)
+        max_hist_ev = max((safe_float(x.get("max_subida_hist_pct")) for x in evs_sorted), default=0.0)
+
+        pg = pg_map_by_coin.get(coin) or {}
+        mf5 = live_5m_batch.get(coin) or {}
+        pv = pool_verde_map.get(coin) or {}
+        lt = live_tickers.get(coin) or {}
+
+        p_vivo = (
+            safe_float(lt.get("precio"))
+            or safe_float(mf5.get("precio"))
+            or safe_float(pg.get("precio"))
+            or safe_float(pv.get("precio"))
+            or p_primera
+        )
+        pct_actual = round(((p_vivo - p_primera) / p_primera) * 100.0, 2) if (p_primera > 0 and p_vivo > 0) else 0.0
+        pct_max = round(max(max_hist_ev, pct_actual), 2)
+        supero_8 = pct_max >= 8.0
+
+        p_pico_est = p_primera * (1.0 + pct_max / 100.0) if (p_primera > 0 and pct_max > 0) else p_vivo
+        drawdown_pico = round(((p_vivo - p_pico_est) / p_pico_est) * 100.0, 2) if (p_pico_est > 0 and p_vivo > 0) else 0.0
+
+        bb_1h = safe_float(pg.get("bb_1h")) or safe_float(mf5.get("bb_1h")) or safe_float(pv.get("bb_1h"))
+        vol_5m = pg.get("vol_5m_mult") if pg.get("vol_5m_mult") is not None else (mf5.get("vol_5m_mult") if mf5.get("vol_5m_mult") is not None else pv.get("vol_5m_mult"))
+        taker = pg.get("taker_buy_pct") if pg.get("taker_buy_pct") is not None else (mf5.get("taker_buy_pct") if mf5.get("taker_buy_pct") is not None else pv.get("taker_buy_pct"))
+        ob_ratio = safe_float(pg.get("ob_ratio")) or safe_float(mf5.get("ob_ratio")) or safe_float(pv.get("ob_ratio"))
+        al_5m = str(pg.get("alineacion_5m") or mf5.get("alineacion_5m") or pv.get("alineacion_5m") or "N/D")
+        dato_5m_ok = bool(vol_5m is not None and taker is not None)
+
+        calce, _ = evaluar_calce_autopsia(
+            bb_1h=bb_1h,
+            al_5m=al_5m,
+            vol_5m=safe_float(vol_5m),
+            taker=safe_float(taker),
+            ob_ratio=ob_ratio,
+            dato_5m_valido=dato_5m_ok,
+            autopsia_stats=autopsia_stats,
+        )
+
+        en_e4 = coin in pg_map_by_coin
+        rol_e4 = str(pg.get("rol_pg") or "FUERA DE E4 (SEGUIMIENTO)")
+        prioridad = safe_float(pg.get("prioridad_pct"), 0.0)
+
+        if en_e4 and "LISTA TRADER" in rol_e4:
+            estado_ciclo = "🎯 PRE-GATILLO LISTA (EN E4)"
+            ord_estado = 1
+        elif supero_8 and (0.0 < bb_1h <= 6.5) and drawdown_pico <= -4.0:
+            estado_ciclo = "♻️ RE-COMPRESIÓN / RE-ENTRADA"
+            ord_estado = 2
+        elif supero_8:
+            estado_ciclo = "🏆 GANADORA >=+8% (NO SOLTAR)"
+            ord_estado = 4
+        else:
+            estado_ciclo = "👁️ SEGUIMIENTO ACTIVO (PRE-EXP ROJA)"
+            ord_estado = 3
+
+        filas.append({
+            "cohorte": cohorte,
+            "moneda": coin,
+            "f_primera": f_primera,
+            "f_ultima": f_ultima,
+            "dias_desde": dias_desde,
+            "veces_roja": len(fechas_unicas),
+            "p_primera": p_primera,
+            "p_vivo": p_vivo,
+            "pct_actual": pct_actual,
+            "pct_max": pct_max,
+            "supero_8": "SÍ" if supero_8 else "NO",
+            "drawdown_pico": drawdown_pico,
+            "en_e4": "SÍ" if en_e4 else "NO",
+            "rol_e4": rol_e4,
+            "prioridad_pct": prioridad,
+            "bb_1h": bb_1h,
+            "vol_5m_mult": vol_5m,
+            "taker_buy_pct": taker,
+            "ob_ratio": ob_ratio,
+            "alineacion_5m": al_5m,
+            "calce_autopsia": calce,
+            "estado_ciclo": estado_ciclo,
+            "_ord_estado": ord_estado,
+            "_delta_ult": delta_ult,
+        })
+
+    filas.sort(
+        key=lambda x: (
+            x["_ord_estado"],
+            x["_delta_ult"],
+            -safe_float(x.get("prioridad_pct")),
+            -safe_float(x.get("pct_max")),
+            str(x.get("moneda") or ""),
+        )
+    )
+    return filas
+
+
 def construir_universo_espejo(
     v13_xlsx: Path,
     cazador_xlsx: Path,
@@ -1749,6 +1898,7 @@ def construir_universo_espejo(
     List[Dict[str, Any]],
     Dict[str, Any],
     List[Dict[str, Any]],
+    List[Dict[str, Any]],
 ]:
     audit_path = _resolver_libro_auditoria(v13_xlsx)
     aud = cargar_auditoria_espejo(audit_path)
@@ -1760,6 +1910,7 @@ def construir_universo_espejo(
     verde_a_roja_5c = aud["verde_a_roja_5c"]
     comprimidas_5b = aud["comprimidas_5b"]
     pregatillo_6 = aud["pregatillo_6"]
+    eventos_rojas_mes: List[Dict[str, Any]] = list(aud.get("rojas_mes_eventos") or [])
 
     live_tickers = fetch_binance_live_tickers() if live_prices else {}
     if live_tickers:
@@ -1793,12 +1944,14 @@ def construir_universo_espejo(
                 max_sub_pct = (max_sub_raw * 100.0) if sub_is_decimal else max_sub_raw
 
                 if cat == "ROJO" and is_valid_date_str(f_str):
-                    rojas_por_fecha_caz.setdefault(f_str, []).append({
+                    ev_c = {
                         "moneda": coin,
                         "fecha_roja": f_str,
                         "precio_deteccion": p_ini,
                         "max_subida_hist_pct": round(max_sub_pct, 2),
-                    })
+                    }
+                    rojas_por_fecha_caz.setdefault(f_str, []).append(ev_c)
+                    eventos_rojas_mes.append(ev_c)
 
                 prev = cazador_extra.get(coin)
                 if prev is None:
@@ -1925,7 +2078,6 @@ def construir_universo_espejo(
     }
     live_5m_batch = fetch_binance_5m_batch(target_5m, need_bb1h=need_bb1h, need_ob=need_ob, max_workers=6) if live_prices else {}
 
-    # Reintento prioritario para Rojas del Día sin dato 5m válido
     if live_prices and rojas_corte_hoy:
         rojas_sin_5m = [
             c for c in rojas_corte_hoy
@@ -2206,7 +2358,6 @@ def construir_universo_espejo(
 
     pg_map_by_coin = {r["moneda"]: r for r in rojas_pregatillo}
 
-    # Sincronía exacta: marcar en 5_CARRIL_VERDE_A_ROJA solo las que entraron realmente a E4
     for r in carril_vr_rows:
         if r.get("_opcion_pg") == 1 and r["moneda"] not in pg_map_by_coin:
             r["_opcion_pg"] = 0
@@ -2246,6 +2397,16 @@ def construir_universo_espejo(
         base_maestra=base_maestra,
         live_tickers=live_tickers,
         fecha_corte_rojas=fecha_corte_rojas,
+    )
+
+    autopsia_rojas_mes = _construir_autopsia_rojas_mensual(
+        eventos_rojas=eventos_rojas_mes,
+        fecha_corte_rojas=fecha_corte_rojas,
+        pg_map_by_coin=pg_map_by_coin,
+        live_tickers=live_tickers,
+        live_5m_batch=live_5m_batch,
+        pool_verde_map=pool_verde_map,
+        autopsia_stats=autopsia_stats,
     )
 
     amarillas_map: Dict[str, Dict[str, Any]] = {}
@@ -2320,7 +2481,7 @@ def construir_universo_espejo(
 
     amarillas = sorted(amarillas_map.values(), key=lambda x: (0 if safe_float(x.get("precio")) > 0 else 1, -safe_float(x.get("score")), str(x.get("moneda") or "")))[:25]
     rojas_expansion = sorted(rojas_exp_map.values(), key=lambda x: (-safe_float(x.get("prioridad_pct")), -x.get("_in_pg", 0), -safe_float(x.get("urgencia_pct")), str(x.get("moneda") or "")))[:30]
-    return etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, proceso_rows, autopsia_stats, autopsia_eval_e4
+    return etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, proceso_rows, autopsia_stats, autopsia_eval_e4, autopsia_rojas_mes
 
 
 def actualizar_historial_pool_verde(hist_path: Path, etapa1_rows: List[Dict[str, Any]], meta_ciclo: Dict[str, Any]) -> Dict[str, Any]:
@@ -2392,6 +2553,7 @@ def construir_y_guardar_pase_trader_ia(
     etapa1_rows: List[Dict[str, Any]],
     carril_vr_rows: Optional[List[Dict[str, Any]]] = None,
     autopsia_stats: Optional[Dict[str, Any]] = None,
+    autopsia_rojas_mes: Optional[List[Dict[str, Any]]] = None,
     hist_verde: Optional[Dict[str, Any]] = None,
     estado_matriz_path: Path = DEFAULT_ESTADO_MATRIZ_JSON,
     meta_ciclo: Optional[Dict[str, Any]] = None,
@@ -2406,12 +2568,15 @@ def construir_y_guardar_pase_trader_ia(
     relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1 and r.get("dato_5m_valido")]
     en_caja = [r for r in rojas_pregatillo if r.get("_tier_rank") == 0]
     rojas_hoy_en_e4 = [r for r in rojas_pregatillo if r.get("es_roja_corte_hoy")]
-    vr_en_e4 = [r for r in rojas_pregatillo if r.get("_es_vr")]
+
+    # Sincronía exacta con 5_CARRIL_VERDE_A_ROJA ("SÍ • INYECTADA A E4")
+    vr_fast = [r for r in (carril_vr_rows or []) if r.get("opcion_pregatillo") == "SÍ • INYECTADA A E4"]
+    rojas_mes = autopsia_rojas_mes or []
+    recompresion_mes = [r for r in rojas_mes if "RE-COMPRESIÓN" in str(r.get("estado_ciclo") or "")]
 
     ranked_verificadas = listas_trader + relevos_urgentes
     principal = ranked_verificadas[0] if ranked_verificadas else None
     relevos = relevos_urgentes[:6] if relevos_urgentes else []
-    vr_fast = [r for r in (carril_vr_rows or []) if r.get("_opcion_pg") == 1]
 
     monedas_hist = (hist_verde or {}).get("monedas", {}) if isinstance((hist_verde or {}).get("monedas"), dict) else {}
     verdes_vivas = [r for r in etapa1_rows if safe_float(r.get("precio"), 0.0) > 0]
@@ -2456,12 +2621,14 @@ def construir_y_guardar_pase_trader_ia(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
     payload = {
-        "version": "V7.6-UNIFICADO-ESPEJO",
+        "version": "V7.7-UNIFICADO-ESPEJO",
         "id_ciclo": meta.get("id_ciclo", ""),
         "fecha_corte_rojas": meta.get("fecha_corte_rojas", ""),
         "rojas_corte_hoy": meta.get("rojas_corte_hoy", []),
         "rojas_hoy_en_e4_count": len(rojas_hoy_en_e4),
-        "vr_en_e4_count": len(vr_en_e4),
+        "vr_en_e4_count": len(vr_fast),
+        "autopsia_rojas_mes_count": len(rojas_mes),
+        "autopsia_recompresion_count": len(recompresion_mes),
         "seguimiento_rojas_hoy": meta.get("seguimiento_rojas_hoy", []),
         "corte_pre_explosion_art": meta.get("corte_vivo_art", ""),
         "btc_vivo": meta.get("btc_vivo", {}),
@@ -2476,6 +2643,7 @@ def construir_y_guardar_pase_trader_ia(
         "relevos": [_clean(x) for x in relevos],
         "en_caja_vigilancia": [_clean(x) for x in en_caja],
         "carril_verde_a_roja_pregatillo": [_clean(x) for x in vr_fast[:10]],
+        "autopsia_rojas_mensual": [_clean(x) for x in rojas_mes],
         "pool_verde_carril_lento": pool_verde_lento,
         "ordenes_verdes": pool_verde_lento,
         "ordenes_verdes_count": len(pool_verde_lento),
@@ -2486,7 +2654,7 @@ def construir_y_guardar_pase_trader_ia(
     return payload
 
 
-def escribir_matriz_excel_8_hojas(
+def escribir_matriz_excel_9_hojas(
     matriz_path: Path,
     etapa1_rows: List[Dict[str, Any]],
     amarillas: List[Dict[str, Any]],
@@ -2496,6 +2664,7 @@ def escribir_matriz_excel_8_hojas(
     proceso_rows: List[Dict[str, Any]],
     autopsia_stats: Dict[str, Any],
     autopsia_eval_e4: List[Dict[str, Any]],
+    autopsia_rojas_mes: List[Dict[str, Any]],
     pase_ia: Dict[str, Any],
 ) -> Path:
     wb = openpyxl.Workbook()
@@ -2527,7 +2696,7 @@ def escribir_matriz_excel_8_hojas(
     fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
 
     sheet_themes = {
-        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.6 — RESUMEN EJECUTIVO"),
+        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.7 — RESUMEN EJECUTIVO"),
         "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO"),
         "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO"),
         "3_ETAPA3_ROJAS_EXPANSION": ("FFDC2626", "FF7F1D1D", "FFB91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
@@ -2535,6 +2704,7 @@ def escribir_matriz_excel_8_hojas(
         "5_CARRIL_VERDE_A_ROJA": ("FF047857", "FF064E3B", "FF065F46", "ETAPA 5 • CARRIL RÁPIDO VERDE -> ROJA (CALIDAD VIVA)"),
         "6_PRE_EXPLOSION_PROCESO": ("FF0369A1", "FF0C4A6E", "FF0284C7", "ETAPA 6 • PRE-EXPLOSIÓN PROCESO (HOY VS DÍAS ANTERIORES)"),
         "7_AUTOPSIA_GANADORAS": ("FF6D28D9", "FF4C1D95", "FF7C3AED", "ETAPA 7 • AUTOPSIA GANADORAS Y CALCE DE CANDIDATAS E4"),
+        "8_AUTOPSIA_ROJAS_MENSUAL": ("FFBE123C", "FF881337", "FF9F1239", "ETAPA 8 • AUTOPSIA MENSUAL COMPLETA DE ROJAS PRE-EXPLOSIÓN"),
     }
 
     def _mf_val(val: Any) -> Any:
@@ -2577,7 +2747,7 @@ def escribir_matriz_excel_8_hojas(
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
         headers_map = {str(ws.cell(header_row, c).value or "").strip(): c for c in range(1, num_cols + 1)}
-        precio_col = headers_map.get("Precio ($)")
+        precio_col = headers_map.get("Precio ($)") or headers_map.get("Precio Vivo ($)")
 
         end_data = ws.max_row
         for r_idx in range(5, end_data + 1):
@@ -2593,14 +2763,14 @@ def escribir_matriz_excel_8_hojas(
                 if col_name == "Dashboard URL" and str(cell.value or "").startswith("http"):
                     cell.hyperlink = str(cell.value).strip()
                     cell.font = font_link
-                elif col_name in ("Precio ($)", "Precio Entrada ($)", "Precio Vivo ($)", "Stop Loss", "TP1"):
+                elif col_name in ("Precio ($)", "Precio Entrada ($)", "Precio 1ra Roja ($)", "Precio Vivo ($)", "Stop Loss", "TP1"):
                     cell.alignment = Alignment(horizontal="right", vertical="center")
                     p_num = safe_float(cell.value, 0.0)
                     cell.number_format = "$0.000000" if p_num < 0.01 else ("$0.00000" if p_num < 1.0 else "$0.0000")
                 elif col_name in ("Prioridad (%)", "Urgencia Explotar (%)", "Potencial Subida", "Potencial Pregatillo"):
                     cell.alignment = Alignment(horizontal="right", vertical="center")
                     cell.number_format = "0.0"
-                elif col_name in ("Var 24h (%)", "% Actual", "% Máx.", "% Mín."):
+                elif col_name in ("Var 24h (%)", "% Actual", "% Máx.", "% Mín.", "% Máx. Mes", "Drawdown Máx (%)"):
                     cell.alignment = Alignment(horizontal="right", vertical="center")
                     cell.number_format = "+0.00;-0.00;0.00"
                     v_num = safe_float(cell.value, 0.0)
@@ -2616,7 +2786,12 @@ def escribir_matriz_excel_8_hojas(
             ws.auto_filter.ref = f"A{header_row}:{get_column_letter(num_cols)}{end_data}"
         for col_idx in range(1, num_cols + 1):
             col_hdr = str(ws.cell(header_row, col_idx).value or "").strip()
-            ws.column_dimensions[get_column_letter(col_idx)].width = 58 if col_hdr in ("Consejo de Entrada", "Diagnóstico / Detalle Autopsia") else 18
+            if col_hdr in ("Consejo de Entrada", "Diagnóstico / Detalle Autopsia"):
+                ws.column_dimensions[get_column_letter(col_idx)].width = 58
+            elif col_hdr in ("Estado del Ciclo", "Rol Actual E4"):
+                ws.column_dimensions[get_column_letter(col_idx)].width = 30
+            else:
+                ws.column_dimensions[get_column_letter(col_idx)].width = 18
 
     btc = pase_ia.get("btc_vivo") or {}
     btc_txt = (
@@ -2645,6 +2820,7 @@ def escribir_matriz_excel_8_hojas(
     ws0.append(["V->R Inyectadas Realmente en Etapa 4", pase_ia.get("vr_en_e4_count", 0)])
     ws0.append(["Proceso Pre-Explosión (Filas HOY / Días Ant.)", len(proceso_rows)])
     ws0.append(["Muestra Autopsia Ganadoras", autopsia_stats.get("muestra_autopsia", 0)])
+    ws0.append(["Autopsia Mensual Rojas (Total | Re-Compresión)", f"{pase_ia.get('autopsia_rojas_mes_count', 0)} | {pase_ia.get('autopsia_recompresion_count', 0)}"])
     _style_sheet(ws0, *sheet_themes["0_RESUMEN_EJECUTIVO"], num_cols=2, has_table=False)
 
     def _build_sheet(name: str, headers: List[str], rows: List[List[Any]]) -> None:
@@ -2709,6 +2885,29 @@ def escribir_matriz_excel_8_hojas(
         autopsia_rows_excel,
     )
 
+    _build_sheet(
+        "8_AUTOPSIA_ROJAS_MENSUAL",
+        [
+            "#", "Cohorte", "Moneda", "1ra Fecha Roja", "Última Fecha Roja",
+            "Días Desde 1ra", "Veces Roja Mes", "Precio 1ra Roja ($)", "Precio Vivo ($)",
+            "% Actual", "% Máx. Mes", "¿Superó +8%?", "Drawdown Máx (%)",
+            "En E4", "Rol Actual E4", "Prioridad (%)", "BB 1H (%)",
+            "Vol 5m Mult", "Taker Buy (%)", "OB Ratio", "Alineación 5m",
+            "Calza Autopsia", "Estado del Ciclo",
+        ],
+        [
+            [
+                i, r["cohorte"], r["moneda"], r["f_primera"], r["f_ultima"],
+                r["dias_desde"], r["veces_roja"], r["p_primera"], r["p_vivo"],
+                r["pct_actual"], r["pct_max"], r["supero_8"], r["drawdown_pico"],
+                r["en_e4"], r["rol_e4"], r["prioridad_pct"], r["bb_1h"],
+                _mf_val(r.get("vol_5m_mult")), _mf_val(r.get("taker_buy_pct")),
+                r["ob_ratio"], r["alineacion_5m"], r["calce_autopsia"], r["estado_ciclo"],
+            ]
+            for i, r in enumerate(autopsia_rojas_mes, 1)
+        ],
+    )
+
     if default_ws in wb.worksheets and len(wb.worksheets) > 1:
         wb.remove(default_ws)
 
@@ -2755,13 +2954,16 @@ def construir_resumen_telegram_matriz(
     relevos_u = pase_ia.get("relevos_urgentes_explotar", [])
     vr_en_e4 = int(pase_ia.get("vr_en_e4_count", 0))
     rojas_hoy_en_e4 = int(pase_ia.get("rojas_hoy_en_e4_count", 0))
+    rojas_mes_cnt = int(pase_ia.get("autopsia_rojas_mes_count", 0))
+    recomp_cnt = int(pase_ia.get("autopsia_recompresion_count", 0))
 
     lines = [
-        f"🧭 MATRIZ CENTRAL V7.6 ESPEJO • {ts} | Ciclo {id_ciclo}",
+        f"🧭 MATRIZ CENTRAL V7.7 ESPEJO • {ts} | Ciclo {id_ciclo}",
         btc_line,
         f"📅 Corte Rojas: {fecha_corte} ({len(rojas_hoy)} total | {rojas_hoy_en_e4} en E4 | {len(ganadoras_hoy)} >=+8%: {', '.join(ganadoras_hoy[:6]) or 'ninguna'})",
         f"📘 Excel: {matriz_filename}",
         f"📊 Verde: {len(etapa1_rows)} | Amarillas: {len(amarillas)} | Rojas: {len(rojas_expansion)} | Pre-Gatillo: {len(rojas_pregatillo)} (V→R en E4: {vr_en_e4})",
+        f"♻️ Autopsia Mensual Rojas: {rojas_mes_cnt} seguidas | {recomp_cnt} en Re-Compresión",
         "",
         "🎯 LISTA TRADER • ENTRADA ACTIVA (OB>=1.0 | Prio>=72%):",
     ]
@@ -2801,11 +3003,21 @@ def ejecutar_ciclo(
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    logger.info("=== Iniciando ciclo Matriz Central V7.6 ===")
+    logger.info("=== Iniciando ciclo Matriz Central V7.7 ===")
     telemetria, cadena_v13, meta_ciclo = cargar_estado_y_cadena(state_json, signals_json)
     logger.info("Telemetría JSON: %d monedas | Ciclo=%s", len(telemetria), meta_ciclo.get("id_ciclo") or "-")
 
-    etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, proceso_rows, autopsia_stats, autopsia_eval_e4 = construir_universo_espejo(
+    (
+        etapa1_rows,
+        amarillas,
+        rojas_expansion,
+        rojas_pregatillo,
+        carril_vr_rows,
+        proceso_rows,
+        autopsia_stats,
+        autopsia_eval_e4,
+        autopsia_rojas_mes,
+    ) = construir_universo_espejo(
         v13_xlsx=v13_xlsx,
         cazador_xlsx=cazador_xlsx,
         telemetria=telemetria,
@@ -2824,11 +3036,12 @@ def ejecutar_ciclo(
         etapa1_rows=etapa1_rows,
         carril_vr_rows=carril_vr_rows,
         autopsia_stats=autopsia_stats,
+        autopsia_rojas_mes=autopsia_rojas_mes,
         hist_verde=hist_verde,
         estado_matriz_path=estado_matriz_json,
         meta_ciclo=meta_ciclo,
     )
-    escribir_matriz_excel_8_hojas(
+    escribir_matriz_excel_9_hojas(
         matriz_xlsx,
         etapa1_rows,
         amarillas,
@@ -2838,6 +3051,7 @@ def ejecutar_ciclo(
         proceso_rows,
         autopsia_stats,
         autopsia_eval_e4,
+        autopsia_rojas_mes,
         pase_ia,
     )
 
@@ -2851,12 +3065,12 @@ def ejecutar_ciclo(
                 time.sleep(1.0)
             send_telegram_message(token, cid, tid, resumen_txt, timeout=30)
 
-    logger.info("=== Ciclo Matriz Central V7.6 finalizado ===")
+    logger.info("=== Ciclo Matriz Central V7.7 finalizado ===")
     return pase_ia
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central V7.6")
+    parser = argparse.ArgumentParser(description="Matriz Central V7.7")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
