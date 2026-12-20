@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (V7.8.1-FULL-LIVE-ESPEJO)
+bot_matriz_central.py (V7.8.2-FULL-LIVE-ESPEJO)
 -----------------------------------------------
-- Evoluciona de V7.8 a V7.8.1 FULL LIVE:
+- Evoluciona de V7.8.1 a V7.8.2 FULL LIVE:
   1. Refresco EN VIVO para TODO el universo activo (sin tope [:80]):
      Pool Verde, Amarillas, Rojas Expansión, Pre-Gatillo E4, Carril V->R,
      Proceso y Autopsia Mensual de Rojas.
   2. Refresca SIEMPRE BB 1H y OB Ratio desde Binance en modo live.
-  3. Segunda pasada de reintento selectivo (solo consulta el endpoint
-     que realmente falló: 5m, BB 1H u OB Ratio) con menor concurrencia.
+  3. Rotación de endpoints Binance (start_idx) en reintentos selectivos
+     + 3ra pasada suave (workers=2, timeout=10s) para reducir huecos en 5m.
   4. Corrige lectura de dato_5m_valido (no descarta taker_pct == 0.0 real)
      y blindaje de desempaquetado en fetch_binance_ob_ratio.
-  5. Filtra en_caja_vigilancia (separa en_caja_sin_dato_5m) y evita
-     sobreextendidas en pool_verde_carril_lento (BB1H <= 12%, Var24h <= 15%).
+  5. Filtra en_caja_vigilancia y en_caja_sin_dato_5m excluyendo las rojas
+     del día que ya convirtieron (>= +8%), moviéndolas a rojas_hoy_ya_ganadoras,
+     y evita sobreextendidas en pool_verde_carril_lento (BB1H <= 12%, Var24h <= 15%).
   6. Mantiene intactas las 9 pestañas espejo, sincronía V->R, JSON y Telegram.
 """
 
@@ -94,10 +95,10 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v781] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v782] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v781")
+logger = logging.getLogger("matriz_central_v782")
 
 
 def ahora_art() -> datetime:
@@ -211,14 +212,16 @@ def construir_dashboard_url(coin: str, price: float, change_24h: float) -> str:
     return f"{base}?coin={quote(c)}&price={price}&change={change_24h}"
 
 
-def _binance_get_json(path_with_query: str, timeout: int = 8) -> Any:
+def _binance_get_json(path_with_query: str, timeout: int = 8, start_idx: int = 0) -> Any:
     last_exc: Optional[Exception] = None
-    for ep in BINANCE_ENDPOINTS:
+    n = len(BINANCE_ENDPOINTS)
+    ordered = [BINANCE_ENDPOINTS[(start_idx + i) % n] for i in range(n)]
+    for ep in ordered:
         url = f"{ep}{path_with_query}"
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "MatrizCentralV781/1.0", "Accept": "application/json"},
+                headers={"User-Agent": "MatrizCentralV782/1.0", "Accept": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -259,10 +262,14 @@ def fetch_binance_live_tickers(timeout: int = 10) -> Dict[str, Dict[str, float]]
     return out
 
 
-def fetch_binance_bb_1h(coin: str, timeout: int = 6) -> Optional[float]:
+def fetch_binance_bb_1h(coin: str, timeout: int = 6, start_idx: int = 0) -> Optional[float]:
     sym = f"{coin}USDT"
     try:
-        klines = _binance_get_json(f"/api/v3/klines?symbol={sym}&interval=1h&limit=25", timeout=timeout)
+        klines = _binance_get_json(
+            f"/api/v3/klines?symbol={sym}&interval=1h&limit=25",
+            timeout=timeout,
+            start_idx=start_idx,
+        )
         if not isinstance(klines, list) or len(klines) < 20:
             return None
         closes = [safe_float(k[4], 0.0) for k in klines[-20:]]
@@ -279,10 +286,14 @@ def fetch_binance_bb_1h(coin: str, timeout: int = 6) -> Optional[float]:
         return None
 
 
-def fetch_binance_ob_ratio(coin: str, limit: int = 20, timeout: int = 6) -> Optional[float]:
+def fetch_binance_ob_ratio(coin: str, limit: int = 20, timeout: int = 6, start_idx: int = 0) -> Optional[float]:
     sym = f"{coin}USDT"
     try:
-        depth = _binance_get_json(f"/api/v3/depth?symbol={sym}&limit={limit}", timeout=timeout)
+        depth = _binance_get_json(
+            f"/api/v3/depth?symbol={sym}&limit={limit}",
+            timeout=timeout,
+            start_idx=start_idx,
+        )
         if not isinstance(depth, dict):
             return None
         bids = depth.get("bids") or []
@@ -310,13 +321,18 @@ def fetch_binance_5m_microflow(
     fetch_bb1h: bool = True,
     fetch_ob: bool = True,
     timeout: int = 6,
+    start_idx: int = 0,
 ) -> Optional[Dict[str, Any]]:
     sym = f"{coin}USDT"
     out: Dict[str, Any] = {}
 
     if fetch_5m:
         try:
-            klines = _binance_get_json(f"/api/v3/klines?symbol={sym}&interval=5m&limit=105", timeout=timeout)
+            klines = _binance_get_json(
+                f"/api/v3/klines?symbol={sym}&interval=5m&limit=105",
+                timeout=timeout,
+                start_idx=start_idx,
+            )
             if isinstance(klines, list) and len(klines) >= 30:
                 closes = [safe_float(k[4], 0.0) for k in klines]
                 vols = [safe_float(k[5], 0.0) for k in klines]
@@ -359,7 +375,7 @@ def fetch_binance_5m_microflow(
                 if (taker_pct or 0.0) >= 55.0 and (vol_mult or 0.0) >= 1.5:
                     pts += 1
 
-                # Valido si ambos indicadores fueron calculados realmente (>= 0)
+                # Válido si ambos indicadores fueron calculados realmente (>= 0)
                 dato_ok = (vol_mult is not None and vol_mult >= 0.0 and taker_pct is not None and taker_pct >= 0.0)
                 out.update({
                     "precio": last_c,
@@ -372,12 +388,12 @@ def fetch_binance_5m_microflow(
             pass
 
     if fetch_bb1h:
-        bb = fetch_binance_bb_1h(coin, timeout=timeout)
+        bb = fetch_binance_bb_1h(coin, timeout=timeout, start_idx=start_idx)
         if bb is not None and bb > 0:
             out["bb_1h"] = bb
 
     if fetch_ob:
-        ob_r = fetch_binance_ob_ratio(coin, timeout=timeout)
+        ob_r = fetch_binance_ob_ratio(coin, timeout=timeout, start_idx=start_idx)
         if ob_r is not None and ob_r > 0:
             out["ob_ratio"] = ob_r
 
@@ -391,6 +407,7 @@ def fetch_binance_5m_batch(
     need_ob: Optional[Set[str]] = None,
     max_workers: int = 6,
     timeout: int = 6,
+    start_idx: int = 0,
 ) -> Dict[str, Dict[str, Any]]:
     results: Dict[str, Dict[str, Any]] = {}
     if not coins:
@@ -407,6 +424,7 @@ def fetch_binance_5m_batch(
                 c in bb_set,
                 c in ob_set,
                 timeout,
+                start_idx,
             ): c
             for c in coins
             if (c in m5_set or c in bb_set or c in ob_set)
@@ -422,14 +440,33 @@ def fetch_binance_5m_batch(
     return results
 
 
+def _merge_live_retry(live_map: Dict[str, Dict[str, Any]], retry_map: Dict[str, Dict[str, Any]]) -> None:
+    for c, mf in retry_map.items():
+        if c not in live_map:
+            live_map[c] = mf
+            continue
+        if not live_map[c].get("dato_5m_valido") and mf.get("dato_5m_valido"):
+            live_map[c].update({
+                "precio": mf["precio"],
+                "vol_5m_mult": mf["vol_5m_mult"],
+                "taker_buy_pct": mf["taker_buy_pct"],
+                "alineacion_5m": mf["alineacion_5m"],
+                "dato_5m_valido": True,
+            })
+        if safe_float(live_map[c].get("bb_1h"), 0.0) <= 0 and safe_float(mf.get("bb_1h"), 0.0) > 0:
+            live_map[c]["bb_1h"] = mf["bb_1h"]
+        if safe_float(live_map[c].get("ob_ratio"), 0.0) <= 0 and safe_float(mf.get("ob_ratio"), 0.0) > 0:
+            live_map[c]["ob_ratio"] = mf["ob_ratio"]
+
+
 def fetch_binance_full_live_sync(
     coins: List[str],
     max_workers: int = 6,
     stats_out: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """
-    Sincronización EN VIVO completa (5m + BB 1H + OB Ratio) con 2da pasada
-    de reintento selectivo solo para el/los endpoints faltantes.
+    Sincronización EN VIVO completa (5m + BB 1H + OB Ratio) con rotación de
+    endpoints, 2da pasada selectiva y 3ra pasada suave para cubrir huecos de 5m.
     """
     uniq: List[str] = []
     seen: Set[str] = set()
@@ -458,6 +495,7 @@ def fetch_binance_full_live_sync(
         need_ob=set(uniq),
         max_workers=max_workers,
         timeout=6,
+        start_idx=0,
     )
 
     miss_5m = {c for c in uniq if not (live_map.get(c) or {}).get("dato_5m_valido")}
@@ -467,7 +505,7 @@ def fetch_binance_full_live_sync(
 
     if incompletas:
         logger.info(
-            "Reintento selectivo EN VIVO (timeout=8s) para %d monedas (5m:%d | BB:%d | OB:%d)...",
+            "2da pasada selectiva EN VIVO (timeout=8s, start_idx=1) para %d monedas (5m:%d | BB:%d | OB:%d)...",
             len(incompletas), len(miss_5m), len(miss_bb), len(miss_ob),
         )
         time.sleep(0.5)
@@ -478,23 +516,31 @@ def fetch_binance_full_live_sync(
             need_ob=miss_ob,
             max_workers=3,
             timeout=8,
+            start_idx=1,
         )
-        for c, mf in retry_map.items():
-            if c not in live_map:
-                live_map[c] = mf
-            else:
-                if not live_map[c].get("dato_5m_valido") and mf.get("dato_5m_valido"):
-                    live_map[c].update({
-                        "precio": mf["precio"],
-                        "vol_5m_mult": mf["vol_5m_mult"],
-                        "taker_buy_pct": mf["taker_buy_pct"],
-                        "alineacion_5m": mf["alineacion_5m"],
-                        "dato_5m_valido": True,
-                    })
-                if safe_float(live_map[c].get("bb_1h"), 0.0) <= 0 and safe_float(mf.get("bb_1h"), 0.0) > 0:
-                    live_map[c]["bb_1h"] = mf["bb_1h"]
-                if safe_float(live_map[c].get("ob_ratio"), 0.0) <= 0 and safe_float(mf.get("ob_ratio"), 0.0) > 0:
-                    live_map[c]["ob_ratio"] = mf["ob_ratio"]
+        _merge_live_retry(live_map, retry_map)
+
+    miss_5m_2 = {c for c in uniq if not (live_map.get(c) or {}).get("dato_5m_valido")}
+    miss_bb_2 = {c for c in uniq if safe_float((live_map.get(c) or {}).get("bb_1h"), 0.0) <= 0}
+    miss_ob_2 = {c for c in uniq if safe_float((live_map.get(c) or {}).get("ob_ratio"), 0.0) <= 0}
+    restantes = sorted(miss_5m_2 | miss_bb_2 | miss_ob_2)
+
+    if restantes:
+        logger.info(
+            "3ra pasada suave EN VIVO (timeout=10s, workers=2, start_idx=2) para %d monedas (5m:%d | BB:%d | OB:%d)...",
+            len(restantes), len(miss_5m_2), len(miss_bb_2), len(miss_ob_2),
+        )
+        time.sleep(1.2)
+        retry_map_2 = fetch_binance_5m_batch(
+            restantes,
+            need_5m=miss_5m_2,
+            need_bb1h=miss_bb_2,
+            need_ob=miss_ob_2,
+            max_workers=2,
+            timeout=10,
+            start_idx=2,
+        )
+        _merge_live_retry(live_map, retry_map_2)
 
     ok_5m = sum(1 for c in uniq if (live_map.get(c) or {}).get("dato_5m_valido"))
     ok_bb = sum(1 for c in uniq if safe_float((live_map.get(c) or {}).get("bb_1h"), 0.0) > 0)
@@ -885,7 +931,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV781{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV782{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -2672,10 +2718,30 @@ def construir_y_guardar_pase_trader_ia(
         return {k: v for k, v in row.items() if not k.startswith("_")}
 
     meta = meta_ciclo or {}
+    ganadoras_hoy_set = {
+        normalize_coin(x.get("moneda"))
+        for x in (meta.get("seguimiento_rojas_hoy") or [])
+        if "GANADORA" in str(x.get("estado_ganadora") or "")
+    }
+
     listas_trader = [r for r in rojas_pregatillo if r.get("_is_lista_trader") == 1 and r.get("dato_5m_valido")]
     relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1 and r.get("dato_5m_valido")]
-    en_caja = [r for r in rojas_pregatillo if r.get("_tier_rank") == 0 and r.get("dato_5m_valido")]
-    en_caja_sin_5m = [r for r in rojas_pregatillo if r.get("_tier_rank") == 0 and not r.get("dato_5m_valido")]
+    en_caja = [
+        r for r in rojas_pregatillo
+        if r.get("_tier_rank") == 0
+        and r.get("dato_5m_valido")
+        and r.get("moneda") not in ganadoras_hoy_set
+    ]
+    en_caja_sin_5m = [
+        r for r in rojas_pregatillo
+        if r.get("_tier_rank") == 0
+        and not r.get("dato_5m_valido")
+        and r.get("moneda") not in ganadoras_hoy_set
+    ]
+    rojas_hoy_ya_ganadoras = [
+        r for r in rojas_pregatillo
+        if r.get("moneda") in ganadoras_hoy_set
+    ]
     rojas_hoy_en_e4 = [r for r in rojas_pregatillo if r.get("es_roja_corte_hoy")]
 
     vr_fast = [r for r in (carril_vr_rows or []) if r.get("opcion_pregatillo") == "SÍ • INYECTADA A E4"]
@@ -2743,7 +2809,7 @@ def construir_y_guardar_pase_trader_ia(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
     payload = {
-        "version": "V7.8.1-FULL-LIVE-ESPEJO",
+        "version": "V7.8.2-FULL-LIVE-ESPEJO",
         "id_ciclo": meta.get("id_ciclo", ""),
         "fecha_corte_rojas": meta.get("fecha_corte_rojas", ""),
         "rojas_corte_hoy": meta.get("rojas_corte_hoy", []),
@@ -2766,6 +2832,7 @@ def construir_y_guardar_pase_trader_ia(
         "relevos": [_clean(x) for x in relevos],
         "en_caja_vigilancia": [_clean(x) for x in en_caja],
         "en_caja_sin_dato_5m": [_clean(x) for x in en_caja_sin_5m],
+        "rojas_hoy_ya_ganadoras": [_clean(x) for x in rojas_hoy_ya_ganadoras],
         "carril_verde_a_roja_pregatillo": [_clean(x) for x in vr_fast[:10]],
         "autopsia_rojas_mensual": [_clean(x) for x in rojas_mes],
         "pool_verde_carril_lento": pool_verde_lento,
@@ -2820,7 +2887,7 @@ def escribir_matriz_excel_9_hojas(
     fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
 
     sheet_themes = {
-        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.8.1 FULL LIVE — RESUMEN EJECUTIVO"),
+        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.8.2 FULL LIVE — RESUMEN EJECUTIVO"),
         "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO (100% VIVO)"),
         "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO (100% VIVO)"),
         "3_ETAPA3_ROJAS_EXPANSION": ("FFDC2626", "FF7F1D1D", "FFB91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
@@ -3102,7 +3169,7 @@ def construir_resumen_telegram_matriz(
     recomp_cnt = int(pase_ia.get("autopsia_recompresion_count", 0))
 
     lines = [
-        f"🧭 MATRIZ CENTRAL V7.8.1 FULL LIVE • {ts} | Ciclo {id_ciclo}",
+        f"🧭 MATRIZ CENTRAL V7.8.2 FULL LIVE • {ts} | Ciclo {id_ciclo}",
         btc_line,
         cov_line,
         f"📅 Corte Rojas: {fecha_corte} ({len(rojas_hoy)} total | {rojas_hoy_en_e4} en E4 | {len(ganadoras_hoy)} >=+8%: {', '.join(ganadoras_hoy[:6]) or 'ninguna'})",
@@ -3148,7 +3215,7 @@ def ejecutar_ciclo(
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    logger.info("=== Iniciando ciclo Matriz Central V7.8.1 FULL LIVE ===")
+    logger.info("=== Iniciando ciclo Matriz Central V7.8.2 FULL LIVE ===")
     telemetria, cadena_v13, meta_ciclo = cargar_estado_y_cadena(state_json, signals_json)
     logger.info("Telemetría JSON: %d monedas | Ciclo=%s", len(telemetria), meta_ciclo.get("id_ciclo") or "-")
 
@@ -3216,12 +3283,12 @@ def ejecutar_ciclo(
                 time.sleep(1.0)
             send_telegram_message(token, cid, tid, resumen_txt, timeout=30)
 
-    logger.info("=== Ciclo Matriz Central V7.8.1 FULL LIVE finalizado ===")
+    logger.info("=== Ciclo Matriz Central V7.8.2 FULL LIVE finalizado ===")
     return pase_ia
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central V7.8.1 FULL LIVE")
+    parser = argparse.ArgumentParser(description="Matriz Central V7.8.2 FULL LIVE")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
