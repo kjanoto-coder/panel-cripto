@@ -32,12 +32,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: ""
 
       - name: Instalar dependencias
         run: |
@@ -57,30 +59,53 @@ jobs:
         run: |
           python bot_ganadoras.py
 
+      - name: Subir snapshot como artifact (30 días)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ganadoras-backup-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: ignore
+          path: |
+            AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx
+            historial_ganadoras.json
+            radar_pre_explosion_historial.json
+            radar_pre_explosion_backup.json
+            autopsia_ganadoras_cache.json
+            dashboard_monedas_ganadoras.png
+
       - name: Guardar cambios en repositorio
         run: |
           set -e
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx historial_ganadoras.json radar_pre_explosion_historial.json autopsia_ganadoras_cache.json dashboard_monedas_ganadoras.png"
-          for f in $ARCHIVOS; do
-            if [ -f "$f" ]; then
-              git add -f "$f"
+          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx historial_ganadoras.json radar_pre_explosion_historial.json radar_pre_explosion_backup.json autopsia_ganadoras_cache.json dashboard_monedas_ganadoras.png"
+
+          stage_files() {
+            for f in $ARCHIVOS; do
+              if [ -f "$f" ]; then
+                git add -f "$f"
+              fi
+            done
+            if [ -d "backups_ganadoras" ]; then
+              git add -A -f backups_ganadoras
             fi
-          done
+          }
+
+          stage_files
 
           if git diff --cached --quiet; then
             echo "Sin cambios en archivos de Monedas Ganadoras."
             exit 0
           fi
 
-          git commit -m "chore(ganadoras): actualizar archivo unificado, comparativa, autopsia y viñetas [skip ci]"
+          git commit -m "chore(ganadoras): actualizar archivo unificado, backups, autopsia y viñetas [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for attempt in 1 2 3; do
-            git fetch origin "$CURRENT_BRANCH"
-            if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+            git fetch origin "$CURRENT_BRANCH" --depth=5
+            if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
               if git push origin "HEAD:$CURRENT_BRANCH"; then
                 echo "Push exitoso en intento $attempt."
                 exit 0
@@ -88,14 +113,10 @@ jobs:
             else
               echo "Conflicto en rebase (intento $attempt/3); resolviendo con artefactos locales..."
               git rebase --abort 2>/dev/null || true
-              git fetch origin "$CURRENT_BRANCH"
+              git fetch origin "$CURRENT_BRANCH" --depth=5
               git reset --soft "origin/$CURRENT_BRANCH"
-              for f in $ARCHIVOS; do
-                if [ -f "$f" ]; then
-                  git add -f "$f"
-                fi
-              done
-              git commit --amend -m "chore(ganadoras): actualizar archivo unificado, comparativa, autopsia y viñetas [skip ci]" || true
+              stage_files
+              git commit --amend -m "chore(ganadoras): actualizar archivo unificado, backups, autopsia y viñetas [skip ci]" || true
             fi
             echo "Reintentando push ($attempt/3)..."
             sleep 3
