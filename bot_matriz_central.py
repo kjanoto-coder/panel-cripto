@@ -4,15 +4,17 @@ bot_matriz_central.py (V7.6-UNIFICADO-ESPEJO)
 ---------------------------------------------
 - Evoluciona de V7.5 a V7.6:
   1. Cupo reservado e intocable para TODAS las Rojas del corte de hoy en 4_ETAPA4.
-  2. 5_CARRIL_VERDE_A_ROJA exige dato 5m vivo (Vol/Taker > 0) para inyectar a E4
-     y ordena por calidad viva en vez de retorno máximo histórico.
+  2. 5_CARRIL_VERDE_A_ROJA exige dato 5m vivo (Vol/Taker > 0) para inyectar a E4,
+     ordena por calidad viva y resincroniza la etiqueta "SÍ • INYECTADA A E4"
+     contra lo que realmente entró a 4_ETAPA4.
   3. Endurece LISTA TRADER • ENTRADA ACTIVA (máx. 6): exige Prioridad >= 72%,
      BB 1H <= 6.5%, Vol 5m >= 1.5x, Taker >= 60%, Alineación >= 2/4 y OB >= 1.0
      (consulta /api/v3/depth en vivo si falta OB Ratio).
-  4. Sincronía exacta de conteos entre Excel, JSON y Telegram + timeout 90s/30s.
-  5. Suma 2 pestañas espejo:
+  4. Reintento 5m prioritario (timeout=8s) para Rojas del Día sin dato 5m válido.
+  5. Sincronía exacta de conteos entre Excel, JSON y Telegram + timeout 90s/30s.
+  6. Suma 2 pestañas espejo:
      - 6_PRE_EXPLOSION_PROCESO (Hoy vs Días Anteriores)
-     - 7_AUTOPSIA_GANADORAS (Estadísticas de ganadoras + calce de candidatas E4)
+     - 7_AUTOPSIA_GANADORAS (Estadísticas de ganadoras + respaldo 5C_VERDE_A_ROJA)
 """
 
 from __future__ import annotations
@@ -644,7 +646,6 @@ def clasificar_bloques_ab(
 
     no_estirada = (var_24h <= 12.0) or (var_24h <= 18.0 and 0.0 < bb_1h <= 5.5 and taker >= 62.0)
 
-    # Criterio estricto V7.6 para LISTA TRADER • ENTRADA ACTIVA
     faltantes_lista: List[str] = []
     if not (0.0 < bb_1h <= 6.5):
         faltantes_lista.append(f"BB>{6.5:.1f}%")
@@ -1258,9 +1259,17 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "estado": str(row.get("Estado") or row.get("Veredicto") or "").strip(),
             })
 
-    # Espejo Autopsia: autopsia1_ordenadas, autopsia2_hoy, autopsia3_hoy
+    # Espejo Autopsia: buscar cabecera real en autopsia1_ordenadas, autopsia2_hoy, autopsia3_hoy
     for sheet_aut in ("autopsia1_ordenadas", "autopsia2_hoy", "autopsia3_hoy"):
-        df_a = _leer_hoja_simple(xls, sheet_aut)
+        if sheet_aut not in xls.sheet_names:
+            continue
+        df_a = pd.DataFrame()
+        for req in ({"Moneda"}, {"Ticker"}, {"Symbol"}):
+            df_a = _leer_tabla_por_cabecera(xls, sheet_aut, req, max_scan=20)
+            if not df_a.empty:
+                break
+        if df_a.empty:
+            df_a = _leer_hoja_simple(xls, sheet_aut)
         if df_a.empty:
             continue
         for _, row in df_a.iterrows():
@@ -1278,6 +1287,22 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "dias": max(1, safe_int(row.get("Dias") or row.get("Cantidad_de_Dias"), 1)),
                 "retorno_pct": safe_float(row.get("Retorno_Max_Pct") or row.get("Max_Subida_Pct") or row.get("Ganancia_Pct"), 0.0),
             })
+
+    # Respaldo: si autopsia1/2/3 no están o están vacías, nutrir con ganadoras de 5C_VERDE_A_ROJA
+    if not res["autopsia_rows"] and res["verde_a_roja_5c"]:
+        for coin_vr, vr in res["verde_a_roja_5c"].items():
+            if vr.get("wins_8pct", 0) > 0:
+                res["autopsia_rows"].append({
+                    "fuente": "5C_VERDE_A_ROJA (Wins >=8%)",
+                    "moneda": coin_vr,
+                    "bb_1h": safe_float((res["comprimidas_5b"].get(coin_vr) or {}).get("bb_1h"), 0.0),
+                    "vol_5m": safe_float((res["comprimidas_5b"].get(coin_vr) or {}).get("vol_5m_mult"), 0.0),
+                    "taker": 0.0,
+                    "ob_ratio": safe_float((res["comprimidas_5b"].get(coin_vr) or {}).get("ob_ratio"), 0.0),
+                    "alineacion_5m": str((res["comprimidas_5b"].get(coin_vr) or {}).get("alineacion_5m") or ""),
+                    "dias": safe_int(vr.get("dias"), 1),
+                    "retorno_pct": safe_float(vr.get("retorno_max_pct"), 0.0),
+                })
 
     return res
 
@@ -1542,9 +1567,15 @@ def _calcular_autopsia_stats(
     def _avg(lst: List[float], default: float) -> float:
         return round(sum(lst) / len(lst), 2) if lst else default
 
+    fuente_default = (
+        str(autopsia_raw[0].get("fuente"))
+        if autopsia_raw and all(x.get("fuente") == autopsia_raw[0].get("fuente") for x in autopsia_raw)
+        else ("autopsia1/2/3 (libro espejo)" if autopsia_raw else "Parámetros base + 5C_VERDE_A_ROJA")
+    )
+
     stats = {
         "muestra_autopsia": len(autopsia_raw),
-        "fuente_datos": "autopsia1/2/3 (libro espejo)" if autopsia_raw else "Parámetros base + 5C_VERDE_A_ROJA",
+        "fuente_datos": fuente_default,
         "bb_1h_prom": _avg(bbs, 6.2),
         "vol_5m_prom": _avg(vols, 1.8),
         "taker_prom": _avg(takers, 60.0),
@@ -1610,7 +1641,6 @@ def _construir_proceso_pre_explosion(
     filas: List[Dict[str, Any]] = []
     vistas_hoy: Set[str] = set()
 
-    # BLOQUE A — ENTRADAS DE HOY
     for seg in seguimiento_rojas_hoy:
         c = seg["moneda"]
         vistas_hoy.add(c)
@@ -1642,7 +1672,6 @@ def _construir_proceso_pre_explosion(
             "estado": est,
         })
 
-    # BLOQUE B — DÍAS ANTERIORES (PROCESO) desde 15_COMPRIMIDAS_SEG_CONTINUO
     vistas_b: Set[str] = set()
     for item in proceso_15:
         c = item["moneda"]
@@ -1678,7 +1707,6 @@ def _construir_proceso_pre_explosion(
             "estado": est,
         })
 
-    # Fallback para Bloque B si el libro no trae 15_COMPRIMIDAS_SEG_CONTINUO
     if not vistas_b:
         for c, bm in sorted(base_maestra.items(), key=lambda kv: (-safe_int(kv[1].get("total_apariciones"), 0), kv[0]))[:30]:
             if c in vistas_hoy:
@@ -1875,7 +1903,6 @@ def construir_universo_espejo(
         if normalize_coin(item.get("coin") or item.get("moneda")) and _en_universo_cazador(normalize_coin(item.get("coin") or item.get("moneda")))
     }
 
-    # PRIORIDAD 1 ABSOLUTA: ROJAS del último corte real de Cazador Táctico
     ordered_pg_coins: List[str] = []
     for c in (
         rojas_corte_hoy
@@ -1898,7 +1925,24 @@ def construir_universo_espejo(
     }
     live_5m_batch = fetch_binance_5m_batch(target_5m, need_bb1h=need_bb1h, need_ob=need_ob, max_workers=6) if live_prices else {}
 
-    # Escanear BB 1H vivo de TODAS las V->R históricas sin caja
+    # Reintento prioritario para Rojas del Día sin dato 5m válido
+    if live_prices and rojas_corte_hoy:
+        rojas_sin_5m = [
+            c for c in rojas_corte_hoy
+            if not (live_5m_batch.get(c) or {}).get("dato_5m_valido")
+        ]
+        if rojas_sin_5m:
+            logger.info("Reintento 5m prioritario para Rojas de hoy: %s", ", ".join(rojas_sin_5m))
+            for c_r in rojas_sin_5m:
+                mf_retry = fetch_binance_5m_microflow(
+                    c_r,
+                    fetch_bb1h=(c_r in need_bb1h),
+                    fetch_ob=(c_r in need_ob),
+                    timeout=8,
+                )
+                if mf_retry:
+                    live_5m_batch[c_r] = mf_retry
+
     if live_prices:
         vr_sin_bb = [
             c for c in verde_a_roja_5c.keys()
@@ -1958,7 +2002,6 @@ def construir_universo_espejo(
         ),
     )
 
-    # AJUSTE 2: 5_CARRIL_VERDE_A_ROJA solo calidad viva
     carril_vr_rows: List[Dict[str, Any]] = []
     carril_vr_fast_coins: Set[str] = set()
     vr_universe: List[str] = []
@@ -1993,7 +2036,6 @@ def construir_universo_espejo(
         dato_5m_ok = bool(merged.get("dato_5m_valido"))
         max_ret_vr = max(safe_float(vr5c.get("retorno_max_pct"), 0.0), safe_float(merged.get("max_subida_hist_pct"), 0.0))
 
-        # Exige obligatoriamente dato_5m_valido para inyectar a Etapa 4
         opcion_pg = es_fast and dato_5m_ok and precio > 0 and (-5.0 <= var_24h <= 12.0) and (0.0 < bb_1h <= 8.5)
         if opcion_pg:
             carril_vr_fast_coins.add(coin)
@@ -2030,7 +2072,6 @@ def construir_universo_espejo(
             }
         )
 
-    # Orden por CALIDAD VIVA (no por retorno máximo histórico)
     carril_vr_rows.sort(
         key=lambda x: (
             -x["_opcion_pg"],
@@ -2049,7 +2090,6 @@ def construir_universo_espejo(
         if r["_opcion_pg"] == 1 and r["moneda"] not in ordered_pg_coins and len(ordered_pg_coins) < 80:
             ordered_pg_coins.append(r["moneda"])
 
-    # AJUSTE 1 y 3: Construir Etapa 4 blindando TODAS las Rojas de hoy
     rojas_pregatillo_all: List[Dict[str, Any]] = []
     for c in ordered_pg_coins:
         base_m = _fusionar_metricas_espejo(
@@ -2134,7 +2174,6 @@ def construir_universo_espejo(
             }
         )
 
-    # Limitar LISTA TRADER a máx. 6 mejores por Prioridad (%)
     listas_ordenadas = sorted(
         [r for r in rojas_pregatillo_all if r["_tier_rank"] == 2],
         key=lambda x: (-safe_float(x.get("prioridad_pct")), str(x.get("moneda") or "")),
@@ -2146,7 +2185,6 @@ def construir_universo_espejo(
         extra["_is_lista_trader"] = 0
         extra["_is_relevo_urgente"] = 1
 
-    # Cupo reservado e intocable para TODAS las Rojas de hoy + hasta 25 adicionales
     rojas_hoy_rows = sorted(
         [r for r in rojas_pregatillo_all if r["es_roja_corte_hoy"]],
         key=lambda x: (-x["_tier_rank"], -safe_float(x.get("prioridad_pct")), str(x.get("moneda") or "")),
@@ -2160,7 +2198,6 @@ def construir_universo_espejo(
         key=lambda x: (-x["_tier_rank"], -(1 if x["es_roja_corte_hoy"] else 0), -safe_float(x.get("prioridad_pct")), str(x.get("moneda") or "")),
     )
 
-    # Evaluar Autopsia sobre la lista final de Etapa 4
     autopsia_stats, autopsia_eval_e4 = _calcular_autopsia_stats(
         aud.get("autopsia_rows") or [],
         verde_a_roja_5c,
@@ -2168,6 +2205,14 @@ def construir_universo_espejo(
     )
 
     pg_map_by_coin = {r["moneda"]: r for r in rojas_pregatillo}
+
+    # Sincronía exacta: marcar en 5_CARRIL_VERDE_A_ROJA solo las que entraron realmente a E4
+    for r in carril_vr_rows:
+        if r.get("_opcion_pg") == 1 and r["moneda"] not in pg_map_by_coin:
+            r["_opcion_pg"] = 0
+            r["opcion_pregatillo"] = "LISTA V->R (CUPO E4 LLENO)"
+        elif r.get("_opcion_pg") == 1 and r["moneda"] in pg_map_by_coin:
+            r["opcion_pregatillo"] = "SÍ • INYECTADA A E4"
 
     seguimiento_rojas_hoy: List[Dict[str, Any]] = []
     for c in rojas_corte_hoy:
