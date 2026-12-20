@@ -11,7 +11,9 @@ bot_matriz_central.py (V7.8-FULL-LIVE-ESPEJO)
   3. Segunda pasada de reintento automático (timeout=8s, menos concurrencia)
      para cualquier moneda que quede sin dato 5m, BB 1H u OB Ratio vivo.
   4. Filtro estricto de pares con ticker vivo en Binance cuando live_prices=True.
-  5. Mantiene intactas las 9 pestañas espejo, sincronía V->R, JSON y Telegram.
+  5. Auditoría de cobertura EN VIVO (5m | BB 1H | OB Ratio) en logs, JSON,
+     0_RESUMEN_EJECUTIVO del Excel y mensaje de Telegram.
+  6. Mantiene intactas las 9 pestañas espejo, sincronía V->R, JSON y Telegram.
 """
 
 from __future__ import annotations
@@ -397,6 +399,7 @@ def fetch_binance_5m_batch(
 def fetch_binance_full_live_sync(
     coins: List[str],
     max_workers: int = 8,
+    stats_out: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """
     Sincronización EN VIVO completa (5m + BB 1H + OB Ratio) con 2da pasada
@@ -409,6 +412,16 @@ def fetch_binance_full_live_sync(
             uniq.append(c)
             seen.add(c)
     if not uniq:
+        if stats_out is not None:
+            stats_out.update({
+                "total_objetivo": 0,
+                "ok_5m": 0,
+                "ok_bb1h": 0,
+                "ok_ob": 0,
+                "pct_5m": 0.0,
+                "pct_bb1h": 0.0,
+                "pct_ob": 0.0,
+            })
         return {}
 
     logger.info("Consultando microflujo 5m + BB 1H + OB Ratio EN VIVO para %d monedas...", len(uniq))
@@ -456,9 +469,22 @@ def fetch_binance_full_live_sync(
     ok_5m = sum(1 for c in uniq if (live_map.get(c) or {}).get("dato_5m_valido"))
     ok_bb = sum(1 for c in uniq if safe_float((live_map.get(c) or {}).get("bb_1h"), 0.0) > 0)
     ok_ob = sum(1 for c in uniq if safe_float((live_map.get(c) or {}).get("ob_ratio"), 0.0) > 0)
+    tot = len(uniq)
+    if stats_out is not None:
+        stats_out.update({
+            "total_objetivo": tot,
+            "ok_5m": ok_5m,
+            "ok_bb1h": ok_bb,
+            "ok_ob": ok_ob,
+            "pct_5m": round((ok_5m / tot) * 100.0, 1) if tot > 0 else 0.0,
+            "pct_bb1h": round((ok_bb / tot) * 100.0, 1) if tot > 0 else 0.0,
+            "pct_ob": round((ok_ob / tot) * 100.0, 1) if tot > 0 else 0.0,
+        })
     logger.info(
-        "Cobertura EN VIVO final: %d/%d con 5m válido | %d/%d con BB 1H | %d/%d con OB Ratio",
-        ok_5m, len(uniq), ok_bb, len(uniq), ok_ob, len(uniq),
+        "Cobertura EN VIVO final: %d/%d con 5m válido (%.1f%%) | %d/%d con BB 1H (%.1f%%) | %d/%d con OB Ratio (%.1f%%)",
+        ok_5m, tot, (ok_5m / tot * 100.0) if tot else 0.0,
+        ok_bb, tot, (ok_bb / tot * 100.0) if tot else 0.0,
+        ok_ob, tot, (ok_ob / tot * 100.0) if tot else 0.0,
     )
     return live_map
 
@@ -1370,6 +1396,7 @@ def cargar_estado_y_cadena(
         "fecha_corte_rojas": "",
         "rojas_corte_hoy": [],
         "seguimiento_rojas_hoy": [],
+        "live_coverage": {},
     }
 
     for jf in [state_path, signals_path, Path("reporte_ia_tactico.json")]:
@@ -2163,7 +2190,23 @@ def construir_universo_espejo(
         if c and (not live_ok or c in live_tickers) and c not in all_live_coins:
             all_live_coins.append(c)
 
-    live_5m_batch = fetch_binance_full_live_sync(all_live_coins, max_workers=8) if live_prices else {}
+    live_coverage: Dict[str, Any] = {
+        "ticker_live_ok": live_ok,
+        "total_objetivo": 0,
+        "ok_5m": 0,
+        "ok_bb1h": 0,
+        "ok_ob": 0,
+        "pct_5m": 0.0,
+        "pct_bb1h": 0.0,
+        "pct_ob": 0.0,
+    }
+    live_5m_batch = (
+        fetch_binance_full_live_sync(all_live_coins, max_workers=8, stats_out=live_coverage)
+        if live_prices
+        else {}
+    )
+    if meta_ciclo is not None:
+        meta_ciclo["live_coverage"] = live_coverage
 
     # Actualizar TODO el Pool Verde con telemetría en vivo
     for c, row in pool_verde_map.items():
@@ -2673,6 +2716,7 @@ def construir_y_guardar_pase_trader_ia(
         "seguimiento_rojas_hoy": meta.get("seguimiento_rojas_hoy", []),
         "corte_pre_explosion_art": meta.get("corte_vivo_art", ""),
         "btc_vivo": meta.get("btc_vivo", {}),
+        "live_coverage": meta.get("live_coverage", {}),
         "autopsia_stats": autopsia_stats or {},
         "actualizado_utc": ts_utc,
         "actualizado_art": ts_art,
@@ -2840,6 +2884,14 @@ def escribir_matriz_excel_9_hojas(
         if btc.get("btc_live_ok") and btc.get("btc_precio_vivo") is not None
         else f"SIN DATO VIVO ({btc.get('btc_status') or 'N/D'})"
     )
+    cov = pase_ia.get("live_coverage") or {}
+    tot_cov = int(cov.get("total_objetivo") or 0)
+    cov_txt = (
+        f"5m: {cov.get('ok_5m', 0)}/{tot_cov} ({cov.get('pct_5m', 0):.0f}%) | "
+        f"BB1H: {cov.get('ok_bb1h', 0)}/{tot_cov} ({cov.get('pct_bb1h', 0):.0f}%) | "
+        f"OB: {cov.get('ok_ob', 0)}/{tot_cov} ({cov.get('pct_ob', 0):.0f}%)"
+        if tot_cov > 0 else "SIN CONSULTA EN VIVO"
+    )
     rojas_hoy_lst = pase_ia.get("rojas_corte_hoy") or []
     seg_hoy = pase_ia.get("seguimiento_rojas_hoy") or []
     ganadoras_hoy_cnt = sum(1 for x in seg_hoy if "GANADORA" in str(x.get("estado_ganadora") or ""))
@@ -2852,6 +2904,7 @@ def escribir_matriz_excel_9_hojas(
     ws0.append(["Fecha Corte Rojas (Cazador)", fecha_corte_rojas])
     ws0.append(["Rojas del Día (Total | En E4 | Ganadoras >=+8%)", f"{len(rojas_hoy_lst)} | {pase_ia.get('rojas_hoy_en_e4_count', 0)} | {ganadoras_hoy_cnt} ({', '.join(rojas_hoy_lst[:12])})"])
     ws0.append(["BTC Vivo", btc_txt])
+    ws0.append(["Cobertura EN VIVO (5m | BB1H | OB)", cov_txt])
     ws0.append(["Candidatas Pool Verde / Etapa 1", len(etapa1_rows)])
     ws0.append(["Candidatas Etapa 2 Amarillas", len(amarillas)])
     ws0.append(["Monedas Rojas (Etapa 3)", len(rojas_expansion)])
@@ -2991,6 +3044,17 @@ def construir_resumen_telegram_matriz(
     else:
         btc_line = f"₿ BTC: SIN DATO VIVO ({btc.get('btc_status') or 'N/D'})"
 
+    cov = pase_ia.get("live_coverage") or {}
+    tot_cov = int(cov.get("total_objetivo") or 0)
+    if tot_cov > 0:
+        cov_line = (
+            f"📡 Cobertura Live: 5m {cov.get('ok_5m', 0)}/{tot_cov} ({cov.get('pct_5m', 0):.0f}%) | "
+            f"BB1H {cov.get('ok_bb1h', 0)}/{tot_cov} ({cov.get('pct_bb1h', 0):.0f}%) | "
+            f"OB {cov.get('ok_ob', 0)}/{tot_cov} ({cov.get('pct_ob', 0):.0f}%)"
+        )
+    else:
+        cov_line = "📡 Cobertura Live: SIN CONSULTA EN VIVO"
+
     listas_t = pase_ia.get("listas_trader_activas", [])
     relevos_u = pase_ia.get("relevos_urgentes_explotar", [])
     vr_en_e4 = int(pase_ia.get("vr_en_e4_count", 0))
@@ -3001,6 +3065,7 @@ def construir_resumen_telegram_matriz(
     lines = [
         f"🧭 MATRIZ CENTRAL V7.8 FULL LIVE • {ts} | Ciclo {id_ciclo}",
         btc_line,
+        cov_line,
         f"📅 Corte Rojas: {fecha_corte} ({len(rojas_hoy)} total | {rojas_hoy_en_e4} en E4 | {len(ganadoras_hoy)} >=+8%: {', '.join(ganadoras_hoy[:6]) or 'ninguna'})",
         f"📘 Excel: {matriz_filename}",
         f"📊 Verde: {len(etapa1_rows)} | Amarillas: {len(amarillas)} | Rojas: {len(rojas_expansion)} | Pre-Gatillo: {len(rojas_pregatillo)} (V→R en E4: {vr_en_e4})",
@@ -3067,7 +3132,13 @@ def ejecutar_ciclo(
         meta_ciclo=meta_ciclo,
     )
     if dry_run:
-        return {"ok": True, "dry_run": True, "id_ciclo": meta_ciclo.get("id_ciclo", ""), "fecha_corte_rojas": meta_ciclo.get("fecha_corte_rojas", "")}
+        return {
+            "ok": True,
+            "dry_run": True,
+            "id_ciclo": meta_ciclo.get("id_ciclo", ""),
+            "fecha_corte_rojas": meta_ciclo.get("fecha_corte_rojas", ""),
+            "live_coverage": meta_ciclo.get("live_coverage", {}),
+        }
 
     hist_verde = actualizar_historial_pool_verde(hist_verde_json, etapa1_rows, meta_ciclo)
     pase_ia = construir_y_guardar_pase_trader_ia(
