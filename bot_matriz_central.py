@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (V7.7-UNIFICADO-ESPEJO)
+bot_matriz_central.py (V7.8-FULL-LIVE-ESPEJO)
 ---------------------------------------------
-- Evoluciona de V7.6 a V7.7:
-  1. Cupo reservado e intocable para TODAS las Rojas del corte de hoy en 4_ETAPA4.
-  2. 5_CARRIL_VERDE_A_ROJA exige dato 5m vivo (Vol/Taker > 0) para inyectar a E4,
-     ordena por calidad viva y resincroniza la etiqueta "SÍ • INYECTADA A E4"
-     contra lo que realmente entró a 4_ETAPA4.
-  3. Conteo exacto sincronizado de V->R Inyectadas entre hoja 5, 0_RESUMEN_EJECUTIVO,
-     JSON y Telegram.
-  4. Endurece LISTA TRADER • ENTRADA ACTIVA (máx. 6): exige Prioridad >= 72%,
-     BB 1H <= 6.5%, Vol 5m >= 1.5x, Taker >= 60%, Alineación >= 2/4 y OB >= 1.0
-     (consulta /api/v3/depth en vivo si falta OB Ratio).
-  5. Reintento 5m prioritario (timeout=8s) para Rojas del Día sin dato 5m válido.
-  6. Suma 9.ª pestaña espejo:
-     - 8_AUTOPSIA_ROJAS_MENSUAL (Autopsia desde el 1.º del mes en curso, sin cupo,
-       con bucle continuo de seguimiento y detección de RE-COMPRESIÓN / RE-ENTRADA).
+- Evoluciona de V7.7 a V7.8 FULL LIVE:
+  1. Refresco EN VIVO para TODO el universo activo (sin tope [:80]):
+     Pool Verde, Amarillas, Rojas Expansión, Pre-Gatillo E4, Carril V->R,
+     Proceso y Autopsia Mensual de Rojas.
+  2. Refresca SIEMPRE BB 1H y OB Ratio desde Binance en modo live (no recicla
+     valores viejos guardados en Excel/JSON).
+  3. Segunda pasada de reintento automático (timeout=8s, menos concurrencia)
+     para cualquier moneda que quede sin dato 5m, BB 1H u OB Ratio vivo.
+  4. Filtro estricto de pares con ticker vivo en Binance cuando live_prices=True.
+  5. Mantiene intactas las 9 pestañas espejo, sincronía V->R, JSON y Telegram.
 """
 
 from __future__ import annotations
@@ -96,10 +92,10 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v77] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v78] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v77")
+logger = logging.getLogger("matriz_central_v78")
 
 
 def ahora_art() -> datetime:
@@ -220,7 +216,7 @@ def _binance_get_json(path_with_query: str, timeout: int = 8) -> Any:
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "MatrizCentralV77/1.0", "Accept": "application/json"},
+                headers={"User-Agent": "MatrizCentralV78/1.0", "Accept": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -239,7 +235,7 @@ def _binance_get_json(path_with_query: str, timeout: int = 8) -> Any:
     raise RuntimeError("Sin endpoints disponibles de Binance")
 
 
-def fetch_binance_live_tickers(timeout: int = 8) -> Dict[str, Dict[str, float]]:
+def fetch_binance_live_tickers(timeout: int = 10) -> Dict[str, Dict[str, float]]:
     out: Dict[str, Dict[str, float]] = {}
     try:
         data = _binance_get_json("/api/v3/ticker/24hr", timeout=timeout)
@@ -257,11 +253,11 @@ def fetch_binance_live_tickers(timeout: int = 8) -> Dict[str, Dict[str, float]]:
                 if coin and last_p > 0:
                     out[coin] = {"precio": last_p, "var_24h_pct": round(chg_pct, 2)}
     except Exception as exc:
-        logger.debug("No se pudo consultar ticker vivo Binance (%s); se usan datos locales.", exc)
+        logger.warning("No se pudo consultar ticker vivo Binance (%s); se usan datos locales.", exc)
     return out
 
 
-def fetch_binance_bb_1h(coin: str, timeout: int = 5) -> Optional[float]:
+def fetch_binance_bb_1h(coin: str, timeout: int = 6) -> Optional[float]:
     sym = f"{coin}USDT"
     try:
         klines = _binance_get_json(f"/api/v3/klines?symbol={sym}&interval=1h&limit=25", timeout=timeout)
@@ -281,7 +277,7 @@ def fetch_binance_bb_1h(coin: str, timeout: int = 5) -> Optional[float]:
         return None
 
 
-def fetch_binance_ob_ratio(coin: str, limit: int = 20, timeout: int = 5) -> Optional[float]:
+def fetch_binance_ob_ratio(coin: str, limit: int = 20, timeout: int = 6) -> Optional[float]:
     sym = f"{coin}USDT"
     try:
         depth = _binance_get_json(f"/api/v3/depth?symbol={sym}&limit={limit}", timeout=timeout)
@@ -300,9 +296,9 @@ def fetch_binance_ob_ratio(coin: str, limit: int = 20, timeout: int = 5) -> Opti
 
 def fetch_binance_5m_microflow(
     coin: str,
-    fetch_bb1h: bool = False,
-    fetch_ob: bool = False,
-    timeout: int = 5,
+    fetch_bb1h: bool = True,
+    fetch_ob: bool = True,
+    timeout: int = 6,
 ) -> Optional[Dict[str, Any]]:
     sym = f"{coin}USDT"
     try:
@@ -374,16 +370,17 @@ def fetch_binance_5m_batch(
     coins: List[str],
     need_bb1h: Optional[Set[str]] = None,
     need_ob: Optional[Set[str]] = None,
-    max_workers: int = 6,
+    max_workers: int = 8,
+    timeout: int = 6,
 ) -> Dict[str, Dict[str, Any]]:
     results: Dict[str, Dict[str, Any]] = {}
     if not coins:
         return results
-    bb_set = need_bb1h or set()
-    ob_set = need_ob or set()
+    bb_set = set(coins) if need_bb1h is None else need_bb1h
+    ob_set = set(coins) if need_ob is None else need_ob
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         future_to_coin = {
-            executor.submit(fetch_binance_5m_microflow, c, c in bb_set, c in ob_set): c
+            executor.submit(fetch_binance_5m_microflow, c, c in bb_set, c in ob_set, timeout): c
             for c in coins
         }
         for future in as_completed(future_to_coin):
@@ -397,24 +394,73 @@ def fetch_binance_5m_batch(
     return results
 
 
-def fetch_binance_bb1h_batch(
+def fetch_binance_full_live_sync(
     coins: List[str],
     max_workers: int = 8,
-) -> Dict[str, float]:
-    out: Dict[str, float] = {}
-    if not coins:
-        return out
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_coin = {executor.submit(fetch_binance_bb_1h, c): c for c in coins}
-        for future in as_completed(future_to_coin):
-            c = future_to_coin[future]
-            try:
-                bb = future.result()
-                if bb is not None and bb > 0:
-                    out[c] = bb
-            except Exception:
-                continue
-    return out
+) -> Dict[str, Dict[str, Any]]:
+    """
+    Sincronización EN VIVO completa (5m + BB 1H + OB Ratio) con 2da pasada
+    de reintento para cualquier moneda que quede incompleta.
+    """
+    uniq: List[str] = []
+    seen: Set[str] = set()
+    for c in coins:
+        if c and c not in seen:
+            uniq.append(c)
+            seen.add(c)
+    if not uniq:
+        return {}
+
+    logger.info("Consultando microflujo 5m + BB 1H + OB Ratio EN VIVO para %d monedas...", len(uniq))
+    live_map = fetch_binance_5m_batch(
+        uniq,
+        need_bb1h=set(uniq),
+        need_ob=set(uniq),
+        max_workers=max_workers,
+        timeout=6,
+    )
+
+    incompletas = [
+        c for c in uniq
+        if not live_map.get(c)
+        or not (live_map[c].get("dato_5m_valido"))
+        or safe_float(live_map[c].get("bb_1h"), 0.0) <= 0
+        or safe_float(live_map[c].get("ob_ratio"), 0.0) <= 0
+    ]
+    if incompletas:
+        logger.info("Reintento EN VIVO (timeout=8s) para %d monedas incompletas...", len(incompletas))
+        retry_map = fetch_binance_5m_batch(
+            incompletas,
+            need_bb1h={c for c in incompletas if safe_float((live_map.get(c) or {}).get("bb_1h"), 0.0) <= 0},
+            need_ob={c for c in incompletas if safe_float((live_map.get(c) or {}).get("ob_ratio"), 0.0) <= 0},
+            max_workers=4,
+            timeout=8,
+        )
+        for c, mf in retry_map.items():
+            if c not in live_map:
+                live_map[c] = mf
+            else:
+                if not live_map[c].get("dato_5m_valido") and mf.get("dato_5m_valido"):
+                    live_map[c].update({
+                        "precio": mf["precio"],
+                        "vol_5m_mult": mf["vol_5m_mult"],
+                        "taker_buy_pct": mf["taker_buy_pct"],
+                        "alineacion_5m": mf["alineacion_5m"],
+                        "dato_5m_valido": True,
+                    })
+                if safe_float(live_map[c].get("bb_1h"), 0.0) <= 0 and safe_float(mf.get("bb_1h"), 0.0) > 0:
+                    live_map[c]["bb_1h"] = mf["bb_1h"]
+                if safe_float(live_map[c].get("ob_ratio"), 0.0) <= 0 and safe_float(mf.get("ob_ratio"), 0.0) > 0:
+                    live_map[c]["ob_ratio"] = mf["ob_ratio"]
+
+    ok_5m = sum(1 for c in uniq if (live_map.get(c) or {}).get("dato_5m_valido"))
+    ok_bb = sum(1 for c in uniq if safe_float((live_map.get(c) or {}).get("bb_1h"), 0.0) > 0)
+    ok_ob = sum(1 for c in uniq if safe_float((live_map.get(c) or {}).get("ob_ratio"), 0.0) > 0)
+    logger.info(
+        "Cobertura EN VIVO final: %d/%d con 5m válido | %d/%d con BB 1H | %d/%d con OB Ratio",
+        ok_5m, len(uniq), ok_bb, len(uniq), ok_ob, len(uniq),
+    )
+    return live_map
 
 
 def calcular_potencial_subida(
@@ -785,7 +831,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV77{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV78{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -1401,6 +1447,7 @@ def _fusionar_metricas_espejo(
     caz: Optional[Dict[str, Any]],
     vr5c: Optional[Dict[str, Any]] = None,
     live_tickers: Optional[Dict[str, Dict[str, float]]] = None,
+    require_live: bool = False,
 ) -> Dict[str, Any]:
     tel = tel or {}
     bm = bm or {}
@@ -1411,61 +1458,71 @@ def _fusionar_metricas_espejo(
     vr5c = vr5c or {}
     live_t = (live_tickers or {}).get(coin, {})
 
-    precio = (
-        safe_float(live_t.get("precio"), 0.0)
-        or safe_float(tel.get("precio"), 0.0)
-        or safe_float(pg6.get("precio"), 0.0)
-        or safe_float(c5b.get("precio"), 0.0)
-        or safe_float(bm.get("precio_actual"), 0.0)
-        or safe_float(v_det.get("precio_actual"), 0.0)
-        or safe_float(bm.get("precio_base_verde"), 0.0)
-        or safe_float(v_det.get("precio_verde"), 0.0)
-        or safe_float(caz.get("precio"), 0.0)
-        or safe_float(caz.get("precio_inicial"), 0.0)
-    )
-    var_24h = (
-        safe_float(live_t.get("var_24h_pct"), 0.0)
-        if live_t.get("var_24h_pct") is not None
-        else (
-            safe_float(tel.get("cambio_24h_pct"), 0.0)
-            if tel.get("cambio_24h_pct") not in (None, 0, 0.0)
+    if require_live and live_tickers:
+        precio = safe_float(live_t.get("precio"), 0.0)
+        var_24h = safe_float(live_t.get("var_24h_pct"), 0.0)
+        # En modo Full Live, NO heredamos BB1H/OB/Vol/Taker viejos de Excel/JSON
+        bb_1h = 0.0
+        vol_5m: Optional[float] = None
+        taker: Optional[float] = None
+        dato_5m_valido = False
+        ob_ratio = 0.0
+        al_5m = "N/D"
+    else:
+        precio = (
+            safe_float(live_t.get("precio"), 0.0)
+            or safe_float(tel.get("precio"), 0.0)
+            or safe_float(pg6.get("precio"), 0.0)
+            or safe_float(c5b.get("precio"), 0.0)
+            or safe_float(bm.get("precio_actual"), 0.0)
+            or safe_float(v_det.get("precio_actual"), 0.0)
+            or safe_float(bm.get("precio_base_verde"), 0.0)
+            or safe_float(v_det.get("precio_verde"), 0.0)
+            or safe_float(caz.get("precio"), 0.0)
+            or safe_float(caz.get("precio_inicial"), 0.0)
+        )
+        var_24h = (
+            safe_float(live_t.get("var_24h_pct"), 0.0)
+            if live_t.get("var_24h_pct") is not None
             else (
-                safe_float(v_det.get("var_24h_pct"), 0.0)
-                if v_det.get("var_24h_pct") not in (None, 0, 0.0)
-                else safe_float(caz.get("var_24h_pct"), 0.0)
+                safe_float(tel.get("cambio_24h_pct"), 0.0)
+                if tel.get("cambio_24h_pct") not in (None, 0, 0.0)
+                else (
+                    safe_float(v_det.get("var_24h_pct"), 0.0)
+                    if v_det.get("var_24h_pct") not in (None, 0, 0.0)
+                    else safe_float(caz.get("var_24h_pct"), 0.0)
+                )
             )
         )
-    )
-    bb_1h = safe_float(tel.get("bb_1h"), 0.0) or safe_float(pg6.get("bb_1h"), 0.0) or safe_float(c5b.get("bb_1h"), 0.0)
+        bb_1h = safe_float(tel.get("bb_1h"), 0.0) or safe_float(pg6.get("bb_1h"), 0.0) or safe_float(c5b.get("bb_1h"), 0.0)
 
-    vol_5m: Optional[float] = None
-    for cand_v in (tel.get("vol_5m_mult"), pg6.get("vol_5m_mult"), c5b.get("vol_5m_mult")):
-        if cand_v is not None and safe_float(cand_v, 0.0) > 0:
-            vol_5m = round(safe_float(cand_v, 0.0), 2)
-            break
+        vol_5m = None
+        for cand_v in (tel.get("vol_5m_mult"), pg6.get("vol_5m_mult"), c5b.get("vol_5m_mult")):
+            if cand_v is not None and safe_float(cand_v, 0.0) > 0:
+                vol_5m = round(safe_float(cand_v, 0.0), 2)
+                break
 
-    taker: Optional[float] = None
-    for cand_t in (tel.get("taker_buy_pct"), pg6.get("taker_buy_pct")):
-        if cand_t is not None and safe_float(cand_t, 0.0) > 0:
-            taker = round(safe_float(cand_t, 0.0), 1)
-            break
+        taker = None
+        for cand_t in (tel.get("taker_buy_pct"), pg6.get("taker_buy_pct")):
+            if cand_t is not None and safe_float(cand_t, 0.0) > 0:
+                taker = round(safe_float(cand_t, 0.0), 1)
+                break
 
-    dato_5m_valido = bool(vol_5m is not None and taker is not None)
+        dato_5m_valido = bool(vol_5m is not None and taker is not None)
+        ob_ratio = (
+            safe_float(tel.get("ob_ratio"), 0.0)
+            or safe_float(pg6.get("ob_ratio"), 0.0)
+            or safe_float(c5b.get("ob_ratio"), 0.0)
+            or safe_float(bm.get("ob_ratio"), 0.0)
+        )
+        al_5m = "N/D"
+        for cand_al in (tel.get("alineacion_5m"), pg6.get("alineacion_5m"), c5b.get("alineacion_5m")):
+            if _is_valid_al5m(cand_al):
+                al_5m = str(cand_al).strip()
+                break
+
     vol_calc = vol_5m if vol_5m is not None else 0.0
     taker_calc = taker if taker is not None else 0.0
-
-    ob_ratio = (
-        safe_float(tel.get("ob_ratio"), 0.0)
-        or safe_float(pg6.get("ob_ratio"), 0.0)
-        or safe_float(c5b.get("ob_ratio"), 0.0)
-        or safe_float(bm.get("ob_ratio"), 0.0)
-    )
-
-    al_5m = "N/D"
-    for cand_al in (tel.get("alineacion_5m"), pg6.get("alineacion_5m"), c5b.get("alineacion_5m")):
-        if _is_valid_al5m(cand_al):
-            al_5m = str(cand_al).strip()
-            break
 
     wins_8pct = max(safe_int(bm.get("wins_8pct"), 0), safe_int(pg6.get("wins_8pct"), 0), safe_int(vr5c.get("wins_8pct"), 0))
     max_sub_hist = max(safe_float(bm.get("max_subida_hist_pct"), 0.0), safe_float(caz.get("max_subida_pct"), 0.0), safe_float(vr5c.get("retorno_max_pct"), 0.0))
@@ -1540,7 +1597,8 @@ def _aplicar_live_5m(row: Dict[str, Any], live_5m_batch: Dict[str, Dict[str, Any
     mf5 = live_5m_batch.get(c) if c else None
     if not mf5:
         return
-    row["precio"] = mf5["precio"]
+    if safe_float(mf5.get("precio"), 0.0) > 0:
+        row["precio"] = mf5["precio"]
     if mf5.get("vol_5m_mult") is not None:
         row["vol_5m_mult"] = mf5["vol_5m_mult"]
     if mf5.get("taker_buy_pct") is not None:
@@ -1549,7 +1607,8 @@ def _aplicar_live_5m(row: Dict[str, Any], live_5m_batch: Dict[str, Dict[str, Any
         row["bb_1h"] = mf5["bb_1h"]
     if mf5.get("ob_ratio") is not None and safe_float(mf5.get("ob_ratio"), 0.0) > 0:
         row["ob_ratio"] = mf5["ob_ratio"]
-    row["alineacion_5m"] = mf5["alineacion_5m"]
+    if _is_valid_al5m(mf5.get("alineacion_5m")):
+        row["alineacion_5m"] = mf5["alineacion_5m"]
     row["dato_5m_valido"] = bool(mf5.get("dato_5m_valido"))
     row["dashboard_url"] = construir_dashboard_url(c, row["precio"], safe_float(row.get("var_24h_pct"), 0.0))
 
@@ -1678,6 +1737,8 @@ def _construir_proceso_pre_explosion(
         c = item["moneda"]
         if c in vistas_hoy or c in vistas_b:
             continue
+        if live_tickers and c not in live_tickers:
+            continue
         f1 = item.get("fecha_1ra") or ""
         if f1 == hoy_str:
             continue
@@ -1711,6 +1772,8 @@ def _construir_proceso_pre_explosion(
     if not vistas_b:
         for c, bm in sorted(base_maestra.items(), key=lambda kv: (-safe_int(kv[1].get("total_apariciones"), 0), kv[0]))[:30]:
             if c in vistas_hoy:
+                continue
+            if live_tickers and c not in live_tickers:
                 continue
             p_ent = safe_float(bm.get("precio_base_verde"), 0.0)
             p_vivo = safe_float((live_tickers.get(c) or {}).get("precio"), 0.0) or safe_float(bm.get("precio_actual"), 0.0)
@@ -1756,6 +1819,8 @@ def _construir_autopsia_rojas_mensual(
         f_r = str(ev.get("fecha_roja") or "")[:10]
         coin = normalize_coin(ev.get("moneda"))
         if not coin or not is_valid_date_str(f_r) or f_r < inicio_mes_str:
+            continue
+        if live_tickers and coin not in live_tickers:
             continue
         por_moneda.setdefault(coin, []).append(ev)
 
@@ -1809,11 +1874,11 @@ def _construir_autopsia_rojas_mensual(
         p_pico_est = p_primera * (1.0 + pct_max / 100.0) if (p_primera > 0 and pct_max > 0) else p_vivo
         drawdown_pico = round(((p_vivo - p_pico_est) / p_pico_est) * 100.0, 2) if (p_pico_est > 0 and p_vivo > 0) else 0.0
 
-        bb_1h = safe_float(pg.get("bb_1h")) or safe_float(mf5.get("bb_1h")) or safe_float(pv.get("bb_1h"))
-        vol_5m = pg.get("vol_5m_mult") if pg.get("vol_5m_mult") is not None else (mf5.get("vol_5m_mult") if mf5.get("vol_5m_mult") is not None else pv.get("vol_5m_mult"))
-        taker = pg.get("taker_buy_pct") if pg.get("taker_buy_pct") is not None else (mf5.get("taker_buy_pct") if mf5.get("taker_buy_pct") is not None else pv.get("taker_buy_pct"))
-        ob_ratio = safe_float(pg.get("ob_ratio")) or safe_float(mf5.get("ob_ratio")) or safe_float(pv.get("ob_ratio"))
-        al_5m = str(pg.get("alineacion_5m") or mf5.get("alineacion_5m") or pv.get("alineacion_5m") or "N/D")
+        bb_1h = safe_float(mf5.get("bb_1h")) or safe_float(pg.get("bb_1h")) or safe_float(pv.get("bb_1h"))
+        vol_5m = mf5.get("vol_5m_mult") if mf5.get("vol_5m_mult") is not None else (pg.get("vol_5m_mult") if pg.get("vol_5m_mult") is not None else pv.get("vol_5m_mult"))
+        taker = mf5.get("taker_buy_pct") if mf5.get("taker_buy_pct") is not None else (pg.get("taker_buy_pct") if pg.get("taker_buy_pct") is not None else pv.get("taker_buy_pct"))
+        ob_ratio = safe_float(mf5.get("ob_ratio")) or safe_float(pg.get("ob_ratio")) or safe_float(pv.get("ob_ratio"))
+        al_5m = str(mf5.get("alineacion_5m") or pg.get("alineacion_5m") or pv.get("alineacion_5m") or "N/D")
         dato_5m_ok = bool(vol_5m is not None and taker is not None)
 
         calce, _ = evaluar_calce_autopsia(
@@ -1913,7 +1978,8 @@ def construir_universo_espejo(
     eventos_rojas_mes: List[Dict[str, Any]] = list(aud.get("rojas_mes_eventos") or [])
 
     live_tickers = fetch_binance_live_tickers() if live_prices else {}
-    if live_tickers:
+    live_ok = bool(live_tickers)
+    if live_ok:
         logger.info("Precios Spot en vivo sincronizados desde Binance: %d pares.", len(live_tickers))
         if meta_ciclo is not None and "BTC" in live_tickers:
             btc_live = live_tickers["BTC"]
@@ -1990,6 +2056,8 @@ def construir_universo_espejo(
     rojas_hoy_dedup: Dict[str, Dict[str, Any]] = {}
     for ev in rojas_hoy_raw:
         cm = ev["moneda"]
+        if live_ok and cm not in live_tickers:
+            continue
         if cm not in rojas_hoy_dedup:
             rojas_hoy_dedup[cm] = dict(ev)
         else:
@@ -2005,6 +2073,8 @@ def construir_universo_espejo(
 
     def _en_universo_cazador(c: str) -> bool:
         if not c:
+            return False
+        if live_ok and c not in live_tickers:
             return False
         if not cazador_universe:
             return True
@@ -2024,12 +2094,13 @@ def construir_universo_espejo(
             caz=espejo_cazador.get(coin) or cazador_extra.get(coin),
             vr5c=verde_a_roja_5c.get(coin),
             live_tickers=live_tickers,
+            require_live=live_ok,
         )
         merged["estado"] = "POOL_VERDE"
         pool_verde_map[coin] = merged
 
     for coin in sorted(cazador_universe):
-        if coin in pool_verde_map:
+        if coin in pool_verde_map or (live_ok and coin not in live_tickers):
             continue
         caz_info = espejo_cazador.get(coin) or cazador_extra.get(coin) or {}
         bm_info = base_maestra.get(coin, {})
@@ -2046,6 +2117,7 @@ def construir_universo_espejo(
             caz=caz_info,
             vr5c=verde_a_roja_5c.get(coin),
             live_tickers=live_tickers,
+            require_live=live_ok,
         )
         merged["estado"] = "POOL_VERDE"
         pool_verde_map[coin] = merged
@@ -2056,6 +2128,7 @@ def construir_universo_espejo(
         if normalize_coin(item.get("coin") or item.get("moneda")) and _en_universo_cazador(normalize_coin(item.get("coin") or item.get("moneda")))
     }
 
+    # Universo SIN TOPE [:80] para Pre-Gatillo
     ordered_pg_coins: List[str] = []
     for c in (
         rojas_corte_hoy
@@ -2065,69 +2138,34 @@ def construir_universo_espejo(
     ):
         if c and _en_universo_cazador(c) and c not in ordered_pg_coins:
             ordered_pg_coins.append(c)
-    ordered_pg_coins = ordered_pg_coins[:80]
 
-    target_5m = [c for c in ordered_pg_coins if c in live_tickers] if live_tickers else ordered_pg_coins
-    need_bb1h = {
-        c for c in target_5m
-        if safe_float((pool_verde_map.get(c) or {}).get("bb_1h"), 0.0) <= 0
-    }
-    need_ob = {
-        c for c in target_5m
-        if safe_float((pool_verde_map.get(c) or {}).get("ob_ratio"), 0.0) <= 0
-    }
-    live_5m_batch = fetch_binance_5m_batch(target_5m, need_bb1h=need_bb1h, need_ob=need_ob, max_workers=6) if live_prices else {}
+    # Fechas del mes en curso para incluir todas las Rojas de Autopsia Mensual
+    hoy_dt = ahora_art().date()
+    corte_str_ref = fecha_corte_rojas or hoy_dt.strftime("%Y-%m-%d")
+    try:
+        inicio_mes_ref = datetime.strptime(corte_str_ref[:10], "%Y-%m-%d").date().strftime("%Y-%m-01")
+    except Exception:
+        inicio_mes_ref = hoy_dt.strftime("%Y-%m-01")
+    rojas_mes_coins = [
+        normalize_coin(ev.get("moneda"))
+        for ev in eventos_rojas_mes
+        if is_valid_date_str(ev.get("fecha_roja")) and str(ev.get("fecha_roja"))[:10] >= inicio_mes_ref
+    ]
 
-    if live_prices and rojas_corte_hoy:
-        rojas_sin_5m = [
-            c for c in rojas_corte_hoy
-            if not (live_5m_batch.get(c) or {}).get("dato_5m_valido")
-        ]
-        if rojas_sin_5m:
-            logger.info("Reintento 5m prioritario para Rojas de hoy: %s", ", ".join(rojas_sin_5m))
-            for c_r in rojas_sin_5m:
-                mf_retry = fetch_binance_5m_microflow(
-                    c_r,
-                    fetch_bb1h=(c_r in need_bb1h),
-                    fetch_ob=(c_r in need_ob),
-                    timeout=8,
-                )
-                if mf_retry:
-                    live_5m_batch[c_r] = mf_retry
+    # Consulta EN VIVO completa para TODAS las monedas de todas las pestañas
+    all_live_coins: List[str] = []
+    for c in (
+        ordered_pg_coins
+        + list(pool_verde_map.keys())
+        + list(verde_a_roja_5c.keys())
+        + rojas_mes_coins
+    ):
+        if c and (not live_ok or c in live_tickers) and c not in all_live_coins:
+            all_live_coins.append(c)
 
-    if live_prices:
-        vr_sin_bb = [
-            c for c in verde_a_roja_5c.keys()
-            if c not in target_5m
-            and _en_universo_cazador(c)
-            and (not live_tickers or c in live_tickers)
-            and safe_float((pool_verde_map.get(c) or {}).get("bb_1h"), 0.0) <= 0
-        ]
-        if vr_sin_bb:
-            bb_vr_map = fetch_binance_bb1h_batch(vr_sin_bb, max_workers=8)
-            for c, bb_val in bb_vr_map.items():
-                if c in pool_verde_map:
-                    pool_verde_map[c]["bb_1h"] = bb_val
-                if c in telemetria:
-                    telemetria[c]["bb_1h"] = bb_val
-                else:
-                    telemetria[c] = {"coin": c, "symbol": f"{c}USDT", "bb_1h": bb_val}
+    live_5m_batch = fetch_binance_full_live_sync(all_live_coins, max_workers=8) if live_prices else {}
 
-            vr_comprimidas_hoy = [
-                c for c, bb_val in bb_vr_map.items()
-                if 0.0 < bb_val <= 8.5
-                and -5.0 <= safe_float(
-                    (pool_verde_map.get(c) or live_tickers.get(c) or {}).get("var_24h_pct"),
-                    0.0,
-                ) <= 12.0
-            ]
-            if vr_comprimidas_hoy:
-                mf_vr = fetch_binance_5m_batch(vr_comprimidas_hoy, need_bb1h=set(), need_ob=set(vr_comprimidas_hoy), max_workers=6)
-                live_5m_batch.update(mf_vr)
-                for c in vr_comprimidas_hoy:
-                    if c not in ordered_pg_coins:
-                        ordered_pg_coins.append(c)
-
+    # Actualizar TODO el Pool Verde con telemetría en vivo
     for c, row in pool_verde_map.items():
         if c in live_5m_batch:
             _aplicar_live_5m(row, live_5m_batch)
@@ -2177,6 +2215,7 @@ def construir_universo_espejo(
             caz=caz,
             vr5c=vr5c,
             live_tickers=live_tickers,
+            require_live=live_ok,
         )
         _aplicar_live_5m(merged, live_5m_batch)
         es_fast, tipo_carril, motivo = _evaluar_carril_verde_a_roja(coin, merged, bm, vr5c, caz)
@@ -2239,11 +2278,13 @@ def construir_universo_espejo(
     carril_vr_rows = carril_vr_rows[:40]
 
     for r in carril_vr_rows:
-        if r["_opcion_pg"] == 1 and r["moneda"] not in ordered_pg_coins and len(ordered_pg_coins) < 80:
+        if r["_opcion_pg"] == 1 and r["moneda"] not in ordered_pg_coins:
             ordered_pg_coins.append(r["moneda"])
 
     rojas_pregatillo_all: List[Dict[str, Any]] = []
     for c in ordered_pg_coins:
+        if live_ok and c not in live_tickers:
+            continue
         base_m = _fusionar_metricas_espejo(
             coin=c,
             tel=telemetria.get(c) or pregatillo_chain_map.get(c),
@@ -2254,6 +2295,7 @@ def construir_universo_espejo(
             caz=espejo_cazador.get(c) or cazador_extra.get(c),
             vr5c=verde_a_roja_5c.get(c),
             live_tickers=live_tickers,
+            require_live=live_ok,
         )
         _aplicar_live_5m(base_m, live_5m_batch)
 
@@ -2569,7 +2611,6 @@ def construir_y_guardar_pase_trader_ia(
     en_caja = [r for r in rojas_pregatillo if r.get("_tier_rank") == 0]
     rojas_hoy_en_e4 = [r for r in rojas_pregatillo if r.get("es_roja_corte_hoy")]
 
-    # Sincronía exacta con 5_CARRIL_VERDE_A_ROJA ("SÍ • INYECTADA A E4")
     vr_fast = [r for r in (carril_vr_rows or []) if r.get("opcion_pregatillo") == "SÍ • INYECTADA A E4"]
     rojas_mes = autopsia_rojas_mes or []
     recompresion_mes = [r for r in rojas_mes if "RE-COMPRESIÓN" in str(r.get("estado_ciclo") or "")]
@@ -2621,7 +2662,7 @@ def construir_y_guardar_pase_trader_ia(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
     payload = {
-        "version": "V7.7-UNIFICADO-ESPEJO",
+        "version": "V7.8-FULL-LIVE-ESPEJO",
         "id_ciclo": meta.get("id_ciclo", ""),
         "fecha_corte_rojas": meta.get("fecha_corte_rojas", ""),
         "rojas_corte_hoy": meta.get("rojas_corte_hoy", []),
@@ -2696,9 +2737,9 @@ def escribir_matriz_excel_9_hojas(
     fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
 
     sheet_themes = {
-        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.7 — RESUMEN EJECUTIVO"),
-        "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO"),
-        "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO"),
+        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.8 FULL LIVE — RESUMEN EJECUTIVO"),
+        "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO (100% VIVO)"),
+        "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO (100% VIVO)"),
         "3_ETAPA3_ROJAS_EXPANSION": ("FFDC2626", "FF7F1D1D", "FFB91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
         "4_ETAPA4_ROJAS_PREGATILLO": ("FF991B1B", "FF450A0A", "FF991B1B", "ETAPA 4 • PRE-GATILLO EN VIVO (ROJAS HOY BLINDADAS)"),
         "5_CARRIL_VERDE_A_ROJA": ("FF047857", "FF064E3B", "FF065F46", "ETAPA 5 • CARRIL RÁPIDO VERDE -> ROJA (CALIDAD VIVA)"),
@@ -2723,7 +2764,7 @@ def escribir_matriz_excel_9_hojas(
             ws.cell(1, col_i).fill = banner_fill
 
         ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=num_cols)
-        c2 = ws.cell(2, 1, f"Ciclo: {id_ciclo} | Corte Rojas: {fecha_corte_rojas} | Actualizado: {ts_art} | SPOT SIN APALANCAMIENTO")
+        c2 = ws.cell(2, 1, f"Ciclo: {id_ciclo} | Corte Rojas: {fecha_corte_rojas} | Actualizado: {ts_art} | SPOT SIN APALANCAMIENTO | FULL LIVE")
         c2.font = font_sub
         c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
         ws.row_dimensions[2].height = 18
@@ -2958,7 +2999,7 @@ def construir_resumen_telegram_matriz(
     recomp_cnt = int(pase_ia.get("autopsia_recompresion_count", 0))
 
     lines = [
-        f"🧭 MATRIZ CENTRAL V7.7 ESPEJO • {ts} | Ciclo {id_ciclo}",
+        f"🧭 MATRIZ CENTRAL V7.8 FULL LIVE • {ts} | Ciclo {id_ciclo}",
         btc_line,
         f"📅 Corte Rojas: {fecha_corte} ({len(rojas_hoy)} total | {rojas_hoy_en_e4} en E4 | {len(ganadoras_hoy)} >=+8%: {', '.join(ganadoras_hoy[:6]) or 'ninguna'})",
         f"📘 Excel: {matriz_filename}",
@@ -3003,7 +3044,7 @@ def ejecutar_ciclo(
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    logger.info("=== Iniciando ciclo Matriz Central V7.7 ===")
+    logger.info("=== Iniciando ciclo Matriz Central V7.8 FULL LIVE ===")
     telemetria, cadena_v13, meta_ciclo = cargar_estado_y_cadena(state_json, signals_json)
     logger.info("Telemetría JSON: %d monedas | Ciclo=%s", len(telemetria), meta_ciclo.get("id_ciclo") or "-")
 
@@ -3065,12 +3106,12 @@ def ejecutar_ciclo(
                 time.sleep(1.0)
             send_telegram_message(token, cid, tid, resumen_txt, timeout=30)
 
-    logger.info("=== Ciclo Matriz Central V7.7 finalizado ===")
+    logger.info("=== Ciclo Matriz Central V7.8 FULL LIVE finalizado ===")
     return pase_ia
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central V7.7")
+    parser = argparse.ArgumentParser(description="Matriz Central V7.8 FULL LIVE")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
