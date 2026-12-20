@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.4.1-SALTO-VERDE-ROJO-3X3 (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+TRADER IA AUTÓNOMO • V7.4.2-SALTO-VERDE-ROJO-3X3 (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+Mejoras V7.4.2:
+- Fallback multi-servidor en klines 5m (BTC y altcoins) + contador klines_5m_ok/total.
+- Exclusión de SQQQB en EXCL_SYNTHETIC_B.
+- Sanitización automática de cierres viejos (TRADER_VERDE_*) y filas incompletas en bitácora.
+- Opción RESET_HISTORIAL_ROJO=true para reiniciar el carril rápido a $0.00 si se desea.
 """
 
 import os
@@ -28,7 +33,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.4.1-SALTO-VERDE-ROJO-3X3"
+VERSION_BOT = "V7.4.2-SALTO-VERDE-ROJO-3X3"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -37,12 +42,12 @@ EXCL_BASE = {
 }
 
 EXCL_SYNTHETIC_B = {
-    "WBTC", "WBETH", "BETH", "WETH", "USTC", "SOXLB", "SOXSB", "AXTIB", "BABAB", "BMNRB", "BNCB",
-    "BOTB", "BRKBB", "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB", "CYPHB", "DELLB",
-    "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB", "GLWB", "HOODB", "HPEB", "IBMB", "INTCB", "INTWB",
-    "IRENB", "KORUB", "LITEB", "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB",
-    "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB", "QQQB", "TSLAB",
-    "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB", "METAB", "MSFTB",
+    "WBTC", "WBETH", "BETH", "WETH", "USTC", "SOXLB", "SOXSB", "SQQQB", "TQQQB", "AXTIB", "BABAB",
+    "BMNRB", "BNCB", "BOTB", "BRKBB", "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB",
+    "CYPHB", "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB", "GLWB", "HOODB", "HPEB", "IBMB",
+    "INTCB", "INTWB", "IRENB", "KORUB", "LITEB", "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB",
+    "MUUB", "MVLLB", "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB",
+    "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB", "METAB", "MSFTB",
 }
 
 BINANCE_BASE_URLS = [
@@ -188,6 +193,7 @@ class ConfiguracionCarrilRapido:
     relevos_por_trader: int = 3
     meta_semanal_usd: float = field(default_factory=lambda: float(os.getenv("META_SEMANAL_USD") or 400.0))
     poll_vivo_segundos: float = field(default_factory=lambda: max(2.0, float(os.getenv("POLL_VIVO_SEGUNDOS") or 4.0)))
+    reset_historial_rojo: bool = field(default_factory=lambda: a_bool(os.getenv("RESET_HISTORIAL_ROJO"), False))
 
     telegram_bot_token: str = field(default_factory=lambda: (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip())
     telegram_chat_id: str = field(default_factory=lambda: (os.getenv("TELEGRAM_CHAT_ID") or "").strip())
@@ -213,6 +219,27 @@ def _request_json_con_reintento(session: requests.Session, url: str, params: dic
         if intento < 1:
             time.sleep(espera)
     return None
+
+
+def _request_klines_con_fallback(
+    session: requests.Session,
+    bases_ordenadas: list,
+    symbol: str,
+    interval: str = "5m",
+    limit: int = 40,
+    timeout: float = 4.5,
+) -> tuple:
+    """Consulta klines rotando entre BINANCE_BASE_URLS si el servidor principal falla."""
+    for base in bases_ordenadas:
+        data = _request_json_con_reintento(
+            session,
+            f"{base}/api/v3/klines",
+            params={"symbol": symbol, "interval": interval, "limit": limit},
+            timeout=timeout,
+        )
+        if isinstance(data, list) and len(data) >= 2:
+            return data, base
+    return [], ""
 
 
 def _ema_serie(valores: list, periodo: int) -> list:
@@ -254,7 +281,8 @@ def _evaluar_chispa_hibrida_5m(
         return {
             "estado_grafico": "ESPERANDO_VELAS", "calor_relevo": 0, "alineacion_txt": "0/4",
             "vol_surge_5m": 1.0, "taker_buy_pct": 50.0, "rsi_5m": 50.0, "extension_base_pct": 0.0,
-            "salto_verde_rojo": False, "disparo_quirurgico_ok": False, "detalle": "Velas 5m insuficientes.",
+            "salto_verde_rojo": False, "disparo_quirurgico_ok": False, "velas_ok": False,
+            "detalle": "Velas 5m insuficientes.",
         }
 
     validas = [k for k in klines if isinstance(k, (list, tuple)) and len(k) >= 10]
@@ -262,7 +290,8 @@ def _evaluar_chispa_hibrida_5m(
         return {
             "estado_grafico": "ESPERANDO_VELAS", "calor_relevo": 0, "alineacion_txt": "0/4",
             "vol_surge_5m": 1.0, "taker_buy_pct": 50.0, "rsi_5m": 50.0, "extension_base_pct": 0.0,
-            "salto_verde_rojo": False, "disparo_quirurgico_ok": False, "detalle": "Velas 5m incompletas.",
+            "salto_verde_rojo": False, "disparo_quirurgico_ok": False, "velas_ok": False,
+            "detalle": "Velas 5m incompletas.",
         }
 
     opens = [a_float(k[1]) for k in validas]
@@ -354,7 +383,7 @@ def _evaluar_chispa_hibrida_5m(
         "estado_grafico": estado, "calor_relevo": calor, "alineacion_txt": f"{score_4}/4",
         "vol_surge_5m": vol_surge, "taker_buy_pct": taker_buy_pct, "rsi_5m": rsi_5m,
         "extension_base_pct": extension_pct, "salto_verde_rojo": salto_verde_rojo_ok,
-        "disparo_quirurgico_ok": disparo_ok,
+        "disparo_quirurgico_ok": disparo_ok, "velas_ok": True,
         "detalle": (
             f"[{estado} • Calor {calor:.0f}] Alin={score_4}/4 | Vol5m={vol_surge:.2f}x | "
             f"Taker={taker_buy_pct:.0f}% | RSI={rsi_5m:.1f} | Ext={extension_pct:+.2f}%{tag_salto}"
@@ -556,6 +585,9 @@ def consultar_radar_vivo_binance(
             base_activa = base
             break
 
+    # Prioriza la base que respondió ticker/24hr, pero conserva el resto como respaldo para klines
+    bases_klines = [base_activa] + [b for b in BINANCE_BASE_URLS if b != base_activa]
+
     mapa = {}
     for t in (tickers_raw or []):
         if not isinstance(t, dict):
@@ -571,10 +603,11 @@ def consultar_radar_vivo_binance(
         }
 
     btc_var_5m = 0.0
-    kl_btc = _request_json_con_reintento(
-        session, f"{base_activa}/api/v3/klines",
-        params={"symbol": "BTCUSDT", "interval": "5m", "limit": 4}, timeout=4.5,
+    kl_btc, base_btc = _request_klines_con_fallback(
+        session, bases_klines, symbol="BTCUSDT", interval="5m", limit=4, timeout=4.5
     )
+    if base_btc:
+        bases_klines = [base_btc] + [b for b in bases_klines if b != base_btc]
     if isinstance(kl_btc, list) and len(kl_btc) >= 2:
         c_prev_btc = a_float(kl_btc[-2][4], 0.0)
         c_btc = a_float(kl_btc[-1][4], 0.0)
@@ -582,24 +615,36 @@ def consultar_radar_vivo_binance(
             btc_var_5m = round(((c_btc - c_prev_btc) / c_prev_btc) * 100.0, 2)
 
     analisis_5m = {}
-    for tk in dict.fromkeys(normalizar_ticker(x) for x in (tickers_klines_5m or [])[:20]):
-        if not tk or tk == "BTC" or tk not in mapa:
-            continue
-        klines = _request_json_con_reintento(
-            session, f"{base_activa}/api/v3/klines",
-            params={"symbol": f"{tk}USDT", "interval": "5m", "limit": 40}, timeout=4.5,
+    lista_klines = [
+        tk for tk in dict.fromkeys(normalizar_ticker(x) for x in (tickers_klines_5m or [])[:20])
+        if tk and tk != "BTC" and tk in mapa
+    ]
+    klines_5m_ok = 0
+    for tk in lista_klines:
+        klines, base_ok = _request_klines_con_fallback(
+            session, bases_klines, symbol=f"{tk}USDT", interval="5m", limit=40, timeout=4.5
         )
+        if base_ok and base_ok != bases_klines[0]:
+            bases_klines = [base_ok] + [b for b in bases_klines if b != base_ok]
         m_info = meta_por_ticker.get(tk) or {}
-        analisis_5m[tk] = _evaluar_chispa_hibrida_5m(
+        ev = _evaluar_chispa_hibrida_5m(
             klines or [], cfg,
             bb_1h_pct=a_float(m_info.get("bb_1h_pct"), 0.0),
             ind_comp=a_float(m_info.get("indice_compresion"), 0.0),
             origen_fase=str(m_info.get("fase_origen") or "ROJO"),
         )
+        if ev.get("velas_ok"):
+            klines_5m_ok += 1
+        analisis_5m[tk] = ev
 
     return {
-        "mapa": mapa, "analisis_5m": analisis_5m, "btc_var_5m": btc_var_5m,
-        "escudo_btc_activo": (btc_var_5m <= cfg.escudo_btc_caida_5m_pct), "live_ok": bool(mapa),
+        "mapa": mapa,
+        "analisis_5m": analisis_5m,
+        "btc_var_5m": btc_var_5m,
+        "escudo_btc_activo": (btc_var_5m <= cfg.escudo_btc_caida_5m_pct),
+        "live_ok": bool(mapa),
+        "klines_5m_ok": klines_5m_ok,
+        "klines_5m_total": len(lista_klines),
     }
 
 
@@ -679,6 +724,82 @@ def evaluar_tolerancia_cero_y_trailing(
         "tipo_salida": "", "etapa": etapa, "max_subida_pct": round(max_subida_bruta_pct, 2),
         "retroceso_pico_pct": round(retroceso_pico_pct, 2), "rend_neto_pct": round(rend_neto_pct, 2),
     }
+
+
+def sanitizar_aprendizaje_rojo(aprendizaje_prev: dict, reset_total: bool = False) -> dict:
+    """
+    Limpia cierres heredados de TRADER_VERDE_* y registros incompletos en la bitácora
+    para que Excel y Telegram reflejen exactamente los mismos totales del carril rápido.
+    """
+    traders_validos = [f"TRADER_ROJO_{n}" for n in (1, 2, 3)]
+    if reset_total or not isinstance(aprendizaje_prev, dict):
+        return {
+            "trades_cerrados": 0,
+            "ganadoras": 0,
+            "perdedoras": 0,
+            "pnl_cerrado_sprint_usd": 0.0,
+            "pnl_cerrado_por_trader": {t: 0.0 for t in traders_validos},
+            "deuda_recuperacion_trader": {t: 0.0 for t in traders_validos},
+            "aprendizaje_por_moneda": {},
+            "historial_cierres": [],
+            "bitacora_perdidas_y_acciones": [],
+        }
+
+    historial_limpio = [
+        c for c in (aprendizaje_prev.get("historial_cierres") or [])
+        if isinstance(c, dict)
+        and str(c.get("trader") or "").startswith("TRADER_ROJO_")
+        and bool(c.get("hora_cierre"))
+        and bool(normalizar_ticker(c.get("ticker")))
+    ]
+
+    bitacora_limpia = [
+        b for b in (aprendizaje_prev.get("bitacora_perdidas_y_acciones") or [])
+        if isinstance(b, dict)
+        and str(b.get("trader") or "").startswith("TRADER_ROJO_")
+        and bool(b.get("hora"))
+        and bool(normalizar_ticker(b.get("ticker")))
+    ]
+
+    pnl_por_tr = {t: 0.0 for t in traders_validos}
+    deuda_por_tr = {t: 0.0 for t in traders_validos}
+    ganadoras = 0
+    perdedoras = 0
+    pnl_total = 0.0
+
+    # Recalcula desde los cierres válidos en orden cronológico (el historial se guarda más reciente primero)
+    for c in reversed(historial_limpio):
+        tid = str(c.get("trader") or "")
+        pnl = round(a_float(c.get("pnl_usd"), 0.0), 2)
+        pnl_total = round(pnl_total + pnl, 2)
+        if tid in pnl_por_tr:
+            pnl_por_tr[tid] = round(pnl_por_tr[tid] + pnl, 2)
+        if pnl > 0:
+            ganadoras += 1
+            if tid in deuda_por_tr and deuda_por_tr[tid] > 0:
+                deuda_por_tr[tid] = round(max(0.0, deuda_por_tr[tid] - pnl), 2)
+        else:
+            perdedoras += 1
+            if tid in deuda_por_tr:
+                deuda_por_tr[tid] = round(deuda_por_tr[tid] + abs(pnl), 2)
+
+    por_moneda_limpio = {}
+    for tk, info in (aprendizaje_prev.get("aprendizaje_por_moneda") or {}).items():
+        tk_norm = normalizar_ticker(tk)
+        if tk_norm and isinstance(info, dict):
+            por_moneda_limpio[tk_norm] = dict(info)
+
+    apr = dict(aprendizaje_prev)
+    apr["trades_cerrados"] = len(historial_limpio)
+    apr["ganadoras"] = ganadoras
+    apr["perdedoras"] = perdedoras
+    apr["pnl_cerrado_sprint_usd"] = pnl_total
+    apr["pnl_cerrado_por_trader"] = pnl_por_tr
+    apr["deuda_recuperacion_trader"] = deuda_por_tr
+    apr["aprendizaje_por_moneda"] = por_moneda_limpio
+    apr["historial_cierres"] = historial_limpio
+    apr["bitacora_perdidas_y_acciones"] = bitacora_limpia
+    return apr
 
 
 def _moneda_en_enfriamiento_o_vetada(tk: str, aprendizaje: dict, cfg: ConfiguracionCarrilRapido, ahora_ts: float) -> tuple:
@@ -1025,9 +1146,13 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
     falta_meta = max(0.0, round(meta - acumulado_total, 2))
     btc_5m = a_float(fuentes.get("btc_var_5m"), 0.0)
     escudo_txt = "🛡️ ACTIVO (Pausa entradas)" if fuentes.get("escudo_btc_activo") else f"✅ OK ({btc_5m:+.2f}%)"
+    kl_ok = int(a_float(fuentes.get("klines_5m_ok"), 0))
+    kl_tot = int(a_float(fuentes.get("klines_5m_total"), 0))
+    velas_txt = f"{kl_ok}/{kl_tot}" if kl_tot > 0 else "0/0"
 
     bloque_top = [
         f"⚡ <b>CARRIL RÁPIDO RELEVO 3x3 + SALTO VERDE→ROJO</b> • Capital: <b>${cfg.capital_rapido_usd:,.0f} USD</b> | BTC 5m: <b>{escudo_txt}</b>",
+        f"📡 <b>VELAS 5m BINANCE:</b> <b>{velas_txt}</b> pares sincronizados",
         f"🎯 <b>META SEMANAL RÁPIDA: ${meta:,.2f} USD</b>",
         f"💰 <b>ACUMULADO NETO: {acumulado_total:+.2f} USD</b> (Cobrado: {cobrado_3_tr:+.2f}$ | Vivo: {vivo_3_tr:+.2f}$)",
         f"🛡️ <b>TOLERANCIA 0:</b> Corte error <b>-{cfg.stop_perdida_max_pct:.2f}%</b> (&lt;1% c/fees) • Blindaje al <b>+{cfg.activacion_tolerancia_cero_pct:.2f}%</b>",
@@ -1061,7 +1186,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
             )
 
     lines = [
-        f"🤖 <b>TRADER IA CARRIL RÁPIDO V7.4.1</b> • <code>{ts_art}</code>",
+        f"🤖 <b>TRADER IA CARRIL RÁPIDO {html.escape(VERSION_BOT)}</b> • <code>{ts_art}</code>",
         "",
         "<blockquote>" + "\n".join(bloque_top) + "</blockquote>",
     ] + traders_lines
@@ -1241,6 +1366,8 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
     analisis_5m = mercado.get("analisis_5m") or {}
     btc_var_5m = a_float(mercado.get("btc_var_5m"), 0.0)
     escudo_btc_activo = bool(mercado.get("escudo_btc_activo"))
+    klines_5m_ok = int(a_float(mercado.get("klines_5m_ok"), 0))
+    klines_5m_total = int(a_float(mercado.get("klines_5m_total"), 0))
 
     colchon_jefe = []
     for item in colchon_rojas_raw:
@@ -1263,21 +1390,17 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         colchon_jefe.append(copia)
 
     prev_v4 = (estado_previo.get("vineta_4_aprendizaje_y_calculadora") or {})
-    aprendizaje = dict(prev_v4.get("aprendizaje") or {})
+    aprendizaje = sanitizar_aprendizaje_rojo(
+        prev_v4.get("aprendizaje") or {},
+        reset_total=(ciclo == 1 and cfg.reset_historial_rojo),
+    )
     aprendizaje.update({
-        "version_activa": VERSION_BOT, "carril": "CARRIL_RAPIDO_SALTO_VERDE_ROJO_3X3",
-        "semana_activa": sem_iso, "comision_ida_vuelta_pct": cfg.comision_ida_vuelta_pct,
+        "version_activa": VERSION_BOT,
+        "carril": "CARRIL_RAPIDO_SALTO_VERDE_ROJO_3X3",
+        "semana_activa": sem_iso,
+        "comision_ida_vuelta_pct": cfg.comision_ida_vuelta_pct,
         "firma_cadena_sincronizada": firma_jefe,
     })
-    aprendizaje.setdefault("trades_cerrados", 0)
-    aprendizaje.setdefault("ganadoras", 0)
-    aprendizaje.setdefault("perdedoras", 0)
-    aprendizaje.setdefault("pnl_cerrado_sprint_usd", 0.0)
-    aprendizaje.setdefault("pnl_cerrado_por_trader", {f"TRADER_ROJO_{n}": 0.0 for n in (1, 2, 3)})
-    aprendizaje.setdefault("deuda_recuperacion_trader", {f"TRADER_ROJO_{n}": 0.0 for n in (1, 2, 3)})
-    aprendizaje.setdefault("aprendizaje_por_moneda", {})
-    aprendizaje.setdefault("historial_cierres", [])
-    aprendizaje.setdefault("bitacora_perdidas_y_acciones", [])
 
     traders_rojos = gestionar_3_francotiradores_relevo_caliente(
         ((estado_previo.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []),
@@ -1292,8 +1415,12 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         "bot": "TRADER IA CARRIL RÁPIDO • RELEVO CALIENTE 3x3 + SALTO VERDE->ROJO",
         "version": VERSION_BOT, "actualizado_art": ts_art, "semana": sem_iso, "firma_cadena": firma_jefe,
         "fuentes_vivo": {
-            "pase_jefe": origen_pase, "binance_live_ok": bool(mercado.get("live_ok")),
-            "btc_var_5m": btc_var_5m, "escudo_btc_activo": escudo_btc_activo,
+            "pase_jefe": origen_pase,
+            "binance_live_ok": bool(mercado.get("live_ok")),
+            "klines_5m_ok": klines_5m_ok,
+            "klines_5m_total": klines_5m_total,
+            "btc_var_5m": btc_var_5m,
+            "escudo_btc_activo": escudo_btc_activo,
         },
         "vineta_2_grupo_trader_rojo": {"traders_count": cfg.traders_rapidos, "traders": traders_rojos},
         "vineta_3_mesa_limpia_jefe": {"rojas": colchon_jefe},
@@ -1357,7 +1484,12 @@ def main():
                 rojas = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
                 det = " | ".join(f"{t['trader']}:{t['ticker']}[Relevos:{','.join(t.get('cola_cupo') or [])}]" for t in rojas)
                 fuentes = est.get("fuentes_vivo") or {}
-                print(f"[{est['actualizado_art']}] Ciclo #{ciclo} | BTC5m={fuentes.get('btc_var_5m')}% | {det}", flush=True)
+                print(
+                    f"[{est['actualizado_art']}] Ciclo #{ciclo} | "
+                    f"BTC5m={fuentes.get('btc_var_5m')}% | "
+                    f"Velas5m={fuentes.get('klines_5m_ok', 0)}/{fuentes.get('klines_5m_total', 0)} | {det}",
+                    flush=True,
+                )
             except Exception as e:
                 print(f"⚠️ Error en ciclo #{ciclo}: {e}", flush=True)
 
