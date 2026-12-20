@@ -1,4 +1,4 @@
-name: Etapa 2 - Matriz Central V7.4 (Manual / Respaldo)
+name: Etapa 2 - Matriz Central V7.6 (Manual / Respaldo)
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   run-matriz-central:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repositorio actualizado
@@ -29,10 +29,9 @@ jobs:
 
       - name: Instalar dependencias
         run: |
-          python -m pip install --upgrade pip
-          pip install openpyxl pandas tzdata
+          pip install --quiet openpyxl pandas tzdata
 
-      - name: Ejecutar Matriz Central V7.4 -> Topic 33812
+      - name: Ejecutar Matriz Central V7.6 -> Topic 33812
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -49,7 +48,7 @@ jobs:
           ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.4)..."
+            echo "Ejecutando bot_matriz_central.py (V7.6)..."
             python bot_matriz_central.py --once --topic-id 33812
           elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
             echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
@@ -80,7 +79,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(matriz-central-v7.4): actualizar matriz, pool verde y pase ia [skip ci]"
+          git commit -m "chore(matriz-central-v7.6): actualizar matriz, pool verde y pase ia [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for i in 1 2 3; do
