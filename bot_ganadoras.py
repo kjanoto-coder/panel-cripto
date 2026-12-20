@@ -3,6 +3,7 @@ import re
 import json
 import math
 import time
+import shutil
 import tempfile
 import statistics
 from datetime import datetime, timedelta, timezone
@@ -18,13 +19,18 @@ import matplotlib.pyplot as plt
 # ==============================================================================
 EXCEL_UNIFICADO_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx"
 EXCEL_UNIFICADO_LEGACY_SPACE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA .xlsx"
+EXCEL_HISTORICO_BACKUP_FILE = "EXCEL_HISTORICO_BACKUP.xlsx"
 EXCEL_AUDITORIA_FILE = EXCEL_UNIFICADO_FILE
 
 HISTORIAL_GANADORAS_FILE = "historial_ganadoras.json"
 RADAR_HISTORIAL_FILE = "radar_pre_explosion_historial.json"
+RADAR_BACKUP_FILE = "radar_pre_explosion_backup.json"
 ESTADO_PRE_EXP_FILE = "estado_alertas_cripto.json"
 AUTOPSIA_CACHE_FILE = "autopsia_ganadoras_cache.json"
 DASHBOARD_GANADORAS_IMG = "dashboard_monedas_ganadoras.png"
+
+BACKUP_DIR = "backups_ganadoras"
+MAX_BACKUPS_POR_ARCHIVO = 7
 
 DASHBOARD_BASE_URL = os.getenv(
     "DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/"
@@ -94,6 +100,39 @@ def ahora_art() -> datetime:
     return datetime.now(ZONA_ART)
 
 
+def crear_backup_archivo(ruta: str, max_backups: int = MAX_BACKUPS_POR_ARCHIVO) -> str:
+    """Crea una copia de seguridad con timestamp en BACKUP_DIR y rota copias viejas."""
+    if not ruta or not os.path.exists(ruta):
+        return ""
+    try:
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        base = os.path.basename(ruta)
+        stem, ext = os.path.splitext(base)
+        ts = ahora_art().strftime("%Y%m%d_%H%M%S")
+        destino = os.path.join(BACKUP_DIR, f"{stem}__{ts}{ext}")
+        shutil.copy2(ruta, destino)
+
+        prefijo = f"{stem}__"
+        encontrados = sorted(
+            [
+                os.path.join(BACKUP_DIR, fn)
+                for fn in os.listdir(BACKUP_DIR)
+                if fn.startswith(prefijo) and fn.endswith(ext)
+            ],
+            key=os.path.getmtime,
+            reverse=True,
+        )
+        for viejo in encontrados[max_backups:]:
+            try:
+                os.remove(viejo)
+            except Exception:
+                pass
+        return destino
+    except Exception as e:
+        print(f"[WARN] No se pudo crear backup de {ruta}: {e}")
+        return ""
+
+
 def cargar_json(ruta: str, default):
     if not os.path.exists(ruta):
         return default
@@ -105,9 +144,11 @@ def cargar_json(ruta: str, default):
         return default
 
 
-def guardar_json(ruta: str, data):
+def guardar_json(ruta: str, data, hacer_backup: bool = False):
     dir_name = os.path.dirname(os.path.abspath(ruta)) or "."
     os.makedirs(dir_name, exist_ok=True)
+    if hacer_backup and os.path.exists(ruta):
+        crear_backup_archivo(ruta)
     raw = json.dumps(data, ensure_ascii=False, indent=2)
     fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=dir_name)
     try:
@@ -257,7 +298,99 @@ def obtener_tickers_binance() -> dict:
 
 
 # ==============================================================================
-# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.6)
+# BLINDAJE HISTÓRICO DEL RADAR (DETALLE_OPERACIONES + JSON + BACKUPS)
+# ==============================================================================
+def leer_detalle_operaciones_desde_wb(wb: openpyxl.Workbook) -> list:
+    """Extrae todas las filas válidas SPOT_PURO de DETALLE_OPERACIONES."""
+    if "DETALLE_OPERACIONES" not in wb.sheetnames:
+        return []
+    ws = wb["DETALLE_OPERACIONES"]
+    registros = []
+    for rr in range(2, ws.max_row + 1):
+        m_raw = ws.cell(rr, 1).value
+        mon = normalizar_simbolo(m_raw)
+        if not mon or not es_spot_puro(mon):
+            continue
+        f_rad = str(ws.cell(rr, 4).value or "").strip()[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_rad):
+            continue
+        try:
+            p_rad = float(ws.cell(rr, 5).value or 0)
+        except Exception:
+            p_rad = 0.0
+        cat = str(ws.cell(rr, 3).value or "🏆 TOP ORO").strip()
+        est = str(ws.cell(rr, 6).value or "HISTORIAL").strip()
+        registros.append({
+            "moneda": mon,
+            "fecha_radar": f_rad,
+            "precio_radar": p_rad,
+            "categoria": cat,
+            "estado": est,
+        })
+    return registros
+
+
+def fusionar_y_deduplicar_radar(listas_radar: list) -> list:
+    """Fusiona múltiples fuentes de radar deduplicando por (moneda, fecha_radar) sin perder datos."""
+    mapa = {}
+    for lista in listas_radar:
+        if not isinstance(lista, list):
+            continue
+        for x in lista:
+            if not isinstance(x, dict):
+                continue
+            mon = normalizar_simbolo(x.get("moneda") or x.get("simbolo") or "")
+            f_rad = str(x.get("fecha_radar") or x.get("fecha") or "").strip()[:10]
+            if not mon or not es_spot_puro(mon) or not re.match(r"^\d{4}-\d{2}-\d{2}$", f_rad):
+                continue
+            try:
+                p_rad = float(x.get("precio_radar") or x.get("precio") or 0)
+            except Exception:
+                p_rad = 0.0
+            cat = str(x.get("categoria") or "🏆 TOP ORO").strip()
+            est = str(x.get("estado") or "HISTORIAL").strip()
+
+            key = (mon, f_rad)
+            if key not in mapa:
+                mapa[key] = {
+                    "moneda": mon,
+                    "fecha_radar": f_rad,
+                    "precio_radar": p_rad,
+                    "categoria": cat,
+                    "estado": est,
+                }
+            else:
+                prev = mapa[key]
+                # Conservar siempre el registro con más información real
+                if (prev.get("precio_radar", 0) or 0) <= 0 and p_rad > 0:
+                    prev["precio_radar"] = p_rad
+                if (not prev.get("categoria") or prev.get("categoria") == "🏆 TOP ORO") and cat and cat != "🏆 TOP ORO":
+                    prev["categoria"] = cat
+                if (not prev.get("estado") or prev.get("estado") == "HISTORIAL") and est and est != "HISTORIAL":
+                    prev["estado"] = est
+
+    resultado = sorted(mapa.values(), key=lambda r: (r["fecha_radar"], r["moneda"]))
+    return resultado
+
+
+def cargar_semilla_backup_excel() -> list:
+    """Si el usuario coloca EXCEL_HISTORICO_BACKUP.xlsx en la raíz, absorbe su DETALLE_OPERACIONES."""
+    if not os.path.exists(EXCEL_HISTORICO_BACKUP_FILE):
+        return []
+    try:
+        wb_bk = openpyxl.load_workbook(EXCEL_HISTORICO_BACKUP_FILE, read_only=True, data_only=True)
+        filas = leer_detalle_operaciones_desde_wb(wb_bk)
+        wb_bk.close()
+        if filas:
+            print(f"[INFO] Semilla recuperada desde {EXCEL_HISTORICO_BACKUP_FILE}: {len(filas)} filas SPOT_PURO.")
+        return filas
+    except Exception as e:
+        print(f"[WARN] No se pudo leer {EXCEL_HISTORICO_BACKUP_FILE}: {e}")
+        return []
+
+
+# ==============================================================================
+# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.7 BLINDADA)
 # ==============================================================================
 def _binance_klines(par: str, interval: str = "5m", limit: int = 288) -> list:
     """Obtiene klines con fallback ante HTTP 451."""
@@ -312,42 +445,56 @@ def _bb_width_pct(closes: list, period: int = 20):
 
 
 def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
-    """Fusiona detecciones limpias de estado_alertas_cripto.json en el radar local."""
-    estado_pe = cargar_json(ESTADO_PRE_EXP_FILE, {})
-    vistos = set()
-    limpios = []
-    for x in (radar_hist if isinstance(radar_hist, list) else []):
-        m = normalizar_simbolo(x.get("moneda") or x.get("simbolo") or "")
-        f = str(x.get("fecha_radar") or x.get("fecha") or "")[:10]
-        if not m or not es_spot_puro(m):
-            continue
-        if (m, f) in vistos:
-            continue
-        limpios.append(x)
-        vistos.add((m, f))
+    """Fusiona detecciones limpias sin permitir jamás achicar el historial guardado."""
+    en_disco = cargar_json(RADAR_HISTORIAL_FILE, [])
+    if not isinstance(en_disco, list):
+        en_disco = []
+    en_backup = cargar_json(RADAR_BACKUP_FILE, [])
+    if not isinstance(en_backup, list):
+        en_backup = []
 
+    estado_pe = cargar_json(ESTADO_PRE_EXP_FILE, {})
     fecha_pe = str(estado_pe.get("corte_vivo_art") or ahora_art().strftime("%Y-%m-%d"))[:10]
-    agregadas = 0
+    nuevas_pe = []
     for item in estado_pe.get("activos", []):
         mon = normalizar_simbolo(item.get("coin") or item.get("symbol") or "")
         if not mon or not es_spot_puro(mon):
             continue
-        if (mon, fecha_pe) in vistos:
-            continue
         cat = "3⭐⭐⭐ ROJO CERTIFICADO" if item.get("salto_verde_rojo") else "2⭐⭐ AMARILLO"
-        limpios.append({
+        nuevas_pe.append({
             "moneda": mon,
             "fecha_radar": fecha_pe,
             "precio_radar": float(item.get("precio") or 0),
             "categoria": cat,
             "estado": item.get("carril") or "PRE_EXPLOSION",
         })
-        vistos.add((mon, fecha_pe))
-        agregadas += 1
 
-    guardar_json(RADAR_HISTORIAL_FILE, limpios)
+    prev_total_disco = len(en_disco)
+    prev_total_backup = len(en_backup)
+    limpios = fusionar_y_deduplicar_radar([en_disco, en_backup, radar_hist, nuevas_pe])
+    agregadas = len(limpios) - prev_total_disco
+
+    # Blindaje anti-achicamiento para RADAR_HISTORIAL_FILE
+    if len(limpios) < prev_total_disco:
+        print(
+            f"[GUARD] Se bloqueó sobrescritura de {RADAR_HISTORIAL_FILE}: "
+            f"intentaba bajar de {prev_total_disco} a {len(limpios)} registros."
+        )
+        return en_disco
+
+    guardar_json(RADAR_HISTORIAL_FILE, limpios, hacer_backup=True)
     if agregadas > 0:
-        print(f"[INFO] Radar sincronizado con {ESTADO_PRE_EXP_FILE}: +{agregadas} detecciones nuevas ({len(limpios)} totales).")
+        print(
+            f"[INFO] Radar sincronizado: +{agregadas} detecciones nuevas "
+            f"({len(limpios)} totales)."
+        )
+    else:
+        print(f"[INFO] Radar blindado y al día ({len(limpios)} registros totales).")
+
+    # Espejo de respaldo: solo se actualiza si crece o iguala al backup previo
+    if len(limpios) >= prev_total_backup and len(limpios) > 0:
+        guardar_json(RADAR_BACKUP_FILE, limpios, hacer_backup=False)
+
     return limpios
 
 
@@ -445,9 +592,13 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
     if sheet_name not in wb.sheetnames:
         wb.create_sheet(title=sheet_name)
     ws = wb[sheet_name]
-    cache = cargar_json(AUTOPSIA_CACHE_FILE, {})
-    if not isinstance(cache, dict):
-        cache = {}
+
+    cache_previo = cargar_json(AUTOPSIA_CACHE_FILE, {})
+    if not isinstance(cache_previo, dict):
+        cache_previo = {}
+    prev_keys = len(cache_previo)
+    cache = dict(cache_previo)
+
     btc_kl5 = _binance_klines("BTCUSDT", "5m", limit=288) if datos_hoy else []
 
     for item in (datos_hoy or [])[:20]:
@@ -469,7 +620,15 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
             cache[key]["pct_vivo"] = round(((p_act - p_base) / p_base) * 100.0, 2) if p_base > 0 else 0.0
             cache[key]["retroceso_pico_pct"] = round(((p_act - p_pico) / p_pico) * 100.0, 2) if p_pico > 0 else 0.0
 
-    guardar_json(AUTOPSIA_CACHE_FILE, cache)
+    # Guardia anti-achicamiento para cache de autopsia
+    if len(cache) >= prev_keys:
+        guardar_json(AUTOPSIA_CACHE_FILE, cache, hacer_backup=True)
+    else:
+        print(
+            f"[GUARD] Se bloqueó sobrescritura de {AUTOPSIA_CACHE_FILE}: "
+            f"intentaba bajar de {prev_keys} a {len(cache)} eventos."
+        )
+        cache = cache_previo
 
     ws.delete_rows(1, ws.max_row + 5)
     ws.cell(
@@ -808,6 +967,16 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
     ws_det = wb["DETALLE_OPERACIONES"]
     ws_param = wb["PARAMETROS_RADAR"]
 
+    # Guardia anti-achicamiento sobre DETALLE_OPERACIONES
+    existentes_det = leer_detalle_operaciones_desde_wb(wb)
+    radar_final = fusionar_y_deduplicar_radar([existentes_det, radar_hist])
+    if len(radar_final) < len(existentes_det):
+        print(
+            f"[GUARD] Se protegió DETALLE_OPERACIONES: tenía {len(existentes_det)} filas "
+            f"y la actualización proponía {len(radar_final)}."
+        )
+        radar_final = existentes_det
+
     primera_ganadora = {}
     for nom, st in todas_las_monedas_stats.items():
         orden_fechas = sorted(st["fechas_win"], key=lambda x: x[0])
@@ -820,7 +989,7 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
     demoras_acierto = []
     subidas_dia_ganadora = []
 
-    if radar_hist and isinstance(radar_hist, list):
+    if radar_final:
         ws_det.delete_rows(1, ws_det.max_row + 5)
         headers_det = [
             "MONEDA", "TIPO", "CATEGORÍA", "FECHA RADAR", "PRECIO RADAR",
@@ -832,7 +1001,7 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
             ws_det.cell(1, c_i, h).font = Font(name="Arial", size=10, bold=True)
 
         r_idx = 2
-        for entry in radar_hist:
+        for entry in radar_final:
             mon = normalizar_simbolo(entry.get("moneda") or entry.get("simbolo") or "")
             if not mon or not es_spot_puro(mon):
                 continue
@@ -1330,35 +1499,25 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
             limpios.sort(key=lambda x: x["pct"], reverse=True)
             dias_combinados[fecha_hoy_str] = limpios[:20]
             historial_json[fecha_hoy_str] = dias_combinados[fecha_hoy_str]
-            guardar_json(HISTORIAL_GANADORAS_FILE, historial_json)
+            guardar_json(HISTORIAL_GANADORAS_FILE, historial_json, hacer_backup=True)
 
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
 
-    radar_hist = cargar_json(RADAR_HISTORIAL_FILE, [])
-    if not isinstance(radar_hist, list):
-        radar_hist = []
-    if len(radar_hist) < 100 and "DETALLE_OPERACIONES" in wb.sheetnames:
-        ws_det_old = wb["DETALLE_OPERACIONES"]
-        for rr in range(2, ws_det_old.max_row + 1):
-            m_old = normalizar_simbolo(ws_det_old.cell(rr, 1).value)
-            f_old = str(ws_det_old.cell(rr, 4).value or "")[:10]
-            if m_old and es_spot_puro(m_old) and re.match(r"^\d{4}-\d{2}-\d{2}$", f_old):
-                try:
-                    p_old = float(ws_det_old.cell(rr, 5).value or 0)
-                except Exception:
-                    p_old = 0.0
-                radar_hist.append({
-                    "moneda": m_old,
-                    "fecha_radar": f_old,
-                    "precio_radar": p_old,
-                    "categoria": ws_det_old.cell(rr, 3).value or "🏆 TOP ORO",
-                    "estado": ws_det_old.cell(rr, 6).value or "HISTORIAL",
-                })
-
+    # Fusión INCONDICIONAL de todas las fuentes históricas del radar (sin límite < 100)
+    radar_excel_actual = leer_detalle_operaciones_desde_wb(wb)
+    radar_semilla_backup = cargar_semilla_backup_excel()
+    radar_hist = fusionar_y_deduplicar_radar([radar_excel_actual, radar_semilla_backup])
     radar_hist = sincronizar_radar_con_pre_explosion(radar_hist)
+
     recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
     autopsia_cache = actualizar_autopsia_viva(wb, datos_hoy, fecha_hoy_str)
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist, autopsia_cache)
+
+    # Backup automático del Excel existente antes de reemplazarlo
+    if os.path.exists(EXCEL_UNIFICADO_FILE):
+        bk_path = crear_backup_archivo(EXCEL_UNIFICADO_FILE)
+        if bk_path:
+            print(f"[BACKUP] Respaldo previo creado: {bk_path}")
 
     dir_xlsx = os.path.dirname(os.path.abspath(EXCEL_UNIFICADO_FILE)) or "."
     fd, tmp_xlsx = tempfile.mkstemp(prefix=".tmp_", suffix=".xlsx", dir=dir_xlsx)
@@ -1576,7 +1735,7 @@ def main():
     fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
     hora_art_str = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     hora_corta_art = ahora_dt.strftime("%Y-%m-%d %H:%M ART")
-    print(f"=== Inicio bot_ganadoras (Unificado + Autopsia Viva 5m/1h) — {hora_art_str} ===")
+    print(f"=== Inicio bot_ganadoras (Unificado + Blindaje + Autopsia Viva 5m/1h) — {hora_art_str} ===")
 
     datos_hoy = []
     try:
