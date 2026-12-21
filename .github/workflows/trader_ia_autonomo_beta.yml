@@ -87,7 +87,7 @@ jobs:
           CAPITAL_RAPIDO_USD: "1800.0"
           META_SEMANAL_USD: "600.0"
 
-          # V7.5.6: Doble llave de microestructura en vivo (/depth + /aggTrades)
+          # V7.5.7: Doble llave de microestructura en vivo (/depth + /aggTrades limit=500)
           ACTIVAR_FILTRO_MICROESTRUCTURA: ${{ github.event.inputs.activar_filtro_microestructura || 'true' }}
           MAX_SPREAD_PCT: "0.15"
           MIN_TAKER_60S_PCT: "60.0"
@@ -112,11 +112,12 @@ jobs:
           MAX_MECHA_SUPERIOR_RATIO: "0.45"
           TECHO_CAMBIO_24H_ENTRADA_PCT: "25.0"
 
+          # V7.5.7: Asimetría R/R ajustada
           COMISION_IDA_VUELTA_PCT: "0.20"
-          STOP_PERDIDA_MAX_PCT: "0.50"
-          ACTIVACION_TOLERANCIA_CERO_PCT: "0.85"
+          STOP_PERDIDA_MAX_PCT: "0.45"
+          ACTIVACION_TOLERANCIA_CERO_PCT: "1.15"
           BLINDAJE_PISO_REAL_NETO_PCT: "0.05"
-          RETROCESO_PICO_TRAMO2_PCT: "0.55"
+          RETROCESO_PICO_TRAMO2_PCT: "0.45"
           UMBRAL_EXPANSION_TRAMO3_PCT: "2.50"
           RETROCESO_PICO_TRAMO3_PCT: "1.10"
           UMBRAL_EXPANSION_TRAMO4_PCT: "8.00"
@@ -194,7 +195,7 @@ jobs:
               exit 0
             fi
 
-            git commit -m "chore(carril-rapido): relevo 3x3 + microestructura + excel maestro [skip ci]"
+            git commit -m "chore(carril-rapido): v7.5.7 relevo 3x3 + microestructura + excel maestro [skip ci]"
             if git push origin "HEAD:$CURRENT_BRANCH"; then
               echo "Push exitoso en intento ${attempt}."
               PUSH_OK=1
