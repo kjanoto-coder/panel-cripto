@@ -151,6 +151,7 @@ def generar_excel_maestro_unificado(
     # --- Extracción de datos base ---
     v2_rap = (est_rapido.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
     mesa_roja = (est_rapido.get("vineta_3_mesa_limpia_jefe") or {}).get("rojas") or []
+    mapa_mesa_roja = {str(x.get("ticker") or "").upper(): x for x in mesa_roja if x.get("ticker")}
     calc_rap = ((est_rapido.get("vineta_4_aprendizaje_y_calculadora") or {}).get("calculadora_meta") or {})
     apr_rap = ((est_rapido.get("vineta_4_aprendizaje_y_calculadora") or {}).get("aprendizaje") or {})
     cierres_rap = ((est_rapido.get("vineta_5_ejecucion_pre_gatillo_y_ganancias") or {}).get("historial_cierres") or [])
@@ -159,8 +160,12 @@ def generar_excel_maestro_unificado(
     cierres_len = est_lento.get("historial_cierres") or []
 
     cap_rap = _f(calc_rap.get("capital_rapido_usd"), 1800.0)
+    cap_base_tr = _f(calc_rap.get("capital_base_por_trader_usd"), cap_rap / 3.0)
+    meta_sem = _f(calc_rap.get("meta_semanal_usd"), 600.0)
+    meta_dia = _f(calc_rap.get("meta_diaria_usd"), meta_sem / 7.0)
     cap_len = _f(est_lento.get("capital_lento_usd"), 1700.0)
     deuda_rap = _f(calc_rap.get("deuda_recuperacion_activa_usd"), 0.0)
+    version_rap = str(est_rapido.get("version") or "V7.5.1-META600-BINANCE-FIX")
 
     # 1. VIÑETA 1: REPORTE GENERAL
     # Fila 3: sección | Fila 4: headers | Fila 5: Rápido Rojo | Fila 6: Lento Verde | Fila 7: Total Consolidado
@@ -179,7 +184,7 @@ def generar_excel_maestro_unificado(
                 "=COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"RÁPIDO ROJO\",'6_OPERACIONES_TRADER'!F:F,\"<>Sin cierres\")",
                 "=IF(F5>0,COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"RÁPIDO ROJO\",'6_OPERACIONES_TRADER'!F:F,\"FUNCIONÓ ✅\")/F5,0)",
                 deuda_rap,
-                "Solo Compresión/Pregatillo + Relevo 3x3 | Corte -0.50% | Tol.0 +0.45%",
+                f"Meta ${meta_sem:,.0f}/sem (${meta_dia:,.2f}/día) | Corte -0.50% | Tol.0 +0.45% | Trail -0.45%/-1.10%/-1.80%",
             ],
             [
                 "TRADER LENTO VERDE (Acumulación Swing 4H/1D • Matriz Central)",
@@ -193,7 +198,7 @@ def generar_excel_maestro_unificado(
                 "Piso 4H/1D desde Matriz Central | Toma 50% al +25% | Trailing 4H -4.5%",
             ],
             [
-                "TOTAL CONSOLIDADO CUENTA SPOT ($3,500 USD)",
+                f"TOTAL CONSOLIDADO CUENTA SPOT (${cap_rap + cap_len:,.0f} USD)",
                 "=SUM(B5:B6)",
                 "=SUM(C5:C6)",
                 "=SUM(D5:D6)",
@@ -226,7 +231,7 @@ def generar_excel_maestro_unificado(
         est_graf = str(x.get("estado_grafico") or "COMPRESION_PREGATILLO")
         filas_asist.append([
             idx, ts_art, tk, "MATRIZ CENTRAL / PASE", f"RÁPIDA ({est_graf})",
-            p_ref, _f(info_b.get("bb_1h"), 3.0), _f(x.get("vol_surge_5m"), 1.0),
+            p_ref, _f(x.get("bb_1h_pct") or info_b.get("bb_1h"), 3.0), _f(x.get("vol_surge_5m"), 1.0),
             _f(x.get("rsi_5m"), 50.0), ap, f"Colchón Rápido #{x.get('rank_jefe', idx)}",
             f"Score {x.get('score', 0)} | Max post {p_max} ({sub_pct:+.2f}%) | Estado {est_graf}",
         ])
@@ -243,7 +248,8 @@ def generar_excel_maestro_unificado(
         r1 = relevos[0]["ticker"] if len(relevos) > 0 else str(t.get("ticker") or "—")
         r2 = relevos[1]["ticker"] if len(relevos) > 1 else "—"
         r3 = relevos[2]["ticker"] if len(relevos) > 2 else "—"
-        filas_pre_asig.append([t.get("trader"), 600.00, r1, r2, r3, f"Estado: {t.get('estado')} | Calor R1: {relevos[0]['calor'] if relevos else 0}"])
+        asig_t = _f(t.get("asignacion_usd"), cap_base_tr)
+        filas_pre_asig.append([t.get("trader"), asig_t, r1, r2, r3, f"Estado: {t.get('estado')} | Calor R1: {relevos[0]['calor'] if relevos else 0}"])
     _agregar_bloque(
         ws2, nxt2,
         "B. PRE-ASIGNACIÓN A LOS 3 TRADERS INDEPENDIENTES (COMPRESIÓN / PREGATILLO + RELEVOS)",
@@ -282,33 +288,49 @@ def generar_excel_maestro_unificado(
     filas_balas = []
     for t in v2_rap:
         tid = str(t.get("trader") or "TRADER_ROJO")
-        tk = str(t.get("ticker") or "—")
+        tk = str(t.get("ticker") or "—").upper()
+        asig_t = _f(t.get("asignacion_usd"), cap_base_tr)
         info_b = monedas_bov.get(tk) if isinstance(monedas_bov.get(tk), dict) else {}
         p_piso = _f(info_b.get("precio_piso") or info_b.get("precio_min"), 0.0)
         p_act = _f(t.get("precio_actual"), 0.0)
         sub_piso_pct = ((p_act - p_piso) / p_piso * 100.0) if (p_piso > 0 and p_act > 0) else 0.0
         relevos = t.get("relevos_detalle") or []
         r1_info = relevos[0] if len(relevos) > 0 else {}
+        r1_tk = str(r1_info.get("ticker") or tk).upper()
+        m_r1 = mapa_mesa_roja.get(r1_tk) or mapa_mesa_roja.get(tk) or {}
+
         filas_t_rap.append([
-            tid, 600.00, t.get("estado"), tk,
-            r1_info.get("alineacion_5m", "—"), r1_info.get("vol_surge_5m", 1.0),
-            f"{_f(r1_info.get('taker_buy_pct'), 50.0):.1f}%", _f(r1_info.get("rsi_5m"), 50.0),
+            tid, asig_t, t.get("estado"), tk,
+            r1_info.get("alineacion_5m") or m_r1.get("alineacion_5m") or t.get("alineacion_5m", "—"),
+            _f(r1_info.get("vol_surge_5m") or m_r1.get("vol_surge_5m"), 1.0),
+            f"{_f(r1_info.get('taker_buy_pct') or m_r1.get('taker_buy_pct'), 50.0):.1f}%",
+            _f(r1_info.get("rsi_5m") or m_r1.get("rsi_5m"), 50.0),
             t.get("precio_entrada"), p_act, t.get("pico_subida"), _f(t.get("pnl_vivo_usd"), 0.0),
             f"Bóveda: {int(_f(info_b.get('apariciones'), 1))}x | Piso {p_piso} | Subida vs piso: {sub_piso_pct:+.2f}%",
             f"Max {t.get('max_subida_pct', 0)}% | Stop {t.get('stop_loss', 0)} | Relevo: {t.get('siguiente_relevo', '—')}",
         ])
         for idx_b, r_item in enumerate(relevos[:3], 1):
+            b_tk = str(r_item.get("ticker") or "").upper()
+            m_b = mapa_mesa_roja.get(b_tk) or {}
+            precio_vivo_b = _f(r_item.get("precio") or r_item.get("precio_actual") or m_b.get("precio_actual"), 0.0)
+            nota_b = str(r_item.get("condicion_entrada") or "Relevo compresión/pregatillo en recámara 3x3")
             filas_balas.append([
-                tid, f"BALA #{idx_b}", r_item.get("ticker"), r_item.get("score"),
-                r_item.get("precio_actual"), r_item.get("vol_surge_5m"),
-                f"{_f(r_item.get('taker_buy_pct'), 50.0):.1f}%", r_item.get("alineacion_5m"),
-                r_item.get("rsi_5m"), r_item.get("calor"), r_item.get("estado_5m"),
-                "Relevo compresión/pregatillo en recámara 3x3",
-                "", "",
+                tid, f"BALA #{idx_b}", b_tk,
+                r_item.get("score") if r_item.get("score") is not None else m_b.get("score", ""),
+                precio_vivo_b,
+                _f(r_item.get("vol_surge_5m") or m_b.get("vol_surge_5m"), 1.0),
+                f"{_f(r_item.get('taker_buy_pct') or m_b.get('taker_buy_pct'), 50.0):.1f}%",
+                r_item.get("alineacion_5m") or m_b.get("alineacion_5m") or "—",
+                _f(r_item.get("rsi_5m") or m_b.get("rsi_5m"), 50.0),
+                r_item.get("calor", m_b.get("calor_relevo", 0)),
+                r_item.get("estado_5m", m_b.get("estado_grafico", "COMPRESION_LISTA")),
+                nota_b,
+                r_item.get("expira_en") or "",
+                "",
             ])
     nxt4 = _agregar_bloque(
         ws4, 3,
-        "A. EXPEDIENTE DE LOS 3 FRANCOTIRADORES INDEPENDIENTES ($600 USD C/U)",
+        f"A. EXPEDIENTE DE LOS 3 FRANCOTIRADORES INDEPENDIENTES (~${cap_base_tr:,.0f} USD C/U)",
         ["Trader", "Capital ($)", "Estado Operativo", "Moneda", "Alin 5m", "Vol 5m", "Taker %", "RSI 5m", "Entrada ($)", "Actual ($)", "Pico ($)", "PnL Neto ($)", "Respaldo Histórico y Subida Real", "Estado de Salida / Relevo"],
         filas_t_rap,
         fill=fill_rojo, bold_col1=True,
@@ -316,8 +338,8 @@ def generar_excel_maestro_unificado(
     if filas_balas:
         _agregar_bloque(
             ws4, nxt4,
-            "B. DETALLE DE BALAS EN RECAMARA (3x3 • COMPRESIÓN / PREGATILLO / RELEVO)",
-            ["Trader Dueño", "Bala", "Moneda", "Score", "Precio Vivo ($)", "Vol 5m", "Taker %", "Alin 5m", "RSI 5m", "Calor", "Estado 5m", "Notas", "", ""],
+            "B. DETALLE DE BALAS EN RECÁMARA (3x3 • COMPRESIÓN / PREGATILLO / RELEVO)",
+            ["Trader Dueño", "Bala", "Moneda", "Score", "Precio Vivo ($)", "Vol 5m", "Taker %", "Alin 5m", "RSI 5m", "Calor", "Estado 5m", "Condición de Entrada / Notas", "Expira", ""],
             filas_balas,
             fill=fill_gris,
         )
@@ -327,11 +349,11 @@ def generar_excel_maestro_unificado(
     ws5 = _preparar_hoja("5_TRADER_LENTO_VERDE", f"VIÑETA 5 • TRADER LENTO VERDE (5 CUPOS ACUMULACIÓN SWING HASTA QUE SUBA) • {ts_art}", 11)
     _agregar_bloque(
         ws5, 3,
-        "A. CARTERA DE MADURACIÓN SWING ($1,700 USD -> 5 CUPOS DE $340 USD)",
+        f"A. CARTERA DE MADURACIÓN SWING (${cap_len:,.0f} USD -> 5 CUPOS DE ${cap_len / 5.0:,.0f} USD)",
         ["Cupo", "Asignación ($)", "Estado", "Moneda", "Días Hold", "Fracción", "Entrada ($)", "Pico ($)", "Actual ($)", "PnL Vivo ($)", "Stop Estructural (-8%)"],
         [
             [
-                c.get("trader"), _f(c.get("asignacion_usd"), 340.0), c.get("estado"), c.get("ticker"),
+                c.get("trader"), _f(c.get("asignacion_usd"), cap_len / 5.0), c.get("estado"), c.get("ticker"),
                 int(_f(c.get("dias_en_cartera"), 0)), _f(c.get("fraccion_viva"), 0.0), _f(c.get("precio_entrada"), 0.0),
                 _f(c.get("pico_subida"), 0.0), _f(c.get("precio_actual"), 0.0), _f(c.get("pnl_vivo_usd"), 0.0), _f(c.get("stop_estructural"), 0.0),
             ]
@@ -411,7 +433,8 @@ def generar_excel_maestro_unificado(
         "A. EVOLUCIÓN CRONOLÓGICA DE ARQUITECTURA, REGLAS Y PARÁMETROS",
         ["Fecha", "Versión", "Módulo Afectado", "Mejora Implementada", "Parámetros Clave", "Impacto Esperado"],
         [
-            [ts_art, "V7.2-RAPIDO-3X3 + V1.2-LENTO-SWING", "Sistema Completo + Libro Maestro", "Separación total entre Trader Rápido Rojo (Compresión/Pregatillo + Relevo 3x3, $1,800) y Trader Lento Verde (Acumulación Swing 4H/1D desde Matriz Central, $1,700) con fórmulas Excel corregidas.", "capital_rapido=1800, capital_lento=1700, corte=-0.50%, tol_0=+0.45%", "Eliminar errores de fórmula (#VALUE!/filas corridas) y alinear ambos carriles con la Matriz Central."],
+            [ts_art, version_rap, "Trader Rápido + Constructor Excel", "Fix Binance /api/v3/ticker/24hr completo sin symbols=[...] (elimina 0/0 velas), meta semanal $600 ($85.71/día), trailing escalonado T2/T3/T4 y cruce de balas 3x3 con datos vivos de mesa_roja.", f"meta_semanal={meta_sem:.0f}, corte=-0.50%, tol_0=+0.45%, trail=-0.45%/-1.10%/-1.80%", "Sincronización 100% de velas 5m en Binance y lectura viva real de las 9 balas en Excel."],
+            ["2026-12-16 07:21:50 ART", "V7.2-RAPIDO-3X3 + V1.2-LENTO-SWING", "Sistema Completo + Libro Maestro", "Separación total entre Trader Rápido Rojo (Compresión/Pregatillo + Relevo 3x3, $1,800) y Trader Lento Verde (Acumulación Swing 4H/1D desde Matriz Central, $1,700) con fórmulas Excel corregidas.", "capital_rapido=1800, capital_lento=1700, corte=-0.50%, tol_0=+0.45%", "Eliminar errores de fórmula (#VALUE!/filas corridas) y alinear ambos carriles con la Matriz Central."],
             ["2026-12-16 07:21:50 ART", "V6.9-ESPEJO-VIVO", "Motor Unificado Anterior", "Modo espejo en vivo con 3 traders verdes y 3 rojos en el mismo ciclo (-$285.50).", "perfil=BALANCEADO, stop_max_pct=1.0", "Evidenció la necesidad de separar ejecución rápida de acumulación lenta."],
             ["2026-12-11 13:18:51 ART", "BETA-6.7-RELEVO", "Trader IA Autónomo", "Sincronización con lista revisada del Jefe y rotación a relevo.", "rotacion_inmediata=true", "Base inicial de relevos automáticos."],
         ],
