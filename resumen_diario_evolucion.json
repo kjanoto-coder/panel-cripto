@@ -1,12 +1,12 @@
 {
   "fecha": "2026-12-21",
-  "actualizado_art": "2026-12-21 07:23:18 ART",
+  "actualizado_art": "2026-12-21 07:32:38 ART",
   "version_motor": "V7.5.2-META600-AUTO-RESET-SEMANAL",
   "semana": "2026-W52",
   "capital_rapido_usd": 1800.0,
   "capital_lento_usd": 1700.0,
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": -34.41,
+  "ganancia_acumulada_usd": -35.57,
   "perdidas_cerradas_usd": -44.48,
   "perdidas_cerradas_detalle": [
     "TRADER_ROJO_2 (ACE: -7.61$)",
@@ -21,15 +21,17 @@
     "TRADER_ROJO_2 (TRUMP: -4.35$)",
     "TRADER_ROJO_2 (BEL: -4.56$)"
   ],
-  "en_retroceso_vivo": [],
+  "en_retroceso_vivo": [
+    "TRADER_ROJO_2 (ANIME: -1.16$)"
+  ],
   "progreso_meta_pct": 0.0,
   "faltante_meta_pct": 100.0,
-  "faltante_usd": 634.41,
+  "faltante_usd": 635.57,
   "pnl_cerrado_usd": -34.41,
-  "pnl_flotante_usd": 0.0,
+  "pnl_flotante_usd": -1.16,
   "ganancia_total_por_trader": {
     "TRADER_ROJO_1": -6.9,
-    "TRADER_ROJO_2": -17.94,
+    "TRADER_ROJO_2": -19.1,
     "TRADER_ROJO_3": -9.57
   },
   "posiciones_rojas": [
@@ -37,28 +39,35 @@
       "trader": "TRADER_ROJO_1",
       "vacio": false,
       "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 HUMA • Calor 67)",
-      "ticker": "HUMA",
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 VTHO • Calor 50)",
+      "ticker": "VTHO",
       "pnl_vivo": 0.0,
-      "relevo": "R1:HUMA[PRE_CALENTANDO:67] | R2:G[COMPRESION_LISTA:18] | R3:VTHO[COMPRESION_LISTA:12]"
+      "relevo": "R1:VTHO[COMPRESION_LISTA:50] | R2:CITY[COMPRESION_LISTA:48] | R3:G[COMPRESION_LISTA:18]"
     },
     {
-      "trader": "TRADER_ROJO_2",
       "vacio": false,
-      "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 ANIME • Calor 20)",
+      "en_guardia": false,
+      "trader": "TRADER_ROJO_2",
       "ticker": "ANIME",
-      "pnl_vivo": 0.0,
-      "relevo": "R1:ANIME[COMPRESION_LISTA:20+G2] | R2:NXPC[COMPRESION_LISTA:13+G2] | R3:BANANAS31[COMPRESION_LISTA:11+G2]"
+      "frac_pct": 100,
+      "p_ent": 0.001947,
+      "p_act": 0.001941,
+      "p_stop": 0.00193726,
+      "var_pct": -0.31,
+      "max_sub_pct": 0.05,
+      "ret_pico_pct": -0.36,
+      "pnl_vivo": -1.16,
+      "pnl_parcial": 0.0,
+      "relevo": "R1:NXPC[PRE_CALENTANDO:77+G2] | R2:BANANAS31[PRE_CALENTANDO:76+G2] | R3:HEMI[COMPRESION_LISTA:56]"
     },
     {
       "trader": "TRADER_ROJO_3",
       "vacio": false,
       "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 ENSO • Calor 49)",
-      "ticker": "ENSO",
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 AI • Calor 51)",
+      "ticker": "AI",
       "pnl_vivo": 0.0,
-      "relevo": "R1:ENSO[PRE_CALENTANDO:49] | R2:ONG[COMPRESION_LISTA:16] | R3:PENDLE[COMPRESION_LISTA:16]"
+      "relevo": "R1:AI[COMPRESION_LISTA:51] | R2:PENDLE[PRE_CALENTANDO:40] | R3:SUSHI[COMPRESION_LISTA:14]"
     }
   ]
 }
