@@ -1,4 +1,4 @@
-name: Etapa 2 - Matriz Central V7.8.2 (Manual / Respaldo)
+name: Etapa 2 - Matriz Central V7.8.3 (Manual / Respaldo)
 
 on:
   workflow_dispatch:
@@ -31,7 +31,15 @@ jobs:
         run: |
           pip install --quiet openpyxl pandas tzdata
 
-      - name: Ejecutar Matriz Central V7.8.2 -> Topic 33812
+      - name: Restaurar caché live de Matriz Central
+        uses: actions/cache@v4
+        with:
+          path: .cache_matriz_live.json
+          key: matriz-live-cache-${{ github.run_id }}
+          restore-keys: |
+            matriz-live-cache-
+
+      - name: Ejecutar Matriz Central V7.8.3 -> Topic 33812
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -46,9 +54,13 @@ jobs:
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
           ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
+          LIVE_CACHE_PATH: ".cache_matriz_live.json"
+          BB_1H_CACHE_TTL_SEC: "900"
+          OB_CACHE_TTL_SEC: "180"
+          MATRIZ_LIVE_WORKERS: "4"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.8.2-FULL-LIVE-ESPEJO)..."
+            echo "Ejecutando bot_matriz_central.py (V7.8.3-FULL-LIVE-HARDENED)..."
             python bot_matriz_central.py --once --topic-id 33812
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz."
@@ -73,7 +85,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(matriz-central-v7.8.2): actualizar matriz, pool verde y pase ia [skip ci]"
+          git commit -m "chore(matriz-central-v7.8.3): actualizar matriz, pool verde y pase ia [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for i in 1 2 3; do
