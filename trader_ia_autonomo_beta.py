@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.5.5-LIQUIDEZ-VELACERRADA-FRESCURA (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
-Mejoras V7.5.5:
-- Filtro de liquidez real 24h (min_vol_usdt_24h >= $3M) para evitar slippage fuerte en cortes.
-- Confirmación de vela 5m cerrada (closes[-2]/vols[-2]) para eliminar falsos disparos al abrir vela.
+TRADER IA AUTÓNOMO • V7.5.6-MICROESTRUCTURA-VIVA (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+Mejoras V7.5.6:
+- Doble llave de disparo: confirma la bala R1 con microestructura real de Binance
+  (/api/v3/depth top 20 + /api/v3/aggTrades últimos 60s) justo antes de entrar.
+- Filtra spread abierto (>0.15%), falta de compras a mercado (<60% en 60s) y
+  desbalance vendedor (bid/ask < 1.25).
+- Soporte para modo filtro activo o modo sombra (ACTIVAR_FILTRO_MICROESTRUCTURA).
+- Registra snapshot de microestructura en JSON, lectura técnica y Telegram.
+Mantiene V7.5.5:
+- Filtro de liquidez real 24h (min_vol_usdt_24h >= $3M).
+- Confirmación de vela 5m cerrada (closes[-2]/vols[-2]).
 - Umbrales base ajustados: Vol >= 1.60x, Taker >= 56%, Tol.0 al +0.85%, Trailing T2 -0.55%.
 - Escudo BTC ampliado a caída 24h (<= -4.5%) además del escudo 5m (<= -0.80%).
-- Control de frescura del pase (max_antiguedad_pase_min = 90m) para descartar JSON/Excel vencidos.
-Mantiene V7.5.4:
-- Prioridad absoluta a 4_ETAPA4_ROJAS_PREGATILLO con rol LISTA TRADER / DISPARO (score >= 95.0).
-- Exclusión de GANADORA y DESCARTADA en 6_PRE_EXPLOSION_PROCESO y filtro contra rojas_hoy_ya_ganadoras.
-- Auditoría post-cierre en vivo para 7_OBSERVACION_POST_CIERRE.
-- Salida 100% en vivo (/api/v3/ticker/price cada 1.5s para posiciones abiertas).
+- Control de frescura del pase (max_antiguedad_pase_min = 90m).
 """
 
 import os
@@ -39,7 +41,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.5.5-LIQUIDEZ-VELACERRADA-FRESCURA"
+VERSION_BOT = "V7.5.6-MICROESTRUCTURA-VIVA"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -181,6 +183,12 @@ class ConfiguracionCarrilRapido:
     archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
     archivo_excel_base: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_BASE") or "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx").strip())
 
+    # V7.5.6: Doble llave de microestructura en vivo (/depth + /aggTrades)
+    activar_filtro_microestructura: bool = field(default_factory=lambda: a_bool(os.getenv("ACTIVAR_FILTRO_MICROESTRUCTURA"), True))
+    max_spread_pct: float = field(default_factory=lambda: float(os.getenv("MAX_SPREAD_PCT") or 0.15))
+    min_taker_60s_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_60S_PCT") or 60.0))
+    min_bid_ask_ratio: float = field(default_factory=lambda: float(os.getenv("MIN_BID_ASK_RATIO") or 1.25))
+
     # V7.5.5: Filtros endurecidos de liquidez, frescura y fuerza 5m
     min_vol_usdt_24h: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_USDT_24H") or 3_000_000.0))
     max_antiguedad_pase_min: float = field(default_factory=lambda: float(os.getenv("MAX_ANTIGUEDAD_PASE_MIN") or 90.0))
@@ -256,11 +264,95 @@ def _request_json_con_reintento(session: requests.Session, url: str, params: dic
     return None
 
 
+def evaluar_microestructura_vivo(
+    session: requests.Session,
+    symbol: str,
+    cfg: ConfiguracionCarrilRapido,
+) -> dict:
+    """
+    Escáner en vivo de microestructura (/depth top 20 + /aggTrades últimos 60s).
+    Se llama únicamente sobre el candidato que ya aprobó los filtros 5m.
+    """
+    if session is None or not symbol:
+        return {
+            "micro_ok": True,
+            "spread_pct": 0.0,
+            "taker_60s_pct": 0.0,
+            "bid_ask_ratio": 0.0,
+            "vol_60s_usdt": 0.0,
+            "detalle": "Sin sesión para microestructura",
+        }
+
+    # 1. Libro de órdenes (top 20 niveles)
+    depth = None
+    for base in BINANCE_BASE_URLS:
+        depth = _request_json_con_reintento(
+            session, f"{base}/api/v3/depth", params={"symbol": symbol, "limit": 20}, timeout=2.5
+        )
+        if isinstance(depth, dict) and depth.get("bids") and depth.get("asks"):
+            break
+
+    spread_pct = 99.0
+    bid_ask_ratio = 0.0
+    if depth:
+        bids = [(a_float(p), a_float(q)) for p, q in depth["bids"][:20]]
+        asks = [(a_float(p), a_float(q)) for p, q in depth["asks"][:20]]
+        best_bid = bids[0][0] if bids else 0.0
+        best_ask = asks[0][0] if asks else 0.0
+        if best_bid > 0 and best_ask > 0:
+            spread_pct = round(((best_ask - best_bid) / best_bid) * 100.0, 4)
+        bid_usdt = sum(p * q for p, q in bids)
+        ask_usdt = sum(p * q for p, q in asks)
+        bid_ask_ratio = round(bid_usdt / ask_usdt, 2) if ask_usdt > 0 else 0.0
+
+    # 2. Flujo real de ejecuciones (últimas 100 operaciones agrupadas, ventana 60s)
+    trades = None
+    for base in BINANCE_BASE_URLS:
+        trades = _request_json_con_reintento(
+            session, f"{base}/api/v3/aggTrades", params={"symbol": symbol, "limit": 100}, timeout=2.5
+        )
+        if isinstance(trades, list) and trades:
+            break
+
+    taker_buy_usdt = 0.0
+    total_usdt = 0.0
+    if trades:
+        ahora_ms = time.time() * 1000.0
+        for tr in trades:
+            ts_ms = a_float(tr.get("T"), 0.0)
+            if ahora_ms - ts_ms > 60_000.0:
+                continue
+            monto = a_float(tr.get("p")) * a_float(tr.get("q"))
+            total_usdt += monto
+            if not tr.get("m", True):
+                taker_buy_usdt += monto
+
+    taker_60s_pct = round((taker_buy_usdt / total_usdt) * 100.0, 1) if total_usdt > 0 else 0.0
+    motivos = []
+    if spread_pct > cfg.max_spread_pct:
+        motivos.append(f"Spread {spread_pct:.3f}%>{cfg.max_spread_pct:.2f}%")
+    if taker_60s_pct < cfg.min_taker_60s_pct:
+        motivos.append(f"Taker60s {taker_60s_pct:.1f}%<{cfg.min_taker_60s_pct:.0f}%")
+    if bid_ask_ratio < cfg.min_bid_ask_ratio:
+        motivos.append(f"Bid/Ask {bid_ask_ratio:.2f}<{cfg.min_bid_ask_ratio:.2f}")
+
+    ok = len(motivos) == 0
+    detalle = (
+        f"OK [Spread {spread_pct:.3f}% | Taker60s {taker_60s_pct:.1f}% | B/A {bid_ask_ratio:.2f} | Vol60s ${total_usdt:,.0f}]"
+        if ok
+        else f"RECHAZO [{', '.join(motivos)} | Vol60s ${total_usdt:,.0f}]"
+    )
+    return {
+        "micro_ok": ok,
+        "spread_pct": spread_pct,
+        "taker_60s_pct": taker_60s_pct,
+        "bid_ask_ratio": bid_ask_ratio,
+        "vol_60s_usdt": round(total_usdt, 2),
+        "detalle": detalle,
+    }
+
+
 def consultar_precios_rapidos_abiertas(session: requests.Session, tickers: list) -> dict:
-    """
-    Consulta ultrarrápida de precios spot en vivo (/api/v3/ticker/price) para posiciones
-    abiertas y auditoría post-cierre.
-    """
     objetivos = [tk for tk in dict.fromkeys(normalizar_ticker(x) for x in (tickers or [])) if tk]
     if not objetivos:
         return {}
@@ -412,7 +504,6 @@ def _evaluar_chispa_hibrida_5m(
     vol_surge = round(vols[-1] / vol_base, 2) if vol_base > 0 else 1.0
     taker_buy_pct = round((taker_vols[-1] / vols[-1]) * 100.0, 1) if vols[-1] > 0 else 50.0
 
-    # V7.5.5: Confirmación sobre la última vela 5m cerrada para evitar falsos positivos con Vol ~0.01x
     vol_surge_prev = round(vol_prev / vol_base, 2) if vol_base > 0 else 1.0
     taker_prev_pct = round((taker_vols[-2] / vol_prev) * 100.0, 1) if vol_prev > 0 else 50.0
 
@@ -674,7 +765,6 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
 
     rutas_validas = list(dict.fromkeys(rutas_validas))
 
-    # V7.5.5: Control de frescura del pase (evita operar señales vencidas si se atrasa la cadena)
     ahora_epoch = time.time()
     max_edad_s = cfg.max_antiguedad_pase_min * 60.0
     rutas_frescas = [p for p in rutas_validas if (ahora_epoch - os.path.getmtime(p)) <= max_edad_s]
@@ -1313,6 +1403,7 @@ def _formatear_relevos_detalle(relevos_vivos: list, mapa_mercado: dict) -> tuple
 def gestionar_3_francotiradores_relevo_caliente(
     traders_previos: list, colchon_jefe: list, mapa_mercado: dict, analisis_5m: dict,
     escudo_btc_activo: bool, aprendizaje: dict, ts_art: str, cfg: ConfiguracionCarrilRapido,
+    session: requests.Session = None,
 ) -> tuple:
     prev_por_nombre = {str(t.get("trader")): t for t in (traders_previos or []) if isinstance(t, dict) and t.get("trader")}
     ahora_ts = time.time()
@@ -1383,6 +1474,7 @@ def gestionar_3_francotiradores_relevo_caliente(
                     "pct_vivo": "100%", "fraccion_viva": 1.0, "fase": prev.get("fase", "ROJO"),
                     "score": a_float(prev.get("score"), 85.0), "alineacion_5m": prev.get("alineacion_5m", "3/4+"),
                     "lectura_tecnica_5m": f"Pico=+{eval_sal['max_subida_pct']:.2f}% | Retroceso={eval_sal['retroceso_pico_pct']:.2f}% | Neto={rend_neto_pct:+.2f}%",
+                    "microestructura": prev.get("microestructura") or {},
                     "deuda_recuperacion_usd": a_float((aprendizaje.get("deuda_recuperacion_trader") or {}).get(nombre_tr), 0.0),
                     "precio_entrada": p_ent, "soporte_compresion": soporte_ini, "pico_subida": pico,
                     "max_subida_pct": eval_sal["max_subida_pct"], "retroceso_pico_pct": eval_sal["retroceso_pico_pct"],
@@ -1402,6 +1494,9 @@ def gestionar_3_francotiradores_relevo_caliente(
         )
 
         elegido_disparo = None
+        micro_elegido = {}
+        bloqueo_micro_msg = ""
+
         if not escudo_btc_activo:
             for r in relevos_vivos:
                 m_r = mapa_mercado.get(r["ticker"]) or {}
@@ -1414,8 +1509,14 @@ def gestionar_3_francotiradores_relevo_caliente(
                     and p_r > 0
                     and (vol24_r <= 0 or vol24_r >= cfg.min_vol_usdt_24h)
                 ):
-                    elegido_disparo = r
-                    break
+                    micro = evaluar_microestructura_vivo(session, f"{r['ticker']}USDT", cfg)
+                    if (not cfg.activar_filtro_microestructura) or micro.get("micro_ok"):
+                        elegido_disparo = r
+                        micro_elegido = micro
+                        break
+                    else:
+                        bloqueo_micro_msg = f"MICRO_BLOQ {r['ticker']}: {micro.get('detalle', '')}"
+                        print(f"🛡️ [{ts_art}] {nombre_tr} {bloqueo_micro_msg}", flush=True)
 
         if elegido_disparo is not None:
             hubo_evento = True
@@ -1446,13 +1547,15 @@ def gestionar_3_francotiradores_relevo_caliente(
                 if cerro_en_este_tick
                 else f"DISPARO_QUIRURGICO (Rank #{elegido_disparo.get('rank_jefe', 1)}{salto_lbl})"
             )
+            micro_txt = micro_elegido.get("detalle", "")
             traders_salida[i] = {
                 "trader": nombre_tr, "ranking_opcion": i + 1, "estado": tag_entrada,
                 "estado_grafico": "SALTO_VERDE_ROJO" if es_salto_vr else "LISTA_DISPARO",
                 "ticker": tk_nuevo, "symbol": f"{tk_nuevo}USDT", "pct_vivo": "100%", "fraccion_viva": 1.0,
                 "fase": "SALTO_VERDE_ROJO" if es_salto_vr else "ROJO",
                 "score": elegido_disparo["score"], "alineacion_5m": a5_nuevo.get("alineacion_txt", "3/4"),
-                "lectura_tecnica_5m": a5_nuevo.get("detalle", "Chispa 5m confirmada"),
+                "lectura_tecnica_5m": f"{a5_nuevo.get('detalle', 'Chispa 5m confirmada')} | Micro: {micro_txt}",
+                "microestructura": micro_elegido,
                 "condicion_entrada": elegido_disparo.get("condicion_entrada", ""),
                 "deuda_recuperacion_usd": deuda_tr, "precio_entrada": p_ent_nuevo,
                 "soporte_compresion": sop_nuevo, "pico_subida": p_ent_nuevo,
@@ -1471,6 +1574,8 @@ def gestionar_3_francotiradores_relevo_caliente(
 
             if escudo_btc_activo:
                 est_txt = "ESCUDO_BTC_ACTIVO (Pausa entradas por caída BTC 5m/24h)"
+            elif bloqueo_micro_msg:
+                est_txt = f"EN_GUARDIA_3X3 ({bloqueo_micro_msg})"
             elif relevos_vivos:
                 top_r = relevos_vivos[0]
                 est_txt = f"EN_GUARDIA_3X3 (Apuntando R1 {top_r['ticker']} • Calor {top_r['calor_relevo']:.0f})"
@@ -1488,6 +1593,7 @@ def gestionar_3_francotiradores_relevo_caliente(
                 "score": a_float(top_ref.get("score"), 0.0),
                 "alineacion_5m": (analisis_5m.get(top_ref.get("ticker") or "") or {}).get("alineacion_txt", "—"),
                 "lectura_tecnica_5m": f"3 Relevos en recámara: {cola_str}",
+                "microestructura": {},
                 "condicion_entrada": top_ref.get("condicion_entrada", ""),
                 "deuda_recuperacion_usd": deuda_tr, "precio_entrada": 0.0,
                 "soporte_compresion": a_float(top_ref.get("soporte_compresion"), 0.0),
@@ -1608,10 +1714,12 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
     kl_ok = int(a_float(fuentes.get("klines_5m_ok"), 0))
     kl_tot = int(a_float(fuentes.get("klines_5m_total"), 0))
     velas_txt = f"{kl_ok}/{kl_tot}" if kl_tot > 0 else "0/0"
+    micro_modo = "ACTIVO" if cfg.activar_filtro_microestructura else "SOMBRA"
 
     bloque_top = [
         f"⚡ <b>CARRIL RÁPIDO RELEVO 3x3 + SALTO VERDE→ROJO</b> • Capital: <b>${cfg.capital_rapido_usd:,.0f} USD</b> | BTC: <b>{escudo_txt}</b>",
-        f"📡 <b>VELAS 5m BINANCE:</b> <b>{velas_txt}</b> pares | Salida viva: <b>{cfg.poll_vivo_segundos:.1f}s</b> | Liquidez min: <b>${cfg.min_vol_usdt_24h/1e6:.1f}M</b>",
+        f"📡 <b>VELAS 5m:</b> <b>{velas_txt}</b> | Salida viva: <b>{cfg.poll_vivo_segundos:.1f}s</b> | Liq min: <b>${cfg.min_vol_usdt_24h/1e6:.1f}M</b>",
+        f"🔬 <b>MICROESTRUCTURA ({micro_modo}):</b> Spread≤<b>{cfg.max_spread_pct:.2f}%</b> | Taker60s≥<b>{cfg.min_taker_60s_pct:.0f}%</b> | B/A≥<b>{cfg.min_bid_ask_ratio:.2f}</b>",
         f"🎯 <b>META SEMANAL: ${meta:,.2f} USDT</b> (<b>${meta_dia:,.2f}/día</b>)",
         f"💰 <b>ACUMULADO NETO: {acumulado_total:+.2f} USD</b> (Cobrado: {cobrado_3_tr:+.2f}$ | Vivo: {vivo_3_tr:+.2f}$)",
         (
@@ -1630,6 +1738,10 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
         relevo_txt = html.escape(str(t.get("siguiente_relevo") or "—"))
         salto_badge = " ⚡<i>[SALTO VERDE→ROJO]</i>" if str(t.get("fase") or "") == "SALTO_VERDE_ROJO" else ""
         cond_txt = html.escape(str(t.get("condicion_entrada") or ""))
+        micro = t.get("microestructura") or {}
+        micro_line = ""
+        if micro and micro.get("detalle"):
+            micro_line = f"\n   ↳ <i>Micro entrada:</i> {html.escape(str(micro.get('detalle')))}"
 
         if str(t.get("estado") or "").startswith(("OPERANDO", "DISPARO_", "RELEVO_INMEDIATO")) and tk != "—":
             p_ent = fmt_precio(t.get("precio_entrada"))
@@ -1638,7 +1750,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
             pico = a_float(t.get("max_subida_pct"), 0.0)
             traders_lines.append(
                 f"{color_emoji} <b>{html.escape(tid)}</b>: <b>{tot_t:+.2f} USD</b>{salto_badge} | "
-                f"<code>{tk}</code> Ent <code>{p_ent}</code> → Act <code>{p_act}</code> (Neto <b>{rend:+.2f}%</b> | Pico +{pico:.2f}%)\n"
+                f"<code>{tk}</code> Ent <code>{p_ent}</code> → Act <code>{p_act}</code> (Neto <b>{rend:+.2f}%</b> | Pico +{pico:.2f}%){micro_line}\n"
                 f"   ↳ <i>Recámara 3x3:</i> {relevo_txt}"
             )
         else:
@@ -1901,7 +2013,8 @@ def ejecutar_ciclo_carril_rapido(
 
     traders_rojos, hubo_evento = gestionar_3_francotiradores_relevo_caliente(
         ((estado_previo.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []),
-        colchon_jefe, mapa_mercado, analisis_5m, escudo_btc_activo, aprendizaje, ts_art, cfg
+        colchon_jefe, mapa_mercado, analisis_5m, escudo_btc_activo, aprendizaje, ts_art, cfg,
+        session=session,
     )
 
     actualizar_observacion_post_cierre(aprendizaje, mapa_mercado)
@@ -1911,7 +2024,7 @@ def ejecutar_ciclo_carril_rapido(
     deuda_total = round(sum(a_float(v) for v in (aprendizaje.get("deuda_recuperacion_trader") or {}).values()), 2)
 
     estado_nuevo = {
-        "bot": "TRADER IA CARRIL RÁPIDO • RELEVO CALIENTE 3x3 + SALTO VERDE->ROJO",
+        "bot": "TRADER IA CARRIL RÁPIDO • RELEVO CALIENTE 3x3 + SALTO VERDE->ROJO + MICROESTRUCTURA",
         "version": VERSION_BOT, "actualizado_art": ts_art, "semana": sem_iso, "firma_cadena": firma_jefe,
         "fuentes_vivo": {
             "pase_jefe": origen_pase,
@@ -1921,13 +2034,14 @@ def ejecutar_ciclo_carril_rapido(
             "btc_var_5m": btc_var_5m,
             "btc_var_24h": btc_var_24h,
             "escudo_btc_activo": escudo_btc_activo,
+            "microestructura_activa": cfg.activar_filtro_microestructura,
         },
         "vineta_2_grupo_trader_rojo": {"traders_count": cfg.traders_rapidos, "traders": traders_rojos},
         "vineta_3_mesa_limpia_jefe": {"rojas": colchon_jefe},
         "vineta_4_aprendizaje_y_calculadora": {
             "aprendizaje": aprendizaje,
             "calculadora_meta": {
-                "carril": "CARRIL_RAPIDO_RELEVO_3X3 (Hot-Swap instantáneo + Pool Verde + Salida en Vivo)",
+                "carril": "CARRIL_RAPIDO_RELEVO_3X3 (Hot-Swap + Pool Verde + Microestructura + Salida en Vivo)",
                 "comision_spot_ida_vuelta_pct": cfg.comision_ida_vuelta_pct,
                 "regla_tolerancia_cero": (
                     f"Corte -{cfg.stop_perdida_max_pct:.2f}% | Tol.0 al +{cfg.activacion_tolerancia_cero_pct:.2f}% (+{cfg.blindaje_piso_real_neto_pct:.2f}% neto) | "
@@ -1983,7 +2097,8 @@ def main():
     print(
         f"⚡ Iniciando {VERSION_BOT} | Meta=${cfg.meta_semanal_usd:.0f}/sem (${cfg.meta_diaria_usd:.2f}/día) | "
         f"SalidaVivo={cfg.poll_vivo_segundos}s | Radar5m={cfg.intervalo_radar_5m_seg}s | "
-        f"LiqMin=${cfg.min_vol_usdt_24h/1e6:.1f}M | Enfr={cfg.enfriamiento_corte_min:.0f}m",
+        f"LiqMin=${cfg.min_vol_usdt_24h/1e6:.1f}M | Micro={'ON' if cfg.activar_filtro_microestructura else 'SOMBRA'} "
+        f"(Spr<={cfg.max_spread_pct:.2f}%, T60s>={cfg.min_taker_60s_pct:.0f}%, BA>={cfg.min_bid_ask_ratio:.2f})",
         flush=True,
     )
 
