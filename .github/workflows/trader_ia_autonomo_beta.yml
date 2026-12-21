@@ -77,13 +77,14 @@ jobs:
           ARCHIVO_EXCEL_BASE: "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx"
 
           CAPITAL_RAPIDO_USD: "1800.0"
-          META_SEMANAL_USD: "400.0"
+          META_SEMANAL_USD: "600.0"
 
           MIN_VOL_SURGE_5M: "1.35"
           MIN_TAKER_BUY_5M_PCT: "53.0"
           MIN_VOL_SALTO_VERDE_ROJO_5M: "1.65"
           MIN_TAKER_SALTO_VERDE_ROJO_PCT: "55.0"
           MAX_BB_1H_COMPRESION_PCT: "6.5"
+          VIGENCIA_RELEVO_HORAS: "6.0"
           RSI_MIN_IGNICION_5M: "45.0"
           RSI_MAX_IGNICION_5M: "70.0"
           MAX_EXTENSION_DESDE_BASE_5M_PCT: "2.20"
@@ -96,7 +97,9 @@ jobs:
           BLINDAJE_PISO_REAL_NETO_PCT: "0.05"
           RETROCESO_PICO_TRAMO2_PCT: "0.45"
           UMBRAL_EXPANSION_TRAMO3_PCT: "2.50"
-          RETROCESO_PICO_TRAMO3_PCT: "0.50"
+          RETROCESO_PICO_TRAMO3_PCT: "1.10"
+          UMBRAL_EXPANSION_TRAMO4_PCT: "8.00"
+          RETROCESO_PICO_TRAMO4_PCT: "1.80"
           ESCUDO_BTC_CAIDA_5M_PCT: "-0.80"
         run: |
           python trader_ia_autonomo_beta.py
