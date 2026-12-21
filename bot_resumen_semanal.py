@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT RESUMEN SEMANAL V5.0 (ALINEADO CON V7.5.1-META600-BINANCE-FIX)
-- Lee `estado_trader_ia_autonomo.json` (Rápido Rojo $1,800 • 3x$600) y
+BOT RESUMEN SEMANAL V5.1 (100% PURO V7.5.1-META600-BINANCE-FIX)
+- Lee únicamente `estado_trader_ia_autonomo.json` (Rápido Rojo $1,800 • 3x$600) y
   `estado_trader_lento.json` (Lento Verde $1,700 • 5x$340).
+- Sin residuos legacy (`estado_trader_ia_autonomo_beta.json` ni `aprendizaje_trader_ia_beta.json`).
 - Meta semanal alineada a $600.00 USDT ($85.71/día) y salida quirúrgica:
   Corte -0.50% | Tol.0 +0.45% | Trail -0.45% / -1.10% / -1.80%.
-- Soporta tanto `historial_cierres` (V7.5.1) como `cierres_sprint` (legacy).
 - Muestra correctamente traders `EN_GUARDIA_3X3` (sin mostrar Ent $0.00).
 - Truncado HTML seguro + respaldo automático en texto plano.
 """
@@ -28,9 +28,7 @@ GUARDAR_DIARIO_JSON = (os.getenv("GUARDAR_DIARIO_JSON") or "true").strip().lower
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 
 JSON_ESTADO_RAPIDO = os.getenv("ARCHIVO_SALIDA_TRADER", "estado_trader_ia_autonomo.json")
-JSON_ESTADO_RAPIDO_LEGACY = "estado_trader_ia_autonomo_beta.json"
 JSON_ESTADO_LENTO = os.getenv("ARCHIVO_ESTADO_LENTO", "estado_trader_lento.json")
-JSON_APRENDIZAJE_BETA = "aprendizaje_trader_ia_beta.json"
 CONFIG_TOPIC_FILE = "resumen_topic_config.json"
 REPORTE_DIARIO_EVOLUCION_FILE = "resumen_diario_evolucion.json"
 
@@ -219,39 +217,21 @@ def generar_texto_resumen() -> str:
     sem_id = id_semana_actual(dt)
 
     estado_rap = cargar_json(JSON_ESTADO_RAPIDO)
-    if not estado_rap:
-        estado_rap = cargar_json(JSON_ESTADO_RAPIDO_LEGACY)
     estado_lento = cargar_json(JSON_ESTADO_LENTO)
-    aprendizaje_legacy = cargar_json(JSON_APRENDIZAJE_BETA)
     precios_vivo = obtener_precios_spot_vivo()
 
     version_rap = str(estado_rap.get("version") or "V7.5.1-META600-BINANCE-FIX")
 
-    v1_verdes = (estado_lento.get("cupos_acumulacion") or []) or (
-        (estado_rap.get("vineta_1_grupo_trader_verde") or {}).get("traders") or []
-    )
+    v1_verdes = estado_lento.get("cupos_acumulacion") or []
     v2_rojos = (estado_rap.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
     v4 = estado_rap.get("vineta_4_aprendizaje_y_calculadora") or {}
     v5 = estado_rap.get("vineta_5_ejecucion_pre_gatillo_y_ganancias") or {}
     calc = v4.get("calculadora_meta") or {}
-    apr = (v4.get("aprendizaje") or {}) or aprendizaje_legacy
+    apr = v4.get("aprendizaje") or {}
     diag = apr.get("diagnostico_ia_salidas") or {}
 
-    # Soporta V7.5.1 (historial_cierres) y legacy (cierres_sprint)
-    cierres = (
-        v5.get("historial_cierres")
-        or v5.get("cierres_sprint")
-        or apr.get("historial_cierres")
-        or apr.get("cierres_sprint")
-        or []
-    )
+    cierres = v5.get("historial_cierres") or apr.get("historial_cierres") or []
     cierres_lento = estado_lento.get("historial_cierres") or []
-
-    if not v2_rojos and isinstance(apr.get("posiciones_activas_sprint"), dict):
-        for r_key in ["TRADER_ROJO_1", "TRADER_ROJO_2", "TRADER_ROJO_3"]:
-            pos_a = apr["posiciones_activas_sprint"].get(r_key)
-            if isinstance(pos_a, dict) and pos_a.get("ticker"):
-                v2_rojos.append(pos_a)
 
     stop_pct_cfg = safe_float(estado_rap.get("stop_perdida_max_pct"), STOP_PERDIDA_MAX_PCT)
     tol0_pct_cfg = safe_float(estado_rap.get("activacion_tolerancia_cero_pct"), ACTIVACION_TOL_CERO_PCT)
@@ -277,13 +257,7 @@ def generar_texto_resumen() -> str:
             total_perdidas_cerradas_usd = round(total_perdidas_cerradas_usd + pnl_c, 2)
             perdidas_cerradas_detectadas.append(f"{tr_c} ({tk_c}: {pnl_c:+.2f}$)")
 
-    reg_perdidas_extra = (
-        (v5.get("registro_perdidas") or [])
-        + (apr.get("registro_perdidas_sprint") or [])
-        + (apr.get("bitacora_perdidas_y_acciones") or [])
-        + ((estado_rap.get("vineta_2_grupo_trader_rojo") or {}).get("registro_perdidas_rojas") or [])
-    )
-    for rp in reg_perdidas_extra:
+    for rp in (apr.get("bitacora_perdidas_y_acciones") or []):
         if isinstance(rp, dict):
             pnl_rp = safe_float(rp.get("pnl_usd") or rp.get("perdida_usd"), 0.0)
             if pnl_rp < 0:
@@ -351,8 +325,8 @@ def generar_texto_resumen() -> str:
             t.get("asignacion_usd") or t.get("capital_restante_usd") or t.get("capital_usd"),
             cap_slot,
         )
-        pnl_vivo_calc = safe_float(t.get("pnl_vivo_usd"), None)
-        pnl_vivo = round(pnl_vivo_calc if pnl_vivo_calc is not None else (cap_asig * (var_pct / 100.0)), 2)
+        pnl_vivo_raw = t.get("pnl_vivo_usd")
+        pnl_vivo = round(safe_float(pnl_vivo_raw, 0.0) if pnl_vivo_raw is not None else (cap_asig * (var_pct / 100.0)), 2)
         pnl_parcial = round(safe_float(t.get("pnl_parcial_cobrado_op_usd"), 0.0), 2)
         frac_pct = int(safe_float(t.get("fraccion_restante_pct"), 100))
 
@@ -513,7 +487,7 @@ def generar_texto_resumen() -> str:
 
     bloque_rojas = "\n".join(lineas_rojas)
 
-    # Radar Verde (desde estado_trader_lento.json o fallback)
+    # Radar Verde (desde estado_trader_lento.json)
     lineas_verdes = []
     for tv in v1_verdes[:5]:
         tk_raw = str(tv.get("ticker") or "").strip()
