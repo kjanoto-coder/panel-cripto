@@ -4,7 +4,7 @@ on:
   workflow_run:
     workflows:
       - "Cadena Pre-Explosion y Matriz Central"
-      - "Etapa 2 - Matriz Central V7.8.2 (Manual / Respaldo)"
+      - "Etapa 2 - Matriz Central V7.8.3 (Manual / Respaldo)"
     types:
       - completed
   schedule:
@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       duracion_rapida_segundos:
-        description: "Duración en segundos (540 = 9m vigilancia viva; 0 = ciclo único)"
+        description: "Duración en segundos (300 = 5m vigilancia viva; 0 = ciclo único)"
         required: false
-        default: "540"
+        default: "300"
       enviar_telegram_cada_ciclo:
         description: "true = envía en cada ciclo | false = envía resumen al cerrar"
         required: false
@@ -25,30 +25,29 @@ permissions:
 
 concurrency:
   group: carril-rapido-rojas-loop
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   ejecutar-carril-rapido:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
 
     steps:
       - name: Descargar repositorio actualizado
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests openpyxl pandas
+        run: pip install --quiet requests openpyxl pandas
 
       - name: Sanear pase del jefe antes de ejecutar
         run: |
@@ -67,7 +66,7 @@ jobs:
           ENVIAR_EXCEL_TELEGRAM: "true"
 
           MODO_RAPIDO_2M: "1"
-          DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '540' }}
+          DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '300' }}
           POLL_VIVO_SEGUNDOS: "1.5"
           INTERVALO_RADAR_5M_SEG: "20"
           INTERVALO_EXCEL_SEG: "45"
@@ -145,7 +144,6 @@ jobs:
             "REGISTRO_TRADER_IA_MAESTRO.xlsx"
           )
 
-          # Respaldar artefactos generados en /tmp para no perderlos al sincronizar con main
           TMP_DIR="$(mktemp -d)"
           for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
