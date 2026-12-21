@@ -145,6 +145,9 @@ jobs:
           done
           git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
 
+          # Descartar cambios residuales no contemplados (caché, backups, auditoría v12)
+          git checkout -- .cache_matriz_live.json backups/ AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx 2>/dev/null || true
+
           if git diff --staged --quiet; then
             echo "Sin cambios en archivos del repositorio."
             exit 0
@@ -153,13 +156,21 @@ jobs:
           git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.3 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
+          # Respaldo temporal por si aparece algún archivo modificado sin trackear/stagerar
+          STASHED=0
+          if ! git diff --quiet; then
+            git stash push --keep-index -u -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
+          fi
+
+          PUSH_OK=0
           for attempt in 1 2 3; do
             echo "Intento de push ($attempt/3)..."
             if timeout 60 git fetch origin "$CURRENT_BRANCH"; then
               if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
                 if timeout 60 git push origin "HEAD:$CURRENT_BRANCH"; then
                   echo "Push exitoso en intento $attempt."
-                  exit 0
+                  PUSH_OK=1
+                  break
                 fi
               else
                 echo "Conflicto en rebase; abortando limpio para reintentar..."
@@ -171,5 +182,11 @@ jobs:
             sleep 10
           done
 
-          echo "ERROR: No se pudo hacer push tras 3 intentos."
-          exit 1
+          if [ "$STASHED" -eq 1 ]; then
+            git stash drop >/dev/null 2>&1 || true
+          fi
+
+          if [ "$PUSH_OK" -ne 1 ]; then
+            echo "ERROR: No se pudo hacer push tras 3 intentos."
+            exit 1
+          fi
