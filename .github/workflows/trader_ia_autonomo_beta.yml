@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       duracion_rapida_segundos:
-        description: "Duración en segundos (300 = 5m vigilancia viva; 0 = ciclo único)"
+        description: "Duración en segundos (540 = 9m vigilancia viva; 0 = ciclo único)"
         required: false
-        default: "300"
+        default: "540"
       enviar_telegram_cada_ciclo:
         description: "true = envía en cada ciclo | false = envía resumen al cerrar"
         required: false
@@ -24,7 +24,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: panel-cripto-main-write
+  group: carril-rapido-rojas-loop
   cancel-in-progress: false
 
 jobs:
@@ -67,8 +67,10 @@ jobs:
           ENVIAR_EXCEL_TELEGRAM: "true"
 
           MODO_RAPIDO_2M: "1"
-          DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '300' }}
-          POLL_VIVO_SEGUNDOS: "4"
+          DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '540' }}
+          POLL_VIVO_SEGUNDOS: "1.5"
+          INTERVALO_RADAR_5M_SEG: "20"
+          INTERVALO_EXCEL_SEG: "45"
 
           AUTO_RESET_SEMANAL: "true"
           RESET_HISTORIAL_ROJO: "false"
@@ -86,6 +88,10 @@ jobs:
           MIN_TAKER_BUY_5M_PCT: "53.0"
           MIN_VOL_SALTO_VERDE_ROJO_5M: "1.65"
           MIN_TAKER_SALTO_VERDE_ROJO_PCT: "55.0"
+          MIN_VOL_MADRUGADA_5M: "2.00"
+          MIN_VOL_IGNICION_POOL_VERDE: "2.00"
+          MIN_TAKER_IGNICION_POOL_VERDE: "55.0"
+          ENFRIAMIENTO_CORTE_MIN: "240.0"
           MAX_BB_1H_COMPRESION_PCT: "6.5"
           VIGENCIA_RELEVO_HORAS: "6.0"
           RSI_MIN_IGNICION_5M: "45.0"
