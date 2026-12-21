@@ -110,33 +110,48 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
         if mp:
             out["moneda_principal"] = mp
 
-    # 3. Construir listas_trader_activas filtrando trampas obvias (vol alto + taker muy bajo)
+    # 3. Construir listas_trader_activas filtrando trampas reales (vol alto + taker bajo informado)
     listas_activas: list[dict[str, Any]] = []
     vistos_activas: set[str] = set()
     for x in relevos_limpios:
         tk = x["moneda"]
         if tk in vistos_activas:
             continue
-        taker = _to_float(x.get("taker_buy_pct"), 0.0)
+        taker_raw = x.get("taker_buy_pct")
+        taker = _to_float(taker_raw, 0.0)
         vol_m = _to_float(x.get("vol_5m_mult"), 0.0)
-        if vol_m >= 2.0 and taker < 45.0:
+        if taker_raw is not None and taker > 0 and vol_m >= 2.0 and taker < 45.0:
             continue
         vistos_activas.add(tk)
-        listas_activas.append(
-            {
-                "moneda": tk,
-                "symbol": x["symbol"],
-                "carril": "ROJO",
-                "accion": "GATILLO_5M_ROJO",
-                "prioridad_pct": _to_float(x.get("prioridad_pct"), _to_float(x.get("score"), 50.0)),
-                "score": _to_float(x.get("score"), 0.0),
-                "precio": _to_float(x.get("precio"), 0.0),
-                "var_24h": _to_float(x.get("var_24h"), 0.0),
-                "var_24h_pct": _to_float(x.get("var_24h_pct"), 0.0),
-                "stop_loss": x.get("stop_loss"),
-                "tp1": x.get("tp1"),
-            }
-        )
+        activa: dict[str, Any] = {
+            "moneda": tk,
+            "symbol": x["symbol"],
+            "carril": "ROJO",
+            "accion": "GATILLO_5M_ROJO",
+            "prioridad_pct": _to_float(x.get("prioridad_pct"), _to_float(x.get("score"), 50.0)),
+            "score": _to_float(x.get("score"), 0.0),
+            "precio": _to_float(x.get("precio"), 0.0),
+            "var_24h": _to_float(x.get("var_24h"), 0.0),
+            "var_24h_pct": _to_float(x.get("var_24h_pct"), 0.0),
+            "stop_loss": x.get("stop_loss"),
+            "tp1": x.get("tp1"),
+        }
+        for k_extra in (
+            "bb_1h",
+            "BB_Width_1H_Pct",
+            "indice_compresion",
+            "Indice_Compresion",
+            "condicion_entrada",
+            "precio_gatillo",
+            "vol_min_relevo",
+            "taker_min_relevo",
+            "expira_en",
+            "senales",
+            "motivo",
+        ):
+            if k_extra in x and x[k_extra] is not None:
+                activa[k_extra] = x[k_extra]
+        listas_activas.append(activa)
 
     out["listas_trader_activas"] = listas_activas
     out["relevos_urgentes_explotar"] = relevos_limpios
