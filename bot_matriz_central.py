@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (V7.8.2-FULL-LIVE-ESPEJO)
------------------------------------------------
-- Evoluciona de V7.8.1 a V7.8.2 FULL LIVE:
-  1. Refresco EN VIVO para TODO el universo activo (sin tope [:80]):
-     Pool Verde, Amarillas, Rojas Expansión, Pre-Gatillo E4, Carril V->R,
-     Proceso y Autopsia Mensual de Rojas.
-  2. Refresca SIEMPRE BB 1H y OB Ratio desde Binance en modo live.
-  3. Rotación de endpoints Binance (start_idx) en reintentos selectivos
-     + 3ra pasada suave (workers=2, timeout=10s) para reducir huecos en 5m.
-  4. Corrige lectura de dato_5m_valido (no descarta taker_pct == 0.0 real)
-     y blindaje de desempaquetado en fetch_binance_ob_ratio.
-  5. Filtra en_caja_vigilancia, en_caja_sin_dato_5m, listas_trader y
-     relevos_urgentes excluyendo las rojas del día que ya convirtieron (>= +8%),
-     moviéndolas a rojas_hoy_ya_ganadoras, y evita sobreextendidas en
-     pool_verde_carril_lento (BB1H <= 12%, Var24h <= 15%).
-  6. Prioriza data-api.binance.vision (evita HTTP 451 en GitHub Actions),
-     estabiliza EMA99 en 5m (limit=200) y corrige el filtro de Amarillas.
+bot_matriz_central.py (V7.8.3-FULL-LIVE-HARDENED)
+--------------------------------------------------
+- Evoluciona de V7.8.2-FULL-LIVE-ESPEJO a V7.8.3 HARDENED:
+  1. Control de concurrencia + rate-limit suave y contadores de error HTTP
+     (429, 451, 403, timeout, otros) en live_coverage.
+  2. Caché con TTL en disco para BB 1H y OB Ratio (configurable por env) para
+     reducir presión de IP en GitHub Actions sin perder frescura operativa.
+  3. Logging con throttling en fetches de Binance (adiós a excepciones mudas).
+  4. Blindaje de ceros reales (0.0), normalización unificada de MSTRB y
+     detección conservadora de columnas porcentuales decimales en Excel.
+  5. Envío a Telegram con chunking seguro (<=4096), trazabilidad de
+     doc_sent / msg_sent / telegram_ok y aviso de recorte por cupo.
 """
 
 from __future__ import annotations
@@ -29,12 +24,13 @@ import math
 import os
 import re
 import tempfile
+import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
 import openpyxl
@@ -62,6 +58,8 @@ DEFAULT_MATRIZ_XLSX = Path(os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTR
 DEFAULT_HIST_VERDE_JSON = Path(os.getenv("HISTORIAL_POOL_VERDE_PATH", "historial_pool_verde.json").strip())
 DEFAULT_PASE_IA_JSON = Path(os.getenv("PASE_TRADER_IA_PATH", "pase_trader_ia.json").strip())
 DEFAULT_ESTADO_MATRIZ_JSON = Path(os.getenv("ESTADO_MATRIZ_JSON_PATH", "estado_matriz_central.json").strip())
+DEFAULT_LIVE_CACHE_JSON = Path(os.getenv("LIVE_CACHE_PATH", ".cache_matriz_live.json").strip())
+
 DEFAULT_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "-1003937091631").strip() or "-1003937091631"
 _raw_topic = os.getenv("TELEGRAM_TOPIC_ID", os.getenv("TELEGRAM_THREAD_ID", "33812")).strip()
 DEFAULT_TOPIC_ID: Optional[int] = int(_raw_topic) if _raw_topic.isdigit() else 33812
@@ -70,6 +68,10 @@ DASHBOARD_BASE_URL = os.getenv(
     "https://gregarious-frangollo-0346c5.netlify.app/",
 ).strip()
 
+BB_CACHE_TTL_SEC = max(0, int(os.getenv("BB_1H_CACHE_TTL_SEC", "900")))
+OB_CACHE_TTL_SEC = max(0, int(os.getenv("OB_CACHE_TTL_SEC", "180")))
+MAX_LIVE_WORKERS = max(1, min(12, int(os.getenv("MATRIZ_LIVE_WORKERS", "5"))))
+
 BINANCE_ENDPOINTS: List[str] = [
     "https://data-api.binance.vision",
     "https://api.binance.com",
@@ -77,7 +79,7 @@ BINANCE_ENDPOINTS: List[str] = [
 ]
 
 EXCLUDED_HIGH_CAP: Set[str] = {
-    "BTC", "ETH", "BNB", "SOL", "QNT", "MSTRB", "COMP", "XRP", "ADA", "DOGE",
+    "BTC", "ETH", "BNB", "SOL", "QNT", "COMP", "XRP", "ADA", "DOGE",
     "TRX", "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDE", "XUSD",
     "EUR", "PAXG", "WBTC", "WETH",
 }
@@ -97,10 +99,41 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v782] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v783] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v782")
+logger = logging.getLogger("matriz_central_v783")
+
+
+class _EndpointTelemetry:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._last_err_log: Dict[str, float] = {}
+        self.counts: Dict[str, int] = {
+            "http_429": 0,
+            "http_451": 0,
+            "http_403": 0,
+            "http_other": 0,
+            "timeout": 0,
+            "network_err": 0,
+        }
+
+    def record(self, key: str, msg: str = "") -> None:
+        with self._lock:
+            self.counts[key] = self.counts.get(key, 0) + 1
+            now = time.monotonic()
+            last = self._last_err_log.get(key, 0.0)
+            if now - last >= 15.0:
+                self._last_err_log[key] = now
+                if msg:
+                    logger.warning("Binance %s: %s", key, msg)
+
+    def snapshot(self) -> Dict[str, int]:
+        with self._lock:
+            return dict(self.counts)
+
+
+_NET_STATS = _EndpointTelemetry()
 
 
 def ahora_art() -> datetime:
@@ -118,6 +151,8 @@ def _to_argb(hex_color: Any, default: str = "FF1E3A8A") -> str:
 
 def safe_float(val: Any, default: float = 0.0) -> float:
     if val is None:
+        return default
+    if isinstance(val, bool):
         return default
     if isinstance(val, (int, float)):
         fval = float(val)
@@ -144,9 +179,11 @@ def _is_valid_al5m(val: Any) -> bool:
 
 def _col_is_decimal_pct(series: pd.Series) -> bool:
     vals = [abs(safe_float(x, 0.0)) for x in series.dropna() if safe_float(x, 0.0) != 0.0]
-    if not vals:
+    if len(vals) < 3:
         return False
-    return max(vals) <= 1.5
+    # Conservador: solo si la mayoría es <= 1.0 y el máximo no supera 1.25
+    under_one = sum(1 for v in vals if v <= 1.0)
+    return (under_one / len(vals)) >= 0.85 and max(vals) <= 1.25
 
 
 def normalize_color(raw: Any) -> str:
@@ -174,7 +211,7 @@ def normalize_coin(raw: Any) -> str:
     if s in EXCLUDED_HIGH_CAP or s in EXCLUDED_SYNTHETIC_B:
         return ""
     if len(s) >= 5 and s.endswith("B") and s[:-1].isalpha() and s not in {"BNB", "BGB", "SCB"}:
-        if s in EXCLUDED_SYNTHETIC_B or s.endswith(("XB", "LB", "SB", "AB", "DB", "KB", "TB", "NB", "MB")):
+        if s.endswith(("XB", "LB", "SB", "AB", "DB", "KB", "TB", "NB", "MB")):
             return ""
     return s
 
@@ -211,7 +248,42 @@ def construir_dashboard_url(coin: str, price: float, change_24h: float) -> str:
     if not c:
         return ""
     base = DASHBOARD_BASE_URL if DASHBOARD_BASE_URL.endswith("/") else f"{DASHBOARD_BASE_URL}/"
-    return f"{base}?coin={quote(c)}&price={price}&change={change_24h}"
+    if price > 0:
+        return f"{base}?coin={quote(c)}&price={price}&change={change_24h}"
+    return f"{base}?coin={quote(c)}"
+
+
+def _cargar_cache_live(cache_path: Path) -> Dict[str, Any]:
+    if not cache_path.exists():
+        return {"bb_1h": {}, "ob_ratio": {}}
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {
+                "bb_1h": data.get("bb_1h") if isinstance(data.get("bb_1h"), dict) else {},
+                "ob_ratio": data.get("ob_ratio") if isinstance(data.get("ob_ratio"), dict) else {},
+            }
+    except Exception:
+        pass
+    return {"bb_1h": {}, "ob_ratio": {}}
+
+
+def _guardar_cache_live(cache_path: Path, cache_data: Dict[str, Any]) -> None:
+    now = time.time()
+    cleaned = {
+        "bb_1h": {
+            k: v for k, v in (cache_data.get("bb_1h") or {}).items()
+            if isinstance(v, dict) and (now - safe_float(v.get("ts"), 0.0)) <= max(BB_CACHE_TTL_SEC * 2, 1800)
+        },
+        "ob_ratio": {
+            k: v for k, v in (cache_data.get("ob_ratio") or {}).items()
+            if isinstance(v, dict) and (now - safe_float(v.get("ts"), 0.0)) <= max(OB_CACHE_TTL_SEC * 2, 900)
+        },
+    }
+    try:
+        escribir_json_atomico(cache_path, cleaned)
+    except Exception as exc:
+        logger.debug("No se pudo guardar caché live %s: %s", cache_path.name, exc)
 
 
 def _binance_get_json(path_with_query: str, timeout: int = 8, start_idx: int = 0) -> Any:
@@ -223,19 +295,38 @@ def _binance_get_json(path_with_query: str, timeout: int = 8, start_idx: int = 0
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "MatrizCentralV782/1.0", "Accept": "application/json"},
+                headers={"User-Agent": "MatrizCentralV783/1.0", "Accept": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except HTTPError as exc:
             last_exc = exc
-            if exc.code in (451, 403):
+            if exc.code == 451:
+                _NET_STATS.record("http_451", f"{ep} -> 451")
+                continue
+            if exc.code == 403:
+                _NET_STATS.record("http_403", f"{ep} -> 403")
                 continue
             if exc.code == 429:
-                time.sleep(1.5)
+                _NET_STATS.record("http_429", f"{ep} -> 429")
+                time.sleep(1.0)
                 continue
+            _NET_STATS.record("http_other", f"{ep} -> {exc.code}")
+        except URLError as exc:
+            last_exc = exc
+            reason_str = str(getattr(exc, "reason", exc)).lower()
+            if "timed out" in reason_str or "timeout" in reason_str:
+                _NET_STATS.record("timeout", f"{ep} -> {exc}")
+            else:
+                _NET_STATS.record("network_err", f"{ep} -> {exc}")
+            continue
+        except TimeoutError as exc:
+            last_exc = exc
+            _NET_STATS.record("timeout", f"{ep} -> timeout")
+            continue
         except Exception as exc:
             last_exc = exc
+            _NET_STATS.record("network_err", f"{ep} -> {exc}")
             continue
     if last_exc is not None:
         raise last_exc
@@ -248,6 +339,8 @@ def fetch_binance_live_tickers(timeout: int = 10) -> Dict[str, Dict[str, float]]
         data = _binance_get_json("/api/v3/ticker/24hr", timeout=timeout)
         if isinstance(data, list):
             for row in data:
+                if not isinstance(row, dict):
+                    continue
                 sym = str(row.get("symbol") or "").upper()
                 if not sym.endswith("USDT"):
                     continue
@@ -274,8 +367,8 @@ def fetch_binance_bb_1h(coin: str, timeout: int = 6, start_idx: int = 0) -> Opti
         )
         if not isinstance(klines, list) or len(klines) < 20:
             return None
-        closes = [safe_float(k[4], 0.0) for k in klines[-20:]]
-        if any(c <= 0 for c in closes):
+        closes = [safe_float(k[4], 0.0) for k in klines[-20:] if isinstance(k, (list, tuple)) and len(k) > 4]
+        if len(closes) < 20 or any(c <= 0 for c in closes):
             return None
         mean = sum(closes) / len(closes)
         if mean <= 0:
@@ -284,7 +377,8 @@ def fetch_binance_bb_1h(coin: str, timeout: int = 6, start_idx: int = 0) -> Opti
         std = math.sqrt(var)
         width_pct = ((4.0 * std) / mean) * 100.0
         return round(width_pct, 2)
-    except Exception:
+    except Exception as exc:
+        _NET_STATS.record("network_err", f"bb_1h {sym}: {exc}")
         return None
 
 
@@ -313,7 +407,8 @@ def fetch_binance_ob_ratio(coin: str, limit: int = 20, timeout: int = 6, start_i
         if ask_val <= 0:
             return None
         return round(bid_val / ask_val, 2)
-    except Exception:
+    except Exception as exc:
+        _NET_STATS.record("network_err", f"ob {sym}: {exc}")
         return None
 
 
@@ -324,9 +419,12 @@ def fetch_binance_5m_microflow(
     fetch_ob: bool = True,
     timeout: int = 6,
     start_idx: int = 0,
+    cache_data: Optional[Dict[str, Any]] = None,
+    cache_lock: Optional[threading.Lock] = None,
 ) -> Optional[Dict[str, Any]]:
     sym = f"{coin}USDT"
     out: Dict[str, Any] = {}
+    now_ts = time.time()
 
     if fetch_5m:
         try:
@@ -336,68 +434,101 @@ def fetch_binance_5m_microflow(
                 start_idx=start_idx,
             )
             if isinstance(klines, list) and len(klines) >= 30:
-                closes = [safe_float(k[4], 0.0) for k in klines]
-                vols = [safe_float(k[5], 0.0) for k in klines]
-                taker_vols = [safe_float(k[9], 0.0) for k in klines]
+                closes = [safe_float(k[4], 0.0) for k in klines if isinstance(k, (list, tuple)) and len(k) > 9]
+                vols = [safe_float(k[5], 0.0) for k in klines if isinstance(k, (list, tuple)) and len(k) > 9]
+                taker_vols = [safe_float(k[9], 0.0) for k in klines if isinstance(k, (list, tuple)) and len(k) > 9]
 
-                last_c = closes[-1]
-                last_v = vols[-1]
-                prev_v = vols[-2] if len(vols) >= 2 else 0.0
-                base_vols = vols[-22:-2] if len(vols) >= 22 else vols[:-1]
-                avg_v = (sum(base_vols) / len(base_vols)) if base_vols else 0.0
+                if len(closes) >= 30 and len(vols) == len(closes) and len(taker_vols) == len(closes):
+                    last_c = closes[-1]
+                    last_v = vols[-1]
+                    prev_v = vols[-2] if len(vols) >= 2 else 0.0
+                    base_vols = vols[-22:-2] if len(vols) >= 22 else vols[:-1]
+                    avg_v = (sum(base_vols) / len(base_vols)) if base_vols else 0.0
 
-                vol_cur = (last_v / avg_v) if avg_v > 0 else 0.0
-                vol_prev = (prev_v / avg_v) if avg_v > 0 else 0.0
-                vol_mult: Optional[float] = round(max(vol_cur, vol_prev), 2) if avg_v > 0 else None
+                    vol_cur = (last_v / avg_v) if avg_v > 0 else 0.0
+                    vol_prev = (prev_v / avg_v) if avg_v > 0 else 0.0
+                    vol_mult: Optional[float] = round(max(vol_cur, vol_prev), 2) if avg_v > 0 else None
 
-                tot_v2 = last_v + prev_v
-                tot_tb2 = taker_vols[-1] + (taker_vols[-2] if len(taker_vols) >= 2 else 0.0)
-                taker_pct: Optional[float] = round((tot_tb2 / tot_v2 * 100.0), 1) if tot_v2 > 0 else None
+                    tot_v2 = last_v + prev_v
+                    tot_tb2 = taker_vols[-1] + (taker_vols[-2] if len(taker_vols) >= 2 else 0.0)
+                    taker_pct: Optional[float] = round((tot_tb2 / tot_v2 * 100.0), 1) if tot_v2 > 0 else None
 
-                def _ema(vals: List[float], span: int) -> float:
-                    if not vals:
-                        return 0.0
-                    k = 2.0 / (span + 1.0)
-                    e = vals[0]
-                    for v in vals[1:]:
-                        e = v * k + e * (1.0 - k)
-                    return e
+                    def _ema(vals: List[float], span: int) -> float:
+                        if not vals:
+                            return 0.0
+                        k = 2.0 / (span + 1.0)
+                        e = vals[0]
+                        for v in vals[1:]:
+                            e = v * k + e * (1.0 - k)
+                        return e
 
-                ema7 = _ema(closes[-40:], 7)
-                ema25 = _ema(closes[-75:], 25)
-                ema99 = _ema(closes, 99)
+                    ema7 = _ema(closes[-40:], 7)
+                    ema25 = _ema(closes[-75:], 25)
+                    ema99 = _ema(closes, 99)
 
-                pts = 0
-                if last_c > ema7:
-                    pts += 1
-                if ema7 > ema25:
-                    pts += 1
-                if last_c > ema99:
-                    pts += 1
-                if (taker_pct or 0.0) >= 55.0 and (vol_mult or 0.0) >= 1.5:
-                    pts += 1
+                    pts = 0
+                    if last_c > ema7:
+                        pts += 1
+                    if ema7 > ema25:
+                        pts += 1
+                    if last_c > ema99:
+                        pts += 1
+                    if (taker_pct if taker_pct is not None else 0.0) >= 55.0 and (vol_mult if vol_mult is not None else 0.0) >= 1.5:
+                        pts += 1
 
-                # Válido si ambos indicadores fueron calculados realmente (>= 0)
-                dato_ok = (vol_mult is not None and vol_mult >= 0.0 and taker_pct is not None and taker_pct >= 0.0)
-                out.update({
-                    "precio": last_c,
-                    "vol_5m_mult": vol_mult,
-                    "taker_buy_pct": taker_pct,
-                    "alineacion_5m": f"{pts}/4",
-                    "dato_5m_valido": dato_ok,
-                })
-        except Exception:
-            pass
+                    dato_ok = (
+                        vol_mult is not None
+                        and vol_mult >= 0.0
+                        and taker_pct is not None
+                        and taker_pct >= 0.0
+                    )
+                    out.update({
+                        "precio": last_c,
+                        "vol_5m_mult": vol_mult,
+                        "taker_buy_pct": taker_pct,
+                        "alineacion_5m": f"{pts}/4",
+                        "dato_5m_valido": dato_ok,
+                    })
+        except Exception as exc:
+            _NET_STATS.record("network_err", f"5m {sym}: {exc}")
 
     if fetch_bb1h:
-        bb = fetch_binance_bb_1h(coin, timeout=timeout, start_idx=start_idx)
-        if bb is not None and bb > 0:
-            out["bb_1h"] = bb
+        bb_cached: Optional[float] = None
+        if cache_data is not None and BB_CACHE_TTL_SEC > 0:
+            with (cache_lock or threading.Lock()):
+                entry = (cache_data.get("bb_1h") or {}).get(coin)
+                if isinstance(entry, dict) and (now_ts - safe_float(entry.get("ts"), 0.0)) <= BB_CACHE_TTL_SEC:
+                    val = safe_float(entry.get("val"), 0.0)
+                    if val > 0:
+                        bb_cached = val
+        if bb_cached is not None:
+            out["bb_1h"] = bb_cached
+        else:
+            bb = fetch_binance_bb_1h(coin, timeout=timeout, start_idx=start_idx)
+            if bb is not None and bb > 0:
+                out["bb_1h"] = bb
+                if cache_data is not None and BB_CACHE_TTL_SEC > 0:
+                    with (cache_lock or threading.Lock()):
+                        cache_data.setdefault("bb_1h", {})[coin] = {"val": bb, "ts": now_ts}
 
     if fetch_ob:
-        ob_r = fetch_binance_ob_ratio(coin, timeout=timeout, start_idx=start_idx)
-        if ob_r is not None and ob_r > 0:
-            out["ob_ratio"] = ob_r
+        ob_cached: Optional[float] = None
+        if cache_data is not None and OB_CACHE_TTL_SEC > 0:
+            with (cache_lock or threading.Lock()):
+                entry = (cache_data.get("ob_ratio") or {}).get(coin)
+                if isinstance(entry, dict) and (now_ts - safe_float(entry.get("ts"), 0.0)) <= OB_CACHE_TTL_SEC:
+                    val = safe_float(entry.get("val"), 0.0)
+                    if val > 0:
+                        ob_cached = val
+        if ob_cached is not None:
+            out["ob_ratio"] = ob_cached
+        else:
+            ob_r = fetch_binance_ob_ratio(coin, timeout=timeout, start_idx=start_idx)
+            if ob_r is not None and ob_r > 0:
+                out["ob_ratio"] = ob_r
+                if cache_data is not None and OB_CACHE_TTL_SEC > 0:
+                    with (cache_lock or threading.Lock()):
+                        cache_data.setdefault("ob_ratio", {})[coin] = {"val": ob_r, "ts": now_ts}
 
     return out if out else None
 
@@ -407,9 +538,11 @@ def fetch_binance_5m_batch(
     need_5m: Optional[Set[str]] = None,
     need_bb1h: Optional[Set[str]] = None,
     need_ob: Optional[Set[str]] = None,
-    max_workers: int = 6,
+    max_workers: int = MAX_LIVE_WORKERS,
     timeout: int = 6,
     start_idx: int = 0,
+    cache_data: Optional[Dict[str, Any]] = None,
+    cache_lock: Optional[threading.Lock] = None,
 ) -> Dict[str, Dict[str, Any]]:
     results: Dict[str, Dict[str, Any]] = {}
     if not coins:
@@ -427,6 +560,8 @@ def fetch_binance_5m_batch(
                 c in ob_set,
                 timeout,
                 start_idx,
+                cache_data,
+                cache_lock,
             ): c
             for c in coins
             if (c in m5_set or c in bb_set or c in ob_set)
@@ -437,7 +572,8 @@ def fetch_binance_5m_batch(
                 mf = future.result()
                 if mf:
                     results[c] = mf
-            except Exception:
+            except Exception as exc:
+                logger.debug("Error en batch para %s: %s", c, exc)
                 continue
     return results
 
@@ -463,13 +599,10 @@ def _merge_live_retry(live_map: Dict[str, Dict[str, Any]], retry_map: Dict[str, 
 
 def fetch_binance_full_live_sync(
     coins: List[str],
-    max_workers: int = 6,
+    max_workers: int = MAX_LIVE_WORKERS,
     stats_out: Optional[Dict[str, Any]] = None,
+    cache_path: Path = DEFAULT_LIVE_CACHE_JSON,
 ) -> Dict[str, Dict[str, Any]]:
-    """
-    Sincronización EN VIVO completa (5m + BB 1H + OB Ratio) con rotación de
-    endpoints, 2da pasada selectiva y 3ra pasada suave para cubrir huecos de 5m.
-    """
     uniq: List[str] = []
     seen: Set[str] = set()
     for c in coins:
@@ -486,8 +619,12 @@ def fetch_binance_full_live_sync(
                 "pct_5m": 0.0,
                 "pct_bb1h": 0.0,
                 "pct_ob": 0.0,
+                "net_errors": _NET_STATS.snapshot(),
             })
         return {}
+
+    cache_data = _cargar_cache_live(cache_path)
+    cache_lock = threading.Lock()
 
     logger.info("Consultando microflujo 5m + BB 1H + OB Ratio EN VIVO para %d monedas...", len(uniq))
     live_map = fetch_binance_5m_batch(
@@ -498,6 +635,8 @@ def fetch_binance_full_live_sync(
         max_workers=max_workers,
         timeout=6,
         start_idx=0,
+        cache_data=cache_data,
+        cache_lock=cache_lock,
     )
 
     miss_5m = {c for c in uniq if not (live_map.get(c) or {}).get("dato_5m_valido")}
@@ -516,9 +655,11 @@ def fetch_binance_full_live_sync(
             need_5m=miss_5m,
             need_bb1h=miss_bb,
             need_ob=miss_ob,
-            max_workers=3,
+            max_workers=min(3, max_workers),
             timeout=8,
             start_idx=1,
+            cache_data=cache_data,
+            cache_lock=cache_lock,
         )
         _merge_live_retry(live_map, retry_map)
 
@@ -541,13 +682,18 @@ def fetch_binance_full_live_sync(
             max_workers=2,
             timeout=10,
             start_idx=2,
+            cache_data=cache_data,
+            cache_lock=cache_lock,
         )
         _merge_live_retry(live_map, retry_map_2)
+
+    _guardar_cache_live(cache_path, cache_data)
 
     ok_5m = sum(1 for c in uniq if (live_map.get(c) or {}).get("dato_5m_valido"))
     ok_bb = sum(1 for c in uniq if safe_float((live_map.get(c) or {}).get("bb_1h"), 0.0) > 0)
     ok_ob = sum(1 for c in uniq if safe_float((live_map.get(c) or {}).get("ob_ratio"), 0.0) > 0)
     tot = len(uniq)
+    net_errs = _NET_STATS.snapshot()
     if stats_out is not None:
         stats_out.update({
             "total_objetivo": tot,
@@ -557,12 +703,14 @@ def fetch_binance_full_live_sync(
             "pct_5m": round((ok_5m / tot) * 100.0, 1) if tot > 0 else 0.0,
             "pct_bb1h": round((ok_bb / tot) * 100.0, 1) if tot > 0 else 0.0,
             "pct_ob": round((ok_ob / tot) * 100.0, 1) if tot > 0 else 0.0,
+            "net_errors": net_errs,
         })
     logger.info(
-        "Cobertura EN VIVO final: %d/%d con 5m válido (%.1f%%) | %d/%d con BB 1H (%.1f%%) | %d/%d con OB Ratio (%.1f%%)",
+        "Cobertura EN VIVO final: %d/%d 5m (%.1f%%) | %d/%d BB1H (%.1f%%) | %d/%d OB (%.1f%%) | err=%s",
         ok_5m, tot, (ok_5m / tot * 100.0) if tot else 0.0,
         ok_bb, tot, (ok_bb / tot * 100.0) if tot else 0.0,
         ok_ob, tot, (ok_ob / tot * 100.0) if tot else 0.0,
+        net_errs,
     )
     return live_map
 
@@ -797,7 +945,7 @@ def clasificar_bloques_ab(
 
     faltantes_lista: List[str] = []
     if not (0.0 < bb_1h <= 6.5):
-        faltantes_lista.append(f"BB>{6.5:.1f}%")
+        faltantes_lista.append("BB>6.5%")
     if prioridad_pct < 72.0:
         faltantes_lista.append(f"Prio {prioridad_pct:.1f}%<72%")
     if vol_5m < 1.5:
@@ -842,9 +990,10 @@ def clasificar_bloques_ab(
 
 
 def escribir_json_atomico(target_path: Path, payload: Any) -> None:
-    target_path.parent.mkdir(parents=True, exist_ok=True)
+    parent = target_path.parent if str(target_path.parent) else Path(".")
+    parent.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(payload, ensure_ascii=False, indent=2)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target_path.name}.", suffix=".tmp", dir=str(target_path.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target_path.name}.", suffix=".tmp", dir=str(parent))
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -933,7 +1082,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV782{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV783{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -967,42 +1116,62 @@ def send_telegram_message(
 ) -> bool:
     if not token or not chat_id or not text:
         return False
-    payload: Dict[str, Any] = {
-        "chat_id": chat_id,
-        "text": text[:4096],
-        "disable_web_page_preview": True,
-    }
-    if topic_id is not None:
-        payload["message_thread_id"] = topic_id
-    return _telegram_request_with_retry(
-        token=token,
-        method="sendMessage",
-        payload_bytes=json.dumps(payload).encode("utf-8"),
-        content_type="application/json",
-        timeout=timeout,
-    )
+    chunks: List[str] = []
+    remaining = text
+    while remaining:
+        if len(remaining) <= 4000:
+            chunks.append(remaining)
+            break
+        cut = remaining.rfind("\n", 0, 4000)
+        if cut <= 0:
+            cut = 4000
+        chunks.append(remaining[:cut])
+        remaining = remaining[cut:].lstrip("\n")
+
+    all_ok = True
+    for idx, ch in enumerate(chunks):
+        payload: Dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": ch,
+            "disable_web_page_preview": True,
+        }
+        if topic_id is not None:
+            payload["message_thread_id"] = topic_id
+        ok = _telegram_request_with_retry(
+            token=token,
+            method="sendMessage",
+            payload_bytes=json.dumps(payload).encode("utf-8"),
+            content_type="application/json",
+            timeout=timeout,
+        )
+        if not ok:
+            all_ok = False
+        if idx + 1 < len(chunks):
+            time.sleep(0.5)
+    return all_ok
 
 
 def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
     tf1h = item.get("timeframes", {}).get("1h", {}) if isinstance(item.get("timeframes"), dict) else {}
     ob = item.get("libro_ordenes", {}) if isinstance(item.get("libro_ordenes"), dict) else {}
 
-    precio = safe_float(
-        item.get("precio")
-        if item.get("precio") is not None
-        else (item.get("precio_actual") if item.get("precio_actual") is not None else item.get("precio_inicial")),
-        0.0,
-    )
-    var_24h = safe_float(
-        item.get("cambio_24h_pct")
-        if item.get("cambio_24h_pct") is not None
-        else (item.get("var_24h_pct") if item.get("var_24h_pct") is not None else item.get("var_24h")),
-        0.0,
-    )
+    if item.get("precio") is not None:
+        precio = safe_float(item.get("precio"), 0.0)
+    elif item.get("precio_actual") is not None:
+        precio = safe_float(item.get("precio_actual"), 0.0)
+    else:
+        precio = safe_float(item.get("precio_inicial"), 0.0)
+
+    if item.get("cambio_24h_pct") is not None:
+        var_24h = safe_float(item.get("cambio_24h_pct"), 0.0)
+    elif item.get("var_24h_pct") is not None:
+        var_24h = safe_float(item.get("var_24h_pct"), 0.0)
+    else:
+        var_24h = safe_float(item.get("var_24h"), 0.0)
 
     bb_raw = item.get("bb_1h")
-    if bb_raw is None:
-        bb_raw = tf1h.get("bollinger", {}).get("width_pct") if isinstance(tf1h.get("bollinger"), dict) else None
+    if bb_raw is None and isinstance(tf1h.get("bollinger"), dict):
+        bb_raw = tf1h.get("bollinger", {}).get("width_pct")
     bb_1h = safe_float(bb_raw, 0.0)
 
     vol_raw = item.get("vol_5m_mult")
@@ -1011,11 +1180,12 @@ def _extraer_metricas_item(item: Dict[str, Any]) -> Dict[str, Any]:
 
     taker_raw = item.get("taker_buy_pct")
     if taker_raw is None:
-        taker_raw = ob.get("taker_buy_pct") or item.get("taker_buy")
+        taker_raw = ob.get("taker_buy_pct") if ob.get("taker_buy_pct") is not None else item.get("taker_buy")
     taker_f = safe_float(taker_raw, -1.0) if taker_raw is not None else -1.0
     taker_buy_pct: Optional[float] = round(taker_f, 1) if taker_f >= 0 else None
 
-    ob_ratio = safe_float(item.get("ob_ratio") or ob.get("imbalance_bid_ask"), 0.0)
+    ob_raw = item.get("ob_ratio") if item.get("ob_ratio") is not None else ob.get("imbalance_bid_ask")
+    ob_ratio = safe_float(ob_raw, 0.0)
 
     al_raw = str(item.get("alineacion_5m") or "").strip()
     al_5m = al_raw if _is_valid_al5m(al_raw) else ""
@@ -1389,7 +1559,7 @@ def cargar_auditoria_espejo(audit_path: Optional[Path]) -> Dict[str, Any]:
                 "taker_buy_pct": taker_f if taker_f >= 0 else None,
                 "stop_loss": safe_float(row.get("Stop Loss"), 0.0),
                 "tp1": safe_float(row.get("TP1 (+15.5%)"), 0.0),
-                "wins_8pct": safe_int(row.get("Wins_8Pct_Hist"), 0),
+                "wins_8pct": safe_int(row.get("Wins_8Pct_Hist"), 0.0),
             }
 
     df_15 = _leer_hoja_simple(xls, "15_COMPRIMIDAS_SEG_CONTINUO")
@@ -1583,19 +1753,15 @@ def _fusionar_metricas_espejo(
             or safe_float(caz.get("precio"), 0.0)
             or safe_float(caz.get("precio_inicial"), 0.0)
         )
-        var_24h = (
-            safe_float(live_t.get("var_24h_pct"), 0.0)
-            if live_t.get("var_24h_pct") is not None
-            else (
-                safe_float(tel.get("cambio_24h_pct"), 0.0)
-                if tel.get("cambio_24h_pct") not in (None, 0, 0.0)
-                else (
-                    safe_float(v_det.get("var_24h_pct"), 0.0)
-                    if v_det.get("var_24h_pct") not in (None, 0, 0.0)
-                    else safe_float(caz.get("var_24h_pct"), 0.0)
-                )
-            )
-        )
+        if live_t.get("var_24h_pct") is not None:
+            var_24h = safe_float(live_t.get("var_24h_pct"), 0.0)
+        elif tel.get("cambio_24h_pct") is not None:
+            var_24h = safe_float(tel.get("cambio_24h_pct"), 0.0)
+        elif v_det.get("var_24h_pct") is not None:
+            var_24h = safe_float(v_det.get("var_24h_pct"), 0.0)
+        else:
+            var_24h = safe_float(caz.get("var_24h_pct"), 0.0)
+
         bb_1h = safe_float(tel.get("bb_1h"), 0.0) or safe_float(pg6.get("bb_1h"), 0.0) or safe_float(c5b.get("bb_1h"), 0.0)
 
         vol_5m = None
@@ -2271,9 +2437,10 @@ def construir_universo_espejo(
         "pct_5m": 0.0,
         "pct_bb1h": 0.0,
         "pct_ob": 0.0,
+        "net_errors": {},
     }
     live_5m_batch = (
-        fetch_binance_full_live_sync(all_live_coins, max_workers=6, stats_out=live_coverage)
+        fetch_binance_full_live_sync(all_live_coins, max_workers=MAX_LIVE_WORKERS, stats_out=live_coverage)
         if live_prices
         else {}
     )
@@ -2486,6 +2653,7 @@ def construir_universo_espejo(
         [r for r in rojas_pregatillo_all if r["_tier_rank"] == 2],
         key=lambda x: (-safe_float(x.get("prioridad_pct")), str(x.get("moneda") or "")),
     )
+    recortadas_cupo = max(0, len(listas_ordenadas) - 6)
     for extra in listas_ordenadas[6:]:
         extra["rol_pg"] = "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN"
         extra["punteria_trader"] = "TOP 6 LISTA LLENO • COLA SIGUIENTE"
@@ -2528,7 +2696,8 @@ def construir_universo_espejo(
         p_vivo = safe_float((live_tickers.get(c) or {}).get("precio"), 0.0) or safe_float((pg_map_by_coin.get(c) or {}).get("precio"), 0.0)
         sub_viva = round(((p_vivo - p_det) / p_det) * 100.0, 2) if (p_det > 0 and p_vivo > 0) else 0.0
         max_sub = round(max(safe_float(ev.get("max_subida_hist_pct"), 0.0), sub_viva), 2)
-        estado_gan = "GANADORA (>= +8%)" if max_sub >= 8.0 else "SIN CONVERSIÓN / FALSO ROJO"
+        es_gan = max_sub >= 8.0
+        estado_gan = "GANADORA (>= +8%)" if es_gan else "SIN CONVERSIÓN / FALSO ROJO"
         seguimiento_rojas_hoy.append({
             "fecha_roja": fecha_corte_rojas,
             "moneda": c,
@@ -2536,6 +2705,7 @@ def construir_universo_espejo(
             "precio_vivo": p_vivo,
             "subida_viva_pct": sub_viva,
             "max_subida_pct": max_sub,
+            "es_ganadora_8pct": es_gan,
             "estado_ganadora": estado_gan,
             "en_pregatillo_5m": c in pg_map_by_coin,
         })
@@ -2544,6 +2714,7 @@ def construir_universo_espejo(
         meta_ciclo["fecha_corte_rojas"] = fecha_corte_rojas
         meta_ciclo["rojas_corte_hoy"] = rojas_corte_hoy
         meta_ciclo["seguimiento_rojas_hoy"] = seguimiento_rojas_hoy
+        meta_ciclo["lista_trader_recortadas_cupo"] = recortadas_cupo
 
     proceso_rows = _construir_proceso_pre_explosion(
         proceso_15=aud.get("proceso_15") or [],
@@ -2723,7 +2894,7 @@ def construir_y_guardar_pase_trader_ia(
     ganadoras_hoy_set = {
         normalize_coin(x.get("moneda"))
         for x in (meta.get("seguimiento_rojas_hoy") or [])
-        if "GANADORA" in str(x.get("estado_ganadora") or "")
+        if bool(x.get("es_ganadora_8pct"))
     }
 
     listas_trader = [
@@ -2765,7 +2936,6 @@ def construir_y_guardar_pase_trader_ia(
     relevos = relevos_urgentes[:6] if relevos_urgentes else []
 
     monedas_hist = (hist_verde or {}).get("monedas", {}) if isinstance((hist_verde or {}).get("monedas"), dict) else {}
-    # Filtro anti-sobreextensión para órdenes de soporte en carril lento
     verdes_vivas = [
         r for r in etapa1_rows
         if safe_float(r.get("precio"), 0.0) > 0
@@ -2780,6 +2950,7 @@ def construir_y_guardar_pase_trader_ia(
         )
     )
 
+    corte_tag = str(meta.get("fecha_corte_rojas") or ahora_art().strftime("%Y%m%d")).replace("-", "")[:8]
     pool_verde_lento: List[Dict[str, Any]] = []
     for idx_v, v in enumerate(verdes_vivas[:15], start=1):
         coin = v["moneda"]
@@ -2789,7 +2960,7 @@ def construir_y_guardar_pase_trader_ia(
         apar_p = int(safe_float(monedas_hist.get(coin, {}).get("apariciones"), dias_p))
         pool_verde_lento.append(
             {
-                "orden_id": f"TRV-{ahora_art().strftime('%Y%m%d')}-{idx_v:02d}",
+                "orden_id": f"TRV-{corte_tag}-{idx_v:02d}",
                 "carril": "TRADER_VERDE_DIAS",
                 "moneda": coin,
                 "ticker": coin,
@@ -2821,12 +2992,13 @@ def construir_y_guardar_pase_trader_ia(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
     payload = {
-        "version": "V7.8.2-FULL-LIVE-ESPEJO",
+        "version": "V7.8.3-FULL-LIVE-HARDENED",
         "id_ciclo": meta.get("id_ciclo", ""),
         "fecha_corte_rojas": meta.get("fecha_corte_rojas", ""),
         "rojas_corte_hoy": meta.get("rojas_corte_hoy", []),
         "rojas_hoy_en_e4_count": len(rojas_hoy_en_e4),
         "vr_en_e4_count": len(vr_fast),
+        "lista_trader_recortadas_cupo": int(meta.get("lista_trader_recortadas_cupo", 0)),
         "autopsia_rojas_mes_count": len(rojas_mes),
         "autopsia_recompresion_count": len(recompresion_mes),
         "seguimiento_rojas_hoy": meta.get("seguimiento_rojas_hoy", []),
@@ -2851,6 +3023,7 @@ def construir_y_guardar_pase_trader_ia(
         "ordenes_verdes": pool_verde_lento,
         "ordenes_verdes_count": len(pool_verde_lento),
         "total_candidatas": len(ranked_verificadas),
+        "telegram_status": meta.get("telegram_status", {"enabled": False, "doc_sent": False, "msg_sent": False, "ok": False}),
     }
     escribir_json_atomico(pase_path, payload)
     escribir_json_atomico(estado_matriz_path, payload)
@@ -2899,7 +3072,7 @@ def escribir_matriz_excel_9_hojas(
     fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
 
     sheet_themes = {
-        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.8.2 FULL LIVE — RESUMEN EJECUTIVO"),
+        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.8.3 HARDENED — RESUMEN EJECUTIVO"),
         "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO (100% VIVO)"),
         "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO (100% VIVO)"),
         "3_ETAPA3_ROJAS_EXPANSION": ("FFDC2626", "FF7F1D1D", "FFB91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
@@ -3012,7 +3185,7 @@ def escribir_matriz_excel_9_hojas(
     )
     rojas_hoy_lst = pase_ia.get("rojas_corte_hoy") or []
     seg_hoy = pase_ia.get("seguimiento_rojas_hoy") or []
-    ganadoras_hoy_cnt = sum(1 for x in seg_hoy if "GANADORA" in str(x.get("estado_ganadora") or ""))
+    ganadoras_hoy_cnt = sum(1 for x in seg_hoy if bool(x.get("es_ganadora_8pct")))
 
     ws0 = wb.create_sheet(title="0_RESUMEN_EJECUTIVO")
     for _ in range(3):
@@ -3023,11 +3196,13 @@ def escribir_matriz_excel_9_hojas(
     ws0.append(["Rojas del Día (Total | En E4 | Ganadoras >=+8%)", f"{len(rojas_hoy_lst)} | {pase_ia.get('rojas_hoy_en_e4_count', 0)} | {ganadoras_hoy_cnt} ({', '.join(rojas_hoy_lst[:12])})"])
     ws0.append(["BTC Vivo", btc_txt])
     ws0.append(["Cobertura EN VIVO (5m | BB1H | OB)", cov_txt])
+    ws0.append(["Errores Red Binance", json.dumps(cov.get("net_errors") or {}, ensure_ascii=False)])
     ws0.append(["Candidatas Pool Verde / Etapa 1", len(etapa1_rows)])
     ws0.append(["Candidatas Etapa 2 Amarillas", len(amarillas)])
     ws0.append(["Monedas Rojas (Etapa 3)", len(rojas_expansion)])
     ws0.append(["Total Candidatas Pre-Gatillo (Etapa 4)", len(rojas_pregatillo)])
     ws0.append(["Listas Trader • Entrada Activa (máx. 6)", len(pase_ia.get("listas_trader_activas") or [])])
+    ws0.append(["Recortadas por Cupo Lista Trader", pase_ia.get("lista_trader_recortadas_cupo", 0)])
     ws0.append(["Relevos Urgentes • Esperar Confirmación", len(pase_ia.get("relevos_urgentes_explotar") or [])])
     ws0.append(["V->R Inyectadas Realmente en Etapa 4", pase_ia.get("vr_en_e4_count", 0)])
     ws0.append(["Proceso Pre-Explosión (Filas HOY / Días Ant.)", len(proceso_rows)])
@@ -3123,8 +3298,9 @@ def escribir_matriz_excel_9_hojas(
     if default_ws in wb.worksheets and len(wb.worksheets) > 1:
         wb.remove(default_ws)
 
-    matriz_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{matriz_path.name}.", suffix=".tmp.xlsx", dir=str(matriz_path.parent))
+    parent = matriz_path.parent if str(matriz_path.parent) else Path(".")
+    parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{matriz_path.name}.", suffix=".tmp.xlsx", dir=str(parent))
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
@@ -3154,7 +3330,7 @@ def construir_resumen_telegram_matriz(
     fecha_corte = str(pase_ia.get("fecha_corte_rojas") or "-")
     rojas_hoy = pase_ia.get("rojas_corte_hoy") or []
     seg_hoy = pase_ia.get("seguimiento_rojas_hoy") or []
-    ganadoras_hoy = [x["moneda"] for x in seg_hoy if "GANADORA" in str(x.get("estado_ganadora") or "")]
+    ganadoras_hoy = [x["moneda"] for x in seg_hoy if bool(x.get("es_ganadora_8pct"))]
 
     btc = pase_ia.get("btc_vivo") or {}
     if btc.get("btc_live_ok") and btc.get("btc_precio_vivo") is not None:
@@ -3175,13 +3351,16 @@ def construir_resumen_telegram_matriz(
 
     listas_t = pase_ia.get("listas_trader_activas", [])
     relevos_u = pase_ia.get("relevos_urgentes_explotar", [])
+    recortadas = int(pase_ia.get("lista_trader_recortadas_cupo", 0))
     vr_en_e4 = int(pase_ia.get("vr_en_e4_count", 0))
     rojas_hoy_en_e4 = int(pase_ia.get("rojas_hoy_en_e4_count", 0))
     rojas_mes_cnt = int(pase_ia.get("autopsia_rojas_mes_count", 0))
     recomp_cnt = int(pase_ia.get("autopsia_recompresion_count", 0))
 
+    cupo_note = f" (cupo top 6; {recortadas} movidas a relevo)" if recortadas > 0 else ""
+
     lines = [
-        f"🧭 MATRIZ CENTRAL V7.8.2 FULL LIVE • {ts} | Ciclo {id_ciclo}",
+        f"🧭 MATRIZ CENTRAL V7.8.3 HARDENED • {ts} | Ciclo {id_ciclo}",
         btc_line,
         cov_line,
         f"📅 Corte Rojas: {fecha_corte} ({len(rojas_hoy)} total | {rojas_hoy_en_e4} en E4 | {len(ganadoras_hoy)} >=+8%: {', '.join(ganadoras_hoy[:6]) or 'ninguna'})",
@@ -3189,7 +3368,7 @@ def construir_resumen_telegram_matriz(
         f"📊 Verde: {len(etapa1_rows)} | Amarillas: {len(amarillas)} | Rojas: {len(rojas_expansion)} | Pre-Gatillo: {len(rojas_pregatillo)} (V→R en E4: {vr_en_e4})",
         f"♻️ Autopsia Mensual Rojas: {rojas_mes_cnt} seguidas | {recomp_cnt} en Re-Compresión",
         "",
-        "🎯 LISTA TRADER • ENTRADA ACTIVA (OB>=1.0 | Prio>=72%):",
+        f"🎯 LISTA TRADER • ENTRADA ACTIVA (OB>=1.0 | Prio>=72%){cupo_note}:",
     ]
     if listas_t:
         for r in listas_t[:6]:
@@ -3227,7 +3406,7 @@ def ejecutar_ciclo(
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    logger.info("=== Iniciando ciclo Matriz Central V7.8.2 FULL LIVE ===")
+    logger.info("=== Iniciando ciclo Matriz Central V7.8.3 HARDENED ===")
     telemetria, cadena_v13, meta_ciclo = cargar_estado_y_cadena(state_json, signals_json)
     logger.info("Telemetría JSON: %d monedas | Ciclo=%s", len(telemetria), meta_ciclo.get("id_ciclo") or "-")
 
@@ -3285,22 +3464,37 @@ def ejecutar_ciclo(
         pase_ia,
     )
 
+    tg_status = {"enabled": bool(use_telegram), "doc_sent": False, "msg_sent": False, "ok": False}
     if use_telegram:
         token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         cid, tid = parse_telegram_target(chat_id, topic_id)
         if token and cid:
-            resumen_txt = construir_resumen_telegram_matriz(pase_ia, etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, matriz_xlsx.name)
+            resumen_txt = construir_resumen_telegram_matriz(
+                pase_ia, etapa1_rows, amarillas, rojas_expansion, rojas_pregatillo, carril_vr_rows, matriz_xlsx.name
+            )
             if matriz_xlsx.exists():
-                send_telegram_document(token, cid, tid, matriz_xlsx, caption=f"🧭 {matriz_xlsx.name} • {ahora_art().strftime('%Y-%m-%d %H:%M ART')}", timeout=90)
+                tg_status["doc_sent"] = send_telegram_document(
+                    token, cid, tid, matriz_xlsx,
+                    caption=f"🧭 {matriz_xlsx.name} • {ahora_art().strftime('%Y-%m-%d %H:%M ART')}",
+                    timeout=90,
+                )
                 time.sleep(1.0)
-            send_telegram_message(token, cid, tid, resumen_txt, timeout=30)
+            tg_status["msg_sent"] = send_telegram_message(token, cid, tid, resumen_txt, timeout=30)
+            tg_status["ok"] = bool(tg_status["doc_sent"] and tg_status["msg_sent"])
+        else:
+            logger.warning("Telegram habilitado pero falta TELEGRAM_BOT_TOKEN o chat_id.")
 
-    logger.info("=== Ciclo Matriz Central V7.8.2 FULL LIVE finalizado ===")
+    meta_ciclo["telegram_status"] = tg_status
+    pase_ia["telegram_status"] = tg_status
+    escribir_json_atomico(pase_ia_json, pase_ia)
+    escribir_json_atomico(estado_matriz_json, pase_ia)
+
+    logger.info("=== Ciclo Matriz Central V7.8.3 HARDENED finalizado (tg_ok=%s) ===", tg_status["ok"])
     return pase_ia
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central V7.8.2 FULL LIVE")
+    parser = argparse.ArgumentParser(description="Matriz Central V7.8.3 HARDENED")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
