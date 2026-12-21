@@ -1,4 +1,4 @@
-name: Bot Resumen Semanal (Cada 10 min • Sincronizado Beta)
+name: Bot Resumen Semanal V5.0 (Cada 10 min • Sincronizado V7.5.1)
 
 on:
   schedule:
@@ -28,7 +28,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: pip install requests
@@ -40,9 +39,21 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           TOPIC_ID_RESUMEN: ${{ secrets.TOPIC_ID_RESUMEN || vars.TOPIC_ID_RESUMEN || '' }}
-          CAPITAL_BASE_USD: "3500.0"
-          META_SEMANAL_USD: "600.0"
           GUARDAR_DIARIO_JSON: "true"
+
+          ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
+          ARCHIVO_ESTADO_LENTO: "estado_trader_lento.json"
+
+          CAPITAL_RAPIDO_USD: "1800.0"
+          CAPITAL_LENTO_USD: "1700.0"
+          META_SEMANAL_USD: "600.0"
+
+          STOP_PERDIDA_MAX_PCT: "0.50"
+          ACTIVACION_TOLERANCIA_CERO_PCT: "0.45"
+          BLINDAJE_PISO_REAL_NETO_PCT: "0.05"
+          RETROCESO_PICO_TRAMO2_PCT: "0.45"
+          RETROCESO_PICO_TRAMO3_PCT: "1.10"
+          RETROCESO_PICO_TRAMO4_PCT: "1.80"
         run: python bot_resumen_semanal.py
 
       - name: Guardar cambios de estado y tema en el repositorio
