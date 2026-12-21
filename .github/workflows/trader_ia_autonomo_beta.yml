@@ -83,13 +83,16 @@ jobs:
           CAPITAL_RAPIDO_USD: "1800.0"
           META_SEMANAL_USD: "600.0"
 
-          MIN_VOL_SURGE_5M: "1.35"
-          MIN_TAKER_BUY_5M_PCT: "53.0"
-          MIN_VOL_SALTO_VERDE_ROJO_5M: "1.65"
-          MIN_TAKER_SALTO_VERDE_ROJO_PCT: "55.0"
+          MIN_VOL_USDT_24H: "3000000.0"
+          MAX_ANTIGUEDAD_PASE_MIN: "90.0"
+
+          MIN_VOL_SURGE_5M: "1.60"
+          MIN_TAKER_BUY_5M_PCT: "56.0"
+          MIN_VOL_SALTO_VERDE_ROJO_5M: "1.75"
+          MIN_TAKER_SALTO_VERDE_ROJO_PCT: "56.0"
           MIN_VOL_MADRUGADA_5M: "2.00"
           MIN_VOL_IGNICION_POOL_VERDE: "2.00"
-          MIN_TAKER_IGNICION_POOL_VERDE: "55.0"
+          MIN_TAKER_IGNICION_POOL_VERDE: "56.0"
           ENFRIAMIENTO_CORTE_MIN: "240.0"
           MAX_BB_1H_COMPRESION_PCT: "6.5"
           VIGENCIA_RELEVO_HORAS: "6.0"
@@ -101,14 +104,15 @@ jobs:
 
           COMISION_IDA_VUELTA_PCT: "0.20"
           STOP_PERDIDA_MAX_PCT: "0.50"
-          ACTIVACION_TOLERANCIA_CERO_PCT: "0.45"
+          ACTIVACION_TOLERANCIA_CERO_PCT: "0.85"
           BLINDAJE_PISO_REAL_NETO_PCT: "0.05"
-          RETROCESO_PICO_TRAMO2_PCT: "0.45"
+          RETROCESO_PICO_TRAMO2_PCT: "0.55"
           UMBRAL_EXPANSION_TRAMO3_PCT: "2.50"
           RETROCESO_PICO_TRAMO3_PCT: "1.10"
           UMBRAL_EXPANSION_TRAMO4_PCT: "8.00"
           RETROCESO_PICO_TRAMO4_PCT: "1.80"
           ESCUDO_BTC_CAIDA_5M_PCT: "-0.80"
+          ESCUDO_BTC_CAIDA_24H_PCT: "-4.50"
         run: |
           python trader_ia_autonomo_beta.py
           if [ -f "reporte_trader_ia_autonomo.txt" ]; then
