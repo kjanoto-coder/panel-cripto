@@ -1,16 +1,16 @@
 {
   "bot": "TRADER IA CARRIL RÁPIDO • RELEVO CALIENTE 3x3 + SALTO VERDE->ROJO + MICROESTRUCTURA",
   "version": "V7.5.7-MICROESTRUCTURA-OPTIMIZADA",
-  "actualizado_art": "2026-12-21 20:10:50 ART",
+  "actualizado_art": "2026-12-21 20:16:23 ART",
   "semana": "2026-W52",
   "firma_cadena": "8d0c02cdb8bb69e1",
   "fuentes_vivo": {
-    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (20:05:40 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (20:05:41 ART) + estado_matriz_central.json (20:05:41 ART) + pase_trader_ia.json (20:05:52 ART)",
+    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (20:11:15 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (20:11:15 ART) + estado_matriz_central.json (20:11:15 ART) + pase_trader_ia.json (20:11:25 ART)",
     "binance_live_ok": true,
     "klines_5m_ok": 20,
     "klines_5m_total": 20,
-    "btc_var_5m": -0.03,
-    "btc_var_24h": -2.58,
+    "btc_var_5m": 0.18,
+    "btc_var_24h": -2.49,
     "escudo_btc_activo": false,
     "microestructura_activa": true
   },
@@ -29,7 +29,7 @@
         "fase": "SALTO_VERDE_ROJO",
         "score": 95.0,
         "alineacion_5m": "4/4",
-        "lectura_tecnica_5m": "Pico=+1.15% | Retroceso=0.97% | Neto=-0.04%",
+        "lectura_tecnica_5m": "Pico=+1.15% | Retroceso=0.65% | Neto=+0.29%",
         "microestructura": {
           "micro_ok": true,
           "spread_pct": 0.0821,
@@ -43,45 +43,32 @@
         "soporte_compresion": 0.117151,
         "pico_subida": 0.1232,
         "max_subida_pct": 1.15,
-        "retroceso_pico_pct": 0.97,
-        "rend_actual_pct": -0.04,
-        "precio_actual": 0.122,
+        "retroceso_pico_pct": 0.65,
+        "rend_actual_pct": 0.29,
+        "precio_actual": 0.1224,
         "stop_loss": 0.1212519,
-        "pnl_vivo_usd": -0.24,
+        "pnl_vivo_usd": 1.72,
         "cola_cupo": [
           "ERA",
-          "TFUEL",
-          "OGN"
+          "OGN",
+          "TFUEL"
         ],
         "relevos_detalle": [
           {
             "puesto": "Relevo #1",
             "ticker": "ERA",
             "estado_5m": "COMPRESION_LISTA",
-            "calor": 62.8,
+            "calor": 67.5,
             "bonus_ganadora": 2.0,
-            "precio": 0.047,
+            "precio": 0.0469,
             "precio_gatillo": 0.0471,
             "vol_min_relevo": 1.75,
             "taker_min_relevo": 56.0,
             "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
+            "expira_en": "2026-12-22 02:16 ART"
           },
           {
             "puesto": "Relevo #2",
-            "ticker": "TFUEL",
-            "estado_5m": "COMPRESION_LISTA",
-            "calor": 59.9,
-            "bonus_ganadora": 0.0,
-            "precio": 0.00564,
-            "precio_gatillo": 0.00566,
-            "vol_min_relevo": 1.75,
-            "taker_min_relevo": 56.0,
-            "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
-          },
-          {
-            "puesto": "Relevo #3",
             "ticker": "OGN",
             "estado_5m": "COMPRESION_LISTA",
             "calor": 27.5,
@@ -91,162 +78,175 @@
             "vol_min_relevo": 1.75,
             "taker_min_relevo": 56.0,
             "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
+            "expira_en": "2026-12-22 02:16 ART"
+          },
+          {
+            "puesto": "Relevo #3",
+            "ticker": "TFUEL",
+            "estado_5m": "COMPRESION_LISTA",
+            "calor": 23.2,
+            "bonus_ganadora": 0.0,
+            "precio": 0.00564,
+            "precio_gatillo": 0.00566,
+            "vol_min_relevo": 1.75,
+            "taker_min_relevo": 56.0,
+            "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
+            "expira_en": "2026-12-22 02:16 ART"
           }
         ],
-        "siguiente_relevo": "R1:ERA[COMPRESION_LISTA:63+G2] | R2:TFUEL[COMPRESION_LISTA:60] | R3:OGN[COMPRESION_LISTA:28]",
+        "siguiente_relevo": "R1:ERA[COMPRESION_LISTA:68+G2] | R2:OGN[COMPRESION_LISTA:28] | R3:TFUEL[COMPRESION_LISTA:23]",
         "asignacion_usd": 591.84,
-        "var_24h": -2.32
+        "var_24h": -1.69
       },
       {
         "trader": "TRADER_ROJO_2",
         "ranking_opcion": 2,
-        "estado": "EN_GUARDIA_3X3 (Apuntando R1 HOT • Calor 71)",
-        "estado_grafico": "COMPRESION_LISTA",
-        "ticker": "HOT",
-        "symbol": "HOTUSDT",
+        "estado": "EN_GUARDIA_3X3 (Apuntando R1 SCR • Calor 87)",
+        "estado_grafico": "PRE_CALENTANDO",
+        "ticker": "SCR",
+        "symbol": "SCRUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "fase": "SALTO_VERDE_ROJO",
-        "score": 95.0,
-        "alineacion_5m": "1/4",
-        "lectura_tecnica_5m": "3 Relevos en recámara: R1:HOT[COMPRESION_LISTA:71] | R2:SCR[COMPRESION_LISTA:41] | R3:SC[COMPRESION_LISTA:29]",
+        "score": 96.2,
+        "alineacion_5m": "3/4",
+        "lectura_tecnica_5m": "3 Relevos en recámara: R1:SCR[PRE_CALENTANDO:87] | R2:SC[COMPRESION_LISTA:28] | R3:HOT[COMPRESION_LISTA:19]",
         "microestructura": {},
         "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
         "deuda_recuperacion_usd": 16.68,
         "precio_entrada": 0.0,
-        "soporte_compresion": 0.00027213,
+        "soporte_compresion": 0.0152663,
         "pico_subida": 0.0,
         "max_subida_pct": 0.0,
         "retroceso_pico_pct": 0.0,
         "rend_actual_pct": 0.0,
-        "precio_actual": 0.000281,
+        "precio_actual": 0.01579,
         "stop_loss": 0.0,
         "pnl_vivo_usd": 0.0,
         "cola_cupo": [
-          "HOT",
           "SCR",
-          "SC"
+          "SC",
+          "HOT"
         ],
         "relevos_detalle": [
           {
             "puesto": "Relevo #1",
-            "ticker": "HOT",
-            "estado_5m": "COMPRESION_LISTA",
-            "calor": 71.1,
-            "bonus_ganadora": 0.0,
-            "precio": 0.000281,
-            "precio_gatillo": 0.000282,
-            "vol_min_relevo": 1.75,
-            "taker_min_relevo": 56.0,
-            "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
-          },
-          {
-            "puesto": "Relevo #2",
             "ticker": "SCR",
-            "estado_5m": "COMPRESION_LISTA",
-            "calor": 40.7,
+            "estado_5m": "PRE_CALENTANDO",
+            "calor": 86.7,
             "bonus_ganadora": 0.0,
-            "precio": 0.01576,
+            "precio": 0.01579,
             "precio_gatillo": 0.01582,
             "vol_min_relevo": 1.75,
             "taker_min_relevo": 56.0,
             "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
+            "expira_en": "2026-12-22 02:16 ART"
           },
           {
-            "puesto": "Relevo #3",
+            "puesto": "Relevo #2",
             "ticker": "SC",
             "estado_5m": "COMPRESION_LISTA",
-            "calor": 29.2,
+            "calor": 27.5,
             "bonus_ganadora": 0.0,
             "precio": 0.000496,
             "precio_gatillo": 0.000496,
             "vol_min_relevo": 1.75,
             "taker_min_relevo": 56.0,
             "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
+            "expira_en": "2026-12-22 02:16 ART"
+          },
+          {
+            "puesto": "Relevo #3",
+            "ticker": "HOT",
+            "estado_5m": "COMPRESION_LISTA",
+            "calor": 19.0,
+            "bonus_ganadora": 0.0,
+            "precio": 0.000281,
+            "precio_gatillo": 0.000282,
+            "vol_min_relevo": 1.75,
+            "taker_min_relevo": 56.0,
+            "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
+            "expira_en": "2026-12-22 02:16 ART"
           }
         ],
-        "siguiente_relevo": "R1:HOT[COMPRESION_LISTA:71] | R2:SCR[COMPRESION_LISTA:41] | R3:SC[COMPRESION_LISTA:29]",
+        "siguiente_relevo": "R1:SCR[PRE_CALENTANDO:87] | R2:SC[COMPRESION_LISTA:28] | R3:HOT[COMPRESION_LISTA:19]",
         "asignacion_usd": 583.32,
-        "var_24h": -2.09
+        "var_24h": -1.19
       },
       {
         "trader": "TRADER_ROJO_3",
         "ranking_opcion": 3,
-        "estado": "EN_GUARDIA_3X3 (Apuntando R1 OSMO • Calor 60)",
+        "estado": "EN_GUARDIA_3X3 (Apuntando R1 BABY • Calor 90)",
         "estado_grafico": "COMPRESION_LISTA",
-        "ticker": "OSMO",
-        "symbol": "OSMOUSDT",
+        "ticker": "BABY",
+        "symbol": "BABYUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "fase": "SALTO_VERDE_ROJO",
         "score": 95.0,
         "alineacion_5m": "2/4",
-        "lectura_tecnica_5m": "3 Relevos en recámara: R1:OSMO[COMPRESION_LISTA:60] | R2:BABY[COMPRESION_LISTA:42] | R3:KERNEL[COMPRESION_LISTA:29]",
+        "lectura_tecnica_5m": "3 Relevos en recámara: R1:BABY[COMPRESION_LISTA:90] | R2:OSMO[COMPRESION_LISTA:35] | R3:KERNEL[COMPRESION_LISTA:28]",
         "microestructura": {},
         "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
         "deuda_recuperacion_usd": 18.46,
         "precio_entrada": 0.0,
-        "soporte_compresion": 0.020844,
+        "soporte_compresion": 0.0042846,
         "pico_subida": 0.0,
         "max_subida_pct": 0.0,
         "retroceso_pico_pct": 0.0,
         "rend_actual_pct": 0.0,
-        "precio_actual": 0.0215,
+        "precio_actual": 0.00444,
         "stop_loss": 0.0,
         "pnl_vivo_usd": 0.0,
         "cola_cupo": [
-          "OSMO",
           "BABY",
+          "OSMO",
           "KERNEL"
         ],
         "relevos_detalle": [
           {
             "puesto": "Relevo #1",
-            "ticker": "OSMO",
-            "estado_5m": "COMPRESION_LISTA",
-            "calor": 60.0,
-            "bonus_ganadora": 0.0,
-            "precio": 0.0215,
-            "precio_gatillo": 0.0216,
-            "vol_min_relevo": 1.75,
-            "taker_min_relevo": 56.0,
-            "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
-          },
-          {
-            "puesto": "Relevo #2",
             "ticker": "BABY",
             "estado_5m": "COMPRESION_LISTA",
-            "calor": 42.5,
+            "calor": 90.0,
             "bonus_ganadora": 0.0,
             "precio": 0.00444,
             "precio_gatillo": 0.00444,
             "vol_min_relevo": 1.75,
             "taker_min_relevo": 56.0,
             "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
+            "expira_en": "2026-12-22 02:16 ART"
+          },
+          {
+            "puesto": "Relevo #2",
+            "ticker": "OSMO",
+            "estado_5m": "COMPRESION_LISTA",
+            "calor": 35.1,
+            "bonus_ganadora": 0.0,
+            "precio": 0.0216,
+            "precio_gatillo": 0.0216,
+            "vol_min_relevo": 1.75,
+            "taker_min_relevo": 56.0,
+            "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
+            "expira_en": "2026-12-22 02:16 ART"
           },
           {
             "puesto": "Relevo #3",
             "ticker": "KERNEL",
             "estado_5m": "COMPRESION_LISTA",
-            "calor": 28.7,
+            "calor": 27.5,
             "bonus_ganadora": 0.0,
             "precio": 0.0463,
             "precio_gatillo": 0.0465,
             "vol_min_relevo": 1.75,
             "taker_min_relevo": 56.0,
             "condicion_entrada": "SALTO_VERDE_ROJO: cierre>EMA7 | Vol>=1.75x | Taker>=56% | Ext<=2.2%",
-            "expira_en": "2026-12-22 02:10 ART"
+            "expira_en": "2026-12-22 02:16 ART"
           }
         ],
-        "siguiente_relevo": "R1:OSMO[COMPRESION_LISTA:60] | R2:BABY[COMPRESION_LISTA:42] | R3:KERNEL[COMPRESION_LISTA:29]",
+        "siguiente_relevo": "R1:BABY[COMPRESION_LISTA:90] | R2:OSMO[COMPRESION_LISTA:35] | R3:KERNEL[COMPRESION_LISTA:28]",
         "asignacion_usd": 581.6,
-        "var_24h": -3.59
+        "var_24h": -1.11
       }
     ]
   },
@@ -270,16 +270,16 @@
         "precio_gatillo": 0.01646,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.01646,
-        "var_24h": -2.55,
-        "vol_usdt": 117448.62,
+        "var_24h": -2.43,
+        "vol_usdt": 114841.68,
         "estado_grafico": "COMPRESION_LISTA",
         "calor_relevo": 27.5,
         "alineacion_5m": "2/4",
         "vol_surge_5m": 0.0,
         "taker_buy_pct": 50.0,
-        "rsi_5m": 59.24,
+        "rsi_5m": 60.92,
         "salto_verde_rojo": false
       },
       {
@@ -300,16 +300,16 @@
         "precio_gatillo": 0.01582,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.01576,
-        "var_24h": -1.62,
-        "vol_usdt": 94330.48,
-        "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 40.7,
-        "alineacion_5m": "2/4",
-        "vol_surge_5m": 1.15,
-        "taker_buy_pct": 0.0,
-        "rsi_5m": 56.1,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.01579,
+        "var_24h": -1.19,
+        "vol_usdt": 93950.28,
+        "estado_grafico": "PRE_CALENTANDO",
+        "calor_relevo": 86.7,
+        "alineacion_5m": "3/4",
+        "vol_surge_5m": 0.08,
+        "taker_buy_pct": 100.0,
+        "rsi_5m": 57.68,
         "salto_verde_rojo": false
       },
       {
@@ -330,16 +330,16 @@
         "precio_gatillo": 0.0471,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.047,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.0469,
         "var_24h": 0.64,
-        "vol_usdt": 392283.83,
+        "vol_usdt": 393926.15,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 62.8,
+        "calor_relevo": 67.5,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.71,
-        "taker_buy_pct": 87.2,
-        "rsi_5m": 54.49,
+        "vol_surge_5m": 0.0,
+        "taker_buy_pct": 50.0,
+        "rsi_5m": 49.03,
         "salto_verde_rojo": false
       },
       {
@@ -360,16 +360,16 @@
         "precio_gatillo": 0.00566,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.00564,
-        "var_24h": -1.74,
-        "vol_usdt": 68233.31,
+        "var_24h": -2.25,
+        "vol_usdt": 68262.95,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 59.9,
+        "calor_relevo": 23.2,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.03,
+        "vol_surge_5m": 0.08,
         "taker_buy_pct": 0.0,
-        "rsi_5m": 47.19,
+        "rsi_5m": 46.64,
         "salto_verde_rojo": false
       },
       {
@@ -390,16 +390,16 @@
         "precio_gatillo": 0.000282,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.000281,
         "var_24h": -2.09,
-        "vol_usdt": 119267.1,
+        "vol_usdt": 114565.6,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 71.1,
+        "calor_relevo": 19.0,
         "alineacion_5m": "1/4",
-        "vol_surge_5m": 0.1,
-        "taker_buy_pct": 0.0,
-        "rsi_5m": 44.13,
+        "vol_surge_5m": 0.0,
+        "taker_buy_pct": 50.0,
+        "rsi_5m": 42.47,
         "salto_verde_rojo": false
       },
       {
@@ -420,16 +420,16 @@
         "precio_gatillo": 0.000496,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.000496,
         "var_24h": -4.06,
         "vol_usdt": 72438.49,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 29.2,
+        "calor_relevo": 27.5,
         "alineacion_5m": "2/4",
         "vol_surge_5m": 0.0,
         "taker_buy_pct": 50.0,
-        "rsi_5m": 56.74,
+        "rsi_5m": 56.67,
         "salto_verde_rojo": false
       },
       {
@@ -450,16 +450,16 @@
         "precio_gatillo": 0.00444,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.00444,
         "var_24h": -1.11,
-        "vol_usdt": 176706.08,
+        "vol_usdt": 178360.32,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 42.5,
+        "calor_relevo": 90.0,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.0,
-        "taker_buy_pct": 50.0,
-        "rsi_5m": 60.0,
+        "vol_surge_5m": 0.04,
+        "taker_buy_pct": 0.0,
+        "rsi_5m": 60.03,
         "salto_verde_rojo": false
       },
       {
@@ -480,16 +480,16 @@
         "precio_gatillo": 0.0465,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.0463,
         "var_24h": -0.86,
         "vol_usdt": 203907.9,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 28.7,
+        "calor_relevo": 27.5,
         "alineacion_5m": "2/4",
         "vol_surge_5m": 0.0,
         "taker_buy_pct": 50.0,
-        "rsi_5m": 50.7,
+        "rsi_5m": 50.15,
         "salto_verde_rojo": false
       },
       {
@@ -510,16 +510,16 @@
         "precio_gatillo": 0.000331,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.000331,
-        "var_24h": -3.22,
-        "vol_usdt": 373771.82,
+        "var_24h": -2.93,
+        "vol_usdt": 373700.03,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 57.3,
+        "calor_relevo": 75.1,
         "alineacion_5m": "2/4",
         "vol_surge_5m": 0.0,
         "taker_buy_pct": 50.0,
-        "rsi_5m": 54.67,
+        "rsi_5m": 54.57,
         "salto_verde_rojo": false
       },
       {
@@ -540,16 +540,16 @@
         "precio_gatillo": 0.0216,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.0215,
-        "var_24h": -3.59,
-        "vol_usdt": 92587.6,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.0216,
+        "var_24h": -3.14,
+        "vol_usdt": 92589.89,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 60.0,
+        "calor_relevo": 35.1,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.15,
-        "taker_buy_pct": 0.0,
-        "rsi_5m": 47.28,
+        "vol_surge_5m": 0.0,
+        "taker_buy_pct": 50.0,
+        "rsi_5m": 53.73,
         "salto_verde_rojo": false
       },
       {
@@ -570,16 +570,16 @@
         "precio_gatillo": 0.538,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.538,
-        "var_24h": -3.41,
-        "vol_usdt": 136968.37,
+        "var_24h": -3.24,
+        "vol_usdt": 136781.71,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 90.0,
+        "calor_relevo": 27.5,
         "alineacion_5m": "2/4",
         "vol_surge_5m": 0.0,
         "taker_buy_pct": 50.0,
-        "rsi_5m": 56.26,
+        "rsi_5m": 56.32,
         "salto_verde_rojo": false
       },
       {
@@ -600,16 +600,16 @@
         "precio_gatillo": 0.03441,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.03432,
-        "var_24h": -0.84,
-        "vol_usdt": 1049720.85,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.03441,
+        "var_24h": -0.55,
+        "vol_usdt": 1049832.33,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 70.5,
-        "alineacion_5m": "1/4",
-        "vol_surge_5m": 0.16,
+        "calor_relevo": 71.4,
+        "alineacion_5m": "2/4",
+        "vol_surge_5m": 0.13,
         "taker_buy_pct": 100.0,
-        "rsi_5m": 54.36,
+        "rsi_5m": 59.6,
         "salto_verde_rojo": false
       },
       {
@@ -630,16 +630,16 @@
         "precio_gatillo": 0.257,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.256,
         "var_24h": 0.79,
-        "vol_usdt": 144219.85,
+        "vol_usdt": 144128.59,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 44.8,
+        "calor_relevo": 56.6,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.0,
-        "taker_buy_pct": 50.0,
-        "rsi_5m": 53.7,
+        "vol_surge_5m": 0.17,
+        "taker_buy_pct": 100.0,
+        "rsi_5m": 53.19,
         "salto_verde_rojo": false
       },
       {
@@ -660,16 +660,16 @@
         "precio_gatillo": 0.0095,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.0094,
         "var_24h": -3.09,
-        "vol_usdt": 126364.12,
+        "vol_usdt": 127148.62,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 14.4,
+        "calor_relevo": 24.4,
         "alineacion_5m": "0/4",
-        "vol_surge_5m": 0.08,
-        "taker_buy_pct": 16.7,
-        "rsi_5m": 36.88,
+        "vol_surge_5m": 0.04,
+        "taker_buy_pct": 49.6,
+        "rsi_5m": 40.13,
         "salto_verde_rojo": false
       },
       {
@@ -690,16 +690,16 @@
         "precio_gatillo": 1.406,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 1.405,
-        "var_24h": -0.92,
-        "vol_usdt": 1598597.92,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 1.406,
+        "var_24h": -0.78,
+        "vol_usdt": 1563371.18,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 60.9,
+        "calor_relevo": 50.9,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.0,
-        "taker_buy_pct": 50.0,
-        "rsi_5m": 49.92,
+        "vol_surge_5m": 0.05,
+        "taker_buy_pct": 100.0,
+        "rsi_5m": 52.97,
         "salto_verde_rojo": false
       },
       {
@@ -720,16 +720,16 @@
         "precio_gatillo": 0.1289,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.129,
-        "var_24h": -2.79,
-        "vol_usdt": 678505.51,
-        "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 31.5,
-        "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.0,
-        "taker_buy_pct": 50.0,
-        "rsi_5m": 56.08,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.1293,
+        "var_24h": -2.49,
+        "vol_usdt": 675400.98,
+        "estado_grafico": "PRE_CALENTANDO",
+        "calor_relevo": 75.6,
+        "alineacion_5m": "3/4",
+        "vol_surge_5m": 0.31,
+        "taker_buy_pct": 100.0,
+        "rsi_5m": 62.94,
         "salto_verde_rojo": false
       },
       {
@@ -750,16 +750,16 @@
         "precio_gatillo": 0.0005653,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
+        "expira_en": "2026-12-22 02:16 ART",
         "precio_actual": 0.0005643,
-        "var_24h": -0.41,
-        "vol_usdt": 494494.5,
+        "var_24h": -0.28,
+        "vol_usdt": 492737.97,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 64.9,
+        "calor_relevo": 40.7,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.83,
-        "taker_buy_pct": 0.0,
-        "rsi_5m": 63.1,
+        "vol_surge_5m": 0.0,
+        "taker_buy_pct": 50.0,
+        "rsi_5m": 63.21,
         "salto_verde_rojo": false
       },
       {
@@ -780,16 +780,16 @@
         "precio_gatillo": 0.03778,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.03769,
-        "var_24h": -1.02,
-        "vol_usdt": 638416.01,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.03777,
+        "var_24h": -0.74,
+        "vol_usdt": 634668.63,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 39.2,
-        "alineacion_5m": "1/4",
-        "vol_surge_5m": 0.27,
-        "taker_buy_pct": 61.2,
-        "rsi_5m": 40.39,
+        "calor_relevo": 55.4,
+        "alineacion_5m": "2/4",
+        "vol_surge_5m": 0.03,
+        "taker_buy_pct": 100.0,
+        "rsi_5m": 47.18,
         "salto_verde_rojo": false
       },
       {
@@ -810,16 +810,16 @@
         "precio_gatillo": 0.3864,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.3867,
-        "var_24h": -1.38,
-        "vol_usdt": 3042998.5,
-        "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 45.6,
-        "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.04,
-        "taker_buy_pct": 54.6,
-        "rsi_5m": 58.58,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.3874,
+        "var_24h": -1.2,
+        "vol_usdt": 3038516.81,
+        "estado_grafico": "PRE_CALENTANDO",
+        "calor_relevo": 77.3,
+        "alineacion_5m": "3/4",
+        "vol_surge_5m": 0.44,
+        "taker_buy_pct": 13.3,
+        "rsi_5m": 64.01,
         "salto_verde_rojo": false
       },
       {
@@ -840,16 +840,16 @@
         "precio_gatillo": 0.0608,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-22 02:10 ART",
-        "precio_actual": 0.0606,
+        "expira_en": "2026-12-22 02:16 ART",
+        "precio_actual": 0.0605,
         "var_24h": -4.87,
-        "vol_usdt": 135646.5,
+        "vol_usdt": 134886.13,
         "estado_grafico": "COMPRESION_LISTA",
-        "calor_relevo": 22.2,
+        "calor_relevo": 36.2,
         "alineacion_5m": "2/4",
-        "vol_surge_5m": 0.12,
-        "taker_buy_pct": 0.0,
-        "rsi_5m": 52.24,
+        "vol_surge_5m": 0.0,
+        "taker_buy_pct": 50.0,
+        "rsi_5m": 48.88,
         "salto_verde_rojo": false
       }
     ]
@@ -1382,10 +1382,10 @@
           "rend_pct": -0.66,
           "pnl_usd": -3.86,
           "detalle": "Corte rápido -0.45% (Neto: -0.66% < 1.0%)",
-          "precio_post": 0.01295,
-          "var_post_pct": -0.08,
+          "precio_post": 0.01296,
+          "var_post_pct": 0.0,
           "pico_post_cierre": 0.013,
-          "veredicto_post": "LATERAL_POST_CORTE (-0.08%)"
+          "veredicto_post": "LATERAL_POST_CORTE (+0.00%)"
         },
         {
           "hora_cierre": "2026-12-21 13:20:24 ART",
@@ -1399,10 +1399,10 @@
           "rend_pct": 0.13,
           "pnl_usd": 0.76,
           "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +0.99% y retrocedió -0.66% -> Cierra Neto +0.13%",
-          "precio_post": 0.0302,
-          "var_post_pct": -0.33,
+          "precio_post": 0.0303,
+          "var_post_pct": 0.0,
           "pico_post_cierre": 0.0305,
-          "veredicto_post": "ESTABLE_POST_CIERRE (-0.33%)"
+          "veredicto_post": "ESTABLE_POST_CIERRE (+0.00%)"
         },
         {
           "hora_cierre": "2026-12-21 13:05:02 ART",
@@ -1416,10 +1416,10 @@
           "rend_pct": -0.72,
           "pnl_usd": -4.29,
           "detalle": "Corte rápido -0.50% (Neto: -0.72% < 1.0%)",
-          "precio_post": 0.0135,
-          "var_post_pct": 0.15,
+          "precio_post": 0.01351,
+          "var_post_pct": 0.22,
           "pico_post_cierre": 0.01365,
-          "veredicto_post": "LATERAL_POST_CORTE (+0.15%)"
+          "veredicto_post": "LATERAL_POST_CORTE (+0.22%)"
         },
         {
           "hora_cierre": "2026-12-21 11:31:31 ART",
@@ -1450,10 +1450,10 @@
           "rend_pct": 0.43,
           "pnl_usd": 2.58,
           "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.26% y retrocedió -0.62% -> Cierra Neto +0.43%",
-          "precio_post": 0.047,
-          "var_post_pct": -1.88,
+          "precio_post": 0.0469,
+          "var_post_pct": -2.09,
           "pico_post_cierre": 0.0481,
-          "veredicto_post": "BUENA_TOMA (-1.88%)"
+          "veredicto_post": "BUENA_TOMA (-2.09%)"
         },
         {
           "hora_cierre": "2026-12-21 10:24:04 ART",
@@ -1467,10 +1467,10 @@
           "rend_pct": 0.86,
           "pnl_usd": 4.97,
           "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.59% y retrocedió -0.52% -> Cierra Neto +0.86%",
-          "precio_post": 0.0135,
-          "var_post_pct": 1.05,
+          "precio_post": 0.01351,
+          "var_post_pct": 1.12,
           "pico_post_cierre": 0.01365,
-          "veredicto_post": "ESTABLE_POST_CIERRE (+1.05%)"
+          "veredicto_post": "ESTABLE_POST_CIERRE (+1.12%)"
         },
         {
           "hora_cierre": "2026-12-21 10:04:36 ART",
@@ -1484,10 +1484,10 @@
           "rend_pct": -1.04,
           "pnl_usd": -6.15,
           "detalle": "Corte rápido -0.50% (Neto: -1.04% < 1.0%)",
-          "precio_post": 0.02605,
-          "var_post_pct": 0.23,
+          "precio_post": 0.02611,
+          "var_post_pct": 0.46,
           "pico_post_cierre": 0.02619,
-          "veredicto_post": "LATERAL_POST_CORTE (+0.23%)"
+          "veredicto_post": "LATERAL_POST_CORTE (+0.46%)"
         },
         {
           "hora_cierre": "2026-12-21 10:01:17 ART",
@@ -1501,10 +1501,10 @@
           "rend_pct": 0.2,
           "pnl_usd": 1.18,
           "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +0.87% y retrocedió -0.47% -> Cierra Neto +0.20%",
-          "precio_post": 0.16107,
-          "var_post_pct": 0.08,
+          "precio_post": 0.16126,
+          "var_post_pct": 0.2,
           "pico_post_cierre": 0.16136,
-          "veredicto_post": "ESTABLE_POST_CIERRE (+0.08%)"
+          "veredicto_post": "ESTABLE_POST_CIERRE (+0.20%)"
         },
         {
           "hora_cierre": "2026-12-21 09:52:50 ART",
@@ -1535,10 +1535,10 @@
           "rend_pct": 0.57,
           "pnl_usd": 3.27,
           "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.24% y retrocedió -0.46% -> Cierra Neto +0.57%",
-          "precio_post": 0.0135,
-          "var_post_pct": 3.45,
+          "precio_post": 0.01351,
+          "var_post_pct": 3.52,
           "pico_post_cierre": 0.01365,
-          "veredicto_post": "SIGUIO_SUBIENDO (+3.45%)"
+          "veredicto_post": "SIGUIO_SUBIENDO (+3.52%)"
         },
         {
           "hora_cierre": "2026-12-21 08:23:13 ART",
@@ -1569,10 +1569,10 @@
           "rend_pct": -1.33,
           "pnl_usd": -7.74,
           "detalle": "Corte rápido -0.50% (Neto: -1.33% < 1.0%)",
-          "precio_post": 0.001888,
-          "var_post_pct": -1.92,
+          "precio_post": 0.001894,
+          "var_post_pct": -1.61,
           "pico_post_cierre": 0.002081,
-          "veredicto_post": "NOS_SALVO_CORTE (-1.92%)"
+          "veredicto_post": "NOS_SALVO_CORTE (-1.61%)"
         },
         {
           "hora_cierre": "2026-12-21 06:21:34 ART",
@@ -1603,10 +1603,10 @@
           "rend_pct": -1.29,
           "pnl_usd": -7.61,
           "detalle": "Corte rápido -0.50% (Neto: -1.29% < 1.0%)",
-          "precio_post": 0.0616,
-          "var_post_pct": -3.3,
+          "precio_post": 0.0615,
+          "var_post_pct": -3.45,
           "pico_post_cierre": 0.0637,
-          "veredicto_post": "NOS_SALVO_CORTE (-3.30%)"
+          "veredicto_post": "NOS_SALVO_CORTE (-3.45%)"
         },
         {
           "hora_cierre": "2026-12-21 05:25:01 ART",
@@ -1620,10 +1620,10 @@
           "rend_pct": -0.7,
           "pnl_usd": -4.18,
           "detalle": "Corte rápido -0.50% (Neto: -0.70% < 1.0%)",
-          "precio_post": 0.00802,
-          "var_post_pct": 0.75,
+          "precio_post": 0.00803,
+          "var_post_pct": 0.88,
           "pico_post_cierre": 0.00811,
-          "veredicto_post": "LATERAL_POST_CORTE (+0.75%)"
+          "veredicto_post": "LATERAL_POST_CORTE (+0.88%)"
         },
         {
           "hora_cierre": "2026-12-21 05:23:10 ART",
@@ -1654,10 +1654,10 @@
           "rend_pct": -0.87,
           "pnl_usd": -5.24,
           "detalle": "Corte rápido -0.50% (Neto: -0.87% < 1.0%)",
-          "precio_post": 4.36e-06,
-          "var_post_pct": -1.58,
+          "precio_post": 4.37e-06,
+          "var_post_pct": -1.35,
           "pico_post_cierre": 4.43e-06,
-          "veredicto_post": "NOS_SALVO_CORTE (-1.58%)"
+          "veredicto_post": "NOS_SALVO_CORTE (-1.35%)"
         },
         {
           "hora_cierre": "2026-12-21 04:09:42 ART",
@@ -1688,10 +1688,10 @@
           "rend_pct": 0.42,
           "pnl_usd": 2.52,
           "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.86% y retrocedió -1.22% -> Cierra Neto +0.42%",
-          "precio_post": 0.00802,
-          "var_post_pct": -1.35,
+          "precio_post": 0.00803,
+          "var_post_pct": -1.23,
           "pico_post_cierre": 0.00813,
-          "veredicto_post": "BUENA_TOMA (-1.35%)"
+          "veredicto_post": "BUENA_TOMA (-1.23%)"
         },
         {
           "hora_cierre": "2026-12-21 03:34:44 ART",
@@ -1722,10 +1722,10 @@
           "rend_pct": -0.28,
           "pnl_usd": -1.66,
           "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +0.67%)",
-          "precio_post": 0.004777,
-          "var_post_pct": -2.37,
+          "precio_post": 0.004773,
+          "var_post_pct": -2.45,
           "pico_post_cierre": 0.004893,
-          "veredicto_post": "NOS_SALVO_CORTE (-2.37%)"
+          "veredicto_post": "NOS_SALVO_CORTE (-2.45%)"
         },
         {
           "hora_cierre": "2026-12-21 03:16:19 ART",
@@ -1756,10 +1756,10 @@
           "rend_pct": -0.2,
           "pnl_usd": -1.19,
           "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +1.26%)",
-          "precio_post": 0.00598,
-          "var_post_pct": -5.53,
+          "precio_post": 0.00599,
+          "var_post_pct": -5.37,
           "pico_post_cierre": 0.00633,
-          "veredicto_post": "NOS_SALVO_CORTE (-5.53%)"
+          "veredicto_post": "NOS_SALVO_CORTE (-5.37%)"
         },
         {
           "hora_cierre": "2026-12-21 02:14:41 ART",
@@ -1773,10 +1773,10 @@
           "rend_pct": -0.75,
           "pnl_usd": -4.5,
           "detalle": "Corte rápido -0.50% (Neto: -0.75% < 1.0%)",
-          "precio_post": 0.04626,
-          "var_post_pct": -1.51,
+          "precio_post": 0.04635,
+          "var_post_pct": -1.32,
           "pico_post_cierre": 0.04733,
-          "veredicto_post": "NOS_SALVO_CORTE (-1.51%)"
+          "veredicto_post": "NOS_SALVO_CORTE (-1.32%)"
         },
         {
           "hora_cierre": "2026-12-21 02:11:04 ART",
@@ -1790,10 +1790,10 @@
           "rend_pct": 0.05,
           "pnl_usd": 0.3,
           "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +0.47%)",
-          "precio_post": 0.004777,
-          "var_post_pct": -2.21,
+          "precio_post": 0.004773,
+          "var_post_pct": -2.29,
           "pico_post_cierre": 0.004885,
-          "veredicto_post": "BUENA_TOMA (-2.21%)"
+          "veredicto_post": "BUENA_TOMA (-2.29%)"
         },
         {
           "hora_cierre": "2026-12-21 01:51:39 ART",
@@ -1807,10 +1807,10 @@
           "rend_pct": -0.73,
           "pnl_usd": -4.35,
           "detalle": "Corte rápido -0.50% (Neto: -0.73% < 1.0%)",
-          "precio_post": 0.727,
-          "var_post_pct": -2.55,
+          "precio_post": 0.729,
+          "var_post_pct": -2.28,
           "pico_post_cierre": 0.746,
-          "veredicto_post": "NOS_SALVO_CORTE (-2.55%)"
+          "veredicto_post": "NOS_SALVO_CORTE (-2.28%)"
         },
         {
           "hora_cierre": "2026-12-21 00:47:37 ART",
@@ -1824,10 +1824,10 @@
           "rend_pct": 0.01,
           "pnl_usd": 0.06,
           "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +0.67%)",
-          "precio_post": 0.001888,
-          "var_post_pct": -2.73,
+          "precio_post": 0.001894,
+          "var_post_pct": -2.42,
           "pico_post_cierre": 0.002081,
-          "veredicto_post": "BUENA_TOMA (-2.73%)"
+          "veredicto_post": "BUENA_TOMA (-2.42%)"
         },
         {
           "hora_cierre": "2026-12-21 00:36:52 ART",
@@ -1978,8 +1978,8 @@
       "meta_semanal_usd": 600.0,
       "meta_diaria_usd": 85.71,
       "pnl_cerrado_sprint_usd": -43.24,
-      "pnl_flotante_vivo_usd": -0.24,
-      "pnl_neto_semana_usd": -43.48,
+      "pnl_flotante_vivo_usd": 1.72,
+      "pnl_neto_semana_usd": -41.52,
       "deuda_recuperacion_activa_usd": 45.82
     }
   },
@@ -1997,10 +1997,10 @@
         "rend_pct": -0.66,
         "pnl_usd": -3.86,
         "detalle": "Corte rápido -0.45% (Neto: -0.66% < 1.0%)",
-        "precio_post": 0.01295,
-        "var_post_pct": -0.08,
+        "precio_post": 0.01296,
+        "var_post_pct": 0.0,
         "pico_post_cierre": 0.013,
-        "veredicto_post": "LATERAL_POST_CORTE (-0.08%)"
+        "veredicto_post": "LATERAL_POST_CORTE (+0.00%)"
       },
       {
         "hora_cierre": "2026-12-21 13:20:24 ART",
@@ -2014,10 +2014,10 @@
         "rend_pct": 0.13,
         "pnl_usd": 0.76,
         "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +0.99% y retrocedió -0.66% -> Cierra Neto +0.13%",
-        "precio_post": 0.0302,
-        "var_post_pct": -0.33,
+        "precio_post": 0.0303,
+        "var_post_pct": 0.0,
         "pico_post_cierre": 0.0305,
-        "veredicto_post": "ESTABLE_POST_CIERRE (-0.33%)"
+        "veredicto_post": "ESTABLE_POST_CIERRE (+0.00%)"
       },
       {
         "hora_cierre": "2026-12-21 13:05:02 ART",
@@ -2031,10 +2031,10 @@
         "rend_pct": -0.72,
         "pnl_usd": -4.29,
         "detalle": "Corte rápido -0.50% (Neto: -0.72% < 1.0%)",
-        "precio_post": 0.0135,
-        "var_post_pct": 0.15,
+        "precio_post": 0.01351,
+        "var_post_pct": 0.22,
         "pico_post_cierre": 0.01365,
-        "veredicto_post": "LATERAL_POST_CORTE (+0.15%)"
+        "veredicto_post": "LATERAL_POST_CORTE (+0.22%)"
       },
       {
         "hora_cierre": "2026-12-21 11:31:31 ART",
@@ -2065,10 +2065,10 @@
         "rend_pct": 0.43,
         "pnl_usd": 2.58,
         "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.26% y retrocedió -0.62% -> Cierra Neto +0.43%",
-        "precio_post": 0.047,
-        "var_post_pct": -1.88,
+        "precio_post": 0.0469,
+        "var_post_pct": -2.09,
         "pico_post_cierre": 0.0481,
-        "veredicto_post": "BUENA_TOMA (-1.88%)"
+        "veredicto_post": "BUENA_TOMA (-2.09%)"
       },
       {
         "hora_cierre": "2026-12-21 10:24:04 ART",
@@ -2082,10 +2082,10 @@
         "rend_pct": 0.86,
         "pnl_usd": 4.97,
         "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.59% y retrocedió -0.52% -> Cierra Neto +0.86%",
-        "precio_post": 0.0135,
-        "var_post_pct": 1.05,
+        "precio_post": 0.01351,
+        "var_post_pct": 1.12,
         "pico_post_cierre": 0.01365,
-        "veredicto_post": "ESTABLE_POST_CIERRE (+1.05%)"
+        "veredicto_post": "ESTABLE_POST_CIERRE (+1.12%)"
       },
       {
         "hora_cierre": "2026-12-21 10:04:36 ART",
@@ -2099,10 +2099,10 @@
         "rend_pct": -1.04,
         "pnl_usd": -6.15,
         "detalle": "Corte rápido -0.50% (Neto: -1.04% < 1.0%)",
-        "precio_post": 0.02605,
-        "var_post_pct": 0.23,
+        "precio_post": 0.02611,
+        "var_post_pct": 0.46,
         "pico_post_cierre": 0.02619,
-        "veredicto_post": "LATERAL_POST_CORTE (+0.23%)"
+        "veredicto_post": "LATERAL_POST_CORTE (+0.46%)"
       },
       {
         "hora_cierre": "2026-12-21 10:01:17 ART",
@@ -2116,10 +2116,10 @@
         "rend_pct": 0.2,
         "pnl_usd": 1.18,
         "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +0.87% y retrocedió -0.47% -> Cierra Neto +0.20%",
-        "precio_post": 0.16107,
-        "var_post_pct": 0.08,
+        "precio_post": 0.16126,
+        "var_post_pct": 0.2,
         "pico_post_cierre": 0.16136,
-        "veredicto_post": "ESTABLE_POST_CIERRE (+0.08%)"
+        "veredicto_post": "ESTABLE_POST_CIERRE (+0.20%)"
       },
       {
         "hora_cierre": "2026-12-21 09:52:50 ART",
@@ -2150,10 +2150,10 @@
         "rend_pct": 0.57,
         "pnl_usd": 3.27,
         "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.24% y retrocedió -0.46% -> Cierra Neto +0.57%",
-        "precio_post": 0.0135,
-        "var_post_pct": 3.45,
+        "precio_post": 0.01351,
+        "var_post_pct": 3.52,
         "pico_post_cierre": 0.01365,
-        "veredicto_post": "SIGUIO_SUBIENDO (+3.45%)"
+        "veredicto_post": "SIGUIO_SUBIENDO (+3.52%)"
       },
       {
         "hora_cierre": "2026-12-21 08:23:13 ART",
@@ -2184,10 +2184,10 @@
         "rend_pct": -1.33,
         "pnl_usd": -7.74,
         "detalle": "Corte rápido -0.50% (Neto: -1.33% < 1.0%)",
-        "precio_post": 0.001888,
-        "var_post_pct": -1.92,
+        "precio_post": 0.001894,
+        "var_post_pct": -1.61,
         "pico_post_cierre": 0.002081,
-        "veredicto_post": "NOS_SALVO_CORTE (-1.92%)"
+        "veredicto_post": "NOS_SALVO_CORTE (-1.61%)"
       },
       {
         "hora_cierre": "2026-12-21 06:21:34 ART",
@@ -2218,10 +2218,10 @@
         "rend_pct": -1.29,
         "pnl_usd": -7.61,
         "detalle": "Corte rápido -0.50% (Neto: -1.29% < 1.0%)",
-        "precio_post": 0.0616,
-        "var_post_pct": -3.3,
+        "precio_post": 0.0615,
+        "var_post_pct": -3.45,
         "pico_post_cierre": 0.0637,
-        "veredicto_post": "NOS_SALVO_CORTE (-3.30%)"
+        "veredicto_post": "NOS_SALVO_CORTE (-3.45%)"
       },
       {
         "hora_cierre": "2026-12-21 05:25:01 ART",
@@ -2235,10 +2235,10 @@
         "rend_pct": -0.7,
         "pnl_usd": -4.18,
         "detalle": "Corte rápido -0.50% (Neto: -0.70% < 1.0%)",
-        "precio_post": 0.00802,
-        "var_post_pct": 0.75,
+        "precio_post": 0.00803,
+        "var_post_pct": 0.88,
         "pico_post_cierre": 0.00811,
-        "veredicto_post": "LATERAL_POST_CORTE (+0.75%)"
+        "veredicto_post": "LATERAL_POST_CORTE (+0.88%)"
       },
       {
         "hora_cierre": "2026-12-21 05:23:10 ART",
@@ -2269,10 +2269,10 @@
         "rend_pct": -0.87,
         "pnl_usd": -5.24,
         "detalle": "Corte rápido -0.50% (Neto: -0.87% < 1.0%)",
-        "precio_post": 4.36e-06,
-        "var_post_pct": -1.58,
+        "precio_post": 4.37e-06,
+        "var_post_pct": -1.35,
         "pico_post_cierre": 4.43e-06,
-        "veredicto_post": "NOS_SALVO_CORTE (-1.58%)"
+        "veredicto_post": "NOS_SALVO_CORTE (-1.35%)"
       },
       {
         "hora_cierre": "2026-12-21 04:09:42 ART",
@@ -2303,10 +2303,10 @@
         "rend_pct": 0.42,
         "pnl_usd": 2.52,
         "detalle": "Salida limpia [TRAMO_2_PROTEGIDO]: subió +1.86% y retrocedió -1.22% -> Cierra Neto +0.42%",
-        "precio_post": 0.00802,
-        "var_post_pct": -1.35,
+        "precio_post": 0.00803,
+        "var_post_pct": -1.23,
         "pico_post_cierre": 0.00813,
-        "veredicto_post": "BUENA_TOMA (-1.35%)"
+        "veredicto_post": "BUENA_TOMA (-1.23%)"
       },
       {
         "hora_cierre": "2026-12-21 03:34:44 ART",
@@ -2337,10 +2337,10 @@
         "rend_pct": -0.28,
         "pnl_usd": -1.66,
         "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +0.67%)",
-        "precio_post": 0.004777,
-        "var_post_pct": -2.37,
+        "precio_post": 0.004773,
+        "var_post_pct": -2.45,
         "pico_post_cierre": 0.004893,
-        "veredicto_post": "NOS_SALVO_CORTE (-2.37%)"
+        "veredicto_post": "NOS_SALVO_CORTE (-2.45%)"
       },
       {
         "hora_cierre": "2026-12-21 03:16:19 ART",
@@ -2371,10 +2371,10 @@
         "rend_pct": -0.2,
         "pnl_usd": -1.19,
         "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +1.26%)",
-        "precio_post": 0.00598,
-        "var_post_pct": -5.53,
+        "precio_post": 0.00599,
+        "var_post_pct": -5.37,
         "pico_post_cierre": 0.00633,
-        "veredicto_post": "NOS_SALVO_CORTE (-5.53%)"
+        "veredicto_post": "NOS_SALVO_CORTE (-5.37%)"
       },
       {
         "hora_cierre": "2026-12-21 02:14:41 ART",
@@ -2388,10 +2388,10 @@
         "rend_pct": -0.75,
         "pnl_usd": -4.5,
         "detalle": "Corte rápido -0.50% (Neto: -0.75% < 1.0%)",
-        "precio_post": 0.04626,
-        "var_post_pct": -1.51,
+        "precio_post": 0.04635,
+        "var_post_pct": -1.32,
         "pico_post_cierre": 0.04733,
-        "veredicto_post": "NOS_SALVO_CORTE (-1.51%)"
+        "veredicto_post": "NOS_SALVO_CORTE (-1.32%)"
       },
       {
         "hora_cierre": "2026-12-21 02:11:04 ART",
@@ -2405,10 +2405,10 @@
         "rend_pct": 0.05,
         "pnl_usd": 0.3,
         "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +0.47%)",
-        "precio_post": 0.004777,
-        "var_post_pct": -2.21,
+        "precio_post": 0.004773,
+        "var_post_pct": -2.29,
         "pico_post_cierre": 0.004885,
-        "veredicto_post": "BUENA_TOMA (-2.21%)"
+        "veredicto_post": "BUENA_TOMA (-2.29%)"
       },
       {
         "hora_cierre": "2026-12-21 01:51:39 ART",
@@ -2422,10 +2422,10 @@
         "rend_pct": -0.73,
         "pnl_usd": -4.35,
         "detalle": "Corte rápido -0.50% (Neto: -0.73% < 1.0%)",
-        "precio_post": 0.727,
-        "var_post_pct": -2.55,
+        "precio_post": 0.729,
+        "var_post_pct": -2.28,
         "pico_post_cierre": 0.746,
-        "veredicto_post": "NOS_SALVO_CORTE (-2.55%)"
+        "veredicto_post": "NOS_SALVO_CORTE (-2.28%)"
       },
       {
         "hora_cierre": "2026-12-21 00:47:37 ART",
@@ -2439,10 +2439,10 @@
         "rend_pct": 0.01,
         "pnl_usd": 0.06,
         "detalle": "Tolerancia 0 Real (+0.05% neto tras fees | Pico +0.67%)",
-        "precio_post": 0.001888,
-        "var_post_pct": -2.73,
+        "precio_post": 0.001894,
+        "var_post_pct": -2.42,
         "pico_post_cierre": 0.002081,
-        "veredicto_post": "BUENA_TOMA (-2.73%)"
+        "veredicto_post": "BUENA_TOMA (-2.42%)"
       },
       {
         "hora_cierre": "2026-12-21 00:36:52 ART",
