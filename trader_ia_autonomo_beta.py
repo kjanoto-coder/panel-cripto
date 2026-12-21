@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.5-META600-RELEVO-GANADORAS (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
-Mejoras V7.5:
-- Meta semanal ajustada a $600.00 USDT ($85.71/día) en config, JSON y Telegram.
-- Memoria de ganadoras (perfil_ganadoras): prioriza monedas/setups con historial real de +10%/+20%.
-- Trailing escalonado para dejar correr subidas fuertes:
-    * Corte error: -0.50% (<1% c/fees)
-    * Tolerancia 0: se activa al +0.45% (piso neto +0.05% tras 0.20% fees)
-    * Tramo 2 (+0.45% a +2.50%): trailing -0.45%
-    * Tramo 3 (+2.50% a +8.00%): trailing -1.10%
-    * Tramo 4 (>= +8.00%): trailing -1.80%
-- Contrato explícito de relevo por moneda (condicion_entrada, precio_gatillo, vol_min_relevo, taker_min_relevo, expira_en).
+TRADER IA AUTÓNOMO • V7.5.1-META600-BINANCE-FIX (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+Mejoras V7.5.1:
+- Fix en consultar_radar_vivo_binance: consulta /api/v3/ticker/24hr completo y filtra en Python
+  para evitar que un ticker inválido o deslistado rechace todo el lote (0/0 pares sincronizados).
+- Exclusión ampliada de sintéticos (USDEB, AAOIB, ASTSB).
+- Mantiene V7.5:
+  * Meta semanal ajustada a $600.00 USDT ($85.71/día) en config, JSON y Telegram.
+  * Memoria de ganadoras (perfil_ganadoras): prioriza monedas/setups con historial real de +10%/+20%.
+  * Trailing escalonado para dejar correr subidas fuertes:
+    - Corte error: -0.50% (<1% c/fees)
+    - Tolerancia 0: se activa al +0.45% (piso neto +0.05% tras 0.20% fees)
+    - Tramo 2 (+0.45% a +2.50%): trailing -0.45%
+    - Tramo 3 (+2.50% a +8.00%): trailing -1.10%
+    - Tramo 4 (>= +8.00%): trailing -1.80%
+  * Contrato explícito de relevo por moneda (condicion_entrada, precio_gatillo, vol_min_relevo, taker_min_relevo, expira_en).
 """
 
 import os
@@ -38,7 +42,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.5-META600-RELEVO-GANADORAS"
+VERSION_BOT = "V7.5.1-META600-BINANCE-FIX"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -53,6 +57,7 @@ EXCL_SYNTHETIC_B = {
     "INTCB", "INTWB", "IRENB", "KORUB", "LITEB", "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB",
     "MUUB", "MVLLB", "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB",
     "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB", "METAB", "MSFTB",
+    "USDEB", "AAOIB", "ASTSB",
 }
 
 BINANCE_BASE_URLS = [
@@ -634,15 +639,13 @@ def consultar_radar_vivo_binance(
     meta_por_ticker: dict = None,
 ) -> dict:
     meta_por_ticker = meta_por_ticker or {}
-    objetivos = [t for t in dict.fromkeys(normalizar_ticker(x) for x in (tickers_precio or [])) if t]
-    if "BTC" not in objetivos:
-        objetivos.append("BTC")
+    objetivos = set(t for t in (normalizar_ticker(x) for x in (tickers_precio or [])) if t)
+    objetivos.add("BTC")
 
     base_activa = BINANCE_BASE_URLS[0]
     tickers_raw = None
-    syms_json = json.dumps([f"{t}USDT" for t in objetivos[:35]])
     for base in BINANCE_BASE_URLS:
-        data = _request_json_con_reintento(session, f"{base}/api/v3/ticker/24hr", params={"symbols": syms_json}, timeout=5.5)
+        data = _request_json_con_reintento(session, f"{base}/api/v3/ticker/24hr", timeout=10.0)
         if isinstance(data, list) and data:
             tickers_raw = data
             base_activa = base
@@ -654,12 +657,17 @@ def consultar_radar_vivo_binance(
     for t in (tickers_raw or []):
         if not isinstance(t, dict):
             continue
-        tk = normalizar_ticker(t.get("symbol"))
+        sym = str(t.get("symbol") or "").upper()
+        if not sym.endswith("USDT"):
+            continue
+        tk = normalizar_ticker(sym)
+        if not tk or tk not in objetivos:
+            continue
         precio = a_float(t.get("lastPrice"), 0.0)
-        if not tk or precio <= 0:
+        if precio <= 0:
             continue
         mapa[tk] = {
-            "ticker": tk, "symbol": f"{tk}USDT", "precio": precio,
+            "ticker": tk, "symbol": sym, "precio": precio,
             "cambio_24h": round(a_float(t.get("priceChangePercent"), 0.0), 2),
             "vol_usdt": round(a_float(t.get("quoteVolume"), 0.0), 2),
         }
