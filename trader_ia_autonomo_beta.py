@@ -1,24 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.5.2-META600-AUTO-RESET-SEMANAL (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
-Mejoras V7.5.2:
-- Reinicio semanal automático (AUTO_RESET_SEMANAL=true): al cambiar la semana ISO en hora ART
-  (lunes 00:00 ART / medianoche del domingo), reinicia contadores semanales, PnL, deudas,
-  historial de cierres y bitácora a $0.00, conservando perfil_ganadoras, vetos y posiciones abiertas.
-Mantiene V7.5.1 / V7.5:
-- Fix en consultar_radar_vivo_binance: consulta /api/v3/ticker/24hr completo y filtra en Python
-  para evitar que un ticker inválido o deslistado rechace todo el lote (0/0 pares sincronizados).
+TRADER IA AUTÓNOMO • V7.5.3-META600-VIVO-MATRIZ-EXACTA (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+Mejoras V7.5.3:
+- Salida 100% en vivo contra mechazos: consulta /api/v3/ticker/price cada 1.5s para posiciones abiertas
+  sin esperar el escaneo pesado de velas 5m ni la generación del Excel.
+- Lectura exacta de las 4 hojas reales de MATRIZ_CENTRAL_MAESTRA.xlsx:
+  4_ETAPA4_ROJAS_PREGATILLO, 5_CARRIL_VERDE_A_ROJA, 6_PRE_EXPLOSION_PROCESO y 1_POOL_VERDE_ACUMULATIVO.
+- Carril de ignición directa desde 1_POOL_VERDE_ACUMULATIVO (Vol 5m >= 2.0x y Taker >= 55%).
+- Enfriamiento ampliado a 240 min (4h), máximo 1 pérdida por moneda por día ART y filtro de
+  madrugada (00:00–07:00 ART exige Vol 5m >= 2.0x).
+Mantiene V7.5.2 / V7.5.1:
+- Reinicio semanal automático (AUTO_RESET_SEMANAL=true) los lunes 00:00 ART conservando
+  perfil_ganadoras, vetos y posiciones abiertas.
 - Exclusión ampliada de sintéticos (USDEB, AAOIB, ASTSB).
-- Meta semanal ajustada a $600.00 USDT ($85.71/día) en config, JSON y Telegram.
-- Memoria de ganadoras (perfil_ganadoras): prioriza monedas/setups con historial real de +10%/+20%.
-- Trailing escalonado para dejar correr subidas fuertes:
-  - Corte error: -0.50% (<1% c/fees)
-  - Tolerancia 0: se activa al +0.45% (piso neto +0.05% tras 0.20% fees)
-  - Tramo 2 (+0.45% a +2.50%): trailing -0.45%
-  - Tramo 3 (+2.50% a +8.00%): trailing -1.10%
-  - Tramo 4 (>= +8.00%): trailing -1.80%
-- Contrato explícito de relevo por moneda (condicion_entrada, precio_gatillo, vol_min_relevo, taker_min_relevo, expira_en).
+- Meta semanal ajustada a $600.00 USDT ($85.71/día).
+- Trailing escalonado: corte -0.50% | tol.0 +0.45% (piso +0.05% neto) | -0.45% / -1.10% / -1.80%.
 """
 
 import os
@@ -45,7 +42,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.5.2-META600-AUTO-RESET-SEMANAL"
+VERSION_BOT = "V7.5.3-META600-VIVO-MATRIZ-EXACTA"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -76,10 +73,19 @@ def ahora_art() -> datetime:
     return datetime.now(TZ_ART)
 
 
+def fecha_art_str(dt: datetime = None) -> str:
+    return (dt or ahora_art()).strftime("%Y-%m-%d")
+
+
 def semana_iso_art(dt: datetime = None) -> str:
     d = dt or ahora_art()
     iso_y, iso_w, _ = d.isocalendar()
     return f"{iso_y}-W{iso_w:02d}"
+
+
+def es_horario_madrugada_art(dt: datetime = None) -> bool:
+    d = dt or ahora_art()
+    return 0 <= d.hour < 7
 
 
 def a_float(val, default: float = 0.0) -> float:
@@ -182,6 +188,10 @@ class ConfiguracionCarrilRapido:
     min_taker_buy_5m_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_BUY_5M_PCT") or 53.0))
     min_vol_salto_verde_rojo_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SALTO_VERDE_ROJO_5M") or 1.65))
     min_taker_salto_verde_rojo_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_SALTO_VERDE_ROJO_PCT") or 55.0))
+    min_vol_madrugada_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_MADRUGADA_5M") or 2.00))
+    min_vol_ignicion_pool_verde: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_IGNICION_POOL_VERDE") or 2.00))
+    min_taker_ignicion_pool_verde: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_IGNICION_POOL_VERDE") or 55.0))
+
     rsi_min_ignicion_5m: float = field(default_factory=lambda: float(os.getenv("RSI_MIN_IGNICION_5M") or 45.0))
     rsi_max_ignicion_5m: float = field(default_factory=lambda: float(os.getenv("RSI_MAX_IGNICION_5M") or 70.0))
     max_extension_desde_base_5m_pct: float = field(default_factory=lambda: float(os.getenv("MAX_EXTENSION_DESDE_BASE_5M_PCT") or 2.20))
@@ -202,13 +212,15 @@ class ConfiguracionCarrilRapido:
 
     escudo_btc_caida_5m_pct: float = field(default_factory=lambda: float(os.getenv("ESCUDO_BTC_CAIDA_5M_PCT") or -0.80))
     max_cortes_veto_moneda: int = field(default_factory=lambda: int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2)))
-    enfriamiento_corte_min: float = field(default_factory=lambda: float(os.getenv("ENFRIAMIENTO_CORTE_MIN") or 45.0))
+    enfriamiento_corte_min: float = field(default_factory=lambda: float(os.getenv("ENFRIAMIENTO_CORTE_MIN") or 240.0))
 
     capital_rapido_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_RAPIDO_USD") or 1800.0))
     traders_rapidos: int = 3
     relevos_por_trader: int = 3
     meta_semanal_usd: float = field(default_factory=lambda: float(os.getenv("META_SEMANAL_USD") or 600.0))
-    poll_vivo_segundos: float = field(default_factory=lambda: max(2.0, float(os.getenv("POLL_VIVO_SEGUNDOS") or 4.0)))
+    poll_vivo_segundos: float = field(default_factory=lambda: max(1.0, float(os.getenv("POLL_VIVO_SEGUNDOS") or 1.5)))
+    intervalo_radar_5m_seg: float = field(default_factory=lambda: max(10.0, float(os.getenv("INTERVALO_RADAR_5M_SEG") or 20.0)))
+    intervalo_excel_seg: float = field(default_factory=lambda: max(15.0, float(os.getenv("INTERVALO_EXCEL_SEG") or 45.0)))
     reset_historial_rojo: bool = field(default_factory=lambda: a_bool(os.getenv("RESET_HISTORIAL_ROJO"), False))
     auto_reset_semanal: bool = field(default_factory=lambda: a_bool(os.getenv("AUTO_RESET_SEMANAL"), True))
 
@@ -227,8 +239,8 @@ class ConfiguracionCarrilRapido:
         return round(self.meta_semanal_usd / 7.0, 2)
 
 
-def _request_json_con_reintento(session: requests.Session, url: str, params: dict = None, timeout: float = 5.5):
-    for intento, espera in enumerate((0.25, 0.65)):
+def _request_json_con_reintento(session: requests.Session, url: str, params: dict = None, timeout: float = 4.0):
+    for intento, espera in enumerate((0.15, 0.45)):
         try:
             r = session.get(url, params=params, timeout=timeout)
             if r.status_code == 200:
@@ -242,6 +254,32 @@ def _request_json_con_reintento(session: requests.Session, url: str, params: dic
     return None
 
 
+def consultar_precios_rapidos_abiertas(session: requests.Session, tickers: list) -> dict:
+    """
+    Consulta ultrarrápida de precios spot en vivo (/api/v3/ticker/price) solo para
+    las posiciones abiertas, ideal para detectar mechazos y ejecutar salidas al segundo.
+    """
+    objetivos = [tk for tk in dict.fromkeys(normalizar_ticker(x) for x in (tickers or [])) if tk]
+    if not objetivos:
+        return {}
+    syms = set(f"{tk}USDT" for tk in objetivos)
+    for base in BINANCE_BASE_URLS:
+        data = _request_json_con_reintento(session, f"{base}/api/v3/ticker/price", timeout=3.0)
+        if isinstance(data, list) and data:
+            out = {}
+            for row in data:
+                if not isinstance(row, dict):
+                    continue
+                sym = str(row.get("symbol") or "").upper()
+                if sym in syms:
+                    p = a_float(row.get("price"), 0.0)
+                    if p > 0:
+                        out[sym[:-4]] = p
+            if out:
+                return out
+    return {}
+
+
 def _request_klines_con_fallback(
     session: requests.Session,
     bases_ordenadas: list,
@@ -250,7 +288,6 @@ def _request_klines_con_fallback(
     limit: int = 40,
     timeout: float = 4.5,
 ) -> tuple:
-    """Consulta klines rotando entre BINANCE_BASE_URLS si el servidor principal falla."""
     for base in bases_ordenadas:
         data = _request_json_con_reintento(
             session,
@@ -292,24 +329,20 @@ def _rsi_ultimo(cierres: list, periodo: int = 14) -> float:
 
 
 def _construir_contrato_relevo(item: dict, cfg: ConfiguracionCarrilRapido) -> dict:
-    """
-    Define el contrato explícito Jefe/Asistente -> Trader para cada moneda en recámara:
-    cuándo entrar, qué volumen/taker mínimo exige y cuándo expira la orden.
-    """
     fase_orig = str(item.get("fase_origen") or "ROJO").upper()
     es_salto = "VERDE" in fase_orig or "SALTO" in fase_orig
     p_gatillo = a_float(item.get("precio_gatillo") or item.get("precio_ref") or item.get("precio_actual"), 0.0)
-    vol_min = max(
-        cfg.min_vol_salto_verde_rojo_5m if es_salto else cfg.min_vol_surge_5m,
-        a_float(item.get("vol_min_relevo"), 0.0),
-    )
+    vol_base = cfg.min_vol_salto_verde_rojo_5m if es_salto else cfg.min_vol_surge_5m
+    if es_horario_madrugada_art():
+        vol_base = max(vol_base, cfg.min_vol_madrugada_5m)
+    vol_min = max(vol_base, a_float(item.get("vol_min_relevo"), 0.0))
     taker_min = max(
         cfg.min_taker_salto_verde_rojo_pct if es_salto else cfg.min_taker_buy_5m_pct,
         a_float(item.get("taker_min_relevo"), 0.0),
     )
     condicion = str(item.get("condicion_entrada") or "").strip()
     if not condicion:
-        lbl_tipo = "SALTO_VERDE_ROJO" if es_salto else "PREGATILLO_5M"
+        lbl_tipo = "IGNICION_POOL_VERDE" if "POOL_VERDE" in fase_orig else ("SALTO_VERDE_ROJO" if es_salto else "PREGATILLO_5M")
         condicion = f"{lbl_tipo}: cierre>EMA7 | Vol>={vol_min:.2f}x | Taker>={taker_min:.0f}% | Ext<={cfg.max_extension_desde_base_5m_pct:.1f}%"
 
     expira_en = str(item.get("expira_en") or "").strip()
@@ -383,7 +416,8 @@ def _evaluar_chispa_hibrida_5m(
     viene_de_verde = "VERDE" in str(origen_fase or "").upper()
     esta_comprimida = (0.0 < bb_1h_pct <= cfg.max_bb_1h_compresion_pct) or (ind_comp >= 70.0)
 
-    vol_req = max(cfg.min_vol_surge_5m, vol_min_override)
+    vol_piso = cfg.min_vol_madrugada_5m if es_horario_madrugada_art() else cfg.min_vol_surge_5m
+    vol_req = max(vol_piso, vol_min_override)
     taker_req = max(cfg.min_taker_buy_5m_pct, taker_min_override)
     cumple_gatillo = (precio_gatillo <= 0) or (c_act >= precio_gatillo * 0.997)
 
@@ -392,12 +426,13 @@ def _evaluar_chispa_hibrida_5m(
     c3_ventana_temprana = (0.0 <= extension_pct <= cfg.max_extension_desde_base_5m_pct) and (cfg.rsi_min_ignicion_5m <= rsi_5m <= cfg.rsi_max_ignicion_5m)
     c4_impulso_limpio = (mecha_sup_ratio < cfg.max_mecha_superior_ratio) and (ema7 >= ema25 * 0.998 or macd_hist > 0)
 
+    vol_salto_req = max(cfg.min_vol_salto_verde_rojo_5m, vol_req)
     salto_verde_rojo_ok = (
         (viene_de_verde or esta_comprimida)
         and c1_soporte_ema7
         and c3_ventana_temprana
         and c4_impulso_limpio
-        and vol_surge >= max(cfg.min_vol_salto_verde_rojo_5m, vol_min_override)
+        and vol_surge >= vol_salto_req
         and taker_buy_pct >= max(cfg.min_taker_salto_verde_rojo_pct, taker_min_override)
     )
 
@@ -453,12 +488,26 @@ def _evaluar_chispa_hibrida_5m(
     }
 
 
-def _cargar_hojas_comprimidas_xlsx(ruta_xlsx: str, rojas_map: dict, orden_rojas: list) -> None:
+def _cargar_hojas_matriz_central_xlsx(
+    ruta_xlsx: str,
+    rojas_map: dict,
+    orden_rojas: list,
+    cfg: ConfiguracionCarrilRapido,
+) -> None:
+    """
+    Lee con nombres de columna 100% exactos las 4 hojas activas de MATRIZ_CENTRAL_MAESTRA.xlsx:
+    - 4_ETAPA4_ROJAS_PREGATILLO
+    - 5_CARRIL_VERDE_A_ROJA
+    - 6_PRE_EXPLOSION_PROCESO
+    - 1_POOL_VERDE_ACUMULATIVO (carril de ignición directa si cumple fuerza en vivo)
+    """
     wb = None
     try:
         wb = load_workbook(ruta_xlsx, data_only=True)
-        hojas_objetivo = [h for h in ("5B_COMPRIMIDAS_TRADER", "6_PREGATILLO_5M_CARRIL2") if h in wb.sheetnames]
-        for h_name in hojas_objetivo:
+
+        def _leer_tabla(h_name: str):
+            if h_name not in wb.sheetnames:
+                return [], {}
             ws = wb[h_name]
             header_row = None
             col_map = {}
@@ -472,47 +521,120 @@ def _cargar_hojas_comprimidas_xlsx(ruta_xlsx: str, rojas_map: dict, orden_rojas:
                             col_map[v] = c_idx
                     break
             if not header_row:
-                continue
-
-            def _val(row_idx: int, *names):
-                for nm in names:
-                    if nm in col_map:
-                        return ws.cell(row_idx, col_map[nm]).value
-                return None
-
+                return [], {}
+            filas = []
             for r_idx in range(header_row + 1, ws.max_row + 1):
-                tk = normalizar_ticker(_val(r_idx, "Moneda"))
+                tk = normalizar_ticker(ws.cell(r_idx, col_map["Moneda"]).value if "Moneda" in col_map else None)
                 if not tk or tk == "BTC":
                     continue
-                p_act = a_float(_val(r_idx, "Precio_Actual", "Precio Actual", "Precio Ref. ($)"), 0.0)
-                bb_1h = a_float(_val(r_idx, "BB_Width_1H_Pct", "BB Width 1h %", "BB Width 1H %"), 0.0)
-                ind_comp = a_float(_val(r_idx, "Indice_Compresion", "Índice Potencial"), 0.0)
-                urg = a_float(_val(r_idx, "Urgencia_Pct"), 0.0)
-                sl_sug = a_float(_val(r_idx, "SL_Sugerido", "Stop Loss"), 0.0)
-                tp1 = a_float(_val(r_idx, "TP1_15_5_Pct", "TP1 (+15.5%)"), 0.0)
-                estado_pg = str(_val(r_idx, "Seguimiento_En_Vivo", "Estado Pre-Gatillo 5m") or "COMPRIMIDA_PRE_GATILLO").strip()
-                fase_orig = str(_val(r_idx, "Fase", "Carril") or "COMPRIMIDA_VERDE_ROJO").strip().upper()
+                row = {}
+                for k, c_idx in col_map.items():
+                    row[k] = ws.cell(r_idx, c_idx).value
+                row["_ticker"] = tk
+                filas.append(row)
+            return filas, col_map
 
-                score = max(70.0, min(99.5, ind_comp if ind_comp > 0 else (65.0 + urg * 0.3)))
-                if tk not in rojas_map:
-                    orden_rojas.append(tk)
-                    rojas_map[tk] = {
-                        "ticker": tk, "symbol": f"{tk}USDT", "rama": "ROJO", "fase_origen": fase_orig,
-                        "score": round(score, 1), "precio_ref": p_act, "soporte_compresion": sl_sug,
-                        "bb_1h_pct": bb_1h, "indice_compresion": ind_comp, "tp1_precio": tp1,
-                        "origen_jefe": f"{h_name} ({estado_pg})",
-                    }
-                else:
-                    rojas_map[tk]["score"] = max(rojas_map[tk]["score"], round(score, 1))
-                    if rojas_map[tk].get("precio_ref", 0.0) <= 0 and p_act > 0:
-                        rojas_map[tk]["precio_ref"] = p_act
-                    if bb_1h > 0:
-                        rojas_map[tk]["bb_1h_pct"] = bb_1h
-                    if ind_comp > 0:
-                        rojas_map[tk]["indice_compresion"] = max(rojas_map[tk].get("indice_compresion", 0.0), ind_comp)
-                    if tp1 > 0:
-                        rojas_map[tk]["tp1_precio"] = tp1
-                    rojas_map[tk]["origen_jefe"] = f"{rojas_map[tk]['origen_jefe']} | {h_name}"
+        # 1) 4_ETAPA4_ROJAS_PREGATILLO
+        filas_e4, _ = _leer_tabla("4_ETAPA4_ROJAS_PREGATILLO")
+        for r in filas_e4:
+            tk = r["_ticker"]
+            p_act = a_float(r.get("Precio ($)"), 0.0)
+            bb_1h = a_float(r.get("BB 1H (%)"), 0.0)
+            prio = a_float(r.get("Prioridad (%)"), 0.0)
+            urg = a_float(r.get("Urgencia Explotar (%)"), 0.0)
+            pot = a_float(r.get("Potencial Pregatillo"), 0.0)
+            sl_sug = a_float(r.get("Stop Loss"), 0.0)
+            tp1 = a_float(r.get("TP1"), 0.0)
+            bloque = str(r.get("Bloque Origen") or "ROJA HOY").strip().upper()
+            rol = str(r.get("Rol Pre-Gatillo") or "").strip()
+            score = max(prio, pot, urg, 75.0)
+            fase_orig = "SALTO_VERDE_ROJO" if ("V->R" in bloque or "VERDE" in bloque) else "ROJO"
+            if tk not in rojas_map:
+                orden_rojas.append(tk)
+                rojas_map[tk] = {
+                    "ticker": tk, "symbol": f"{tk}USDT", "rama": "ROJO", "fase_origen": fase_orig,
+                    "score": round(min(99.5, score), 1), "precio_ref": p_act, "soporte_compresion": sl_sug,
+                    "bb_1h_pct": bb_1h, "indice_compresion": round(pot or prio, 1), "tp1_precio": tp1,
+                    "origen_jefe": f"E4 ({bloque} | {rol})",
+                }
+            else:
+                rojas_map[tk]["score"] = max(rojas_map[tk]["score"], round(min(99.5, score), 1))
+                if p_act > 0:
+                    rojas_map[tk]["precio_ref"] = p_act
+                if bb_1h > 0:
+                    rojas_map[tk]["bb_1h_pct"] = bb_1h
+                if sl_sug > 0:
+                    rojas_map[tk]["soporte_compresion"] = sl_sug
+                if tp1 > 0:
+                    rojas_map[tk]["tp1_precio"] = tp1
+
+        # 2) 5_CARRIL_VERDE_A_ROJA
+        filas_vr, _ = _leer_tabla("5_CARRIL_VERDE_A_ROJA")
+        for r in filas_vr:
+            tk = r["_ticker"]
+            p_act = a_float(r.get("Precio ($)"), 0.0)
+            bb_1h = a_float(r.get("BB 1H (%)"), 0.0)
+            pot = a_float(r.get("Potencial Subida"), 0.0)
+            carril = str(r.get("Carril V->R") or "VERDE_A_ROJA").strip()
+            score = max(72.0, min(99.5, pot))
+            if tk not in rojas_map:
+                orden_rojas.append(tk)
+                rojas_map[tk] = {
+                    "ticker": tk, "symbol": f"{tk}USDT", "rama": "ROJO", "fase_origen": "SALTO_VERDE_ROJO",
+                    "score": round(score, 1), "precio_ref": p_act, "soporte_compresion": 0.0,
+                    "bb_1h_pct": bb_1h, "indice_compresion": round(pot, 1), "tp1_precio": 0.0,
+                    "origen_jefe": f"5_CARRIL_V->R ({carril})",
+                }
+            else:
+                rojas_map[tk]["score"] = max(rojas_map[tk]["score"], round(score, 1))
+                rojas_map[tk]["fase_origen"] = "SALTO_VERDE_ROJO"
+                if bb_1h > 0 and rojas_map[tk].get("bb_1h_pct", 0.0) <= 0:
+                    rojas_map[tk]["bb_1h_pct"] = bb_1h
+
+        # 3) 6_PRE_EXPLOSION_PROCESO (excluye explícitamente las DESCARTADA)
+        filas_pe, _ = _leer_tabla("6_PRE_EXPLOSION_PROCESO")
+        for r in filas_pe:
+            tk = r["_ticker"]
+            estado_pe = str(r.get("Estado") or "").strip().upper()
+            if "DESCARTADA" in estado_pe:
+                continue
+            p_act = a_float(r.get("Precio Vivo ($)") or r.get("Precio Entrada ($)"), 0.0)
+            score_pe = 88.0 if "GANADORA" in estado_pe else 80.0
+            if tk not in rojas_map:
+                orden_rojas.append(tk)
+                rojas_map[tk] = {
+                    "ticker": tk, "symbol": f"{tk}USDT", "rama": "ROJO", "fase_origen": "ROJO",
+                    "score": score_pe, "precio_ref": p_act, "soporte_compresion": 0.0,
+                    "bb_1h_pct": 0.0, "indice_compresion": score_pe, "tp1_precio": 0.0,
+                    "origen_jefe": f"6_PRE_EXPLOSION ({estado_pe})",
+                }
+            elif "GANADORA" in estado_pe:
+                rojas_map[tk]["score"] = max(rojas_map[tk]["score"], score_pe)
+
+        # 4) 1_POOL_VERDE_ACUMULATIVO (carril de ignición directa)
+        filas_pv, _ = _leer_tabla("1_POOL_VERDE_ACUMULATIVO")
+        for r in filas_pv:
+            tk = r["_ticker"]
+            vol_mult = a_float(r.get("Vol 5m Mult"), 0.0)
+            taker_pct = a_float(r.get("Taker Buy (%)"), 0.0)
+            var_24h = a_float(r.get("Var 24h (%)"), 0.0)
+            if var_24h > cfg.techo_cambio_24h_entrada_pct:
+                continue
+            if vol_mult < cfg.min_vol_ignicion_pool_verde or taker_pct < cfg.min_taker_ignicion_pool_verde:
+                continue
+            p_act = a_float(r.get("Precio ($)"), 0.0)
+            bb_1h = a_float(r.get("BB 1H (%)"), 0.0)
+            pot = a_float(r.get("Potencial Subida"), 75.0)
+            if tk not in rojas_map:
+                orden_rojas.append(tk)
+                rojas_map[tk] = {
+                    "ticker": tk, "symbol": f"{tk}USDT", "rama": "ROJO", "fase_origen": "SALTO_POOL_VERDE",
+                    "score": round(min(96.0, max(76.0, pot)), 1), "precio_ref": p_act, "soporte_compresion": 0.0,
+                    "bb_1h_pct": bb_1h, "indice_compresion": round(pot, 1), "tp1_precio": 0.0,
+                    "vol_min_relevo": cfg.min_vol_ignicion_pool_verde,
+                    "taker_min_relevo": cfg.min_taker_ignicion_pool_verde,
+                    "origen_jefe": f"1_POOL_VERDE (Vol {vol_mult:.1f}x | Taker {taker_pct:.0f}%)",
+                }
     except Exception:
         return
     finally:
@@ -547,12 +669,12 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
             return
         carril = str(item.get("carril") or item.get("rama") or item.get("fase") or "ROJO").upper()
         motivo_raw = str(item.get("senales") or item.get("accion") or item.get("motivo") or item.get("estado") or "").upper()
-        bb_1h = a_float(item.get("bb_1h") or item.get("BB_Width_1H_Pct"), 0.0)
-        ind_comp = a_float(item.get("indice_compresion") or item.get("Indice_Compresion"), 0.0)
+        bb_1h = a_float(item.get("bb_1h") or item.get("BB_Width_1H_Pct") or item.get("BB 1H (%)"), 0.0)
+        ind_comp = a_float(item.get("indice_compresion") or item.get("Indice_Compresion") or item.get("Potencial Pregatillo"), 0.0)
 
         es_salto_verde_rojo = any(
             k in (carril + " " + motivo_raw)
-            for k in ("SALTO_VERDE_ROJO", "VERDE_A_ROJO", "VERDE_ROJO", "SALTO_DIRECTO", "IGNICION_DIRECTA", "COMPRIMIDA")
+            for k in ("SALTO_VERDE_ROJO", "VERDE_A_ROJO", "VERDE_ROJO", "SALTO_DIRECTO", "IGNICION_DIRECTA", "COMPRIMIDA", "V->R")
         ) or (0.0 < bb_1h <= cfg.max_bb_1h_compresion_pct) or (ind_comp >= 70.0)
 
         if "VERDE" in carril and "ROJ" not in carril and not es_salto_verde_rojo:
@@ -563,7 +685,7 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
             85.0,
         )
         p_ref = a_float(item.get("precio_entrada") or item.get("precio_ref") or item.get("precio_actual") or item.get("precio"), 0.0)
-        sop = a_float(item.get("stop_loss") or item.get("soporte") or item.get("limit_2") or item.get("SL_Sugerido"), 0.0)
+        sop = a_float(item.get("stop_loss") or item.get("soporte") or item.get("limit_2") or item.get("Stop Loss"), 0.0)
         motivo = str(item.get("senales") or item.get("accion") or item.get("motivo") or fuente_tag)
         fase_orig = "SALTO_VERDE_ROJO" if ("VERDE" in carril or es_salto_verde_rojo) else "ROJO"
 
@@ -599,7 +721,7 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
         stamp = datetime.fromtimestamp(mt, TZ_ART).strftime("%H:%M:%S")
         bn = os.path.basename(ruta)
         if ruta.lower().endswith(".xlsx"):
-            _cargar_hojas_comprimidas_xlsx(ruta, rojas_map, orden_rojas)
+            _cargar_hojas_matriz_central_xlsx(ruta, rojas_map, orden_rojas, cfg)
             origenes.append(f"{bn} ({stamp} ART)")
         else:
             try:
@@ -815,10 +937,6 @@ def evaluar_tolerancia_cero_y_trailing(
 
 
 def sanitizar_aprendizaje_rojo(aprendizaje_prev: dict, reset_total: bool = False) -> dict:
-    """
-    Limpia cierres heredados de TRADER_VERDE_* y registros incompletos en la bitácora,
-    recalculando totales y el perfil de monedas ganadoras.
-    """
     traders_validos = [f"TRADER_ROJO_{n}" for n in (1, 2, 3)]
     if reset_total or not isinstance(aprendizaje_prev, dict):
         return {
@@ -904,7 +1022,6 @@ def sanitizar_aprendizaje_rojo(aprendizaje_prev: dict, reset_total: bool = False
 
 
 def _bonus_experiencia_ganadora(tk: str, aprendizaje: dict) -> float:
-    """Devuelve puntaje extra basado en historial real de operaciones ganadoras."""
     pg = (aprendizaje.get("perfil_ganadoras") or {}).get(tk) or {}
     if not pg:
         return 0.0
@@ -919,6 +1036,12 @@ def _moneda_en_enfriamiento_o_vetada(tk: str, aprendizaje: dict, cfg: Configurac
     cortes_prev = int(a_float(penal.get("cortes_contra"), 0))
     if cortes_prev >= cfg.max_cortes_veto_moneda or "VETADA" in str(penal.get("regla_aprendida") or "").upper():
         return True, f"VETADA ({cortes_prev}/{cfg.max_cortes_veto_moneda} cortes)"
+
+    # Máximo 1 pérdida por moneda en el mismo día ART
+    hoy_art = fecha_art_str()
+    if str(penal.get("ultimo_corte_fecha_art") or "") == hoy_art:
+        return True, f"Pausa diaria ({hoy_art})"
+
     ultimo_corte_epoch = a_float(penal.get("ultimo_corte_epoch"), 0.0)
     if ultimo_corte_epoch > 0:
         restante_min = (cfg.enfriamiento_corte_min * 60.0 - (ahora_ts - ultimo_corte_epoch)) / 60.0
@@ -954,10 +1077,11 @@ def _registrar_cierre_operacion(
         cortes = int(a_float(info_m.get("cortes_contra"), 0)) + 1
         info_m["cortes_contra"] = cortes
         info_m["ultimo_corte_epoch"] = time.time()
+        info_m["ultimo_corte_fecha_art"] = fecha_art_str()
         info_m["regla_aprendida"] = (
             f"VETADA tras {cortes} cortes ({rend_neto_pct:+.2f}%)"
             if cortes >= cfg.max_cortes_veto_moneda
-            else f"Enfriamiento {cfg.enfriamiento_corte_min:.0f}m ({cortes}/{cfg.max_cortes_veto_moneda} cortes)"
+            else f"Enfriamiento {cfg.enfriamiento_corte_min:.0f}m + pausa hoy ({cortes}/{cfg.max_cortes_veto_moneda} cortes)"
         )
         por_moneda[ticker] = info_m
 
@@ -1095,9 +1219,11 @@ def _formatear_relevos_detalle(relevos_vivos: list, mapa_mercado: dict) -> tuple
 def gestionar_3_francotiradores_relevo_caliente(
     traders_previos: list, colchon_jefe: list, mapa_mercado: dict, analisis_5m: dict,
     escudo_btc_activo: bool, aprendizaje: dict, ts_art: str, cfg: ConfiguracionCarrilRapido,
-) -> list:
+) -> tuple:
+    """Devuelve (traders_salida, hubo_evento_entrada_o_salida)."""
     prev_por_nombre = {str(t.get("trader")): t for t in (traders_previos or []) if isinstance(t, dict) and t.get("trader")}
     ahora_ts = time.time()
+    hubo_evento = False
 
     tickers_en_posicion = set()
     tickers_reservados_relevo = set()
@@ -1141,6 +1267,7 @@ def gestionar_3_francotiradores_relevo_caliente(
                     aprendizaje, nombre_tr, tk_actual, p_ent, pico, p_act, pnl_op, rend_neto_pct,
                     eval_sal["tipo_salida"], eval_sal["motivo_cierre"], ts_art, cfg
                 )
+                hubo_evento = True
                 cerro_en_este_tick = True
                 nota_relevo = f"Relevo tras cierre {tk_actual} ({rend_neto_pct:+.2f}%)"
                 esta_abierta = False
@@ -1192,6 +1319,7 @@ def gestionar_3_francotiradores_relevo_caliente(
                     break
 
         if elegido_disparo is not None:
+            hubo_evento = True
             tk_nuevo = elegido_disparo["ticker"]
             tickers_en_posicion.add(tk_nuevo)
             m_n = mapa_mercado.get(tk_nuevo) or {}
@@ -1271,7 +1399,94 @@ def gestionar_3_francotiradores_relevo_caliente(
                 "var_24h": a_float(top_ref.get("var_24h"), 0.0),
             }
 
-    return traders_salida
+    return traders_salida, hubo_evento
+
+
+def vigilar_salidas_en_vivo(
+    session: requests.Session,
+    estado_actual: dict,
+    cfg: ConfiguracionCarrilRapido,
+) -> bool:
+    """
+    Tick ultrarrápido (1–2s): consulta /api/v3/ticker/price solo para posiciones abiertas
+    y ejecuta cortes/trailing en el acto sin esperar velas 5m ni Excel.
+    Devuelve True si cerró alguna operación.
+    """
+    traders = ((estado_actual.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or [])
+    abiertos = [
+        t for t in traders
+        if isinstance(t, dict)
+        and normalizar_ticker(t.get("ticker"))
+        and a_float(t.get("precio_entrada"), 0.0) > 0
+        and a_float(t.get("fraccion_viva"), 0.0) > 0.01
+        and str(t.get("estado") or "").startswith(("OPERANDO", "DISPARO_", "RELEVO_INMEDIATO"))
+    ]
+    if not abiertos:
+        return False
+
+    precios_vivo = consultar_precios_rapidos_abiertas(session, [t["ticker"] for t in abiertos])
+    if not precios_vivo:
+        return False
+
+    ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+    apr = ((estado_actual.get("vineta_4_aprendizaje_y_calculadora") or {}).get("aprendizaje") or {})
+    cerro_algo = False
+
+    for t in abiertos:
+        tk = normalizar_ticker(t["ticker"])
+        p_act = a_float(precios_vivo.get(tk), 0.0)
+        if p_act <= 0:
+            continue
+        p_ent = a_float(t.get("precio_entrada"), 0.0)
+        p_prev = a_float(t.get("precio_actual"), p_ent)
+        pico = max(a_float(t.get("pico_subida"), p_ent), p_act, p_ent)
+        sop_raw = a_float(t.get("soporte_compresion"), 0.0)
+        soporte_ini = sop_raw if 0 < sop_raw < p_ent else 0.0
+        asig_usd = a_float(t.get("asignacion_usd"), cfg.asignacion_base_trader_usd)
+        frac = a_float(t.get("fraccion_viva"), 1.0)
+
+        eval_sal = evaluar_tolerancia_cero_y_trailing(p_ent, pico, p_act, p_prev, cfg, soporte_ini)
+        rend_neto_pct = eval_sal["rend_neto_pct"]
+
+        t["precio_actual"] = p_act
+        t["pico_subida"] = pico
+        t["max_subida_pct"] = eval_sal["max_subida_pct"]
+        t["retroceso_pico_pct"] = eval_sal["retroceso_pico_pct"]
+        t["rend_actual_pct"] = rend_neto_pct
+        t["stop_loss"] = eval_sal["stop_activo"]
+        t["pnl_vivo_usd"] = round((asig_usd * frac) * (rend_neto_pct / 100.0), 2)
+
+        if eval_sal["debe_cerrar"]:
+            pnl_op = t["pnl_vivo_usd"]
+            _registrar_cierre_operacion(
+                apr, t["trader"], tk, p_ent, pico, p_act, pnl_op, rend_neto_pct,
+                eval_sal["tipo_salida"], eval_sal["motivo_cierre"], ts_art, cfg
+            )
+            t["estado"] = f"CERRADA_VIVO ({eval_sal['tipo_salida']})"
+            t["fraccion_viva"] = 0.0
+            t["pct_vivo"] = "0%"
+            t["pnl_vivo_usd"] = 0.0
+            t["precio_entrada"] = 0.0
+            cerro_algo = True
+            print(
+                f"⚡ [{ts_art}] SALIDA EN VIVO {t['trader']} {tk} @ {fmt_precio(p_act)} "
+                f"({rend_neto_pct:+.2f}% | {pnl_op:+.2f} USD) • {eval_sal['tipo_salida']}",
+                flush=True,
+            )
+        else:
+            t["estado"] = f"OPERANDO_SIN_TECHO ({eval_sal['etapa']})"
+
+    estado_actual["actualizado_art"] = ts_art
+    pnl_cerrado = a_float(apr.get("pnl_cerrado_sprint_usd"), 0.0)
+    pnl_flotante = round(sum(a_float(x.get("pnl_vivo_usd")) for x in traders), 2)
+    calc = (estado_actual.get("vineta_4_aprendizaje_y_calculadora") or {}).get("calculadora_meta") or {}
+    calc["pnl_cerrado_sprint_usd"] = pnl_cerrado
+    calc["pnl_flotante_vivo_usd"] = pnl_flotante
+    calc["pnl_neto_semana_usd"] = round(pnl_cerrado + pnl_flotante, 2)
+    estado_actual["vineta_5_ejecucion_pre_gatillo_y_ganancias"] = {"historial_cierres": apr.get("historial_cierres") or []}
+    estado_actual["vineta_7_bitacora_perdidas_ia"] = {"registros": apr.get("bitacora_perdidas_y_acciones") or []}
+    escribir_json_atomico(cfg.archivo_salida_trader, estado_actual)
+    return cerro_algo
 
 
 def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) -> str:
@@ -1301,7 +1516,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
 
     bloque_top = [
         f"⚡ <b>CARRIL RÁPIDO RELEVO 3x3 + SALTO VERDE→ROJO</b> • Capital: <b>${cfg.capital_rapido_usd:,.0f} USD</b> | BTC 5m: <b>{escudo_txt}</b>",
-        f"📡 <b>VELAS 5m BINANCE:</b> <b>{velas_txt}</b> pares sincronizados",
+        f"📡 <b>VELAS 5m BINANCE:</b> <b>{velas_txt}</b> pares sincronizados | Salida viva: <b>{cfg.poll_vivo_segundos:.1f}s</b>",
         f"🎯 <b>META SEMANAL: ${meta:,.2f} USDT</b> (<b>${meta_dia:,.2f}/día</b>)",
         f"💰 <b>ACUMULADO NETO: {acumulado_total:+.2f} USD</b> (Cobrado: {cobrado_3_tr:+.2f}$ | Vivo: {vivo_3_tr:+.2f}$)",
         (
@@ -1479,7 +1694,12 @@ def enviar_telegram_si_configurado(session: requests.Session, texto_html: str, c
         return False
 
 
-def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCarrilRapido, ciclo: int = 1) -> dict:
+def ejecutar_ciclo_carril_rapido(
+    session: requests.Session,
+    cfg: ConfiguracionCarrilRapido,
+    ciclo: int = 1,
+    forzar_excel: bool = False,
+) -> tuple:
     ahora_dt = ahora_art()
     ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     sem_iso = semana_iso_art(ahora_dt)
@@ -1576,7 +1796,7 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         "firma_cadena_sincronizada": firma_jefe,
     })
 
-    traders_rojos = gestionar_3_francotiradores_relevo_caliente(
+    traders_rojos, hubo_evento = gestionar_3_francotiradores_relevo_caliente(
         ((estado_previo.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []),
         colchon_jefe, mapa_mercado, analisis_5m, escudo_btc_activo, aprendizaje, ts_art, cfg
     )
@@ -1601,7 +1821,7 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         "vineta_4_aprendizaje_y_calculadora": {
             "aprendizaje": aprendizaje,
             "calculadora_meta": {
-                "carril": "CARRIL_RAPIDO_RELEVO_3X3 (Hot-Swap instantáneo + Salto directo Verde->Rojo + Perfil Ganadoras)",
+                "carril": "CARRIL_RAPIDO_RELEVO_3X3 (Hot-Swap instantáneo + Pool Verde + Salida en Vivo)",
                 "comision_spot_ida_vuelta_pct": cfg.comision_ida_vuelta_pct,
                 "regla_tolerancia_cero": (
                     f"Corte -{cfg.stop_perdida_max_pct:.2f}% | Tol.0 al +{cfg.activacion_tolerancia_cero_pct:.2f}% (+{cfg.blindaje_piso_real_neto_pct:.2f}% neto) | "
@@ -1620,10 +1840,11 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
     }
 
     escribir_json_atomico(cfg.archivo_salida_trader, estado_nuevo)
-    try:
-        invocar_constructor_maestro_9_vinetas(estado_nuevo, cfg)
-    except Exception as e:
-        print(f"⚠️ Excel no actualizado: {e}", flush=True)
+    if forzar_excel or hubo_evento:
+        try:
+            invocar_constructor_maestro_9_vinetas(estado_nuevo, cfg)
+        except Exception as e:
+            print(f"⚠️ Excel no actualizado: {e}", flush=True)
 
     resumen_html = construir_resumen_ejecutivo_html(estado_nuevo, cfg)
     escribir_texto_atomico(cfg.archivo_reporte_txt, resumen_html + "\n")
@@ -1631,7 +1852,7 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
     if cfg.enviar_telegram_cada_ciclo:
         enviar_telegram_si_configurado(session, resumen_html, cfg, cfg.archivo_excel_registro, cfg.enviar_excel_telegram)
 
-    return estado_nuevo
+    return estado_nuevo, (forzar_excel or hubo_evento)
 
 
 def main():
@@ -1646,31 +1867,53 @@ def main():
         duracion_max_s = 300.0 if modo_rapido else 0.0
 
     inicio_mono = time.monotonic()
+    ultimo_radar_mono = 0.0
+    ultimo_excel_mono = 0.0
     session = requests.Session()
     session.headers.update({"User-Agent": f"TraderRelevoCaliente/{VERSION_BOT}"})
 
     ciclo = 0
     ultimo_estado = None
-    print(f"⚡ Iniciando {VERSION_BOT} | Meta=${cfg.meta_semanal_usd:.0f}/sem (${cfg.meta_diaria_usd:.2f}/día) | Poll={cfg.poll_vivo_segundos}s", flush=True)
+    print(
+        f"⚡ Iniciando {VERSION_BOT} | Meta=${cfg.meta_semanal_usd:.0f}/sem (${cfg.meta_diaria_usd:.2f}/día) | "
+        f"SalidaVivo={cfg.poll_vivo_segundos}s | Radar5m={cfg.intervalo_radar_5m_seg}s | Enfr={cfg.enfriamiento_corte_min:.0f}m",
+        flush=True,
+    )
 
     try:
         while True:
-            ciclo += 1
             t0 = time.monotonic()
+            transcurrido = t0 - inicio_mono
+
+            toca_radar = (ultimo_state_none := (ultimo_estado is None)) or ((t0 - ultimo_radar_mono) >= cfg.intervalo_radar_5m_seg)
+            toca_excel = (ultimo_state_none) or ((t0 - ultimo_excel_mono) >= cfg.intervalo_excel_seg)
+
             try:
-                est = ejecutar_ciclo_carril_rapido(session, cfg, ciclo=ciclo)
-                ultimo_estado = est
-                rojas = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
-                det = " | ".join(f"{t['trader']}:{t['ticker']}[Relevos:{','.join(t.get('cola_cupo') or [])}]" for t in rojas)
-                fuentes = est.get("fuentes_vivo") or {}
-                print(
-                    f"[{est['actualizado_art']}] Ciclo #{ciclo} | "
-                    f"BTC5m={fuentes.get('btc_var_5m')}% | "
-                    f"Velas5m={fuentes.get('klines_5m_ok', 0)}/{fuentes.get('klines_5m_total', 0)} | {det}",
-                    flush=True,
-                )
+                if not toca_radar and ultimo_estado is not None:
+                    # Tick ultrarrápido: SOLO precios vivos para salidas anti-mechazo
+                    cerro_vivo = vigilar_salidas_en_vivo(session, ultimo_estado, cfg)
+                    if cerro_vivo:
+                        ultimo_radar_mono = 0.0
+                else:
+                    ciclo += 1
+                    est, actualizo_excel = ejecutar_ciclo_carril_rapido(
+                        session, cfg, ciclo=ciclo, forzar_excel=toca_excel
+                    )
+                    ultimo_estado = est
+                    ultimo_radar_mono = time.monotonic()
+                    if actualizo_excel:
+                        ultimo_excel_mono = ultimo_radar_mono
+                    rojas = (est.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or []
+                    det = " | ".join(f"{t['trader']}:{t['ticker']}[Relevos:{','.join(t.get('cola_cupo') or [])}]" for t in rojas)
+                    fuentes = est.get("fuentes_vivo") or {}
+                    print(
+                        f"[{est['actualizado_art']}] Radar #{ciclo} | "
+                        f"BTC5m={fuentes.get('btc_var_5m')}% | "
+                        f"Velas5m={fuentes.get('klines_5m_ok', 0)}/{fuentes.get('klines_5m_total', 0)} | {det}",
+                        flush=True,
+                    )
             except Exception as e:
-                print(f"⚠️ Error en ciclo #{ciclo}: {e}", flush=True)
+                print(f"⚠️ Error en loop: {e}", flush=True)
 
             transcurrido = time.monotonic() - inicio_mono
             if not modo_continuo or (max_ciclos > 0 and ciclo >= max_ciclos) or (duracion_max_s > 0 and transcurrido >= duracion_max_s):
@@ -1684,13 +1927,18 @@ def main():
                 restante = min(restante, restante_rapida)
             time.sleep(restante)
 
-        if ultimo_estado is not None and not cfg.enviar_telegram_cada_ciclo:
-            resumen_final = construir_resumen_ejecutivo_html(ultimo_estado, cfg)
-            tg_ok = enviar_telegram_si_configurado(
-                session, resumen_final, cfg,
-                ruta_excel=cfg.archivo_excel_registro, incluir_excel=cfg.enviar_excel_telegram,
-            )
-            print(f"📨 Reporte final Telegram: {'OK' if tg_ok else 'NO_ENVIADO'}", flush=True)
+        if ultimo_estado is not None:
+            try:
+                invocar_constructor_maestro_9_vinetas(ultimo_estado, cfg)
+            except Exception:
+                pass
+            if not cfg.enviar_telegram_cada_ciclo:
+                resumen_final = construir_resumen_ejecutivo_html(ultimo_estado, cfg)
+                tg_ok = enviar_telegram_si_configurado(
+                    session, resumen_final, cfg,
+                    ruta_excel=cfg.archivo_excel_registro, incluir_excel=cfg.enviar_excel_telegram,
+                )
+                print(f"📨 Reporte final Telegram: {'OK' if tg_ok else 'NO_ENVIADO'}", flush=True)
     finally:
         session.close()
 
