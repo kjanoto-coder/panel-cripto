@@ -1,68 +1,54 @@
 {
   "fecha": "2026-12-21",
-  "actualizado_art": "2026-12-21 00:42:46 ART",
+  "actualizado_art": "2026-12-21 00:53:09 ART",
   "version_motor": "V7.5.2-META600-AUTO-RESET-SEMANAL",
   "semana": "2026-W52",
   "capital_rapido_usd": 1800.0,
   "capital_lento_usd": 1700.0,
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": -0.66,
-  "perdidas_cerradas_usd": 0.0,
-  "perdidas_cerradas_detalle": [],
-  "en_retroceso_vivo": [
-    "TRADER_ROJO_2 (BEL: -2.88$)"
+  "ganancia_acumulada_usd": -4.5,
+  "perdidas_cerradas_usd": -4.56,
+  "perdidas_cerradas_detalle": [
+    "TRADER_ROJO_2 (BEL: -4.56$)"
   ],
+  "en_retroceso_vivo": [],
   "progreso_meta_pct": 0.0,
   "faltante_meta_pct": 100.0,
-  "faltante_usd": 600.66,
-  "pnl_cerrado_usd": 0.0,
-  "pnl_flotante_usd": -0.66,
+  "faltante_usd": 604.5,
+  "pnl_cerrado_usd": -4.5,
+  "pnl_flotante_usd": 0.0,
   "ganancia_total_por_trader": {
     "TRADER_ROJO_1": 0.0,
-    "TRADER_ROJO_2": -2.88,
-    "TRADER_ROJO_3": 2.22
+    "TRADER_ROJO_2": -4.56,
+    "TRADER_ROJO_3": 0.06
   },
   "posiciones_rojas": [
     {
       "trader": "TRADER_ROJO_1",
       "vacio": false,
       "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 VTHO • Calor 63)",
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 VTHO • Calor 28)",
       "ticker": "VTHO",
       "pnl_vivo": 0.0,
-      "relevo": "R1:VTHO[COMPRESION_LISTA:63] | R2:BANANAS31[COMPRESION_LISTA:28] | R3:G[COMPRESION_LISTA:18]"
+      "relevo": "R1:VTHO[COMPRESION_LISTA:28] | R2:BANANAS31[COMPRESION_LISTA:18] | R3:G[COMPRESION_LISTA:18]"
     },
     {
-      "vacio": false,
-      "en_guardia": false,
       "trader": "TRADER_ROJO_2",
-      "ticker": "BEL",
-      "frac_pct": 100,
-      "p_ent": 0.0716,
-      "p_act": 0.0712,
-      "p_stop": 0.071242,
-      "var_pct": -0.56,
-      "max_sub_pct": 0.0,
-      "ret_pico_pct": -0.56,
-      "pnl_vivo": -2.88,
-      "pnl_parcial": 0.0,
-      "relevo": "R1:KAVA[COMPRESION_LISTA:52] | R2:SHELL[COMPRESION_LISTA:24] | R3:HMSTR[COMPRESION_LISTA:24]"
+      "vacio": false,
+      "en_guardia": true,
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 KAVA • Calor 28)",
+      "ticker": "KAVA",
+      "pnl_vivo": 0.0,
+      "relevo": "R1:KAVA[COMPRESION_LISTA:28] | R2:AUDIO[COMPRESION_LISTA:28] | R3:HMSTR[COMPRESION_LISTA:14]"
     },
     {
-      "vacio": false,
-      "en_guardia": false,
       "trader": "TRADER_ROJO_3",
-      "ticker": "ANIME",
-      "frac_pct": 100,
-      "p_ent": 0.001937,
-      "p_act": 0.001945,
-      "p_stop": 0.00194184,
-      "var_pct": 0.41,
-      "max_sub_pct": 0.67,
-      "ret_pico_pct": -0.26,
-      "pnl_vivo": 2.22,
-      "pnl_parcial": 0.0,
-      "relevo": "R1:EUL[COMPRESION_LISTA:57] | R2:APE[COMPRESION_LISTA:53] | R3:DYM[COMPRESION_LISTA:17]"
+      "vacio": false,
+      "en_guardia": true,
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 JST • Calor 67)",
+      "ticker": "JST",
+      "pnl_vivo": 0.0,
+      "relevo": "R1:JST[PRE_CALENTANDO:67] | R2:UMA[COMPRESION_LISTA:24] | R3:EUL[COMPRESION_LISTA:14]"
     }
   ]
 }
