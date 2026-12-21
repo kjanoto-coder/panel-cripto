@@ -29,7 +29,7 @@ jobs:
       DEPURAR_VERDES_SIN_PASE: "1"
       BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
       HISTORICO_ALERTAS_CSV: "historico_alertas.csv"
-      AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx"
+      AUDIT_EXCEL_PATH: ${{ vars.AUDIT_EXCEL_PATH || 'AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx' }}
       CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
       REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
       STATE_JSON_PATH: "estado_alertas_cripto.json"
@@ -54,10 +54,10 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install numpy openpyxl pandas pytz tzdata requests
           if [ -f "requirements.txt" ]; then
             pip install -r requirements.txt
           fi
+          pip install numpy openpyxl pandas pytz tzdata requests
 
       - name: "Paso 0: Sellar y Sincronizar Bóveda Histórica Blindada"
         run: |
@@ -117,7 +117,7 @@ jobs:
           # Proteger archivos de solo lectura (Cazador V6)
           git checkout -- HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json 2>/dev/null || true
 
-          git add -A
+          git add -A -- ':!HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx' ':!reporte_ia_tactico.json'
           git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
 
           if git diff --staged --quiet; then
