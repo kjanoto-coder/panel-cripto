@@ -1,18 +1,18 @@
 {
-  "id_ciclo": "PE-20261221-180437",
+  "id_ciclo": "PE-20261221-181107",
   "motor": "bot_pre_explosion_v3_sincronizado.py (v5.9-UNIFICADO-SANEADO-TAKER5M)",
-  "actualizado_utc": "2026-12-21T21:04:37.949869+00:00",
-  "actualizado_art": "2026-12-21 18:04:37 ART",
-  "corte_vivo_art": "2026-12-21 18:04:37 ART",
-  "corte_cazador_art": "2026-12-21 17:51:23 ART",
+  "actualizado_utc": "2026-12-21T21:11:07.097181+00:00",
+  "actualizado_art": "2026-12-21 18:11:07 ART",
+  "corte_vivo_art": "2026-12-21 18:11:07 ART",
+  "corte_cazador_art": "2026-12-21 18:01:59 ART",
   "btc_vivo": {
     "btc_live_ok": true,
     "btc_ticker_ok": true,
     "btc_status": "OK",
-    "btc_precio_vivo": 44809.66,
-    "btc_var_24h_pct": -3.89,
-    "btc_var_5m_pct": 0.263,
-    "btc_vela_utc": "2026-12-21T21:04:59.999000+00:00"
+    "btc_precio_vivo": 44928.14,
+    "btc_var_24h_pct": -3.79,
+    "btc_var_5m_pct": 0.028,
+    "btc_vela_utc": "2026-12-21T21:14:59.999000+00:00"
   },
   "spot_puro_only": true,
   "excluidos_sinteticos_count": 60,
@@ -70,42 +70,42 @@
   "saltos_verde_a_rojo": [],
   "activos": [
     {
-      "timestamp_utc": "2026-12-21T21:04:18.425466+00:00",
+      "timestamp_utc": "2026-12-21T21:10:52.668475+00:00",
       "symbol": "AEROUSDT",
       "coin": "AERO",
-      "precio": 0.3857,
-      "cambio_24h_pct": -6.633,
-      "volumen_24h_usdt": 1876988.6303,
+      "precio": 0.3865,
+      "cambio_24h_pct": -6.371,
+      "volumen_24h_usdt": 1882219.39451,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "0/4",
       "alineacion_5m_pts": 0,
       "bb_1h": 5.06,
-      "vol_5m_mult": 0.5,
-      "taker_buy_pct": 65.0,
-      "taker_buy_5m_real_pct": 65.0,
+      "vol_5m_mult": 1.38,
+      "taker_buy_pct": 35.7,
+      "taker_buy_5m_real_pct": 35.7,
       "timeframes": {
         "5m": {
-          "ma7": 0.38611428571428574,
-          "ma25": 0.3879960000000001,
-          "ma99": 0.3918636363636364,
-          "ema25": 0.38787534250469996,
-          "rsi14": 29.892562252912057,
+          "ma7": 0.3862857142857143,
+          "ma25": 0.38779600000000003,
+          "ma99": 0.39160606060606057,
+          "ema25": 0.38768649551004414,
+          "rsi14": 40.76871762913472,
           "macd": {
-            "macd": -0.0011905941236811657,
-            "signal": -0.0010766965691254829,
-            "histogram": -0.0001138975545556828
+            "macd": -0.0010428969474572392,
+            "signal": -0.0010757405866668823,
+            "histogram": 3.284363920964318e-05
           },
           "bollinger": {
-            "mid": 0.38759999999999994,
-            "upper": 0.3900372115213907,
-            "lower": 0.3851627884786092,
-            "width_pct": 1.26,
-            "percent_b": 0.049
+            "mid": 0.38741499999999995,
+            "upper": 0.38983679685357786,
+            "lower": 0.38499320314642205,
+            "width_pct": 1.25,
+            "percent_b": 0.332
           },
-          "supertrend": "BAJISTA",
-          "vol_ratio": 0.5
+          "supertrend": "ALCISTA",
+          "vol_ratio": 1.38
         },
         "15m": {
           "ma7": 0.38742857142857146,
@@ -194,93 +194,93 @@
       },
       "libro_ordenes": {
         "muro_soporte": {
-          "precio": 0.3833,
-          "cantidad": 39377.2,
-          "ratio_promedio": 12.56
+          "precio": 0.3841,
+          "cantidad": 35665.6,
+          "ratio_promedio": 12.31
         },
         "muro_resistencia": {
-          "precio": 0.3881,
-          "cantidad": 35305.6,
-          "ratio_promedio": 11.38
+          "precio": 0.3891,
+          "cantidad": 35495.7,
+          "ratio_promedio": 14.33
         },
-        "imbalance_bid_ask": 0.77,
-        "taker_buy_pct": 43.5,
-        "precio_referencia": 0.3857
+        "imbalance_bid_ask": 0.98,
+        "taker_buy_pct": 49.5,
+        "precio_referencia": 0.3865
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.37563399999999997,
+          "precio_limite": 0.376418,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.36413499999999993,
+          "precio_limite": 0.36489499999999997,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.348803,
+          "precio_limite": 0.34953100000000004,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.329638,
+          "precio_limite": 0.330326,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AERO&price=0.3857&change=-6.633",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AERO&price=0.3865&change=-6.371",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 30.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "%B 1H (-0.03) | RSI 1H (29.1) | Vol 1H (0.48x) | Vol 15m (1.11x)"
+        "que_falta_gatillo": "%B 1H (-0.03) | RSI 1H (29.1) | Vol 1H (0.48x) | Vol 15m (1.11x) | Taker Buy bajo (35.7% < 55%)"
       },
-      "lectura_ia": "AERO: alerta MONITOREO (-6.63% 24h)."
+      "lectura_ia": "AERO: alerta MONITOREO (-6.37% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:18.663936+00:00",
+      "timestamp_utc": "2026-12-21T21:10:52.727790+00:00",
       "symbol": "ALLOUSDT",
       "coin": "ALLO",
-      "precio": 0.1774,
-      "cambio_24h_pct": -5.286,
-      "volumen_24h_usdt": 3416927.16982,
+      "precio": 0.1773,
+      "cambio_24h_pct": -5.842,
+      "volumen_24h_usdt": 3406672.35527,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "alineacion_5m_pts": 3,
       "bb_1h": 13.3,
-      "vol_5m_mult": 0.61,
-      "taker_buy_pct": 43.9,
-      "taker_buy_5m_real_pct": 43.9,
+      "vol_5m_mult": 0.19,
+      "taker_buy_pct": 29.0,
+      "taker_buy_5m_real_pct": 29.0,
       "timeframes": {
         "5m": {
-          "ma7": 0.1762,
-          "ma25": 0.17500799999999997,
-          "ma99": 0.175830303030303,
-          "ema25": 0.17536536926078736,
-          "rsi14": 59.272360780219046,
+          "ma7": 0.17670000000000002,
+          "ma25": 0.17526,
+          "ma99": 0.17576666666666665,
+          "ema25": 0.17568639706699818,
+          "rsi14": 60.707298211176756,
           "macd": {
-            "macd": 0.000560942203751108,
-            "signal": 0.0004320792059619028,
-            "histogram": 0.00012886299778920525
+            "macd": 0.0007078406692207773,
+            "signal": 0.0005268454781411183,
+            "histogram": 0.00018099519107965892
           },
           "bollinger": {
-            "mid": 0.17524,
-            "upper": 0.17718360489812102,
-            "lower": 0.173296395101879,
-            "width_pct": 2.22,
-            "percent_b": 0.824
+            "mid": 0.175635,
+            "upper": 0.17769536404550265,
+            "lower": 0.17357463595449737,
+            "width_pct": 2.35,
+            "percent_b": 0.88
           },
           "supertrend": "BAJISTA",
-          "vol_ratio": 0.61
+          "vol_ratio": 0.19
         },
         "15m": {
           "ma7": 0.17512857142857138,
@@ -370,13 +370,13 @@
       "libro_ordenes": {
         "muro_soporte": {
           "precio": 0.1753,
-          "cantidad": 13781.8,
-          "ratio_promedio": 4.08
+          "cantidad": 13752.7,
+          "ratio_promedio": 4.53
         },
         "muro_resistencia": null,
-        "imbalance_bid_ask": 1.37,
-        "taker_buy_pct": 57.9,
-        "precio_referencia": 0.1774
+        "imbalance_bid_ask": 1.25,
+        "taker_buy_pct": 55.6,
+        "precio_referencia": 0.1773
       },
       "cebos_limit": [
         {
@@ -404,54 +404,54 @@
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1774&change=-5.286",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1773&change=-5.842",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 63.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "Vol 1H (0.33x) | Vol 15m (0.40x) | Taker Buy bajo (43.9% < 55%)"
+        "que_falta_gatillo": "Vol 1H (0.33x) | Vol 15m (0.40x) | Taker Buy bajo (29.0% < 55%)"
       },
-      "lectura_ia": "ALLO: alerta MONITOREO (-5.29% 24h)."
+      "lectura_ia": "ALLO: alerta MONITOREO (-5.84% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:23.588985+00:00",
+      "timestamp_utc": "2026-12-21T21:10:56.219016+00:00",
       "symbol": "ARUSDT",
       "coin": "AR",
-      "precio": 2.001,
-      "cambio_24h_pct": -5.88,
-      "volumen_24h_usdt": 718663.98448,
+      "precio": 2.005,
+      "cambio_24h_pct": -6.045,
+      "volumen_24h_usdt": 723103.65135,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "alineacion_5m_pts": 2,
       "bb_1h": 7.38,
-      "vol_5m_mult": 0.25,
-      "taker_buy_pct": 98.8,
-      "taker_buy_5m_real_pct": 98.8,
+      "vol_5m_mult": 2.59,
+      "taker_buy_pct": 17.3,
+      "taker_buy_5m_real_pct": 17.3,
       "timeframes": {
         "5m": {
-          "ma7": 1.9908571428571429,
-          "ma25": 1.9946799999999998,
-          "ma99": 2.0011515151515153,
-          "ema25": 1.9938713478897512,
-          "rsi14": 55.555566906366174,
+          "ma7": 1.9958571428571428,
+          "ma25": 1.99504,
+          "ma99": 2.000838383838384,
+          "ema25": 1.995002074587947,
+          "rsi14": 58.39129630003197,
           "macd": {
-            "macd": -0.0005957544910000223,
-            "signal": -0.0012222229755811291,
-            "histogram": 0.0006264684845811068
+            "macd": 0.0006531066116206574,
+            "signal": -0.0006411566233223756,
+            "histogram": 0.001294263234943033
           },
           "bollinger": {
-            "mid": 1.9936,
-            "upper": 2.0023954533709185,
-            "lower": 1.9848045466290816,
-            "width_pct": 0.88,
-            "percent_b": 0.807
+            "mid": 1.9943500000000003,
+            "upper": 2.0043554984883314,
+            "lower": 1.984344501511669,
+            "width_pct": 1.0,
+            "percent_b": 0.882
           },
           "supertrend": "ALCISTA",
-          "vol_ratio": 0.25
+          "vol_ratio": 2.59
         },
         "15m": {
           "ma7": 1.9932857142857145,
@@ -541,88 +541,88 @@
       "libro_ordenes": {
         "muro_soporte": null,
         "muro_resistencia": {
-          "precio": 2.006,
-          "cantidad": 3591.38,
-          "ratio_promedio": 4.21
+          "precio": 2.01,
+          "cantidad": 3670.47,
+          "ratio_promedio": 4.28
         },
-        "imbalance_bid_ask": 0.68,
-        "taker_buy_pct": 40.6,
-        "precio_referencia": 2.001
+        "imbalance_bid_ask": 0.73,
+        "taker_buy_pct": 42.1,
+        "precio_referencia": 2.005
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 1.96098,
+          "precio_limite": 1.9648999999999999,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 1.9009499999999997,
+          "precio_limite": 1.9047499999999997,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 1.82091,
+          "precio_limite": 1.82455,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 1.7208599999999998,
+          "precio_limite": 1.7243,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AR&price=2.001&change=-5.88",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AR&price=2.005&change=-6.045",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 50.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "RSI 1H (30.7) | Vol 1H (0.53x) | Vol 15m (0.32x)"
+        "que_falta_gatillo": "RSI 1H (30.7) | Vol 1H (0.53x) | Vol 15m (0.32x) | Taker Buy bajo (17.3% < 55%)"
       },
-      "lectura_ia": "AR: alerta MONITOREO (-5.88% 24h)."
+      "lectura_ia": "AR: alerta MONITOREO (-6.04% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:07.917763+00:00",
+      "timestamp_utc": "2026-12-21T21:10:45.496693+00:00",
       "symbol": "AUDIOUSDT",
       "coin": "AUDIO",
-      "precio": 0.008,
-      "cambio_24h_pct": -1.235,
-      "volumen_24h_usdt": 138010.033782,
+      "precio": 0.00798,
+      "cambio_24h_pct": -1.481,
+      "volumen_24h_usdt": 137876.501658,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "alineacion_5m_pts": 1,
       "bb_1h": 2.2,
-      "vol_5m_mult": 0.34,
+      "vol_5m_mult": 0.01,
       "taker_buy_pct": 0.0,
       "taker_buy_5m_real_pct": 0.0,
       "timeframes": {
         "5m": {
-          "ma7": 0.007975714285714287,
-          "ma25": 0.008010399999999997,
-          "ma99": 0.008016767676767676,
-          "ema25": 0.008005104546795047,
-          "rsi14": 40.052309178364766,
+          "ma7": 0.007975714285714286,
+          "ma25": 0.008006799999999998,
+          "ma99": 0.008016969696969696,
+          "ema25": 0.008002808533407577,
+          "rsi14": 45.22647611078487,
           "macd": {
-            "macd": -1.838938428807245e-05,
-            "signal": -1.3255714707555038e-05,
-            "histogram": -5.133669580517412e-06
+            "macd": -1.5604591487156788e-05,
+            "signal": -1.4167587390282947e-05,
+            "histogram": -1.4370040968738411e-06
           },
           "bollinger": {
-            "mid": 0.008005499999999999,
-            "upper": 0.008065989668539345,
-            "lower": 0.007945010331460653,
-            "width_pct": 1.51,
-            "percent_b": 0.124
+            "mid": 0.0079985,
+            "upper": 0.008047601934788763,
+            "lower": 0.007949398065211237,
+            "width_pct": 1.23,
+            "percent_b": 0.312
           },
           "supertrend": "ALCISTA",
-          "vol_ratio": 0.34
+          "vol_ratio": 0.01
         },
         "15m": {
           "ma7": 0.008008571428571429,
@@ -711,46 +711,46 @@
       },
       "libro_ordenes": {
         "muro_soporte": {
-          "precio": 0.00791,
-          "cantidad": 486538.7,
-          "ratio_promedio": 5.94
+          "precio": 0.00795,
+          "cantidad": 574197.7,
+          "ratio_promedio": 6.64
         },
         "muro_resistencia": {
           "precio": 0.00804,
-          "cantidad": 259211.7,
-          "ratio_promedio": 5.31
+          "cantidad": 462396.6,
+          "ratio_promedio": 9.91
         },
         "imbalance_bid_ask": 1.92,
         "taker_buy_pct": 65.7,
-        "precio_referencia": 0.008
+        "precio_referencia": 0.00798
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.0077518000000000005,
+          "precio_limite": 0.007791,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.0075145,
+          "precio_limite": 0.0075525,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.007198100000000001,
+          "precio_limite": 0.0072345000000000005,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.0068026,
+          "precio_limite": 0.006837,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.008&change=-1.235",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.00798&change=-1.481",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
@@ -759,45 +759,45 @@
         "salto_verde_rojo": false,
         "que_falta_gatillo": "%B 1H (0.13) | Vol 1H (0.40x) | Vol 15m (0.20x) | Taker Buy bajo (0.0% < 55%)"
       },
-      "lectura_ia": "AUDIO: alerta MONITOREO (-1.24% 24h)."
+      "lectura_ia": "AUDIO: alerta MONITOREO (-1.48% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:08.073003+00:00",
+      "timestamp_utc": "2026-12-21T21:10:45.501154+00:00",
       "symbol": "BANANAS31USDT",
       "coin": "BANANAS31",
-      "precio": 0.004733,
-      "cambio_24h_pct": -3.683,
-      "volumen_24h_usdt": 189356.159227,
+      "precio": 0.004736,
+      "cambio_24h_pct": -3.622,
+      "volumen_24h_usdt": 189188.57937,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "alineacion_5m_pts": 1,
       "bb_1h": 5.8,
-      "vol_5m_mult": 0.5,
-      "taker_buy_pct": 28.1,
-      "taker_buy_5m_real_pct": 28.1,
+      "vol_5m_mult": 0.24,
+      "taker_buy_pct": 100.0,
+      "taker_buy_5m_real_pct": 100.0,
       "timeframes": {
         "5m": {
-          "ma7": 0.004693142857142857,
-          "ma25": 0.0046802,
-          "ma99": 0.00472347474747475,
-          "ema25": 0.004691762170411662,
-          "rsi14": 62.652184868478294,
+          "ma7": 0.004710571428571429,
+          "ma25": 0.00468428,
+          "ma99": 0.004723020202020205,
+          "ema25": 0.004698404771437806,
+          "rsi14": 68.57186472823801,
           "macd": {
-            "macd": 6.776075048148256e-07,
-            "signal": -5.99691554295284e-06,
-            "histogram": 6.674523047767666e-06
+            "macd": 6.820929603520293e-06,
+            "signal": -1.868183801790395e-06,
+            "histogram": 8.689113405310688e-06
           },
           "bollinger": {
-            "mid": 0.004680049999999998,
-            "upper": 0.004712351547950522,
-            "lower": 0.004647748452049474,
-            "width_pct": 1.38,
-            "percent_b": 1.118
+            "mid": 0.0046866999999999985,
+            "upper": 0.004732569815783365,
+            "lower": 0.004640830184216632,
+            "width_pct": 1.96,
+            "percent_b": 1.081
           },
           "supertrend": "ALCISTA",
-          "vol_ratio": 0.5
+          "vol_ratio": 0.24
         },
         "15m": {
           "ma7": 0.0046788571428571435,
@@ -885,90 +885,94 @@
         }
       },
       "libro_ordenes": {
-        "muro_soporte": null,
-        "muro_resistencia": {
-          "precio": 0.004772,
-          "cantidad": 750000.0,
-          "ratio_promedio": 6.38
+        "muro_soporte": {
+          "precio": 0.004724,
+          "cantidad": 192442.0,
+          "ratio_promedio": 4.39
         },
-        "imbalance_bid_ask": 0.67,
-        "taker_buy_pct": 40.0,
-        "precio_referencia": 0.004733
+        "muro_resistencia": {
+          "precio": 0.004782,
+          "cantidad": 750000.0,
+          "ratio_promedio": 9.07
+        },
+        "imbalance_bid_ask": 0.69,
+        "taker_buy_pct": 40.8,
+        "precio_referencia": 0.004736
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.00463834,
+          "precio_limite": 0.00462952,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.00449635,
+          "precio_limite": 0.0044878,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.004307030000000001,
+          "precio_limite": 0.00429884,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.00407038,
+          "precio_limite": 0.00406264,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.004733&change=-3.683",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.004736&change=-3.622",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
-        "estado_candidata": "EN_ESPERA_CONDICION",
+        "estado_candidata": "ELEGIDA_VIGILAR_COMPRESION",
         "score_seleccion": 70.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "Vol 1H (1.22x) | Vol 15m (0.80x) | Taker Buy bajo (28.1% < 55%)"
+        "que_falta_gatillo": "Vol 1H (1.22x) | Vol 15m (0.80x)"
       },
-      "lectura_ia": "BANANAS31: alerta MONITOREO (-3.68% 24h)."
+      "lectura_ia": "BANANAS31: alerta MONITOREO (-3.62% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:13.300746+00:00",
+      "timestamp_utc": "2026-12-21T21:10:49.197191+00:00",
       "symbol": "BELUSDT",
       "coin": "BEL",
-      "precio": 0.0707,
-      "cambio_24h_pct": -1.532,
-      "volumen_24h_usdt": 165919.67175,
+      "precio": 0.071,
+      "cambio_24h_pct": -1.114,
+      "volumen_24h_usdt": 165924.78433,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "alineacion_5m_pts": 1,
       "bb_1h": 2.39,
-      "vol_5m_mult": 0.21,
-      "taker_buy_pct": 5.1,
-      "taker_buy_5m_real_pct": 5.1,
+      "vol_5m_mult": 0.01,
+      "taker_buy_pct": 100.0,
+      "taker_buy_5m_real_pct": 100.0,
       "timeframes": {
         "5m": {
-          "ma7": 0.07058571428571428,
-          "ma25": 0.07068400000000001,
-          "ma99": 0.07119797979797979,
-          "ema25": 0.07070580560258628,
-          "rsi14": 53.42192245234544,
+          "ma7": 0.07071428571428572,
+          "ma25": 0.070684,
+          "ma99": 0.0712070707070707,
+          "ema25": 0.07074942547414492,
+          "rsi14": 60.106035558040006,
           "macd": {
-            "macd": -7.627572573155883e-05,
-            "signal": -0.00010773582206244817,
-            "histogram": 3.146009633088934e-05
+            "macd": -1.4097507693711098e-05,
+            "signal": -7.858737124696259e-05,
+            "histogram": 6.448986355325149e-05
           },
           "bollinger": {
-            "mid": 0.070605,
-            "upper": 0.0710171892769105,
-            "lower": 0.0701928107230895,
+            "mid": 0.07060499999999999,
+            "upper": 0.07101718927691049,
+            "lower": 0.07019281072308949,
             "width_pct": 1.17,
-            "percent_b": 0.737
+            "percent_b": 0.979
           },
-          "supertrend": "BAJISTA",
-          "vol_ratio": 0.21
+          "supertrend": "ALCISTA",
+          "vol_ratio": 0.01
         },
         "15m": {
           "ma7": 0.07068571428571428,
@@ -1057,93 +1061,93 @@
       },
       "libro_ordenes": {
         "muro_soporte": {
-          "precio": 0.0705,
-          "cantidad": 26354.2,
-          "ratio_promedio": 6.7
+          "precio": 0.0706,
+          "cantidad": 19257.0,
+          "ratio_promedio": 4.85
         },
         "muro_resistencia": {
           "precio": 0.0713,
           "cantidad": 20668.8,
-          "ratio_promedio": 4.24
+          "ratio_promedio": 4.16
         },
-        "imbalance_bid_ask": 0.86,
-        "taker_buy_pct": 46.2,
-        "precio_referencia": 0.0707
+        "imbalance_bid_ask": 0.87,
+        "taker_buy_pct": 46.5,
+        "precio_referencia": 0.071
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.06909,
+          "precio_limite": 0.069188,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.06697499999999999,
+          "precio_limite": 0.06706999999999999,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.06415499999999999,
+          "precio_limite": 0.064246,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.060629999999999996,
+          "precio_limite": 0.060716,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEL&price=0.0707&change=-1.532",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEL&price=0.071&change=-1.114",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
-        "estado_candidata": "EN_ESPERA_CONDICION",
+        "estado_candidata": "ELEGIDA_VIGILAR_COMPRESION",
         "score_seleccion": 70.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "Vol 1H (0.99x) | Vol 15m (0.17x) | Taker Buy bajo (5.1% < 55%)"
+        "que_falta_gatillo": "Vol 1H (0.99x) | Vol 15m (0.17x)"
       },
-      "lectura_ia": "BEL: alerta MONITOREO (-1.53% 24h)."
+      "lectura_ia": "BEL: alerta MONITOREO (-1.11% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:23.563632+00:00",
+      "timestamp_utc": "2026-12-21T21:10:56.162420+00:00",
       "symbol": "EGLDUSDT",
       "coin": "EGLD",
-      "precio": 2.385,
-      "cambio_24h_pct": -12.477,
-      "volumen_24h_usdt": 2422660.53627,
+      "precio": 2.388,
+      "cambio_24h_pct": -12.495,
+      "volumen_24h_usdt": 2422466.94855,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "0/4",
       "alineacion_5m_pts": 0,
       "bb_1h": 17.15,
-      "vol_5m_mult": 0.45,
-      "taker_buy_pct": 4.0,
-      "taker_buy_5m_real_pct": 4.0,
+      "vol_5m_mult": 0.38,
+      "taker_buy_pct": 12.7,
+      "taker_buy_5m_real_pct": 12.7,
       "timeframes": {
         "5m": {
-          "ma7": 2.3649999999999998,
-          "ma25": 2.37256,
-          "ma99": 2.400676767676767,
-          "ema25": 2.3718393841525764,
-          "rsi14": 55.357516706041984,
+          "ma7": 2.3752857142857144,
+          "ma25": 2.3728800000000003,
+          "ma99": 2.3997878787878784,
+          "ema25": 2.3740807902950394,
+          "rsi14": 61.31712714379984,
           "macd": {
-            "macd": -0.004151297227009021,
-            "signal": -0.006759461265799788,
-            "histogram": 0.002608164038790767
+            "macd": -0.0008585513716203863,
+            "signal": -0.00487544199240286,
+            "histogram": 0.0040168906207824736
           },
           "bollinger": {
-            "mid": 2.36855,
-            "upper": 2.3898147595801125,
-            "lower": 2.3472852404198874,
-            "width_pct": 1.8,
-            "percent_b": 0.746
+            "mid": 2.3688,
+            "upper": 2.3907508541975018,
+            "lower": 2.346849145802498,
+            "width_pct": 1.85,
+            "percent_b": 0.937
           },
-          "supertrend": "BAJISTA",
-          "vol_ratio": 0.45
+          "supertrend": "ALCISTA",
+          "vol_ratio": 0.38
         },
         "15m": {
           "ma7": 2.367714285714286,
@@ -1234,87 +1238,87 @@
         "muro_soporte": null,
         "muro_resistencia": {
           "precio": 2.4,
-          "cantidad": 29450.17,
-          "ratio_promedio": 24.88
+          "cantidad": 29586.3,
+          "ratio_promedio": 24.95
         },
-        "imbalance_bid_ask": 0.17,
-        "taker_buy_pct": 14.3,
-        "precio_referencia": 2.385
+        "imbalance_bid_ask": 0.18,
+        "taker_buy_pct": 15.1,
+        "precio_referencia": 2.388
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 2.3373,
+          "precio_limite": 2.3402399999999997,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 2.2657499999999997,
+          "precio_limite": 2.2685999999999997,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 2.17035,
+          "precio_limite": 2.17308,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 2.0511,
+          "precio_limite": 2.05368,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=EGLD&price=2.385&change=-12.477",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=EGLD&price=2.388&change=-12.495",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 20.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "BB Width 1H (17.1% <= 8%) | RSI 1H (28.9) | Vol 1H (0.16x) | Vol 15m (0.48x) | Taker Buy bajo (4.0% < 55%)"
+        "que_falta_gatillo": "BB Width 1H (17.1% <= 8%) | RSI 1H (28.9) | Vol 1H (0.16x) | Vol 15m (0.48x) | Taker Buy bajo (12.7% < 55%)"
       },
-      "lectura_ia": "EGLD: alerta MONITOREO (-12.48% 24h)."
+      "lectura_ia": "EGLD: alerta MONITOREO (-12.49% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:23.581821+00:00",
+      "timestamp_utc": "2026-12-21T21:10:56.273422+00:00",
       "symbol": "EIGENUSDT",
       "coin": "EIGEN",
-      "precio": 0.0732,
-      "cambio_24h_pct": -9.518,
-      "volumen_24h_usdt": 1573168.951268,
+      "precio": 0.0733,
+      "cambio_24h_pct": -9.84,
+      "volumen_24h_usdt": 1571083.774943,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "alineacion_5m_pts": 2,
       "bb_1h": 11.59,
-      "vol_5m_mult": 0.1,
-      "taker_buy_pct": 44.5,
-      "taker_buy_5m_real_pct": 44.5,
+      "vol_5m_mult": 0.54,
+      "taker_buy_pct": 2.5,
+      "taker_buy_5m_real_pct": 2.5,
       "timeframes": {
         "5m": {
-          "ma7": 0.07242857142857143,
+          "ma7": 0.07274285714285715,
           "ma25": 0.07275999999999999,
-          "ma99": 0.0732858585858586,
-          "ema25": 0.07272311105242266,
-          "rsi14": 53.568117536519395,
+          "ma99": 0.07326262626262625,
+          "ema25": 0.07280133870249175,
+          "rsi14": 60.90070354991343,
           "macd": {
-            "macd": -0.0001582355245069167,
-            "signal": -0.0002137096784023668,
-            "histogram": 5.547415389545011e-05
+            "macd": -3.946463787880827e-05,
+            "signal": -0.0001601484806409024,
+            "histogram": 0.00012068384276209412
           },
           "bollinger": {
-            "mid": 0.07262,
-            "upper": 0.07321866518188383,
-            "lower": 0.07202133481811618,
-            "width_pct": 1.65,
-            "percent_b": 0.734
+            "mid": 0.07264,
+            "upper": 0.07330452990903344,
+            "lower": 0.07197547009096655,
+            "width_pct": 1.83,
+            "percent_b": 0.997
           },
           "supertrend": "ALCISTA",
-          "vol_ratio": 0.1
+          "vol_ratio": 0.54
         },
         "15m": {
           "ma7": 0.07261428571428571,
@@ -1403,89 +1407,89 @@
       },
       "libro_ordenes": {
         "muro_soporte": {
-          "precio": 0.0716,
-          "cantidad": 159370.75,
-          "ratio_promedio": 5.06
+          "precio": 0.0718,
+          "cantidad": 171950.44,
+          "ratio_promedio": 5.59
         },
         "muro_resistencia": null,
-        "imbalance_bid_ask": 1.8,
-        "taker_buy_pct": 64.3,
-        "precio_referencia": 0.0732
+        "imbalance_bid_ask": 1.74,
+        "taker_buy_pct": 63.5,
+        "precio_referencia": 0.0733
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.070168,
+          "precio_limite": 0.070364,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.06802,
+          "precio_limite": 0.06820999999999999,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.065156,
+          "precio_limite": 0.06533800000000001,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.061576,
+          "precio_limite": 0.061748000000000004,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=EIGEN&price=0.0732&change=-9.518",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=EIGEN&price=0.0733&change=-9.84",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 43.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "RSI 1H (28.8) | Vol 1H (0.32x) | Vol 15m (0.48x) | Taker Buy bajo (44.5% < 55%)"
+        "que_falta_gatillo": "RSI 1H (28.8) | Vol 1H (0.32x) | Vol 15m (0.48x) | Taker Buy bajo (2.5% < 55%)"
       },
-      "lectura_ia": "EIGEN: alerta MONITOREO (-9.52% 24h)."
+      "lectura_ia": "EIGEN: alerta MONITOREO (-9.84% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:23.740558+00:00",
+      "timestamp_utc": "2026-12-21T21:10:56.220243+00:00",
       "symbol": "ENAUSDT",
       "coin": "ENA",
-      "precio": 0.1213,
-      "cambio_24h_pct": -4.186,
-      "volumen_24h_usdt": 23274798.8912,
+      "precio": 0.1214,
+      "cambio_24h_pct": -4.107,
+      "volumen_24h_usdt": 23259419.874882,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "alineacion_5m_pts": 1,
       "bb_1h": 5.42,
-      "vol_5m_mult": 0.43,
-      "taker_buy_pct": 72.1,
-      "taker_buy_5m_real_pct": 72.1,
+      "vol_5m_mult": 0.24,
+      "taker_buy_pct": 73.3,
+      "taker_buy_5m_real_pct": 73.3,
       "timeframes": {
         "5m": {
-          "ma7": 0.12062857142857142,
-          "ma25": 0.120784,
-          "ma99": 0.12129797979797978,
-          "ema25": 0.12077627101429776,
-          "rsi14": 58.5563234323853,
+          "ma7": 0.12101428571428571,
+          "ma25": 0.12080800000000001,
+          "ma99": 0.12129898989898988,
+          "ema25": 0.12088319598690865,
+          "rsi14": 61.157975131945335,
           "macd": {
-            "macd": -4.666008087765572e-05,
-            "signal": -0.000139777811365792,
-            "histogram": 9.311773048813627e-05
+            "macd": 6.822688998153748e-05,
+            "signal": -7.279304194648424e-05,
+            "histogram": 0.00014101993192802172
           },
           "bollinger": {
-            "mid": 0.12066500000000002,
-            "upper": 0.12133215815216486,
-            "lower": 0.11999784184783518,
-            "width_pct": 1.11,
-            "percent_b": 0.976
+            "mid": 0.12075000000000005,
+            "upper": 0.1215830666239864,
+            "lower": 0.11991693337601371,
+            "width_pct": 1.38,
+            "percent_b": 0.95
           },
-          "supertrend": "ALCISTA",
-          "vol_ratio": 0.43
+          "supertrend": "BAJISTA",
+          "vol_ratio": 0.24
         },
         "15m": {
           "ma7": 0.12062857142857142,
@@ -1574,42 +1578,38 @@
       },
       "libro_ordenes": {
         "muro_soporte": null,
-        "muro_resistencia": {
-          "precio": 0.1222,
-          "cantidad": 888917.74,
-          "ratio_promedio": 4.47
-        },
-        "imbalance_bid_ask": 1.07,
-        "taker_buy_pct": 51.8,
-        "precio_referencia": 0.1213
+        "muro_resistencia": null,
+        "imbalance_bid_ask": 0.85,
+        "taker_buy_pct": 45.9,
+        "precio_referencia": 0.1214
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.11887400000000001,
+          "precio_limite": 0.118972,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.115235,
+          "precio_limite": 0.11532999999999999,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.11038300000000001,
+          "precio_limite": 0.110474,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.10431800000000001,
+          "precio_limite": 0.104404,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ENA&price=0.1213&change=-4.186",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ENA&price=0.1214&change=-4.107",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
@@ -1618,45 +1618,45 @@
         "salto_verde_rojo": false,
         "que_falta_gatillo": "Vol 1H (0.42x) | Vol 15m (0.48x)"
       },
-      "lectura_ia": "ENA: alerta MONITOREO (-4.19% 24h)."
+      "lectura_ia": "ENA: alerta MONITOREO (-4.11% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:28.628210+00:00",
+      "timestamp_utc": "2026-12-21T21:10:59.662796+00:00",
       "symbol": "FETUSDT",
       "coin": "FET",
-      "precio": 0.0785,
-      "cambio_24h_pct": -4.501,
-      "volumen_24h_usdt": 9118766.89809,
+      "precio": 0.0786,
+      "cambio_24h_pct": -4.496,
+      "volumen_24h_usdt": 9093731.38596,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "alineacion_5m_pts": 1,
       "bb_1h": 2.96,
-      "vol_5m_mult": 0.37,
-      "taker_buy_pct": 37.2,
-      "taker_buy_5m_real_pct": 37.2,
+      "vol_5m_mult": 1.28,
+      "taker_buy_pct": 66.0,
+      "taker_buy_5m_real_pct": 66.0,
       "timeframes": {
         "5m": {
-          "ma7": 0.0779857142857143,
-          "ma25": 0.07800800000000004,
-          "ma99": 0.0784848484848485,
-          "ema25": 0.07813843220014914,
-          "rsi14": 48.70533529486045,
+          "ma7": 0.0782,
+          "ma25": 0.07799600000000002,
+          "ma99": 0.07848080808080811,
+          "ema25": 0.0781925090457473,
+          "rsi14": 57.98672885634304,
           "macd": {
-            "macd": -0.00012675224256121498,
-            "signal": -0.00019873447585959923,
-            "histogram": 7.198223329838425e-05
+            "macd": -3.9432880183778996e-05,
+            "signal": -0.0001490572291169683,
+            "histogram": 0.00010962434893318931
           },
           "bollinger": {
-            "mid": 0.07788500000000001,
-            "upper": 0.07826591993909483,
-            "lower": 0.07750408006090519,
-            "width_pct": 0.98,
-            "percent_b": 0.782
+            "mid": 0.07796,
+            "upper": 0.07847923019942989,
+            "lower": 0.07744076980057012,
+            "width_pct": 1.33,
+            "percent_b": 1.116
           },
-          "supertrend": "BAJISTA",
-          "vol_ratio": 0.37
+          "supertrend": "ALCISTA",
+          "vol_ratio": 1.28
         },
         "15m": {
           "ma7": 0.07789999999999998,
@@ -1744,86 +1744,94 @@
         }
       },
       "libro_ordenes": {
-        "muro_soporte": null,
-        "muro_resistencia": null,
-        "imbalance_bid_ask": 2.53,
-        "taker_buy_pct": 71.7,
-        "precio_referencia": 0.0785
+        "muro_soporte": {
+          "precio": 0.077,
+          "cantidad": 428382.4,
+          "ratio_promedio": 4.04
+        },
+        "muro_resistencia": {
+          "precio": 0.0801,
+          "cantidad": 193458.1,
+          "ratio_promedio": 4.03
+        },
+        "imbalance_bid_ask": 2.54,
+        "taker_buy_pct": 71.8,
+        "precio_referencia": 0.0786
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.07693,
+          "precio_limite": 0.07546,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.074575,
+          "precio_limite": 0.07314999999999999,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.071435,
+          "precio_limite": 0.07007000000000001,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.06751,
+          "precio_limite": 0.06622,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=FET&price=0.0785&change=-4.501",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=FET&price=0.0786&change=-4.496",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
-        "estado_candidata": "EN_ESPERA_CONDICION",
+        "estado_candidata": "ELEGIDA_VIGILAR_COMPRESION",
         "score_seleccion": 75.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "Vol 1H (0.33x) | Vol 15m (0.36x) | Taker Buy bajo (37.2% < 55%)"
+        "que_falta_gatillo": "Vol 1H (0.33x) | Vol 15m (0.36x)"
       },
       "lectura_ia": "FET: alerta MONITOREO (-4.50% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:08.096426+00:00",
+      "timestamp_utc": "2026-12-21T21:10:45.500009+00:00",
       "symbol": "GUSDT",
       "coin": "G",
-      "precio": 0.00218,
-      "cambio_24h_pct": -4.386,
-      "volumen_24h_usdt": 235012.81221,
+      "precio": 0.00219,
+      "cambio_24h_pct": -3.524,
+      "volumen_24h_usdt": 234789.6017,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "alineacion_5m_pts": 2,
       "bb_1h": 3.63,
-      "vol_5m_mult": 1.79,
-      "taker_buy_pct": 95.9,
-      "taker_buy_5m_real_pct": 95.9,
+      "vol_5m_mult": 0.0,
+      "taker_buy_pct": 54.4,
+      "taker_buy_5m_real_pct": null,
       "timeframes": {
         "5m": {
-          "ma7": 0.0021714285714285715,
-          "ma25": 0.0021759999999999995,
-          "ma99": 0.002198787878787877,
-          "ema25": 0.0021765378395791684,
-          "rsi14": 54.03380726216757,
+          "ma7": 0.002174285714285714,
+          "ma25": 0.0021752,
+          "ma99": 0.002197979797979796,
+          "ema25": 0.002177053177891538,
+          "rsi14": 54.01850130759143,
           "macd": {
-            "macd": -2.973258838710746e-06,
-            "signal": -3.6676886938240504e-06,
-            "histogram": 6.944298551133043e-07
+            "macd": -1.6786900500979744e-06,
+            "signal": -3.049754910297264e-06,
+            "histogram": 1.3710648601992894e-06
           },
           "bollinger": {
-            "mid": 0.0021734999999999997,
-            "upper": 0.0021830393920141693,
-            "lower": 0.00216396060798583,
-            "width_pct": 0.88,
-            "percent_b": 0.841
+            "mid": 0.0021739999999999997,
+            "upper": 0.0021837979589711324,
+            "lower": 0.002164202041028867,
+            "width_pct": 0.9,
+            "percent_b": 0.806
           },
           "supertrend": "ALCISTA",
-          "vol_ratio": 1.79
+          "vol_ratio": 0.0
         },
         "15m": {
           "ma7": 0.0021728571428571426,
@@ -1913,17 +1921,17 @@
       "libro_ordenes": {
         "muro_soporte": {
           "precio": 0.00217,
-          "cantidad": 4639233.0,
-          "ratio_promedio": 6.35
+          "cantidad": 5566369.0,
+          "ratio_promedio": 7.87
         },
         "muro_resistencia": {
           "precio": 0.00219,
-          "cantidad": 3323962.0,
-          "ratio_promedio": 5.96
+          "cantidad": 3083977.0,
+          "ratio_promedio": 5.23
         },
-        "imbalance_bid_ask": 1.31,
-        "taker_buy_pct": 56.6,
-        "precio_referencia": 0.00218
+        "imbalance_bid_ask": 1.2,
+        "taker_buy_pct": 54.4,
+        "precio_referencia": 0.00219
       },
       "cebos_limit": [
         {
@@ -1951,54 +1959,54 @@
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=G&price=0.00218&change=-4.386",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=G&price=0.00219&change=-3.524",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 50.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "%B 1H (0.06) | RSI 1H (32.1) | Vol 15m (1.10x)"
+        "que_falta_gatillo": "%B 1H (0.06) | RSI 1H (32.1) | Vol 15m (1.10x) | Taker Buy bajo (54.4% < 55%)"
       },
-      "lectura_ia": "G: alerta MONITOREO (-4.39% 24h)."
+      "lectura_ia": "G: alerta MONITOREO (-3.52% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:28.753419+00:00",
+      "timestamp_utc": "2026-12-21T21:10:59.886518+00:00",
       "symbol": "GALAUSDT",
       "coin": "GALA",
-      "precio": 0.00089,
-      "cambio_24h_pct": -4.301,
-      "volumen_24h_usdt": 1003397.539132,
+      "precio": 0.000894,
+      "cambio_24h_pct": -4.077,
+      "volumen_24h_usdt": 1001796.447195,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
-      "alineacion_5m": "1/4",
-      "alineacion_5m_pts": 1,
+      "alineacion_5m": "2/4",
+      "alineacion_5m_pts": 2,
       "bb_1h": 4.75,
-      "vol_5m_mult": 0.03,
-      "taker_buy_pct": 94.5,
-      "taker_buy_5m_real_pct": 94.5,
+      "vol_5m_mult": 0.13,
+      "taker_buy_pct": 13.5,
+      "taker_buy_5m_real_pct": 13.5,
       "timeframes": {
         "5m": {
-          "ma7": 0.0008867142857142857,
-          "ma25": 0.00089504,
-          "ma99": 0.0008927777777777774,
-          "ema25": 0.0008919390470449642,
-          "rsi14": 43.73146967459576,
+          "ma7": 0.0008887142857142855,
+          "ma25": 0.0008941600000000001,
+          "ma99": 0.0008927474747474745,
+          "ema25": 0.0008920246085240215,
+          "rsi14": 51.580588078573705,
           "macd": {
-            "macd": -2.6463061933017533e-06,
-            "signal": -2.0684902141072306e-06,
-            "histogram": -5.778159791945226e-07
+            "macd": -1.8212623501068573e-06,
+            "signal": -2.0465059803405317e-06,
+            "histogram": 2.2524363023367443e-07
           },
           "bollinger": {
-            "mid": 0.0008924500000000001,
-            "upper": 0.0009032846665846256,
-            "lower": 0.0008816153334153747,
-            "width_pct": 2.43,
-            "percent_b": 0.341
+            "mid": 0.0008914500000000002,
+            "upper": 0.0008999464698551812,
+            "lower": 0.0008829535301448192,
+            "width_pct": 1.91,
+            "percent_b": 0.591
           },
           "supertrend": "ALCISTA",
-          "vol_ratio": 0.03
+          "vol_ratio": 0.13
         },
         "15m": {
           "ma7": 0.0008922857142857144,
@@ -2086,56 +2094,64 @@
         }
       },
       "libro_ordenes": {
-        "muro_soporte": null,
-        "muro_resistencia": null,
-        "imbalance_bid_ask": 1.77,
-        "taker_buy_pct": 63.8,
-        "precio_referencia": 0.00089
+        "muro_soporte": {
+          "precio": 0.000882,
+          "cantidad": 10724235.0,
+          "ratio_promedio": 4.05
+        },
+        "muro_resistencia": {
+          "precio": 0.000897,
+          "cantidad": 5856383.0,
+          "ratio_promedio": 4.25
+        },
+        "imbalance_bid_ask": 1.92,
+        "taker_buy_pct": 65.7,
+        "precio_referencia": 0.000894
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.0008722,
+          "precio_limite": 0.00086436,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.0008454999999999999,
+          "precio_limite": 0.0008378999999999999,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.0008099,
+          "precio_limite": 0.00080262,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.0007654,
+          "precio_limite": 0.0007585199999999999,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=GALA&price=0.00089&change=-4.301",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=GALA&price=0.000894&change=-4.077",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 55.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "%B 1H (0.14) | Vol 1H (0.64x) | Vol 15m (0.65x)"
+        "que_falta_gatillo": "%B 1H (0.14) | Vol 1H (0.64x) | Vol 15m (0.65x) | Taker Buy bajo (13.5% < 55%)"
       },
-      "lectura_ia": "GALA: alerta MONITOREO (-4.30% 24h)."
+      "lectura_ia": "GALA: alerta MONITOREO (-4.08% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:18.326279+00:00",
+      "timestamp_utc": "2026-12-21T21:10:52.728988+00:00",
       "symbol": "KAVAUSDT",
       "coin": "KAVA",
-      "precio": 0.02594,
-      "cambio_24h_pct": -4.28,
-      "volumen_24h_usdt": 1763568.983208,
+      "precio": 0.02601,
+      "cambio_24h_pct": -3.809,
+      "volumen_24h_usdt": 1763482.288624,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
@@ -2143,26 +2159,26 @@
       "alineacion_5m_pts": 2,
       "bb_1h": 6.76,
       "vol_5m_mult": 0.04,
-      "taker_buy_pct": 100.0,
-      "taker_buy_5m_real_pct": 100.0,
+      "taker_buy_pct": 57.1,
+      "taker_buy_5m_real_pct": 57.1,
       "timeframes": {
         "5m": {
-          "ma7": 0.02591,
-          "ma25": 0.025888799999999997,
-          "ma99": 0.025966060606060597,
-          "ema25": 0.025905852208595103,
-          "rsi14": 57.522701431024785,
+          "ma7": 0.02594142857142857,
+          "ma25": 0.025906000000000002,
+          "ma99": 0.02596161616161615,
+          "ema25": 0.02592053234027718,
+          "rsi14": 62.75566526579469,
           "macd": {
-            "macd": 9.237112547601928e-06,
-            "signal": 6.378778440276537e-06,
-            "histogram": 2.8583341073253906e-06
+            "macd": 2.0750322386065695e-05,
+            "signal": 1.0703661638362754e-05,
+            "histogram": 1.004666074770294e-05
           },
           "bollinger": {
-            "mid": 0.025908000000000004,
-            "upper": 0.025979442284397972,
-            "lower": 0.025836557715602036,
-            "width_pct": 0.55,
-            "percent_b": 0.864
+            "mid": 0.0259245,
+            "upper": 0.02600130494775729,
+            "lower": 0.02584769505224271,
+            "width_pct": 0.59,
+            "percent_b": 1.057
           },
           "supertrend": "ALCISTA",
           "vol_ratio": 0.04
@@ -2257,39 +2273,39 @@
         "muro_resistencia": {
           "precio": 0.02638,
           "cantidad": 202930.6,
-          "ratio_promedio": 7.34
+          "ratio_promedio": 6.99
         },
-        "imbalance_bid_ask": 1.04,
-        "taker_buy_pct": 51.0,
-        "precio_referencia": 0.02594
+        "imbalance_bid_ask": 1.08,
+        "taker_buy_pct": 51.9,
+        "precio_referencia": 0.02601
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.0254212,
+          "precio_limite": 0.025489799999999996,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.024643,
+          "precio_limite": 0.0247095,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.023605400000000002,
+          "precio_limite": 0.0236691,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.0223084,
+          "precio_limite": 0.0223686,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02594&change=-4.28",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02601&change=-3.809",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
@@ -2298,42 +2314,42 @@
         "salto_verde_rojo": false,
         "que_falta_gatillo": "Vol 1H (0.12x) | Vol 15m (0.02x)"
       },
-      "lectura_ia": "KAVA: alerta MONITOREO (-4.28% 24h)."
+      "lectura_ia": "KAVA: alerta MONITOREO (-3.81% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:13.213603+00:00",
+      "timestamp_utc": "2026-12-21T21:10:49.198162+00:00",
       "symbol": "NXPCUSDT",
       "coin": "NXPC",
-      "precio": 0.0992,
-      "cambio_24h_pct": 0.303,
-      "volumen_24h_usdt": 276894.68593,
+      "precio": 0.099,
+      "cambio_24h_pct": 0.101,
+      "volumen_24h_usdt": 276779.16153,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
-      "alineacion_5m": "1/4",
-      "alineacion_5m_pts": 1,
+      "alineacion_5m": "2/4",
+      "alineacion_5m_pts": 2,
       "bb_1h": 5.13,
       "vol_5m_mult": 0.01,
-      "taker_buy_pct": 100.0,
-      "taker_buy_5m_real_pct": 100.0,
+      "taker_buy_pct": 0.0,
+      "taker_buy_5m_real_pct": 0.0,
       "timeframes": {
         "5m": {
-          "ma7": 0.09881428571428572,
-          "ma25": 0.09939199999999998,
-          "ma99": 0.09965454545454545,
-          "ema25": 0.09923368100991509,
-          "rsi14": 45.074217102027426,
+          "ma7": 0.09887142857142857,
+          "ma25": 0.09936400000000001,
+          "ma99": 0.09965454545454547,
+          "ema25": 0.09921371153760469,
+          "rsi14": 45.49887827455106,
           "macd": {
-            "macd": -0.00022203098531205223,
-            "signal": -0.0001605396183075023,
-            "histogram": -6.149136700454993e-05
+            "macd": -0.00018170485729350483,
+            "signal": -0.0001703671023011654,
+            "histogram": -1.1337754992339416e-05
           },
           "bollinger": {
-            "mid": 0.099285,
-            "upper": 0.10005512985917961,
-            "lower": 0.09851487014082039,
-            "width_pct": 1.55,
-            "percent_b": 0.315
+            "mid": 0.09922500000000001,
+            "upper": 0.09995129195231671,
+            "lower": 0.0984987080476833,
+            "width_pct": 1.46,
+            "percent_b": 0.345
           },
           "supertrend": "ALCISTA",
           "vol_ratio": 0.01
@@ -2425,93 +2441,93 @@
       },
       "libro_ordenes": {
         "muro_soporte": {
-          "precio": 0.0982,
-          "cantidad": 148171.5,
-          "ratio_promedio": 5.55
+          "precio": 0.0984,
+          "cantidad": 147767.6,
+          "ratio_promedio": 5.35
         },
         "muro_resistencia": {
           "precio": 0.1011,
           "cantidad": 193067.7,
-          "ratio_promedio": 7.51
+          "ratio_promedio": 7.74
         },
-        "imbalance_bid_ask": 1.12,
-        "taker_buy_pct": 52.8,
-        "precio_referencia": 0.0992
+        "imbalance_bid_ask": 1.16,
+        "taker_buy_pct": 53.7,
+        "precio_referencia": 0.099
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.09623599999999999,
+          "precio_limite": 0.096432,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.09329,
+          "precio_limite": 0.09348,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.089362,
+          "precio_limite": 0.089544,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.084452,
+          "precio_limite": 0.084624,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.0992&change=0.303",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.099&change=0.101",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
-        "estado_candidata": "ELEGIDA_VIGILAR_COMPRESION",
+        "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 70.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "Vol 1H (0.54x) | Vol 15m (0.03x)"
+        "que_falta_gatillo": "Vol 1H (0.54x) | Vol 15m (0.03x) | Taker Buy bajo (0.0% < 55%)"
       },
-      "lectura_ia": "NXPC: alerta MONITOREO (+0.30% 24h)."
+      "lectura_ia": "NXPC: alerta MONITOREO (+0.10% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:18.327694+00:00",
+      "timestamp_utc": "2026-12-21T21:10:52.669382+00:00",
       "symbol": "RADUSDT",
       "coin": "RAD",
-      "precio": 0.122,
-      "cambio_24h_pct": -3.175,
-      "volumen_24h_usdt": 229656.5863,
+      "precio": 0.123,
+      "cambio_24h_pct": -2.381,
+      "volumen_24h_usdt": 229885.4781,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "alineacion_5m_pts": 2,
       "bb_1h": 4.14,
-      "vol_5m_mult": 0.13,
-      "taker_buy_pct": 14.9,
-      "taker_buy_5m_real_pct": 14.9,
+      "vol_5m_mult": 0.34,
+      "taker_buy_pct": 83.8,
+      "taker_buy_5m_real_pct": 83.8,
       "timeframes": {
         "5m": {
-          "ma7": 0.12228571428571429,
-          "ma25": 0.12300000000000001,
-          "ma99": 0.12289898989898984,
-          "ema25": 0.1229016072598556,
-          "rsi14": 41.57263068437046,
+          "ma7": 0.12257142857142857,
+          "ma25": 0.12304,
+          "ma99": 0.12293939393939386,
+          "ema25": 0.12299311477236975,
+          "rsi14": 57.45044111089929,
           "macd": {
-            "macd": -0.0003695400376075436,
-            "signal": -0.00031055909078507755,
-            "histogram": -5.898094682246606e-05
+            "macd": -0.00017357971234391312,
+            "signal": -0.0002825459493054186,
+            "histogram": 0.00010896623696150548
           },
           "bollinger": {
-            "mid": 0.12289999999999997,
-            "upper": 0.12414899959967965,
-            "lower": 0.12165100040032029,
+            "mid": 0.12289999999999998,
+            "upper": 0.12414899959967966,
+            "lower": 0.1216510004003203,
             "width_pct": 2.03,
-            "percent_b": 0.14
+            "percent_b": 0.94
           },
-          "supertrend": "BAJISTA",
-          "vol_ratio": 0.13
+          "supertrend": "ALCISTA",
+          "vol_ratio": 0.34
         },
         "15m": {
           "ma7": 0.12285714285714286,
@@ -2601,13 +2617,13 @@
       "libro_ordenes": {
         "muro_soporte": {
           "precio": 0.122,
-          "cantidad": 81591.8,
-          "ratio_promedio": 4.74
+          "cantidad": 113495.3,
+          "ratio_promedio": 6.68
         },
         "muro_resistencia": null,
-        "imbalance_bid_ask": 0.89,
-        "taker_buy_pct": 47.2,
-        "precio_referencia": 0.122
+        "imbalance_bid_ask": 0.78,
+        "taker_buy_pct": 43.9,
+        "precio_referencia": 0.123
       },
       "cebos_limit": [
         {
@@ -2635,54 +2651,54 @@
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAD&price=0.122&change=-3.175",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAD&price=0.123&change=-2.381",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
-        "estado_candidata": "EN_ESPERA_CONDICION",
+        "estado_candidata": "ELEGIDA_VIGILAR_COMPRESION",
         "score_seleccion": 85.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "Vol 15m (0.50x) | Taker Buy bajo (14.9% < 55%)"
+        "que_falta_gatillo": "Vol 15m (0.50x)"
       },
-      "lectura_ia": "RAD: alerta MONITOREO (-3.17% 24h)."
+      "lectura_ia": "RAD: alerta MONITOREO (-2.38% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:13.203398+00:00",
+      "timestamp_utc": "2026-12-21T21:10:49.200359+00:00",
       "symbol": "RAYUSDT",
       "coin": "RAY",
-      "precio": 1.2009,
-      "cambio_24h_pct": -5.723,
-      "volumen_24h_usdt": 766828.09361,
+      "precio": 1.2022,
+      "cambio_24h_pct": -5.599,
+      "volumen_24h_usdt": 760018.74759,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "alineacion_5m_pts": 1,
       "bb_1h": 6.65,
-      "vol_5m_mult": 1.03,
-      "taker_buy_pct": 71.4,
-      "taker_buy_5m_real_pct": 71.4,
+      "vol_5m_mult": 0.21,
+      "taker_buy_pct": 20.8,
+      "taker_buy_5m_real_pct": 20.8,
       "timeframes": {
         "5m": {
-          "ma7": 1.1967285714285711,
-          "ma25": 1.2007839999999999,
-          "ma99": 1.2066787878787875,
-          "ema25": 1.199920474187503,
-          "rsi14": 47.35574310482109,
+          "ma7": 1.1987285714285714,
+          "ma25": 1.2006599999999998,
+          "ma99": 1.206447474747474,
+          "ema25": 1.200146165994113,
+          "rsi14": 52.830885132669025,
           "macd": {
-            "macd": -0.0013614568373021552,
-            "signal": -0.0011287864762113443,
-            "histogram": -0.00023267036109081082
+            "macd": -0.0007679511527045602,
+            "signal": -0.0010410649939247708,
+            "histogram": 0.00027311384122021064
           },
           "bollinger": {
-            "mid": 1.2000700000000002,
-            "upper": 1.2061346846579193,
-            "lower": 1.194005315342081,
-            "width_pct": 1.01,
-            "percent_b": 0.404
+            "mid": 1.20007,
+            "upper": 1.20598036377899,
+            "lower": 1.1941596362210098,
+            "width_pct": 0.99,
+            "percent_b": 0.621
           },
           "supertrend": "ALCISTA",
-          "vol_ratio": 1.03
+          "vol_ratio": 0.21
         },
         "15m": {
           "ma7": 1.1993000000000003,
@@ -2770,94 +2786,86 @@
         }
       },
       "libro_ordenes": {
-        "muro_soporte": {
-          "precio": 1.1995,
-          "cantidad": 2282.8,
-          "ratio_promedio": 5.14
-        },
-        "muro_resistencia": {
-          "precio": 1.2035,
-          "cantidad": 2326.6,
-          "ratio_promedio": 5.07
-        },
-        "imbalance_bid_ask": 1.78,
-        "taker_buy_pct": 64.0,
-        "precio_referencia": 1.2009
+        "muro_soporte": null,
+        "muro_resistencia": null,
+        "imbalance_bid_ask": 1.82,
+        "taker_buy_pct": 64.5,
+        "precio_referencia": 1.2022
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 1.17551,
+          "precio_limite": 1.178156,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 1.139525,
+          "precio_limite": 1.1420899999999998,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 1.091545,
+          "precio_limite": 1.094002,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 1.03157,
+          "precio_limite": 1.033892,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2009&change=-5.723",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2022&change=-5.599",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 55.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "RSI 1H (29.3) | Vol 1H (0.52x) | Vol 15m (1.17x)"
+        "que_falta_gatillo": "RSI 1H (29.3) | Vol 1H (0.52x) | Vol 15m (1.17x) | Taker Buy bajo (20.8% < 55%)"
       },
-      "lectura_ia": "RAY: alerta MONITOREO (-5.72% 24h)."
+      "lectura_ia": "RAY: alerta MONITOREO (-5.60% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:13.308068+00:00",
+      "timestamp_utc": "2026-12-21T21:10:49.199488+00:00",
       "symbol": "RLCUSDT",
       "coin": "RLC",
-      "precio": 0.2771,
-      "cambio_24h_pct": -6.732,
-      "volumen_24h_usdt": 255727.76526,
+      "precio": 0.2772,
+      "cambio_24h_pct": -6.509,
+      "volumen_24h_usdt": 256900.97177,
       "tipo_alerta": "SOBREVENTA_REBOTE_POTENCIAL",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "alineacion_5m_pts": 2,
       "bb_1h": 6.51,
-      "vol_5m_mult": 0.51,
-      "taker_buy_pct": 50.7,
-      "taker_buy_5m_real_pct": 50.7,
+      "vol_5m_mult": 0.41,
+      "taker_buy_pct": 0.0,
+      "taker_buy_5m_real_pct": 0.0,
       "timeframes": {
         "5m": {
-          "ma7": 0.2768,
-          "ma25": 0.27680399999999994,
-          "ma99": 0.27946363636363636,
-          "ema25": 0.277008086542788,
-          "rsi14": 57.18796273407531,
+          "ma7": 0.27712857142857145,
+          "ma25": 0.276748,
+          "ma99": 0.27937070707070705,
+          "ema25": 0.2770506309684334,
+          "rsi14": 51.10078816558492,
           "macd": {
-            "macd": -0.00015329253746609872,
-            "signal": -0.0003917290390228542,
-            "histogram": 0.00023843650155675546
+            "macd": -7.377771781957865e-05,
+            "signal": -0.00028150144510507473,
+            "histogram": 0.00020772372728549609
           },
           "bollinger": {
-            "mid": 0.276425,
-            "upper": 0.27785311063997153,
-            "lower": 0.2749968893600284,
-            "width_pct": 1.03,
-            "percent_b": 0.981
+            "mid": 0.27649999999999997,
+            "upper": 0.2779832396974191,
+            "lower": 0.2750167603025808,
+            "width_pct": 1.07,
+            "percent_b": 0.736
           },
           "supertrend": "BAJISTA",
-          "vol_ratio": 0.51
+          "vol_ratio": 0.41
         },
         "15m": {
           "ma7": 0.2764285714285714,
@@ -2945,94 +2953,90 @@
         }
       },
       "libro_ordenes": {
-        "muro_soporte": {
-          "precio": 0.2771,
-          "cantidad": 2127.0,
-          "ratio_promedio": 4.19
-        },
+        "muro_soporte": null,
         "muro_resistencia": {
-          "precio": 0.2811,
-          "cantidad": 6919.5,
-          "ratio_promedio": 6.2
+          "precio": 0.2809,
+          "cantidad": 6407.3,
+          "ratio_promedio": 6.26
         },
         "imbalance_bid_ask": 0.71,
-        "taker_buy_pct": 41.6,
-        "precio_referencia": 0.2771
+        "taker_buy_pct": 41.5,
+        "precio_referencia": 0.2772
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.271558,
+          "precio_limite": 0.271656,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.263245,
+          "precio_limite": 0.26333999999999996,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.252161,
+          "precio_limite": 0.25225200000000003,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.23830600000000002,
+          "precio_limite": 0.238392,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2771&change=-6.732",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2772&change=-6.509",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 65.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "RSI 1H (31.2) | Vol 15m (0.38x) | Taker Buy bajo (50.7% < 55%)"
+        "que_falta_gatillo": "RSI 1H (31.2) | Vol 15m (0.38x) | Taker Buy bajo (0.0% < 55%)"
       },
-      "lectura_ia": "RLC: alerta SOBREVENTA_REBOTE_POTENCIAL (-6.73% 24h)."
+      "lectura_ia": "RLC: alerta SOBREVENTA_REBOTE_POTENCIAL (-6.51% 24h)."
     },
     {
-      "timestamp_utc": "2026-12-21T21:04:07.877294+00:00",
+      "timestamp_utc": "2026-12-21T21:10:45.495760+00:00",
       "symbol": "VTHOUSDT",
       "coin": "VTHO",
       "precio": 0.000348,
-      "cambio_24h_pct": -4.658,
-      "volumen_24h_usdt": 188083.849713,
+      "cambio_24h_pct": -4.918,
+      "volumen_24h_usdt": 187507.569954,
       "tipo_alerta": "MONITOREO",
       "salto_verde_rojo": false,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "alineacion_5m_pts": 1,
       "bb_1h": 6.58,
-      "vol_5m_mult": 0.01,
-      "taker_buy_pct": 100.0,
-      "taker_buy_5m_real_pct": 100.0,
+      "vol_5m_mult": 0.28,
+      "taker_buy_pct": 47.5,
+      "taker_buy_5m_real_pct": 47.5,
       "timeframes": {
         "5m": {
-          "ma7": 0.00034742857142857145,
+          "ma7": 0.00034799999999999995,
           "ma25": 0.00034760000000000005,
-          "ma99": 0.0003513737373737374,
-          "ema25": 0.0003478329854218233,
-          "rsi14": 60.01185328814032,
+          "ma99": 0.0003512222222222223,
+          "ema25": 0.00034792884539387384,
+          "rsi14": 50.09122925630904,
           "macd": {
-            "macd": -2.7846253701545656e-07,
-            "signal": -5.924274783714644e-07,
-            "histogram": 3.139649413560078e-07
+            "macd": -1.1958737131405241e-07,
+            "signal": -4.2655518105398434e-07,
+            "histogram": 3.069678097399319e-07
           },
           "bollinger": {
-            "mid": 0.00034725000000000007,
-            "upper": 0.00034849498995979895,
-            "lower": 0.0003460050100402012,
-            "width_pct": 0.72,
-            "percent_b": 1.203
+            "mid": 0.00034735000000000007,
+            "upper": 0.00034880258390463346,
+            "lower": 0.00034589741609536667,
+            "width_pct": 0.84,
+            "percent_b": 0.724
           },
-          "supertrend": "ALCISTA",
-          "vol_ratio": 0.01
+          "supertrend": "BAJISTA",
+          "vol_ratio": 0.28
         },
         "15m": {
           "ma7": 0.0003472857142857143,
@@ -3120,56 +3124,52 @@
         }
       },
       "libro_ordenes": {
-        "muro_soporte": {
-          "precio": 0.000342,
-          "cantidad": 24324100.0,
-          "ratio_promedio": 5.33
-        },
+        "muro_soporte": null,
         "muro_resistencia": {
           "precio": 0.000356,
-          "cantidad": 20310498.0,
-          "ratio_promedio": 8.03
+          "cantidad": 20017389.0,
+          "ratio_promedio": 8.14
         },
-        "imbalance_bid_ask": 1.63,
-        "taker_buy_pct": 61.9,
+        "imbalance_bid_ask": 1.68,
+        "taker_buy_pct": 62.6,
         "precio_referencia": 0.000348
       },
       "cebos_limit": [
         {
           "tramo": "Cebo 1",
-          "precio_limite": 0.00033516000000000004,
+          "precio_limite": 0.00034104,
           "descuento_pct": 2.0,
           "asignacion_pct": 20
         },
         {
           "tramo": "Cebo 2",
-          "precio_limite": 0.0003249,
+          "precio_limite": 0.0003306,
           "descuento_pct": 5.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 3",
-          "precio_limite": 0.00031122,
+          "precio_limite": 0.00031668,
           "descuento_pct": 9.0,
           "asignacion_pct": 25
         },
         {
           "tramo": "Cebo 4",
-          "precio_limite": 0.00029412000000000004,
+          "precio_limite": 0.00029928,
           "descuento_pct": 14.0,
           "asignacion_pct": 30
         }
       ],
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.658",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.918",
       "evaluacion_ia": {
         "datos_completos": "SÍ",
         "faltantes": "-",
         "estado_candidata": "EN_ESPERA_CONDICION",
         "score_seleccion": 35.0,
         "salto_verde_rojo": false,
-        "que_falta_gatillo": "%B 1H (0.14) | RSI 1H (29.8) | Vol 1H (0.17x) | Vol 15m (0.19x)"
+        "que_falta_gatillo": "%B 1H (0.14) | RSI 1H (29.8) | Vol 1H (0.17x) | Vol 15m (0.19x) | Taker Buy bajo (47.5% < 55%)"
       },
-      "lectura_ia": "VTHO: alerta MONITOREO (-4.66% 24h)."
+      "lectura_ia": "VTHO: alerta MONITOREO (-4.92% 24h)."
     }
   ],
   "cadena_v12": {
@@ -3178,172 +3178,172 @@
         "coin": "VTHO",
         "symbol": "VTHOUSDT",
         "precio": 0.000348,
-        "cambio_24h_pct": -4.66,
+        "cambio_24h_pct": -4.92,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 6.58,
-        "vol_5m_mult": 0.01,
-        "taker_buy_pct": 100.0,
-        "taker_buy_5m_real_pct": 100.0,
+        "vol_5m_mult": 0.28,
+        "taker_buy_pct": 47.5,
+        "taker_buy_5m_real_pct": 47.5,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
         "stop_loss": 0.00033582,
         "tp1": 0.00040194,
         "tp2": 0.00042978,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.658"
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.918"
       },
       {
         "coin": "G",
         "symbol": "GUSDT",
-        "precio": 0.00218,
-        "cambio_24h_pct": -4.39,
+        "precio": 0.00219,
+        "cambio_24h_pct": -3.52,
         "dato_5m_valido": true,
         "alineacion_5m": "2/4",
         "bb_1h": 3.63,
-        "vol_5m_mult": 1.79,
-        "taker_buy_pct": 95.9,
-        "taker_buy_5m_real_pct": 95.9,
+        "vol_5m_mult": 0.0,
+        "taker_buy_pct": 54.4,
+        "taker_buy_5m_real_pct": null,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.0021037,
-        "tp1": 0.0025179,
-        "tp2": 0.0026923,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=G&price=0.00218&change=-4.386"
+        "stop_loss": 0.00211335,
+        "tp1": 0.00252945,
+        "tp2": 0.00270465,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=G&price=0.00219&change=-3.524"
       },
       {
         "coin": "BANANAS31",
         "symbol": "BANANAS31USDT",
-        "precio": 0.004733,
-        "cambio_24h_pct": -3.68,
+        "precio": 0.004736,
+        "cambio_24h_pct": -3.62,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 5.8,
-        "vol_5m_mult": 0.5,
-        "taker_buy_pct": 28.1,
-        "taker_buy_5m_real_pct": 28.1,
+        "vol_5m_mult": 0.24,
+        "taker_buy_pct": 100.0,
+        "taker_buy_5m_real_pct": 100.0,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.00456735,
-        "tp1": 0.00546662,
-        "tp2": 0.00584525,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.004733&change=-3.683"
+        "stop_loss": 0.00457024,
+        "tp1": 0.00547008,
+        "tp2": 0.00584896,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.004736&change=-3.622"
       },
       {
         "coin": "AUDIO",
         "symbol": "AUDIOUSDT",
-        "precio": 0.008,
-        "cambio_24h_pct": -1.24,
+        "precio": 0.00798,
+        "cambio_24h_pct": -1.48,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 2.2,
-        "vol_5m_mult": 0.34,
+        "vol_5m_mult": 0.01,
         "taker_buy_pct": 0.0,
         "taker_buy_5m_real_pct": 0.0,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.00772,
-        "tp1": 0.00924,
-        "tp2": 0.00988,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.008&change=-1.235"
+        "stop_loss": 0.0077007,
+        "tp1": 0.0092169,
+        "tp2": 0.0098553,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.00798&change=-1.481"
       },
       {
         "coin": "NXPC",
         "symbol": "NXPCUSDT",
-        "precio": 0.0992,
-        "cambio_24h_pct": 0.3,
+        "precio": 0.099,
+        "cambio_24h_pct": 0.1,
+        "dato_5m_valido": true,
+        "alineacion_5m": "2/4",
+        "bb_1h": 5.13,
+        "vol_5m_mult": 0.01,
+        "taker_buy_pct": 0.0,
+        "taker_buy_5m_real_pct": 0.0,
+        "salto_verde_rojo": false,
+        "carril": "ROJO",
+        "senales": "PREGATILLO_CAZADOR",
+        "stop_loss": 0.095535,
+        "tp1": 0.114345,
+        "tp2": 0.122265,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.099&change=0.101"
+      },
+      {
+        "coin": "RLC",
+        "symbol": "RLCUSDT",
+        "precio": 0.2772,
+        "cambio_24h_pct": -6.51,
+        "dato_5m_valido": true,
+        "alineacion_5m": "2/4",
+        "bb_1h": 6.51,
+        "vol_5m_mult": 0.41,
+        "taker_buy_pct": 0.0,
+        "taker_buy_5m_real_pct": 0.0,
+        "salto_verde_rojo": false,
+        "carril": "ROJO",
+        "senales": "PREGATILLO_CAZADOR",
+        "stop_loss": 0.267498,
+        "tp1": 0.320166,
+        "tp2": 0.342342,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2772&change=-6.509"
+      },
+      {
+        "coin": "BEL",
+        "symbol": "BELUSDT",
+        "precio": 0.071,
+        "cambio_24h_pct": -1.11,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
-        "bb_1h": 5.13,
+        "bb_1h": 2.39,
         "vol_5m_mult": 0.01,
         "taker_buy_pct": 100.0,
         "taker_buy_5m_real_pct": 100.0,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.095728,
-        "tp1": 0.114576,
-        "tp2": 0.122512,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.0992&change=0.303"
-      },
-      {
-        "coin": "RLC",
-        "symbol": "RLCUSDT",
-        "precio": 0.2771,
-        "cambio_24h_pct": -6.73,
-        "dato_5m_valido": true,
-        "alineacion_5m": "2/4",
-        "bb_1h": 6.51,
-        "vol_5m_mult": 0.51,
-        "taker_buy_pct": 50.7,
-        "taker_buy_5m_real_pct": 50.7,
-        "salto_verde_rojo": false,
-        "carril": "ROJO",
-        "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.2674015,
-        "tp1": 0.3200505,
-        "tp2": 0.3422185,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2771&change=-6.732"
-      },
-      {
-        "coin": "BEL",
-        "symbol": "BELUSDT",
-        "precio": 0.0707,
-        "cambio_24h_pct": -1.53,
-        "dato_5m_valido": true,
-        "alineacion_5m": "1/4",
-        "bb_1h": 2.39,
-        "vol_5m_mult": 0.21,
-        "taker_buy_pct": 5.1,
-        "taker_buy_5m_real_pct": 5.1,
-        "salto_verde_rojo": false,
-        "carril": "ROJO",
-        "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.0682255,
-        "tp1": 0.0816585,
-        "tp2": 0.0873145,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEL&price=0.0707&change=-1.532"
+        "stop_loss": 0.068515,
+        "tp1": 0.082005,
+        "tp2": 0.087685,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEL&price=0.071&change=-1.114"
       },
       {
         "coin": "RAY",
         "symbol": "RAYUSDT",
-        "precio": 1.2009,
-        "cambio_24h_pct": -5.72,
+        "precio": 1.2022,
+        "cambio_24h_pct": -5.6,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 6.65,
-        "vol_5m_mult": 1.03,
-        "taker_buy_pct": 71.4,
-        "taker_buy_5m_real_pct": 71.4,
+        "vol_5m_mult": 0.21,
+        "taker_buy_pct": 20.8,
+        "taker_buy_5m_real_pct": 20.8,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 1.1588685,
-        "tp1": 1.3870395,
-        "tp2": 1.4831115,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2009&change=-5.723"
+        "stop_loss": 1.160123,
+        "tp1": 1.388541,
+        "tp2": 1.484717,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2022&change=-5.599"
       },
       {
         "coin": "KAVA",
         "symbol": "KAVAUSDT",
-        "precio": 0.02594,
-        "cambio_24h_pct": -4.28,
+        "precio": 0.02601,
+        "cambio_24h_pct": -3.81,
         "dato_5m_valido": true,
         "alineacion_5m": "2/4",
         "bb_1h": 6.76,
         "vol_5m_mult": 0.04,
-        "taker_buy_pct": 100.0,
-        "taker_buy_5m_real_pct": 100.0,
+        "taker_buy_pct": 57.1,
+        "taker_buy_5m_real_pct": 57.1,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.0250321,
-        "tp1": 0.0299607,
-        "tp2": 0.0320359,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02594&change=-4.28"
+        "stop_loss": 0.02509965,
+        "tp1": 0.03004155,
+        "tp2": 0.03212235,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02601&change=-3.809"
       }
     ],
     "comprimidas": [
@@ -3351,180 +3351,180 @@
         "coin": "VTHO",
         "symbol": "VTHOUSDT",
         "precio": 0.000348,
-        "cambio_24h_pct": -4.66,
+        "cambio_24h_pct": -4.92,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 6.58,
-        "vol_5m_mult": 0.01,
-        "taker_buy_pct": 100.0,
-        "taker_buy_5m_real_pct": 100.0,
+        "vol_5m_mult": 0.28,
+        "taker_buy_pct": 47.5,
+        "taker_buy_5m_real_pct": 47.5,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
         "stop_loss": 0.00033582,
         "tp1": 0.00040194,
         "tp2": 0.00042978,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.658",
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.918",
         "estado_cazador": "SÍ • CAZADOR (10V/221A/37R)"
       },
       {
         "coin": "G",
         "symbol": "GUSDT",
-        "precio": 0.00218,
-        "cambio_24h_pct": -4.39,
+        "precio": 0.00219,
+        "cambio_24h_pct": -3.52,
         "dato_5m_valido": true,
         "alineacion_5m": "2/4",
         "bb_1h": 3.63,
-        "vol_5m_mult": 1.79,
-        "taker_buy_pct": 95.9,
-        "taker_buy_5m_real_pct": 95.9,
+        "vol_5m_mult": 0.0,
+        "taker_buy_pct": 54.4,
+        "taker_buy_5m_real_pct": null,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.0021037,
-        "tp1": 0.0025179,
-        "tp2": 0.0026923,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=G&price=0.00218&change=-4.386",
+        "stop_loss": 0.00211335,
+        "tp1": 0.00252945,
+        "tp2": 0.00270465,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=G&price=0.00219&change=-3.524",
         "estado_cazador": "SÍ • CAZADOR (11V/220A/36R)"
       },
       {
         "coin": "BANANAS31",
         "symbol": "BANANAS31USDT",
-        "precio": 0.004733,
-        "cambio_24h_pct": -3.68,
+        "precio": 0.004736,
+        "cambio_24h_pct": -3.62,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 5.8,
-        "vol_5m_mult": 0.5,
-        "taker_buy_pct": 28.1,
-        "taker_buy_5m_real_pct": 28.1,
+        "vol_5m_mult": 0.24,
+        "taker_buy_pct": 100.0,
+        "taker_buy_5m_real_pct": 100.0,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.00456735,
-        "tp1": 0.00546662,
-        "tp2": 0.00584525,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.004733&change=-3.683",
+        "stop_loss": 0.00457024,
+        "tp1": 0.00547008,
+        "tp2": 0.00584896,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.004736&change=-3.622",
         "estado_cazador": "SÍ • CAZADOR (19V/212A/28R)"
       },
       {
         "coin": "AUDIO",
         "symbol": "AUDIOUSDT",
-        "precio": 0.008,
-        "cambio_24h_pct": -1.24,
+        "precio": 0.00798,
+        "cambio_24h_pct": -1.48,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 2.2,
-        "vol_5m_mult": 0.34,
+        "vol_5m_mult": 0.01,
         "taker_buy_pct": 0.0,
         "taker_buy_5m_real_pct": 0.0,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.00772,
-        "tp1": 0.00924,
-        "tp2": 0.00988,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.008&change=-1.235",
+        "stop_loss": 0.0077007,
+        "tp1": 0.0092169,
+        "tp2": 0.0098553,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.00798&change=-1.481",
         "estado_cazador": "SÍ • CAZADOR (23V/212A/27R)"
       },
       {
         "coin": "NXPC",
         "symbol": "NXPCUSDT",
-        "precio": 0.0992,
-        "cambio_24h_pct": 0.3,
+        "precio": 0.099,
+        "cambio_24h_pct": 0.1,
+        "dato_5m_valido": true,
+        "alineacion_5m": "2/4",
+        "bb_1h": 5.13,
+        "vol_5m_mult": 0.01,
+        "taker_buy_pct": 0.0,
+        "taker_buy_5m_real_pct": 0.0,
+        "salto_verde_rojo": false,
+        "carril": "ROJO",
+        "senales": "PREGATILLO_CAZADOR",
+        "stop_loss": 0.095535,
+        "tp1": 0.114345,
+        "tp2": 0.122265,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.099&change=0.101",
+        "estado_cazador": "SÍ • CAZADOR (23V/0A/32R)"
+      },
+      {
+        "coin": "RLC",
+        "symbol": "RLCUSDT",
+        "precio": 0.2772,
+        "cambio_24h_pct": -6.51,
+        "dato_5m_valido": true,
+        "alineacion_5m": "2/4",
+        "bb_1h": 6.51,
+        "vol_5m_mult": 0.41,
+        "taker_buy_pct": 0.0,
+        "taker_buy_5m_real_pct": 0.0,
+        "salto_verde_rojo": false,
+        "carril": "ROJO",
+        "senales": "PREGATILLO_CAZADOR",
+        "stop_loss": 0.267498,
+        "tp1": 0.320166,
+        "tp2": 0.342342,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2772&change=-6.509",
+        "estado_cazador": "SÍ • CAZADOR (32V/0A/23R)"
+      },
+      {
+        "coin": "BEL",
+        "symbol": "BELUSDT",
+        "precio": 0.071,
+        "cambio_24h_pct": -1.11,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
-        "bb_1h": 5.13,
+        "bb_1h": 2.39,
         "vol_5m_mult": 0.01,
         "taker_buy_pct": 100.0,
         "taker_buy_5m_real_pct": 100.0,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.095728,
-        "tp1": 0.114576,
-        "tp2": 0.122512,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.0992&change=0.303",
-        "estado_cazador": "SÍ • CAZADOR (23V/0A/32R)"
-      },
-      {
-        "coin": "RLC",
-        "symbol": "RLCUSDT",
-        "precio": 0.2771,
-        "cambio_24h_pct": -6.73,
-        "dato_5m_valido": true,
-        "alineacion_5m": "2/4",
-        "bb_1h": 6.51,
-        "vol_5m_mult": 0.51,
-        "taker_buy_pct": 50.7,
-        "taker_buy_5m_real_pct": 50.7,
-        "salto_verde_rojo": false,
-        "carril": "ROJO",
-        "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.2674015,
-        "tp1": 0.3200505,
-        "tp2": 0.3422185,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2771&change=-6.732",
-        "estado_cazador": "SÍ • CAZADOR (32V/0A/23R)"
-      },
-      {
-        "coin": "BEL",
-        "symbol": "BELUSDT",
-        "precio": 0.0707,
-        "cambio_24h_pct": -1.53,
-        "dato_5m_valido": true,
-        "alineacion_5m": "1/4",
-        "bb_1h": 2.39,
-        "vol_5m_mult": 0.21,
-        "taker_buy_pct": 5.1,
-        "taker_buy_5m_real_pct": 5.1,
-        "salto_verde_rojo": false,
-        "carril": "ROJO",
-        "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.0682255,
-        "tp1": 0.0816585,
-        "tp2": 0.0873145,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEL&price=0.0707&change=-1.532",
+        "stop_loss": 0.068515,
+        "tp1": 0.082005,
+        "tp2": 0.087685,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEL&price=0.071&change=-1.114",
         "estado_cazador": "SÍ • CAZADOR (23V/0A/23R)"
       },
       {
         "coin": "RAY",
         "symbol": "RAYUSDT",
-        "precio": 1.2009,
-        "cambio_24h_pct": -5.72,
+        "precio": 1.2022,
+        "cambio_24h_pct": -5.6,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 6.65,
-        "vol_5m_mult": 1.03,
-        "taker_buy_pct": 71.4,
-        "taker_buy_5m_real_pct": 71.4,
+        "vol_5m_mult": 0.21,
+        "taker_buy_pct": 20.8,
+        "taker_buy_5m_real_pct": 20.8,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 1.1588685,
-        "tp1": 1.3870395,
-        "tp2": 1.4831115,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2009&change=-5.723",
+        "stop_loss": 1.160123,
+        "tp1": 1.388541,
+        "tp2": 1.484717,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2022&change=-5.599",
         "estado_cazador": "SÍ • CAZADOR (36V/11A/25R)"
       },
       {
         "coin": "KAVA",
         "symbol": "KAVAUSDT",
-        "precio": 0.02594,
-        "cambio_24h_pct": -4.28,
+        "precio": 0.02601,
+        "cambio_24h_pct": -3.81,
         "dato_5m_valido": true,
         "alineacion_5m": "2/4",
         "bb_1h": 6.76,
         "vol_5m_mult": 0.04,
-        "taker_buy_pct": 100.0,
-        "taker_buy_5m_real_pct": 100.0,
+        "taker_buy_pct": 57.1,
+        "taker_buy_5m_real_pct": 57.1,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.0250321,
-        "tp1": 0.0299607,
-        "tp2": 0.0320359,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02594&change=-4.28",
+        "stop_loss": 0.02509965,
+        "tp1": 0.03004155,
+        "tp2": 0.03212235,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02601&change=-3.809",
         "estado_cazador": "SÍ • CAZADOR (39V/0A/56R)"
       }
     ],
@@ -3533,21 +3533,21 @@
       {
         "coin": "KAVA",
         "symbol": "KAVAUSDT",
-        "precio": 0.02594,
-        "cambio_24h_pct": -4.28,
+        "precio": 0.02601,
+        "cambio_24h_pct": -3.81,
         "dato_5m_valido": true,
         "alineacion_5m": "2/4",
         "bb_1h": 6.76,
         "vol_5m_mult": 0.04,
-        "taker_buy_pct": 100.0,
-        "taker_buy_5m_real_pct": 100.0,
+        "taker_buy_pct": 57.1,
+        "taker_buy_5m_real_pct": 57.1,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 0.0250321,
-        "tp1": 0.0299607,
-        "tp2": 0.0320359,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02594&change=-4.28",
+        "stop_loss": 0.02509965,
+        "tp1": 0.03004155,
+        "tp2": 0.03212235,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02601&change=-3.809",
         "precio_inicial": 0.02284,
         "subida_hoy_pct": 13.44,
         "max_subida_hoy_pct": 19.05
@@ -3555,21 +3555,21 @@
       {
         "coin": "RAY",
         "symbol": "RAYUSDT",
-        "precio": 1.2009,
-        "cambio_24h_pct": -5.72,
+        "precio": 1.2022,
+        "cambio_24h_pct": -5.6,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 6.65,
-        "vol_5m_mult": 1.03,
-        "taker_buy_pct": 71.4,
-        "taker_buy_5m_real_pct": 71.4,
+        "vol_5m_mult": 0.21,
+        "taker_buy_pct": 20.8,
+        "taker_buy_5m_real_pct": 20.8,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
-        "stop_loss": 1.1588685,
-        "tp1": 1.3870395,
-        "tp2": 1.4831115,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2009&change=-5.723",
+        "stop_loss": 1.160123,
+        "tp1": 1.388541,
+        "tp2": 1.484717,
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RAY&price=1.2022&change=-5.599",
         "precio_inicial": 1.0808,
         "subida_hoy_pct": 12.76,
         "max_subida_hoy_pct": 17.51
@@ -3578,20 +3578,20 @@
         "coin": "VTHO",
         "symbol": "VTHOUSDT",
         "precio": 0.000348,
-        "cambio_24h_pct": -4.66,
+        "cambio_24h_pct": -4.92,
         "dato_5m_valido": true,
         "alineacion_5m": "1/4",
         "bb_1h": 6.58,
-        "vol_5m_mult": 0.01,
-        "taker_buy_pct": 100.0,
-        "taker_buy_5m_real_pct": 100.0,
+        "vol_5m_mult": 0.28,
+        "taker_buy_pct": 47.5,
+        "taker_buy_5m_real_pct": 47.5,
         "salto_verde_rojo": false,
         "carril": "ROJO",
         "senales": "PREGATILLO_CAZADOR",
         "stop_loss": 0.00033582,
         "tp1": 0.00040194,
         "tp2": 0.00042978,
-        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.658",
+        "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000348&change=-4.918",
         "precio_inicial": 0.000339,
         "subida_hoy_pct": 4.72,
         "max_subida_hoy_pct": 8.55
