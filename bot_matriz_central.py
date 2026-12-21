@@ -11,10 +11,12 @@ bot_matriz_central.py (V7.8.2-FULL-LIVE-ESPEJO)
      + 3ra pasada suave (workers=2, timeout=10s) para reducir huecos en 5m.
   4. Corrige lectura de dato_5m_valido (no descarta taker_pct == 0.0 real)
      y blindaje de desempaquetado en fetch_binance_ob_ratio.
-  5. Filtra en_caja_vigilancia y en_caja_sin_dato_5m excluyendo las rojas
-     del día que ya convirtieron (>= +8%), moviéndolas a rojas_hoy_ya_ganadoras,
-     y evita sobreextendidas en pool_verde_carril_lento (BB1H <= 12%, Var24h <= 15%).
-  6. Mantiene intactas las 9 pestañas espejo, sincronía V->R, JSON y Telegram.
+  5. Filtra en_caja_vigilancia, en_caja_sin_dato_5m, listas_trader y
+     relevos_urgentes excluyendo las rojas del día que ya convirtieron (>= +8%),
+     moviéndolas a rojas_hoy_ya_ganadoras, y evita sobreextendidas en
+     pool_verde_carril_lento (BB1H <= 12%, Var24h <= 15%).
+  6. Prioriza data-api.binance.vision (evita HTTP 451 en GitHub Actions),
+     estabiliza EMA99 en 5m (limit=200) y corrige el filtro de Amarillas.
 """
 
 from __future__ import annotations
@@ -69,8 +71,8 @@ DASHBOARD_BASE_URL = os.getenv(
 ).strip()
 
 BINANCE_ENDPOINTS: List[str] = [
-    "https://api.binance.com",
     "https://data-api.binance.vision",
+    "https://api.binance.com",
     "https://api1.binance.com",
 ]
 
@@ -329,7 +331,7 @@ def fetch_binance_5m_microflow(
     if fetch_5m:
         try:
             klines = _binance_get_json(
-                f"/api/v3/klines?symbol={sym}&interval=5m&limit=105",
+                f"/api/v3/klines?symbol={sym}&interval=5m&limit=200",
                 timeout=timeout,
                 start_idx=start_idx,
             )
@@ -2618,7 +2620,7 @@ def construir_universo_espejo(
                 "dashboard_url": item["dashboard_url"],
                 "_in_pg": 0,
             }
-        elif coin not in pg_map_by_coin and (bloque_bm == "AMARILLO" or coin in amarillas_hist or precio > 0):
+        elif coin not in pg_map_by_coin and (bloque_bm == "AMARILLO" or coin in amarillas_hist):
             amarillas_map[coin] = {
                 "moneda": coin,
                 "symbol": f"{coin}USDT",
@@ -2724,8 +2726,18 @@ def construir_y_guardar_pase_trader_ia(
         if "GANADORA" in str(x.get("estado_ganadora") or "")
     }
 
-    listas_trader = [r for r in rojas_pregatillo if r.get("_is_lista_trader") == 1 and r.get("dato_5m_valido")]
-    relevos_urgentes = [r for r in rojas_pregatillo if r.get("_is_relevo_urgente") == 1 and r.get("dato_5m_valido")]
+    listas_trader = [
+        r for r in rojas_pregatillo
+        if r.get("_is_lista_trader") == 1
+        and r.get("dato_5m_valido")
+        and r.get("moneda") not in ganadoras_hoy_set
+    ]
+    relevos_urgentes = [
+        r for r in rojas_pregatillo
+        if r.get("_is_relevo_urgente") == 1
+        and r.get("dato_5m_valido")
+        and r.get("moneda") not in ganadoras_hoy_set
+    ]
     en_caja = [
         r for r in rojas_pregatillo
         if r.get("_tier_rank") == 0
