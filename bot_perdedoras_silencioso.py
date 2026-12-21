@@ -12,7 +12,7 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 import openpyxl
 from openpyxl.chart import BarChart, Reference
@@ -196,6 +196,19 @@ def limpiar_filas_desde(ws: openpyxl.worksheet.worksheet.Worksheet, start_row: i
         ws.delete_rows(start_row, ws.max_row - start_row + 1)
 
 
+def reemplazar_formato_condicional_menor_que(
+    ws: openpyxl.worksheet.worksheet.Worksheet,
+    sqref: str,
+    threshold: str,
+    fill: PatternFill,
+) -> None:
+    cf_list = ws.conditional_formatting
+    existing_keys = list(cf_list._cf_rules.keys()) if hasattr(cf_list, "_cf_rules") else []
+    for key in existing_keys:
+        cf_list._cf_rules.pop(key, None)
+    cf_list.add(sqref, CellIsRule(operator="lessThan", formula=[threshold], fill=fill))
+
+
 def leer_historial_existente(ws: openpyxl.worksheet.worksheet.Worksheet) -> Dict[str, dict]:
     data: Dict[str, dict] = {}
     for r in range(5, ws.max_row + 1):
@@ -312,7 +325,6 @@ def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
             entry["Ultimo_Precio_Hist"] = precio
             entry["Ultima_Fecha"] = fecha_hoy
 
-    # Ordenar historial consolidado
     hist_sorted = sorted(
         hist_map.values(),
         key=lambda x: (-x["Dias_Perdedora"], x["Peor_Caida_Pct"]),
@@ -370,10 +382,8 @@ def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
             elif j in (7, 8):
                 c.number_format = "$#,##0.000000"
     if hist_sorted:
-        ws_hist.conditional_formatting.clear()
-        ws_hist.conditional_formatting.add(
-            f"E5:E{4 + len(hist_sorted)}",
-            CellIsRule(operator="lessThan", formula=["-30"], fill=red_fill),
+        reemplazar_formato_condicional_menor_que(
+            ws_hist, f"E5:E{4 + len(hist_sorted)}", "-30", red_fill
         )
 
     # 3. Actualizar 3_FAVORITAS_PERDEDORAS
@@ -454,7 +464,6 @@ def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
                 c.fill = zebra
             c.border = border
 
-    # Reconstruir gráfico en 0_DASHBOARD_KPI si no hay uno válido
     ws_kpi._charts.clear()
     if top10:
         chart = BarChart()
@@ -491,3 +500,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+```[cite: 14]
