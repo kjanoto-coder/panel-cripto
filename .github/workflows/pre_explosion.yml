@@ -29,7 +29,7 @@ jobs:
       DEPURAR_VERDES_SIN_PASE: "1"
       BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
       HISTORICO_ALERTAS_CSV: "historico_alertas.csv"
-      AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
+      AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx"
       CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
       REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
       STATE_JSON_PATH: "estado_alertas_cripto.json"
@@ -37,6 +37,7 @@ jobs:
       MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
       HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
       PASE_TRADER_IA_PATH: "pase_trader_ia.json"
+      ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
 
     steps:
       - name: Checkout repositorio actualizado
@@ -53,7 +54,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install numpy openpyxl pandas pytz requests
+          pip install numpy openpyxl pandas pytz tzdata requests
           if [ -f "requirements.txt" ]; then
             pip install -r requirements.txt
           fi
@@ -94,25 +95,18 @@ jobs:
               print(f"Sync5B5D -> 5B_comprimidas={m.get('comprimidas_act',0)} | 5D_eventos_rojas={m.get('seguimiento_rojas_5d',0)} | 6_pregatillo={m.get('pregatillo_act',0)}")
           PY
 
-      - name: "Paso 2: Matriz Central Unificada Sincronizada V7.1 -> Telegram Topic 33812"
+      - name: "Paso 2: Matriz Central V7.8.2 FULL LIVE -> Telegram Topic 33812"
         env:
           TELEGRAM_TOPIC_ID: "33812"
         run: |
-          for script in \
-            "matriz_central_unificada_sincronizada_v7_1.py" \
-            "matriz_central_unificada_sincronizada.py" \
-            "bot_matriz_central.py" \
-            "matriz_central_unificada.py"
-          do
-            if [ -f "$script" ]; then
-              echo "Ejecutando $script..."
-              python "$script" --once
-              exit 0
-            fi
-          done
-          echo "ERROR: No se encontró script de Matriz Central en la raíz del repo."
-          ls -la
-          exit 1
+          if [ -f "bot_matriz_central.py" ]; then
+            echo "Ejecutando bot_matriz_central.py (V7.8.2-FULL-LIVE-ESPEJO)..."
+            python bot_matriz_central.py --once --topic-id 33812
+          else
+            echo "ERROR: No se encontró bot_matriz_central.py en la raíz del repo."
+            ls -la
+            exit 1
+          fi
 
       - name: "Commit y Push blindado al final del ciclo"
         run: |
@@ -131,13 +125,13 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.2 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for attempt in 1 2 3; do
             echo "Intento de push ($attempt/3)..."
             if timeout 60 git fetch origin "$CURRENT_BRANCH"; then
-              if git rebase -X ours "origin/$CURRENT_BRANCH"; then
+              if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
                 if timeout 60 git push origin "HEAD:$CURRENT_BRANCH"; then
                   echo "Push exitoso en intento $attempt."
                   exit 0
