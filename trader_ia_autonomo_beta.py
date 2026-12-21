@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.5.1-META600-BINANCE-FIX (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
-Mejoras V7.5.1:
+TRADER IA AUTÓNOMO • V7.5.2-META600-AUTO-RESET-SEMANAL (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+Mejoras V7.5.2:
+- Reinicio semanal automático (AUTO_RESET_SEMANAL=true): al cambiar la semana ISO en hora ART
+  (lunes 00:00 ART / medianoche del domingo), reinicia contadores semanales, PnL, deudas,
+  historial de cierres y bitácora a $0.00, conservando perfil_ganadoras, vetos y posiciones abiertas.
+Mantiene V7.5.1 / V7.5:
 - Fix en consultar_radar_vivo_binance: consulta /api/v3/ticker/24hr completo y filtra en Python
   para evitar que un ticker inválido o deslistado rechace todo el lote (0/0 pares sincronizados).
 - Exclusión ampliada de sintéticos (USDEB, AAOIB, ASTSB).
-- Mantiene V7.5:
-  * Meta semanal ajustada a $600.00 USDT ($85.71/día) en config, JSON y Telegram.
-  * Memoria de ganadoras (perfil_ganadoras): prioriza monedas/setups con historial real de +10%/+20%.
-  * Trailing escalonado para dejar correr subidas fuertes:
-    - Corte error: -0.50% (<1% c/fees)
-    - Tolerancia 0: se activa al +0.45% (piso neto +0.05% tras 0.20% fees)
-    - Tramo 2 (+0.45% a +2.50%): trailing -0.45%
-    - Tramo 3 (+2.50% a +8.00%): trailing -1.10%
-    - Tramo 4 (>= +8.00%): trailing -1.80%
-  * Contrato explícito de relevo por moneda (condicion_entrada, precio_gatillo, vol_min_relevo, taker_min_relevo, expira_en).
+- Meta semanal ajustada a $600.00 USDT ($85.71/día) en config, JSON y Telegram.
+- Memoria de ganadoras (perfil_ganadoras): prioriza monedas/setups con historial real de +10%/+20%.
+- Trailing escalonado para dejar correr subidas fuertes:
+  - Corte error: -0.50% (<1% c/fees)
+  - Tolerancia 0: se activa al +0.45% (piso neto +0.05% tras 0.20% fees)
+  - Tramo 2 (+0.45% a +2.50%): trailing -0.45%
+  - Tramo 3 (+2.50% a +8.00%): trailing -1.10%
+  - Tramo 4 (>= +8.00%): trailing -1.80%
+- Contrato explícito de relevo por moneda (condicion_entrada, precio_gatillo, vol_min_relevo, taker_min_relevo, expira_en).
 """
 
 import os
@@ -42,7 +45,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.5.1-META600-BINANCE-FIX"
+VERSION_BOT = "V7.5.2-META600-AUTO-RESET-SEMANAL"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -207,6 +210,7 @@ class ConfiguracionCarrilRapido:
     meta_semanal_usd: float = field(default_factory=lambda: float(os.getenv("META_SEMANAL_USD") or 600.0))
     poll_vivo_segundos: float = field(default_factory=lambda: max(2.0, float(os.getenv("POLL_VIVO_SEGUNDOS") or 4.0)))
     reset_historial_rojo: bool = field(default_factory=lambda: a_bool(os.getenv("RESET_HISTORIAL_ROJO"), False))
+    auto_reset_semanal: bool = field(default_factory=lambda: a_bool(os.getenv("AUTO_RESET_SEMANAL"), True))
 
     telegram_bot_token: str = field(default_factory=lambda: (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip())
     telegram_chat_id: str = field(default_factory=lambda: (os.getenv("TELEGRAM_CHAT_ID") or "").strip())
@@ -1540,10 +1544,30 @@ def ejecutar_ciclo_carril_rapido(session: requests.Session, cfg: ConfiguracionCa
         colchon_jefe.append(copia)
 
     prev_v4 = (estado_previo.get("vineta_4_aprendizaje_y_calculadora") or {})
+    prev_apr = prev_v4.get("aprendizaje") or {}
+    semana_prev = str(prev_apr.get("semana_activa") or estado_previo.get("semana") or "").strip()
+    cambio_semana = bool(semana_prev and semana_prev != sem_iso)
+
     aprendizaje = sanitizar_aprendizaje_rojo(
-        prev_v4.get("aprendizaje") or {},
+        prev_apr,
         reset_total=(ciclo == 1 and cfg.reset_historial_rojo),
     )
+
+    if cambio_semana and cfg.auto_reset_semanal and not cfg.reset_historial_rojo:
+        traders_ids = [f"TRADER_ROJO_{n}" for n in range(1, cfg.traders_rapidos + 1)]
+        aprendizaje["trades_cerrados"] = 0
+        aprendizaje["ganadoras"] = 0
+        aprendizaje["perdedoras"] = 0
+        aprendizaje["pnl_cerrado_sprint_usd"] = 0.0
+        aprendizaje["pnl_cerrado_por_trader"] = {t: 0.0 for t in traders_ids}
+        aprendizaje["deuda_recuperacion_trader"] = {t: 0.0 for t in traders_ids}
+        aprendizaje["historial_cierres"] = []
+        aprendizaje["bitacora_perdidas_y_acciones"] = []
+        print(
+            f"🗓️ Cambio de semana detectado ({semana_prev} -> {sem_iso}): contadores semanales reiniciados a $0.00.",
+            flush=True,
+        )
+
     aprendizaje.update({
         "version_activa": VERSION_BOT,
         "carril": "CARRIL_RAPIDO_SALTO_VERDE_ROJO_3X3",
