@@ -1,12 +1,12 @@
 {
   "fecha": "2026-12-21",
-  "actualizado_art": "2026-12-21 09:53:39 ART",
+  "actualizado_art": "2026-12-21 10:03:27 ART",
   "version_motor": "V7.5.3-META600-VIVO-MATRIZ-EXACTA",
   "semana": "2026-W52",
   "capital_rapido_usd": 1800.0,
   "capital_lento_usd": 1700.0,
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": -27.65,
+  "ganancia_acumulada_usd": -30.36,
   "perdidas_cerradas_usd": -56.08,
   "perdidas_cerradas_detalle": [
     "TRADER_ROJO_1 (G: -3.86$)",
@@ -26,39 +26,32 @@
   "en_retroceso_vivo": [],
   "progreso_meta_pct": 0.0,
   "faltante_meta_pct": 100.0,
-  "faltante_usd": 627.65,
-  "pnl_cerrado_usd": -42.74,
-  "pnl_flotante_usd": 15.09,
+  "faltante_usd": 630.36,
+  "pnl_cerrado_usd": -32.96,
+  "pnl_flotante_usd": 2.6,
   "ganancia_total_por_trader": {
-    "TRADER_ROJO_1": 1.44,
+    "TRADER_ROJO_1": -0.98,
     "TRADER_ROJO_2": -22.41,
-    "TRADER_ROJO_3": -6.68
+    "TRADER_ROJO_3": -6.97
   },
   "posiciones_rojas": [
     {
-      "vacio": false,
-      "en_guardia": false,
       "trader": "TRADER_ROJO_1",
-      "ticker": "NXPC",
-      "frac_pct": 100,
-      "p_ent": 0.097,
-      "p_act": 0.0988,
-      "p_stop": 0.09885315,
-      "var_pct": 1.86,
-      "max_sub_pct": 2.37,
-      "ret_pico_pct": -0.5,
-      "pnl_vivo": 12.2,
-      "pnl_parcial": 0.0,
-      "relevo": "R1:APT[COMPRESION_LISTA:38] | R2:PEOPLE[COMPRESION_LISTA:24] | R3:ARB[COMPRESION_LISTA:7]"
+      "vacio": false,
+      "en_guardia": true,
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 APT • Calor 48)",
+      "ticker": "APT",
+      "pnl_vivo": 0.0,
+      "relevo": "R1:APT[COMPRESION_LISTA:48] | R2:ARB[PRE_CALENTANDO:42] | R3:ASTER[COMPRESION_LISTA:13]"
     },
     {
       "trader": "TRADER_ROJO_2",
       "vacio": false,
       "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 ASTER • Calor 41)",
-      "ticker": "ASTER",
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 BMT • Calor 50)",
+      "ticker": "BMT",
       "pnl_vivo": 0.0,
-      "relevo": "R1:ASTER[COMPRESION_LISTA:41] | R2:BMT[COMPRESION_LISTA:20+G2] | R3:BEAMX[COMPRESION_LISTA:18]"
+      "relevo": "R1:BMT[COMPRESION_LISTA:50+G2] | R2:BEAMX[COMPRESION_LISTA:52] | R3:DODO[COMPRESION_LISTA:14]"
     },
     {
       "vacio": false,
@@ -67,14 +60,14 @@
       "ticker": "JST",
       "frac_pct": 100,
       "p_ent": 0.1603,
-      "p_act": 0.16117,
+      "p_act": 0.16074,
       "p_stop": 0.16097235,
-      "var_pct": 0.54,
+      "var_pct": 0.27,
       "max_sub_pct": 0.87,
-      "ret_pico_pct": -0.33,
-      "pnl_vivo": 2.89,
+      "ret_pico_pct": -0.59,
+      "pnl_vivo": 2.6,
       "pnl_parcial": 0.0,
-      "relevo": "R1:MANTRA[COMPRESION_LISTA:34] | R2:KAVA[COMPRESION_LISTA:10] | R3:ETHFI[COMPRESION_LISTA:8]"
+      "relevo": "R1:ERA[COMPRESION_LISTA:46] | R2:ETHFI[COMPRESION_LISTA:38] | R3:KAVA[COMPRESION_LISTA:18]"
     }
   ]
 }
