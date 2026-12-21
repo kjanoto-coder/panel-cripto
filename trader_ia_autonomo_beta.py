@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.5.4-PRIORIDAD-E4-POSTCIERRE (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
-Mejoras V7.5.4:
-- Prioridad absoluta a 4_ETAPA4_ROJAS_PREGATILLO con rol LISTA TRADER / DISPARO (score >= 95.0)
-  y ordenamiento explícito antes del corte [:20] para evitar que señales vivas queden afuera.
-- Exclusión de GANADORA y DESCARTADA en 6_PRE_EXPLOSION_PROCESO (score base 72.0 en vez de 88.0)
-  y filtro defensivo contra rojas_hoy_ya_ganadoras en el JSON de pase.
-- Auditoría post-cierre en vivo: actualiza precio_post, var_post_pct, pico_post_cierre y
-  veredicto_post en historial_cierres para destrabar 7_OBSERVACION_POST_CIERRE.
-Mantiene V7.5.3:
-- Salida 100% en vivo contra mechazos (/api/v3/ticker/price cada 1.5s para posiciones abiertas).
-- Lectura exacta de las 4 hojas reales de MATRIZ_CENTRAL_MAESTRA.xlsx.
-- Enfriamiento 240m (4h), máximo 1 pérdida por moneda por día ART y filtro de madrugada.
-- Reinicio semanal automático (lunes 00:00 ART), meta semanal $600.00 USDT ($85.71/día).
-- Trailing escalonado: corte -0.50% | tol.0 +0.45% (piso +0.05% neto) | -0.45% / -1.10% / -1.80%.
+TRADER IA AUTÓNOMO • V7.5.5-LIQUIDEZ-VELACERRADA-FRESCURA (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+Mejoras V7.5.5:
+- Filtro de liquidez real 24h (min_vol_usdt_24h >= $3M) para evitar slippage fuerte en cortes.
+- Confirmación de vela 5m cerrada (closes[-2]/vols[-2]) para eliminar falsos disparos al abrir vela.
+- Umbrales base ajustados: Vol >= 1.60x, Taker >= 56%, Tol.0 al +0.85%, Trailing T2 -0.55%.
+- Escudo BTC ampliado a caída 24h (<= -4.5%) además del escudo 5m (<= -0.80%).
+- Control de frescura del pase (max_antiguedad_pase_min = 90m) para descartar JSON/Excel vencidos.
+Mantiene V7.5.4:
+- Prioridad absoluta a 4_ETAPA4_ROJAS_PREGATILLO con rol LISTA TRADER / DISPARO (score >= 95.0).
+- Exclusión de GANADORA y DESCARTADA en 6_PRE_EXPLOSION_PROCESO y filtro contra rojas_hoy_ya_ganadoras.
+- Auditoría post-cierre en vivo para 7_OBSERVACION_POST_CIERRE.
+- Salida 100% en vivo (/api/v3/ticker/price cada 1.5s para posiciones abiertas).
 """
 
 import os
@@ -41,7 +39,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.5.4-PRIORIDAD-E4-POSTCIERRE"
+VERSION_BOT = "V7.5.5-LIQUIDEZ-VELACERRADA-FRESCURA"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -183,13 +181,17 @@ class ConfiguracionCarrilRapido:
     archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
     archivo_excel_base: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_BASE") or "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx").strip())
 
-    min_vol_surge_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SURGE_5M") or 1.35))
-    min_taker_buy_5m_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_BUY_5M_PCT") or 53.0))
-    min_vol_salto_verde_rojo_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SALTO_VERDE_ROJO_5M") or 1.65))
-    min_taker_salto_verde_rojo_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_SALTO_VERDE_ROJO_PCT") or 55.0))
+    # V7.5.5: Filtros endurecidos de liquidez, frescura y fuerza 5m
+    min_vol_usdt_24h: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_USDT_24H") or 3_000_000.0))
+    max_antiguedad_pase_min: float = field(default_factory=lambda: float(os.getenv("MAX_ANTIGUEDAD_PASE_MIN") or 90.0))
+
+    min_vol_surge_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SURGE_5M") or 1.60))
+    min_taker_buy_5m_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_BUY_5M_PCT") or 56.0))
+    min_vol_salto_verde_rojo_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_SALTO_VERDE_ROJO_5M") or 1.75))
+    min_taker_salto_verde_rojo_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_SALTO_VERDE_ROJO_PCT") or 56.0))
     min_vol_madrugada_5m: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_MADRUGADA_5M") or 2.00))
     min_vol_ignicion_pool_verde: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_IGNICION_POOL_VERDE") or 2.00))
-    min_taker_ignicion_pool_verde: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_IGNICION_POOL_VERDE") or 55.0))
+    min_taker_ignicion_pool_verde: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_IGNICION_POOL_VERDE") or 56.0))
 
     rsi_min_ignicion_5m: float = field(default_factory=lambda: float(os.getenv("RSI_MIN_IGNICION_5M") or 45.0))
     rsi_max_ignicion_5m: float = field(default_factory=lambda: float(os.getenv("RSI_MAX_IGNICION_5M") or 70.0))
@@ -201,15 +203,16 @@ class ConfiguracionCarrilRapido:
 
     comision_ida_vuelta_pct: float = field(default_factory=lambda: float(os.getenv("COMISION_IDA_VUELTA_PCT") or 0.20))
     stop_perdida_max_pct: float = field(default_factory=lambda: min(0.80, max(0.25, float(os.getenv("STOP_PERDIDA_MAX_PCT") or 0.50))))
-    activacion_tolerancia_cero_pct: float = field(default_factory=lambda: float(os.getenv("ACTIVACION_TOLERANCIA_CERO_PCT") or 0.45))
+    activacion_tolerancia_cero_pct: float = field(default_factory=lambda: float(os.getenv("ACTIVACION_TOLERANCIA_CERO_PCT") or 0.85))
     blindaje_piso_real_neto_pct: float = field(default_factory=lambda: float(os.getenv("BLINDAJE_PISO_REAL_NETO_PCT") or 0.05))
-    retroceso_pico_tramo2_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO2_PCT") or 0.45))
+    retroceso_pico_tramo2_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO2_PCT") or 0.55))
     umbral_expansion_tramo3_pct: float = field(default_factory=lambda: float(os.getenv("UMBRAL_EXPANSION_TRAMO3_PCT") or 2.50))
     retroceso_pico_tramo3_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO3_PCT") or 1.10))
     umbral_expansion_tramo4_pct: float = field(default_factory=lambda: float(os.getenv("UMBRAL_EXPANSION_TRAMO4_PCT") or 8.00))
     retroceso_pico_tramo4_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO4_PCT") or 1.80))
 
     escudo_btc_caida_5m_pct: float = field(default_factory=lambda: float(os.getenv("ESCUDO_BTC_CAIDA_5M_PCT") or -0.80))
+    escudo_btc_caida_24h_pct: float = field(default_factory=lambda: float(os.getenv("ESCUDO_BTC_CAIDA_24H_PCT") or -4.50))
     max_cortes_veto_moneda: int = field(default_factory=lambda: int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2)))
     enfriamiento_corte_min: float = field(default_factory=lambda: float(os.getenv("ENFRIAMIENTO_CORTE_MIN") or 240.0))
 
@@ -392,6 +395,9 @@ def _evaluar_chispa_hibrida_5m(
     taker_vols = [a_float(k[9]) for k in validas]
 
     c_act, o_act, h_act, l_act = closes[-1], opens[-1], highs[-1], lows[-1]
+    c_prev, o_prev = closes[-2], opens[-2]
+    vol_prev = vols[-2]
+
     ema7 = _ema_serie(closes, 7)[-1]
     ema25 = _ema_serie(closes, 25)[-1]
 
@@ -405,6 +411,10 @@ def _evaluar_chispa_hibrida_5m(
     vol_base = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else (sum(vols[:-1]) / max(1, len(vols) - 1))
     vol_surge = round(vols[-1] / vol_base, 2) if vol_base > 0 else 1.0
     taker_buy_pct = round((taker_vols[-1] / vols[-1]) * 100.0, 1) if vols[-1] > 0 else 50.0
+
+    # V7.5.5: Confirmación sobre la última vela 5m cerrada para evitar falsos positivos con Vol ~0.01x
+    vol_surge_prev = round(vol_prev / vol_base, 2) if vol_base > 0 else 1.0
+    taker_prev_pct = round((taker_vols[-2] / vol_prev) * 100.0, 1) if vol_prev > 0 else 50.0
 
     min_base_1h = min(lows[-12:]) if len(lows) >= 12 else min(lows)
     extension_pct = round(((c_act - min_base_1h) / min_base_1h) * 100.0, 2) if min_base_1h > 0 else 0.0
@@ -420,8 +430,16 @@ def _evaluar_chispa_hibrida_5m(
     taker_req = max(cfg.min_taker_buy_5m_pct, taker_min_override)
     cumple_gatillo = (precio_gatillo <= 0) or (c_act >= precio_gatillo * 0.997)
 
+    vela_cerrada_confirma = (
+        c_prev > o_prev
+        and vol_surge_prev >= (vol_req * 0.85)
+        and taker_prev_pct >= max(50.0, taker_req - 3.0)
+    )
+    vela_viva_fuerte = (vol_surge >= vol_req and taker_buy_pct >= taker_req)
+    vela_viva_acompania = (vol_surge >= 0.35 and taker_buy_pct >= 50.0)
+
     c1_soporte_ema7 = c_act > ema7 and c_act > o_act and cumple_gatillo
-    c2_flujo_real = vol_surge >= vol_req and taker_buy_pct >= taker_req
+    c2_flujo_real = vela_viva_fuerte or (vela_cerrada_confirma and vela_viva_acompania)
     c3_ventana_temprana = (0.0 <= extension_pct <= cfg.max_extension_desde_base_5m_pct) and (cfg.rsi_min_ignicion_5m <= rsi_5m <= cfg.rsi_max_ignicion_5m)
     c4_impulso_limpio = (mecha_sup_ratio < cfg.max_mecha_superior_ratio) and (ema7 >= ema25 * 0.998 or macd_hist > 0)
 
@@ -431,8 +449,10 @@ def _evaluar_chispa_hibrida_5m(
         and c1_soporte_ema7
         and c3_ventana_temprana
         and c4_impulso_limpio
-        and vol_surge >= vol_salto_req
-        and taker_buy_pct >= max(cfg.min_taker_salto_verde_rojo_pct, taker_min_override)
+        and (
+            (vol_surge >= vol_salto_req and taker_buy_pct >= max(cfg.min_taker_salto_verde_rojo_pct, taker_min_override))
+            or (vela_cerrada_confirma and vol_surge_prev >= vol_salto_req and vela_viva_acompania)
+        )
     )
 
     score_4 = int(c1_soporte_ema7) + int(c2_flujo_real) + int(c3_ventana_temprana) + int(c4_impulso_limpio)
@@ -447,8 +467,8 @@ def _evaluar_chispa_hibrida_5m(
         bonus_comp += 12.0
 
     calor = round(
-        min(40.0, vol_surge * 18.0)
-        + min(30.0, max(0.0, taker_buy_pct - 45.0) * 1.5)
+        min(40.0, max(vol_surge, vol_surge_prev * 0.85) * 18.0)
+        + min(30.0, max(0.0, max(taker_buy_pct, taker_prev_pct) - 45.0) * 1.5)
         + (20.0 if c1_soporte_ema7 else 0.0)
         + (10.0 if c3_ventana_temprana else 0.0)
         + bonus_comp,
@@ -474,6 +494,7 @@ def _evaluar_chispa_hibrida_5m(
 
     disparo_ok = estado in ("LISTA_DISPARO", "SALTO_VERDE_ROJO")
     tag_salto = " | ⚡SALTO_VERDE->ROJO" if salto_verde_rojo_ok else ""
+    tag_prev = f" (prev {vol_surge_prev:.2f}x/{taker_prev_pct:.0f}%)" if vela_cerrada_confirma else ""
 
     return {
         "estado_grafico": estado, "calor_relevo": calor, "alineacion_txt": f"{score_4}/4",
@@ -481,7 +502,7 @@ def _evaluar_chispa_hibrida_5m(
         "extension_base_pct": extension_pct, "salto_verde_rojo": salto_verde_rojo_ok,
         "disparo_quirurgico_ok": disparo_ok, "velas_ok": True,
         "detalle": (
-            f"[{estado} • Calor {calor:.0f}] Alin={score_4}/4 | Vol5m={vol_surge:.2f}x (min {vol_req:.2f}x) | "
+            f"[{estado} • Calor {calor:.0f}] Alin={score_4}/4 | Vol5m={vol_surge:.2f}x (min {vol_req:.2f}x){tag_prev} | "
             f"Taker={taker_buy_pct:.0f}% (min {taker_req:.0f}%) | RSI={rsi_5m:.1f} | Ext={extension_pct:+.2f}%{tag_salto}"
         ),
     }
@@ -493,13 +514,6 @@ def _cargar_hojas_matriz_central_xlsx(
     orden_rojas: list,
     cfg: ConfiguracionCarrilRapido,
 ) -> None:
-    """
-    Lee con nombres de columna 100% exactos las 4 hojas activas de MATRIZ_CENTRAL_MAESTRA.xlsx:
-    - 4_ETAPA4_ROJAS_PREGATILLO (prioriza LISTA TRADER / DISPARO con score >= 95.0)
-    - 5_CARRIL_VERDE_A_ROJA
-    - 6_PRE_EXPLOSION_PROCESO (excluye DESCARTADA y GANADORA; score base 72.0)
-    - 1_POOL_VERDE_ACUMULATIVO (carril de ignición directa si cumple fuerza en vivo)
-    """
     wb = None
     try:
         wb = load_workbook(ruta_xlsx, data_only=True)
@@ -533,7 +547,6 @@ def _cargar_hojas_matriz_central_xlsx(
                 filas.append(row)
             return filas, col_map
 
-        # 1) 4_ETAPA4_ROJAS_PREGATILLO
         filas_e4, _ = _leer_tabla("4_ETAPA4_ROJAS_PREGATILLO")
         for r in filas_e4:
             tk = r["_ticker"]
@@ -576,7 +589,6 @@ def _cargar_hojas_matriz_central_xlsx(
                 if tp1 > 0:
                     rojas_map[tk]["tp1_precio"] = tp1
 
-        # 2) 5_CARRIL_VERDE_A_ROJA
         filas_vr, _ = _leer_tabla("5_CARRIL_VERDE_A_ROJA")
         for r in filas_vr:
             tk = r["_ticker"]
@@ -599,7 +611,6 @@ def _cargar_hojas_matriz_central_xlsx(
                 if bb_1h > 0 and rojas_map[tk].get("bb_1h_pct", 0.0) <= 0:
                     rojas_map[tk]["bb_1h_pct"] = bb_1h
 
-        # 3) 6_PRE_EXPLOSION_PROCESO (excluye DESCARTADA y GANADORA; no infla a 88.0)
         filas_pe, _ = _leer_tabla("6_PRE_EXPLOSION_PROCESO")
         for r in filas_pe:
             tk = r["_ticker"]
@@ -617,7 +628,6 @@ def _cargar_hojas_matriz_central_xlsx(
                     "es_lista_activa": False, "origen_jefe": f"6_PRE_EXPLOSION ({estado_pe})",
                 }
 
-        # 4) 1_POOL_VERDE_ACUMULATIVO (carril de ignición directa)
         filas_pv, _ = _leer_tabla("1_POOL_VERDE_ACUMULATIVO")
         for r in filas_pv:
             tk = r["_ticker"]
@@ -663,7 +673,15 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
         return [], "", "SIN_PASE_JEFE"
 
     rutas_validas = list(dict.fromkeys(rutas_validas))
-    rutas_validas.sort(key=lambda p: os.path.getmtime(p))
+
+    # V7.5.5: Control de frescura del pase (evita operar señales vencidas si se atrasa la cadena)
+    ahora_epoch = time.time()
+    max_edad_s = cfg.max_antiguedad_pase_min * 60.0
+    rutas_frescas = [p for p in rutas_validas if (ahora_epoch - os.path.getmtime(p)) <= max_edad_s]
+    if not rutas_frescas:
+        return [], "", "PASE_VENCIDO"
+
+    rutas_validas = sorted(rutas_frescas, key=lambda p: os.path.getmtime(p))
     rojas_map = {}
     orden_rojas = []
     origenes = []
@@ -765,7 +783,6 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
                     for it in (e4.get(k_sub) or []):
                         _ingestar_roja(it, f"{bn}:e4.{k_sub}")
 
-    # Limpieza defensiva final contra ganadoras del día
     candidatos = [rojas_map[t] for t in orden_rojas if t not in ganadoras_hoy_excl]
 
     colchon_rojas = sorted(
@@ -829,6 +846,7 @@ def consultar_radar_vivo_binance(
         }
 
     btc_var_5m = 0.0
+    btc_24h = a_float((mapa.get("BTC") or {}).get("cambio_24h"), 0.0)
     kl_btc, base_btc = _request_klines_con_fallback(
         session, bases_klines, symbol="BTCUSDT", interval="5m", limit=4, timeout=4.5
     )
@@ -839,6 +857,8 @@ def consultar_radar_vivo_binance(
         c_btc = a_float(kl_btc[-1][4], 0.0)
         if c_prev_btc > 0:
             btc_var_5m = round(((c_btc - c_prev_btc) / c_prev_btc) * 100.0, 2)
+
+    escudo_btc_activo = (btc_var_5m <= cfg.escudo_btc_caida_5m_pct) or (btc_24h <= cfg.escudo_btc_caida_24h_pct)
 
     analisis_5m = {}
     lista_klines = [
@@ -870,7 +890,8 @@ def consultar_radar_vivo_binance(
         "mapa": mapa,
         "analisis_5m": analisis_5m,
         "btc_var_5m": btc_var_5m,
-        "escudo_btc_activo": (btc_var_5m <= cfg.escudo_btc_caida_5m_pct),
+        "btc_var_24h": btc_24h,
+        "escudo_btc_activo": escudo_btc_activo,
         "live_ok": bool(mapa),
         "klines_5m_ok": klines_5m_ok,
         "klines_5m_total": len(lista_klines),
@@ -881,10 +902,6 @@ def actualizar_observacion_post_cierre(
     aprendizaje: dict,
     mapa_mercado: dict,
 ) -> int:
-    """
-    Actualiza el precio actual post-cierre, pico posterior y veredicto en cada operación
-    de historial_cierres para que 7_OBSERVACION_POST_CIERRE refleje datos reales.
-    """
     cierres = aprendizaje.get("historial_cierres") or []
     actualizados = 0
     for c in cierres:
@@ -1297,7 +1314,6 @@ def gestionar_3_francotiradores_relevo_caliente(
     traders_previos: list, colchon_jefe: list, mapa_mercado: dict, analisis_5m: dict,
     escudo_btc_activo: bool, aprendizaje: dict, ts_art: str, cfg: ConfiguracionCarrilRapido,
 ) -> tuple:
-    """Devuelve (traders_salida, hubo_evento_entrada_o_salida)."""
     prev_por_nombre = {str(t.get("trader")): t for t in (traders_previos or []) if isinstance(t, dict) and t.get("trader")}
     ahora_ts = time.time()
     hubo_evento = False
@@ -1391,7 +1407,13 @@ def gestionar_3_francotiradores_relevo_caliente(
                 m_r = mapa_mercado.get(r["ticker"]) or {}
                 var_r = a_float(m_r.get("cambio_24h"), a_float(r.get("var_24h"), 0.0))
                 p_r = a_float(m_r.get("precio"), a_float(r.get("precio_actual"), 0.0))
-                if r.get("disparo_ok") and var_r <= cfg.techo_cambio_24h_entrada_pct and p_r > 0:
+                vol24_r = a_float(m_r.get("vol_usdt"), 0.0)
+                if (
+                    r.get("disparo_ok")
+                    and var_r <= cfg.techo_cambio_24h_entrada_pct
+                    and p_r > 0
+                    and (vol24_r <= 0 or vol24_r >= cfg.min_vol_usdt_24h)
+                ):
                     elegido_disparo = r
                     break
 
@@ -1448,7 +1470,7 @@ def gestionar_3_francotiradores_relevo_caliente(
             relevos_det, cola_str = _formatear_relevos_detalle(relevos_vivos, mapa_mercado)
 
             if escudo_btc_activo:
-                est_txt = "ESCUDO_BTC_5M_ACTIVO (Pausa entradas por caída BTC)"
+                est_txt = "ESCUDO_BTC_ACTIVO (Pausa entradas por caída BTC 5m/24h)"
             elif relevos_vivos:
                 top_r = relevos_vivos[0]
                 est_txt = f"EN_GUARDIA_3X3 (Apuntando R1 {top_r['ticker']} • Calor {top_r['calor_relevo']:.0f})"
@@ -1484,10 +1506,6 @@ def vigilar_salidas_en_vivo(
     estado_actual: dict,
     cfg: ConfiguracionCarrilRapido,
 ) -> bool:
-    """
-    Tick ultrarrápido (1–2s): consulta /api/v3/ticker/price solo para posiciones abiertas
-    y ejecuta cortes/trailing en el acto sin esperar velas 5m ni Excel.
-    """
     traders = ((estado_actual.get("vineta_2_grupo_trader_rojo") or {}).get("traders") or [])
     abiertos = [
         t for t in traders
@@ -1585,14 +1603,15 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
     meta_dia = cfg.meta_diaria_usd
     falta_meta = max(0.0, round(meta - acumulado_total, 2))
     btc_5m = a_float(fuentes.get("btc_var_5m"), 0.0)
-    escudo_txt = "🛡️ ACTIVO (Pausa entradas)" if fuentes.get("escudo_btc_activo") else f"✅ OK ({btc_5m:+.2f}%)"
+    btc_24h = a_float(fuentes.get("btc_var_24h"), 0.0)
+    escudo_txt = f"🛡️ ACTIVO (5m {btc_5m:+.2f}% | 24h {btc_24h:+.2f}%)" if fuentes.get("escudo_btc_activo") else f"✅ OK (5m {btc_5m:+.2f}% | 24h {btc_24h:+.2f}%)"
     kl_ok = int(a_float(fuentes.get("klines_5m_ok"), 0))
     kl_tot = int(a_float(fuentes.get("klines_5m_total"), 0))
     velas_txt = f"{kl_ok}/{kl_tot}" if kl_tot > 0 else "0/0"
 
     bloque_top = [
-        f"⚡ <b>CARRIL RÁPIDO RELEVO 3x3 + SALTO VERDE→ROJO</b> • Capital: <b>${cfg.capital_rapido_usd:,.0f} USD</b> | BTC 5m: <b>{escudo_txt}</b>",
-        f"📡 <b>VELAS 5m BINANCE:</b> <b>{velas_txt}</b> pares sincronizados | Salida viva: <b>{cfg.poll_vivo_segundos:.1f}s</b>",
+        f"⚡ <b>CARRIL RÁPIDO RELEVO 3x3 + SALTO VERDE→ROJO</b> • Capital: <b>${cfg.capital_rapido_usd:,.0f} USD</b> | BTC: <b>{escudo_txt}</b>",
+        f"📡 <b>VELAS 5m BINANCE:</b> <b>{velas_txt}</b> pares | Salida viva: <b>{cfg.poll_vivo_segundos:.1f}s</b> | Liquidez min: <b>${cfg.min_vol_usdt_24h/1e6:.1f}M</b>",
         f"🎯 <b>META SEMANAL: ${meta:,.2f} USDT</b> (<b>${meta_dia:,.2f}/día</b>)",
         f"💰 <b>ACUMULADO NETO: {acumulado_total:+.2f} USD</b> (Cobrado: {cobrado_3_tr:+.2f}$ | Vivo: {vivo_3_tr:+.2f}$)",
         (
@@ -1811,7 +1830,6 @@ def ejecutar_ciclo_carril_rapido(
                 tickers_precio.append(rt)
                 tickers_klines.append(rt)
 
-    # Incluir tickers de cierres recientes para auditoría post-cierre real
     for c_prev in (prev_apr.get("historial_cierres") or [])[:50]:
         tk_c = normalizar_ticker(c_prev.get("ticker") if isinstance(c_prev, dict) else "")
         if tk_c:
@@ -1824,6 +1842,7 @@ def ejecutar_ciclo_carril_rapido(
     mapa_mercado = mercado.get("mapa") or {}
     analisis_5m = mercado.get("analisis_5m") or {}
     btc_var_5m = a_float(mercado.get("btc_var_5m"), 0.0)
+    btc_var_24h = a_float(mercado.get("btc_var_24h"), 0.0)
     escudo_btc_activo = bool(mercado.get("escudo_btc_activo"))
     klines_5m_ok = int(a_float(mercado.get("klines_5m_ok"), 0))
     klines_5m_total = int(a_float(mercado.get("klines_5m_total"), 0))
@@ -1839,6 +1858,7 @@ def ejecutar_ciclo_carril_rapido(
         copia = dict(item)
         copia["precio_actual"] = round(p, 8)
         copia["var_24h"] = a_float(m.get("cambio_24h"), 0.0)
+        copia["vol_usdt"] = a_float(m.get("vol_usdt"), 0.0)
         copia["estado_grafico"] = a5.get("estado_grafico", "COMPRESION_LISTA")
         copia["calor_relevo"] = a_float(a5.get("calor_relevo"), 10.0)
         copia["alineacion_5m"] = a5.get("alineacion_txt", "—")
@@ -1899,6 +1919,7 @@ def ejecutar_ciclo_carril_rapido(
             "klines_5m_ok": klines_5m_ok,
             "klines_5m_total": klines_5m_total,
             "btc_var_5m": btc_var_5m,
+            "btc_var_24h": btc_var_24h,
             "escudo_btc_activo": escudo_btc_activo,
         },
         "vineta_2_grupo_trader_rojo": {"traders_count": cfg.traders_rapidos, "traders": traders_rojos},
@@ -1961,7 +1982,8 @@ def main():
     ultimo_estado = None
     print(
         f"⚡ Iniciando {VERSION_BOT} | Meta=${cfg.meta_semanal_usd:.0f}/sem (${cfg.meta_diaria_usd:.2f}/día) | "
-        f"SalidaVivo={cfg.poll_vivo_segundos}s | Radar5m={cfg.intervalo_radar_5m_seg}s | Enfr={cfg.enfriamiento_corte_min:.0f}m",
+        f"SalidaVivo={cfg.poll_vivo_segundos}s | Radar5m={cfg.intervalo_radar_5m_seg}s | "
+        f"LiqMin=${cfg.min_vol_usdt_24h/1e6:.1f}M | Enfr={cfg.enfriamiento_corte_min:.0f}m",
         flush=True,
     )
 
@@ -1991,7 +2013,7 @@ def main():
                     fuentes = est.get("fuentes_vivo") or {}
                     print(
                         f"[{est['actualizado_art']}] Radar #{ciclo} | "
-                        f"BTC5m={fuentes.get('btc_var_5m')}% | "
+                        f"BTC5m={fuentes.get('btc_var_5m')}% BTC24h={fuentes.get('btc_var_24h')}% | "
                         f"Velas5m={fuentes.get('klines_5m_ok', 0)}/{fuentes.get('klines_5m_total', 0)} | {det}",
                         flush=True,
                     )
