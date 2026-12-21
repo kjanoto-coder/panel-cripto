@@ -1,4 +1,4 @@
-name: Etapa 2 - Matriz Central V7.6 (Manual / Respaldo)
+name: Etapa 2 - Matriz Central V7.8.2 (Manual / Respaldo)
 
 on:
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
         run: |
           pip install --quiet openpyxl pandas tzdata
 
-      - name: Ejecutar Matriz Central V7.6 -> Topic 33812
+      - name: Ejecutar Matriz Central V7.8.2 -> Topic 33812
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -48,16 +48,10 @@ jobs:
           ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.6)..."
+            echo "Ejecutando bot_matriz_central.py (V7.8.2-FULL-LIVE-ESPEJO)..."
             python bot_matriz_central.py --once --topic-id 33812
-          elif [ -f "matriz_central_unificada_sincronizada_v7_1.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada_v7_1.py..."
-            python matriz_central_unificada_sincronizada_v7_1.py --once
-          elif [ -f "matriz_central_unificada_sincronizada.py" ]; then
-            echo "Ejecutando matriz_central_unificada_sincronizada.py..."
-            python matriz_central_unificada_sincronizada.py --once
           else
-            echo "ERROR: No se encontró ningún script de Matriz Central en la raíz."
+            echo "ERROR: No se encontró bot_matriz_central.py en la raíz."
             exit 1
           fi
 
@@ -79,7 +73,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(matriz-central-v7.6): actualizar matriz, pool verde y pase ia [skip ci]"
+          git commit -m "chore(matriz-central-v7.8.2): actualizar matriz, pool verde y pase ia [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for i in 1 2 3; do
