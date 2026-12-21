@@ -11,7 +11,7 @@ Lee los JSON autónomos de cada módulo sin pisar ninguno y construye
 - 4_TRADER_RAPIDO_ROJO (3 Francotiradores independientes + 9 balas 3x3)
 - 5_TRADER_LENTO_VERDE (5 Cupos Swing 4H/1D + Radar Piso)
 - 6_OPERACIONES_TRADER (Cerradas con lupa de estrategia, comisiones y resultado)
-- 7_OBSERVACION_POST_CIERRE (Auditoría de recorrido posterior a la salida)
+- 7_OBSERVACION_POST_CIERRE (Auditoría REAL de recorrido posterior a la salida)
 - 8_BITACORA_ERRORES_IA (Autopsia técnica completa, contexto BTC, tipo de error y regla)
 - 9_HISTORIAL_MEJORAS_IA (Evolución cronológica de versiones, módulos y parámetros)
 """
@@ -60,6 +60,7 @@ def generar_excel_maestro_unificado(
     ruta_excel_salida: str = "REGISTRO_TRADER_IA_MAESTRO.xlsx",
     estado_rapido_override: dict = None,
     estado_lento_override: dict = None,
+    ruta_excel_base: str = "",
 ) -> str:
     est_rapido = estado_rapido_override if isinstance(estado_rapido_override, dict) else _leer_json_seguro(ruta_estado_rapido)
     est_lento = estado_lento_override if isinstance(estado_lento_override, dict) else _leer_json_seguro(ruta_estado_lento)
@@ -165,10 +166,9 @@ def generar_excel_maestro_unificado(
     meta_dia = _f(calc_rap.get("meta_diaria_usd"), meta_sem / 7.0)
     cap_len = _f(est_lento.get("capital_lento_usd"), 1700.0)
     deuda_rap = _f(calc_rap.get("deuda_recuperacion_activa_usd"), 0.0)
-    version_rap = str(est_rapido.get("version") or "V7.5.1-META600-BINANCE-FIX")
+    version_rap = str(est_rapido.get("version") or "V7.5.4-PRIORIDAD-E4-POSTCIERRE")
 
     # 1. VIÑETA 1: REPORTE GENERAL
-    # Fila 3: sección | Fila 4: headers | Fila 5: Rápido Rojo | Fila 6: Lento Verde | Fila 7: Total Consolidado
     ws1 = _preparar_hoja("1_REPORTE_GENERAL", f"VIÑETA 1 • REPORTE GENERAL DE RENDIMIENTO Y AUDITORÍA CONSOLIDADA • {ts_art}", 9)
     _agregar_bloque(
         ws1, 3,
@@ -366,25 +366,47 @@ def generar_excel_maestro_unificado(
     # 6. VIÑETA 6: OPERACIONES DEL TRADER
     ws6 = _preparar_hoja("6_OPERACIONES_TRADER", f"VIÑETA 6 • BITÁCORA COMPLETA DE OPERACIONES (DÓNDE ENTRÓ, ESTRATEGIA Y SI FUNCIONÓ) • {ts_art}", 15)
     cierres_todos = []
+    post_filas = []
     for h in cierres_rap:
         pnl_v = _f(h.get("pnl_usd"), 0.0)
+        p_sal = _f(h.get("precio_salida"), 0.0)
+        p_post = _f(h.get("precio_post"), p_sal)
+        var_post = _f(h.get("var_post_pct"), 0.0)
+        pico_post = _f(h.get("pico_post_cierre"), max(p_sal, p_post))
+        vered_post = str(h.get("veredicto_post") or "AUDITADO_POST_SALIDA")
         cierres_todos.append([
             str(h.get("hora_cierre") or ""), "RÁPIDO ROJO", h.get("trader"), h.get("ticker"),
             "Compresión/Pregatillo 5m + Relevo 3x3", "FUNCIONÓ ✅" if pnl_v >= 0 else "FALLÓ ❌",
             h.get("tipo_salida"), h.get("precio_entrada"), h.get("pico_subida"),
-            h.get("max_subida_pct", 0), h.get("precio_salida"), h.get("rend_pct"), 0.20, pnl_v,
+            h.get("max_subida_pct", 0), p_sal, h.get("rend_pct"), 0.20, pnl_v,
             h.get("detalle") or "",
+        ])
+        post_filas.append([
+            str(h.get("hora_cierre") or ""), "RÁPIDO ROJO", h.get("trader"), h.get("ticker"),
+            h.get("precio_entrada"), p_sal, h.get("rend_pct"),
+            p_post, pico_post, var_post, vered_post,
         ])
     for h in cierres_len:
         pnl_v = _f(h.get("pnl_usd"), 0.0)
+        p_sal = _f(h.get("precio_salida"), 0.0)
+        p_post = _f(h.get("precio_post"), p_sal)
+        var_post = _f(h.get("var_post_pct"), 0.0)
+        pico_post = _f(h.get("pico_post_cierre"), max(p_sal, p_post))
+        vered_post = str(h.get("veredicto_post") or "AUDITADO_POST_SALIDA")
         cierres_todos.append([
             str(h.get("hora_cierre") or ""), "LENTO VERDE", h.get("trader"), h.get("ticker"),
             "Acumulación Swing Piso 4H/1D (Matriz Central)", "FUNCIONÓ ✅" if pnl_v >= 0 else "FALLÓ ❌",
             h.get("tipo_salida"), h.get("precio_entrada"), h.get("pico_subida"),
-            0, h.get("precio_salida"), h.get("rend_pct"), 0.20, pnl_v,
+            0, p_sal, h.get("rend_pct"), 0.20, pnl_v,
             f"Hold {h.get('dias_hold', 0)} días",
         ])
+        post_filas.append([
+            str(h.get("hora_cierre") or ""), "LENTO VERDE", h.get("trader"), h.get("ticker"),
+            h.get("precio_entrada"), p_sal, h.get("rend_pct"),
+            p_post, pico_post, var_post, vered_post,
+        ])
     cierres_todos.sort(key=lambda r: r[0], reverse=True)
+    post_filas.sort(key=lambda r: r[0], reverse=True)
     _agregar_bloque(
         ws6, 3,
         "A. REGISTRO DETALLADO DE JUGADAS CERRADAS Y AUDITORÍA DE RESULTADO",
@@ -394,13 +416,13 @@ def generar_excel_maestro_unificado(
     )
     _ajustar_anchos(ws6)
 
-    # 7. VIÑETA 7: OBSERVACIÓN POST-CIERRE
-    ws7 = _preparar_hoja("7_OBSERVACION_POST_CIERRE", f"VIÑETA 7 • OBSERVACIÓN POST-CIERRE (¿SIGUIÓ SUBIENDO O NOS SALVÓ EL CORTE?) • {ts_art}", 10)
+    # 7. VIÑETA 7: OBSERVACIÓN POST-CIERRE (DATOS REALES)
+    ws7 = _preparar_hoja("7_OBSERVACION_POST_CIERRE", f"VIÑETA 7 • OBSERVACIÓN POST-CIERRE (¿SIGUIÓ SUBIENDO O NOS SALVÓ EL CORTE?) • {ts_art}", 11)
     _agregar_bloque(
         ws7, 3,
-        "A. AUDITORÍA DEL RECORRIDO POSTERIOR A CADA SALIDA",
-        ["Hora Cierre", "Carril", "Trader", "Moneda", "Entrada ($)", "Salida ($)", "Rend Neto %", "Precio Post ($)", "Var Post %", "Veredicto Post-Cierre"],
-        [[r[0], r[1], r[2], r[3], r[7], r[10], r[11], r[10], 0.0, "AUDITADO_POST_SALIDA"] for r in cierres_todos[:80]],
+        "A. AUDITORÍA DEL RECORRIDO POSTERIOR A CADA SALIDA (PRECIOS VIVOS REALES)",
+        ["Hora Cierre", "Carril", "Trader", "Moneda", "Entrada ($)", "Salida ($)", "Rend Neto %", "Precio Post ($)", "Pico Post ($)", "Var Post %", "Veredicto Post-Cierre"],
+        post_filas[:80],
         fill=fill_gris,
     )
     _ajustar_anchos(ws7)
@@ -433,7 +455,8 @@ def generar_excel_maestro_unificado(
         "A. EVOLUCIÓN CRONOLÓGICA DE ARQUITECTURA, REGLAS Y PARÁMETROS",
         ["Fecha", "Versión", "Módulo Afectado", "Mejora Implementada", "Parámetros Clave", "Impacto Esperado"],
         [
-            [ts_art, version_rap, "Trader Rápido + Constructor Excel", "Fix Binance /api/v3/ticker/24hr completo sin symbols=[...] (elimina 0/0 velas), meta semanal $600 ($85.71/día), trailing escalonado T2/T3/T4 y cruce de balas 3x3 con datos vivos de mesa_roja.", f"meta_semanal={meta_sem:.0f}, corte=-0.50%, tol_0=+0.45%, trail=-0.45%/-1.10%/-1.80%", "Sincronización 100% de velas 5m en Binance y lectura viva real de las 9 balas en Excel."],
+            [ts_art, version_rap, "Trader Rápido + YML + Constructor Excel", "Prioridad real a 4_ETAPA4_ROJAS_PREGATILLO (LISTA TRADER / DISPARO con score >= 95.0), exclusión de GANADORA/DESCARTADA en 6_PRE_EXPLOSION_PROCESO, loop 9m con poll vivo 1.5s y lectura real de precio_post/pico_post/var_post_pct/veredicto_post en hoja 7.", "poll_vivo=1.5s, duracion=540s, score_e4>=95, excl_ganadora_pe=true", "Evita que señales vivas queden fuera del Top 20, reduce deslizamiento de stops y destraba 7_OBSERVACION_POST_CIERRE."],
+            ["2026-12-16 12:00:00 ART", "V7.5.1-META600-BINANCE-FIX", "Trader Rápido + Constructor Excel", "Fix Binance /api/v3/ticker/24hr completo sin symbols=[...] (elimina 0/0 velas), meta semanal $600 ($85.71/día), trailing escalonado T2/T3/T4 y cruce de balas 3x3 con datos vivos de mesa_roja.", f"meta_semanal={meta_sem:.0f}, corte=-0.50%, tol_0=+0.45%, trail=-0.45%/-1.10%/-1.80%", "Sincronización 100% de velas 5m en Binance y lectura viva real de las 9 balas en Excel."],
             ["2026-12-16 07:21:50 ART", "V7.2-RAPIDO-3X3 + V1.2-LENTO-SWING", "Sistema Completo + Libro Maestro", "Separación total entre Trader Rápido Rojo (Compresión/Pregatillo + Relevo 3x3, $1,800) y Trader Lento Verde (Acumulación Swing 4H/1D desde Matriz Central, $1,700) con fórmulas Excel corregidas.", "capital_rapido=1800, capital_lento=1700, corte=-0.50%, tol_0=+0.45%", "Eliminar errores de fórmula (#VALUE!/filas corridas) y alinear ambos carriles con la Matriz Central."],
             ["2026-12-16 07:21:50 ART", "V6.9-ESPEJO-VIVO", "Motor Unificado Anterior", "Modo espejo en vivo con 3 traders verdes y 3 rojos en el mismo ciclo (-$285.50).", "perfil=BALANCEADO, stop_max_pct=1.0", "Evidenció la necesidad de separar ejecución rápida de acumulación lenta."],
             ["2026-12-11 13:18:51 ART", "BETA-6.7-RELEVO", "Trader IA Autónomo", "Sincronización con lista revisada del Jefe y rotación a relevo.", "rotacion_inmediata=true", "Base inicial de relevos automáticos."],
