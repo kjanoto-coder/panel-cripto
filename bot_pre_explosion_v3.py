@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.7 - Unificado SPOT PURO + Sync Integral + 15_COMPRIMIDAS_SEG_CONTINUO)
+bot_pre_explosion_v3_sincronizado.py (v5.8 - Unificado SPOT PURO + Sync Integral + Tech Scan Paralelo + Taker Real 5m)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Espejo v12 en modo solo lectura respecto a Cazador V6):
@@ -18,13 +18,14 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
 - Actualiza y ordena 5C_VERDE_A_ROJA, 5E_TESOROS_CICLO_COMPLETO y 7_AUTOPSIA_1_CORTE_345 por fecha desc.
 - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real.
 - Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO (columna D unificada en escala 0-100) y ordena por fecha desc.
-- Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO (preserva la pestaña para evitar #REF! y mantiene comentarios).
-  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Purga de Pares Muertos + Estado JSON Atómico + Telegram Topic 2464).
+- Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO (preserva pestaña, comentarios y limpia estilos previos).
+  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m + Purga de Pares Muertos + Estado JSON Atómico + Telegram Topic 2464).
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import logging
 import math
@@ -53,7 +54,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.7-UNIFICADO-SEG-CONTINUO-15)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.8-UNIFICADO-PARALELO-TAKER5M)"
 DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
@@ -105,6 +106,7 @@ MIN_VOL_SALTO_VR = float(os.getenv("MIN_VOL_SALTO_VR", "1.65"))
 MIN_TAKER_SALTO_VR = float(os.getenv("MIN_TAKER_SALTO_VR", "55.0"))
 MIN_VOL_24H_RADAR_VIVO = float(os.getenv("MIN_VOL_24H_RADAR_VIVO", "1500000.0"))
 MAX_TECH_SCAN_COINS = int(os.getenv("MAX_TECH_SCAN_COINS", "18"))
+TECH_SCAN_WORKERS = max(1, min(6, int(os.getenv("TECH_SCAN_WORKERS", "4"))))
 DEPURAR_VERDES_SIN_PASE = os.getenv("DEPURAR_VERDES_SIN_PASE", "1").strip().lower() not in ("0", "false", "no")
 
 logging.basicConfig(
@@ -148,9 +150,9 @@ def safe_float(val: Any, default: Optional[float] = 0.0) -> Optional[float]:
 def normalizar_max_subida_pct(val: Any) -> float:
     """
     Convierte 'Máx. Subida (%)' a porcentaje real sin multiplicar dos veces:
-    - Si viene como string con '%', respeta el número explícito (ej. '8.5%' -> 8.5).
-    - Si viene numérico y |v| <= 1.5, se asume formato decimal de Excel (0.085 -> 8.5).
-    - Si |v| > 1.5, se asume ya expresado en porcentaje (8.5 -> 8.5).
+- Si viene como string con '%', respeta el número explícito (ej. '8.5%' -> 8.5).
+- Si viene numérico y |v| < 1.0, se asume formato decimal de Excel (0.085 -> 8.5).
+- Si |v| >= 1.0, se asume ya expresado en porcentaje (ej. 1.2 -> 1.2, 8.5 -> 8.5).
     """
     if val is None:
         return 0.0
@@ -162,19 +164,19 @@ def normalizar_max_subida_pct(val: Any) -> float:
         fval = safe_float(s, 0.0)
         if has_pct:
             return fval
-        return fval * 100.0 if abs(fval) <= 1.5 else fval
+        return fval * 100.0 if abs(fval) < 1.0 else fval
     fval = safe_float(val, 0.0)
     if fval == 0.0:
         return 0.0
-    return fval * 100.0 if abs(fval) <= 1.5 else fval
+    return fval * 100.0 if abs(fval) < 1.0 else fval
 
 
 def normalizar_prob_ia_pct(val: Any, default: float = 75.0) -> float:
     """
     Normaliza la probabilidad IA a escala 0-100 para la columna D de 10_CAZADOR_Y_EMBUDO:
-    - Si viene en escala 0-1 (ej. 0.75) -> 75.0
-    - Si viene en escala 1-10 (ej. 7.5 o 5) -> 75.0 / 50.0
-    - Si ya viene en escala 0-100 (ej. 75.0) -> 75.0
+- Si viene en escala 0-1 (ej. 0.75) -> 75.0
+- Si viene en escala 1-10 (ej. 7.5 o 5) -> 75.0 / 50.0
+- Si ya viene en escala 0-100 (ej. 75.0) -> 75.0
     """
     fval = safe_float(val, None)
     if fval is None or fval <= 0:
@@ -348,6 +350,7 @@ def construir_radar_vivo_binance(
         dato_5m_ok = bool(tm.get("dato_5m_valido", False))
         vol_mult = tm.get("vol_5m_mult") if dato_5m_ok else None
         taker_pct = tm.get("taker_buy_pct") if dato_5m_ok else None
+        taker_real_5m = tm.get("taker_buy_5m_real_pct") if dato_5m_ok else None
 
         score_radar = round(
             min(100.0, (chg_24h * 3.2) + (15.0 if en_cazador else 0.0) + min(25.0, math.log10(max(1.0, q_vol / 1e6)) * 18.0)),
@@ -366,6 +369,7 @@ def construir_radar_vivo_binance(
             "dato_5m_valido": dato_5m_ok,
             "vol_5m_mult": vol_mult,
             "taker_buy_pct": taker_pct,
+            "taker_buy_5m_real_pct": taker_real_5m,
             "stop_loss": round(p_act * 0.965, 8),
             "tp1": round(p_act * 1.155, 8),
             "dashboard_url": construir_url_dashboard(f"{coin}USDT", p_act, chg_24h),
@@ -555,7 +559,9 @@ def evaluar_candidata_ia_spot(analisis: Dict[str, Any]) -> Dict[str, Any]:
     vol1h = float(tf1h.get("vol_ratio") or 0.0)
     vol15m = float(tf15m.get("vol_ratio") or 0.0)
     imb = float(ob.get("imbalance_bid_ask", 1.0))
-    taker_raw = ob.get("taker_buy_pct")
+    taker_raw = analisis.get("taker_buy_5m_real_pct")
+    if taker_raw is None:
+        taker_raw = ob.get("taker_buy_pct")
     taker_pct = safe_float(taker_raw, 0.0) if taker_raw is not None else 0.0
     width1h = float(bb1h.get("width_pct", 99.0))
     pct_b1h = float(bb1h.get("percent_b", 0.5))
@@ -1328,7 +1334,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.7", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.8", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1336,7 +1342,12 @@ class BinanceSpotClient:
                     if exc.code in (451, 403):
                         break
                     if attempt < self.retries:
-                        time.sleep(self.backoff * attempt * (2.0 if exc.code == 429 else 1.0))
+                        wait_s = self.backoff * attempt * (2.0 if exc.code == 429 else 1.0)
+                        if exc.code == 429:
+                            ra = exc.headers.get("Retry-After") if exc.headers else None
+                            if ra and str(ra).isdigit():
+                                wait_s = max(wait_s, float(ra))
+                        time.sleep(wait_s)
                 except Exception as exc:
                     last_exc = exc
                     if attempt < self.retries:
@@ -1434,6 +1445,8 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
     cambio_24h = safe_float(t.get("priceChangePercent"), 0.0)
     vol_24h = safe_float(t.get("quoteVolume"), 0.0)
     tf_data: Dict[str, Dict[str, Any]] = {}
+    taker_buy_5m_real_pct: Optional[float] = None
+
     for tf in TIMEFRAMES:
         klines = client.get_klines(symbol, tf, limit=105)
         klines_closed = klines[:-1] if len(klines) > 25 else klines
@@ -1443,6 +1456,13 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
         vols = [float(k[5]) for k in klines_closed]
         avg_vol = (sum(vols[:-1]) / len(vols[:-1])) if len(vols) > 10 else 0.0
         vol_ratio: Optional[float] = (vols[-1] / avg_vol) if (vols and avg_vol > 0) else None
+        if tf == "5m" and klines_closed:
+            last_k = klines_closed[-1]
+            if len(last_k) >= 10:
+                base_vol = safe_float(last_k[5], 0.0)
+                taker_base = safe_float(last_k[9], 0.0)
+                if base_vol > 0:
+                    taker_buy_5m_real_pct = round(max(0.0, min(100.0, (taker_base / base_vol) * 100.0)), 1)
         if precio_actual <= 0 and closes:
             precio_actual = closes[-1]
         tf_data[tf] = {
@@ -1456,7 +1476,13 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
             "supertrend": supertrend_latest(highs, lows, closes),
             "vol_ratio": round(vol_ratio, 2) if vol_ratio is not None else None,
         }
-    ob = analizar_libro_ordenes(client.get_orderbook(symbol, limit=30), precio_actual)
+
+    try:
+        ob = analizar_libro_ordenes(client.get_orderbook(symbol, limit=30), precio_actual)
+    except Exception as exc:
+        logger.warning("Orderbook no disponible para %s (%s); se continúa con klines.", symbol, exc)
+        ob = {"muro_soporte": None, "muro_resistencia": None, "imbalance_bid_ask": 1.0, "taker_buy_pct": None, "precio_referencia": precio_actual}
+
     soporte_ref = ob["muro_soporte"]["precio"] if ob["muro_soporte"] else tf_data.get("4h", {}).get("ma25")
     cebos = calcular_niveles_escalonados(precio_actual, soporte_ref)
     rsi_1h = tf_data.get("1h", {}).get("rsi14")
@@ -1466,7 +1492,7 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
     al_pts, al_txt = calcular_alineacion_5m(precio_actual, cambio_24h, tf_data, ob)
     bb_1h_raw = tf_data.get("1h", {}).get("bollinger", {}).get("width_pct")
     vol_5m_raw = tf_data.get("5m", {}).get("vol_ratio")
-    taker_raw = ob.get("taker_buy_pct")
+    taker_raw = taker_buy_5m_real_pct if taker_buy_5m_real_pct is not None else ob.get("taker_buy_pct")
 
     es_neutro = es_relleno_neutro_5m(bb_1h_raw, vol_5m_raw, taker_raw)
     dato_5m_ok = (bb_1h_raw is not None) and (vol_5m_raw is not None) and (taker_raw is not None) and (not es_neutro)
@@ -1511,6 +1537,7 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
         "bb_1h": bb_1h_raw if dato_5m_ok else None,
         "vol_5m_mult": round(vol_5m_raw, 2) if (dato_5m_ok and vol_5m_raw is not None) else None,
         "taker_buy_pct": taker_raw if dato_5m_ok else None,
+        "taker_buy_5m_real_pct": taker_buy_5m_real_pct if dato_5m_ok else None,
         "timeframes": tf_data,
         "libro_ordenes": ob,
         "cebos_limit": cebos,
@@ -1730,6 +1757,7 @@ def actualizar_libro_en_vivo(
     tickers_24h: Dict[str, Dict[str, float]],
     json_ctx: Dict[str, Any],
     tech_map: Dict[str, Dict[str, Any]],
+    btc_vivo: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, int]:
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     ts_short = ahora_art().strftime("%Y-%m-%d %H:%M ART")
@@ -2014,8 +2042,11 @@ def actualizar_libro_en_vivo(
     if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames:
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
         js_cnt = len(json_ctx.get("archivos_json", []))
+        btc_tag = ""
+        if btc_vivo and btc_vivo.get("btc_precio_vivo"):
+            btc_tag = f" • BTC: ${float(btc_vivo['btc_precio_vivo']):,.0f} ({btc_vivo.get('btc_status')})"
         ws0["A2"] = (
-            f"Motor {BOT_NAME} • Vivo: {ts_art} "
+            f"Motor {BOT_NAME} • Vivo: {ts_art}{btc_tag} "
             f"• Libro: {DEFAULT_EXCEL_FILE} • JSONs: {js_cnt} • Espejo Cazador: {len(caz_coins)} • Tesoros Rojos: {len(roja_coins)}"
         )
         if rojas_activas_count > 0:
@@ -2107,10 +2138,10 @@ def actualizar_seguimiento_continuo_15(
 ) -> int:
     """
     Crea o actualiza in-place la pestaña 15_COMPRIMIDAS_SEG_CONTINUO desde octubre 2026 hasta hoy:
-    - Reutiliza el objeto worksheet existente para no romper referencias/fórmulas externas (#REF!).
-    - Preserva comentarios de usuario reaplicándolos por (fecha, moneda, col) o coordenada.
-    - Bloque FIJO (A:E): N° | NOMBRE | Base 0% | % Subida | Result. (TOP 10 / GANADORA / NO unificado)
-    - Bloque VIVO (F:L): Actual ($) | % Hoy | % Máx. | % Mín. | BB 1H % | Días | Estado Vivo
+- Reutiliza el objeto worksheet existente para no romper referencias/fórmulas externas (#REF!).
+- Preserva comentarios de usuario reaplicándolos por (fecha, moneda, col) o coordenada.
+- Bloque FIJO (A:E): N° | NOMBRE | Base 0% | % Subida | Result. (TOP 10 / GANADORA / NO unificado)
+- Bloque VIVO (F:L): Actual ($) | % Hoy | % Máx. | % Mín. | BB 1H % | Días | Estado Vivo
     """
     sheet_name = "15_COMPRIMIDAS_SEG_CONTINUO"
     if df_reg is None or df_reg.empty or "Cat_Norm" not in df_reg.columns:
@@ -2138,14 +2169,12 @@ def actualizar_seguimiento_continuo_15(
     df["Max_Sub_Pct"] = df["Máx. Subida (%)"].apply(normalizar_max_subida_pct) if "Máx. Subida (%)" in df.columns else 0.0
     res_col = next((c for c in df.columns if "result" in str(c).lower() or "top" in str(c).lower() or "clasif" in str(c).lower()), None)
 
-    # Deduplicar por (Fecha, Moneda) conservando el mayor % Subida histórico
     df = df.sort_values(["Fecha_S", "Max_Sub_Pct", "Moneda_Norm"], ascending=[False, False, True])
     df_day = df.drop_duplicates(subset=["Fecha_S", "Moneda_Norm"], keep="first").copy()
 
     hoy_dt = ahora_art().date()
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
-    # Actualización in-place: conservar la pestaña existente para no romper referencias externas
     cmts_by_key: Dict[Tuple[str, str, int], Comment] = {}
     cmts_by_coord: Dict[Tuple[int, int], Comment] = {}
     num_cols = 12
@@ -2159,12 +2188,17 @@ def actualizar_seguimiento_continuo_15(
             ws.unmerge_cells(str(rng))
         empty_fill = PatternFill(fill_type=None)
         empty_border = Border()
+        default_font = Font(name="Calibri", size=10, bold=False, color="FF0F172A")
+        default_align = Alignment(horizontal="general", vertical="center")
         for r_clr in range(1, prev_max_r + 1):
             for c_clr in range(1, prev_max_c + 1):
                 cell_clr = ws.cell(r_clr, c_clr)
                 cell_clr.value = None
                 cell_clr.fill = empty_fill
                 cell_clr.border = empty_border
+                cell_clr.font = default_font
+                cell_clr.alignment = default_align
+                cell_clr.number_format = "General"
                 cell_clr.comment = None
     else:
         ws = wb.create_sheet(title=sheet_name)
@@ -2226,7 +2260,6 @@ def actualizar_seguimiento_continuo_15(
     for col in range(1, num_cols + 1):
         ws.cell(2, col).fill = fill_sub
 
-    # Agrupar por semana ISO (de la más reciente a la más antigua)
     df_day["ISO_Year"] = df_day["Fecha_dt"].dt.isocalendar().year.astype(int)
     df_day["ISO_Week"] = df_day["Fecha_dt"].dt.isocalendar().week.astype(int)
     df_day["Week_Key"] = df_day["ISO_Year"].astype(str) + "-W" + df_day["ISO_Week"].astype(str).str.zfill(2)
@@ -2512,7 +2545,9 @@ def sincronizar_y_ordenar_todo_v54(
             bb_w = t_info.get("bb_1h")
             al_5m = t_info.get("alineacion_5m", "N/D")
             vol_5m = t_info.get("vol_5m_mult")
-            tk_b = t_info.get("taker_buy_pct")
+            tk_b = t_info.get("taker_buy_5m_real_pct")
+            if tk_b is None:
+                tk_b = t_info.get("taker_buy_pct")
             tf5 = t_info.get("timeframes", {}).get("5m", {})
             tf15 = t_info.get("timeframes", {}).get("15m", {})
             macd_h = (tf5.get("macd") or {}).get("histogram")
@@ -2830,7 +2865,7 @@ def sincronizar_y_ordenar_todo_v54(
     # 8) 15_COMPRIMIDAS_SEG_CONTINUO
     out["seg_continuo_15"] = actualizar_seguimiento_continuo_15(wb, caz_coins, df_reg, tickers_24h, tech_map)
 
-    logger.info("Sync integral v5.7 -> %s", out)
+    logger.info("Sync integral v5.8 -> %s", out)
     return out
 
 
@@ -2869,12 +2904,14 @@ def _extraer_cadena_v12_desde_libro(
         bb_1h_val: Optional[float] = None
         vol_5m_val: Optional[float] = None
         taker_val: Optional[float] = None
+        taker_real_5m: Optional[float] = None
         al_5m = "N/D"
 
         if tm_ok:
             bb_1h_val = tm.get("bb_1h")
             vol_5m_val = tm.get("vol_5m_mult")
             taker_val = tm.get("taker_buy_pct")
+            taker_real_5m = tm.get("taker_buy_5m_real_pct")
             al_5m = str(tm.get("alineacion_5m") or "N/D").strip()
         elif jm_ok:
             bb_1h_val = jm.get("bb_1h")
@@ -2902,6 +2939,7 @@ def _extraer_cadena_v12_desde_libro(
             bb_1h_val = None
             vol_5m_val = None
             taker_val = None
+            taker_real_5m = None
             al_5m = "N/D"
         elif al_5m in ("", "0/4", "N/D"):
             pts = 0
@@ -2944,6 +2982,7 @@ def _extraer_cadena_v12_desde_libro(
             "bb_1h": round(bb_1h_val, 2) if bb_1h_val is not None else None,
             "vol_5m_mult": round(vol_5m_val, 2) if vol_5m_val is not None else None,
             "taker_buy_pct": round(taker_val, 1) if taker_val is not None else None,
+            "taker_buy_5m_real_pct": round(taker_real_5m, 1) if taker_real_5m is not None else None,
             "salto_verde_rojo": es_salto_vr,
             "carril": "SALTO_VERDE_ROJO" if es_salto_vr else "ROJO",
             "senales": "SALTO_VERDE_ROJO | IGNICION_COMPRIMIDA" if es_salto_vr else "PREGATILLO_CAZADOR",
@@ -3150,7 +3189,7 @@ def construir_resumen_telegram(
 
     js_list = ", ".join(json_ctx.get("archivos_json", [])) or "ninguno"
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.7 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.8 (SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {js_list}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -3177,9 +3216,11 @@ def construir_resumen_telegram(
             m = s_it.get("coin", "?")
             pr = safe_float(s_it.get("precio"), 0.0)
             vol_m = safe_float(s_it.get("vol_5m_mult"), 0.0)
-            tk_b = safe_float(s_it.get("taker_buy_pct"), 0.0)
+            tk_real = s_it.get("taker_buy_5m_real_pct")
+            tk_b = safe_float(tk_real if tk_real is not None else s_it.get("taker_buy_pct"), 0.0)
+            tk_lbl = "Taker5m" if tk_real is not None else "Taker"
             bb_w = safe_float(s_it.get("bb_1h"), 0.0)
-            lines.append(f"  • {m} • {fmt_price(pr)} • Vol {vol_m:.2f}x • Taker {tk_b:.0f}% • BB1H {bb_w:.1f}%")
+            lines.append(f"  • {m} • {fmt_price(pr)} • Vol {vol_m:.2f}x • {tk_lbl} {tk_b:.0f}% • BB1H {bb_w:.1f}%")
 
     lines.append("")
     lines.append("🟢 VERDE (2 destacadas):")
@@ -3258,6 +3299,7 @@ def guardar_estado_json_vivo(
                     "bb_1h": entry.get("bb_1h"),
                     "vol_5m_mult": entry.get("vol_5m_mult"),
                     "taker_buy_pct": entry.get("taker_buy_pct"),
+                    "taker_buy_5m_real_pct": entry.get("taker_buy_5m_real_pct"),
                     "salto_verde_rojo": es_salto,
                     "carril": "SALTO_VERDE_ROJO" if es_salto else "ROJO",
                     "stop_loss": entry.get("stop_loss"),
@@ -3273,6 +3315,7 @@ def guardar_estado_json_vivo(
                     activos_map[c]["bb_1h"] = entry.get("bb_1h")
                     activos_map[c]["vol_5m_mult"] = entry.get("vol_5m_mult")
                     activos_map[c]["taker_buy_pct"] = entry.get("taker_buy_pct")
+                    activos_map[c]["taker_buy_5m_real_pct"] = entry.get("taker_buy_5m_real_pct")
                 if es_salto:
                     activos_map[c]["salto_verde_rojo"] = True
                     activos_map[c]["carril"] = "SALTO_VERDE_ROJO"
@@ -3291,6 +3334,7 @@ def guardar_estado_json_vivo(
                 "bb_1h": None,
                 "vol_5m_mult": rv["vol_5m_mult"],
                 "taker_buy_pct": rv["taker_buy_pct"],
+                "taker_buy_5m_real_pct": rv.get("taker_buy_5m_real_pct"),
                 "salto_verde_rojo": False,
                 "carril": "RADAR_VIVO_BINANCE",
                 "prioridad_radar": rv["prioridad_radar"],
@@ -3515,20 +3559,27 @@ def ejecutar_ciclo(
 
         if use_tech_scan and tickers_24h:
             candidatas = _seleccionar_candidatas_tech_scan(wb, caz_coins, tickers_24h, json_ctx, df_reg=df_reg)
-            logger.info("Escaneo técnico profundo sobre %d monedas: %s", len(candidatas), ", ".join(candidatas))
-            for coin in candidatas:
-                sym = f"{coin}USDT"
-                try:
-                    tech_map[coin] = analizar_simbolo_tecnico(client, sym, tickers_24h.get(coin))
-                    time.sleep(0.15)
-                except Exception as exc:
-                    logger.warning("Fallo escaneo técnico en %s: %s", sym, exc)
+            logger.info(
+                "Escaneo técnico paralelo (%d workers) sobre %d monedas: %s",
+                TECH_SCAN_WORKERS, len(candidatas), ", ".join(candidatas),
+            )
+            with concurrent.futures.ThreadPoolExecutor(max_workers=TECH_SCAN_WORKERS) as pool:
+                future_map = {
+                    pool.submit(analizar_simbolo_tecnico, client, f"{coin}USDT", tickers_24h.get(coin)): coin
+                    for coin in candidatas
+                }
+                for fut in concurrent.futures.as_completed(future_map):
+                    coin = future_map[fut]
+                    try:
+                        tech_map[coin] = fut.result()
+                    except Exception as exc:
+                        logger.warning("Fallo escaneo técnico en %sUSDT: %s", coin, exc)
 
     btc_vivo = obtener_estado_btc_vivo(tickers_24h, client=client if use_binance else None)
 
     logger.info("[3/4] Actualizando libro maestro v12 y hojas operativas...")
     sincronizar_cazador_en_libro_v12(wb, json_ctx, tickers_24h)
-    chain_metrics = actualizar_libro_en_vivo(wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map)
+    chain_metrics = actualizar_libro_en_vivo(wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map, btc_vivo=btc_vivo)
     chain_metrics.update(sincronizar_y_ordenar_todo_v54(wb, caz_coins, caz_stats, df_reg, tickers_24h, tech_map))
 
     if not dry_run:
@@ -3579,7 +3630,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.7)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.8)")
     parser.add_argument("--once", action="store_true", help="Ejecuta un único ciclo y termina.")
     parser.add_argument("--tech-scan", action="store_true", help="Activa el análisis técnico multi-timeframe y libro de órdenes.")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID, help="ID del tópico de Telegram (ej. 2464).")
