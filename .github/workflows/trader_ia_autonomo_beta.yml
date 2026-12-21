@@ -70,6 +70,9 @@ jobs:
           DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '300' }}
           POLL_VIVO_SEGUNDOS: "4"
 
+          AUTO_RESET_SEMANAL: "true"
+          RESET_HISTORIAL_ROJO: "false"
+
           PASE_JEFE_FUENTES: "pase_trader_ia.json,estado_matriz_central.json,MATRIZ_CENTRAL_MAESTRA.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
           ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
           ARCHIVO_REPORTE_TXT: "reporte_trader_ia_autonomo.txt"
