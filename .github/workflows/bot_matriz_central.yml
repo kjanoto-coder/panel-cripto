@@ -81,6 +81,11 @@ jobs:
             fi
           done
 
+          # Limpiar residuales fuera de la lista para que no ensucien el rebase
+          git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
+          git restore --staged --worktree -- .cache_matriz_live.json 2>/dev/null \
+            || git checkout -- .cache_matriz_live.json 2>/dev/null || true
+
           if git diff --cached --quiet; then
             echo "Sin cambios nuevos para subir."
             exit 0
@@ -89,13 +94,21 @@ jobs:
           git commit -m "chore(matriz-central-v7.8.3): actualizar matriz, pool verde y pase ia [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
+          # Respaldo extra si quedara algún archivo trackeado modificado
+          STASHED=0
+          if ! git diff --quiet; then
+            git stash push --keep-index -u -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
+          fi
+
+          PUSH_OK=0
           for i in 1 2 3; do
             echo "Intento de push ($i/3)..."
             git fetch origin "$CURRENT_BRANCH"
-            if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+            if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
               if git push origin "HEAD:$CURRENT_BRANCH"; then
                 echo "Push exitoso en intento $i."
-                exit 0
+                PUSH_OK=1
+                break
               fi
             else
               echo "Conflicto en rebase; abortando limpio para reintentar..."
@@ -104,5 +117,11 @@ jobs:
             sleep 4
           done
 
-          echo "ERROR: No se pudo hacer push tras 3 intentos."
-          exit 1
+          if [ "$STASHED" -eq 1 ]; then
+            git stash drop >/dev/null 2>&1 || true
+          fi
+
+          if [ "$PUSH_OK" -ne 1 ]; then
+            echo "ERROR: No se pudo hacer push tras 3 intentos."
+            exit 1
+          fi
