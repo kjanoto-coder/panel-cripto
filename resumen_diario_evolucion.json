@@ -1,14 +1,15 @@
 {
   "fecha": "2026-12-21",
-  "actualizado_art": "2026-12-21 03:03:56 ART",
+  "actualizado_art": "2026-12-21 03:12:44 ART",
   "version_motor": "V7.5.2-META600-AUTO-RESET-SEMANAL",
   "semana": "2026-W52",
   "capital_rapido_usd": 1800.0,
   "capital_lento_usd": 1700.0,
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": -7.63,
-  "perdidas_cerradas_usd": -13.41,
+  "ganancia_acumulada_usd": -13.94,
+  "perdidas_cerradas_usd": -14.6,
   "perdidas_cerradas_detalle": [
+    "TRADER_ROJO_3 (ZK: -1.19$)",
     "TRADER_ROJO_3 (ONG: -4.50$)",
     "TRADER_ROJO_2 (TRUMP: -4.35$)",
     "TRADER_ROJO_2 (BEL: -4.56$)"
@@ -16,48 +17,48 @@
   "en_retroceso_vivo": [],
   "progreso_meta_pct": 0.0,
   "faltante_meta_pct": 100.0,
-  "faltante_usd": 607.63,
-  "pnl_cerrado_usd": -13.05,
-  "pnl_flotante_usd": 5.42,
+  "faltante_usd": 613.94,
+  "pnl_cerrado_usd": -14.24,
+  "pnl_flotante_usd": 0.3,
   "ganancia_total_por_trader": {
-    "TRADER_ROJO_1": 0.0,
+    "TRADER_ROJO_1": 0.3,
     "TRADER_ROJO_2": -8.61,
-    "TRADER_ROJO_3": 0.98
+    "TRADER_ROJO_3": -5.63
   },
   "posiciones_rojas": [
     {
-      "trader": "TRADER_ROJO_1",
       "vacio": false,
-      "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 AUDIO • Calor 28)",
+      "en_guardia": false,
+      "trader": "TRADER_ROJO_1",
       "ticker": "AUDIO",
-      "pnl_vivo": 0.0,
-      "relevo": "R1:AUDIO[COMPRESION_LISTA:28] | R2:G[COMPRESION_LISTA:28] | R3:KAVA[COMPRESION_LISTA:21]"
+      "frac_pct": 100,
+      "p_ent": 0.00808,
+      "p_act": 0.00809,
+      "p_stop": 0.0080396,
+      "var_pct": 0.12,
+      "max_sub_pct": 0.25,
+      "ret_pico_pct": -0.12,
+      "pnl_vivo": 0.3,
+      "pnl_parcial": 0.0,
+      "relevo": "R1:SIGN[COMPRESION_LISTA:56] | R2:G[COMPRESION_LISTA:28] | R3:STRAX[COMPRESION_LISTA:18]"
     },
     {
       "trader": "TRADER_ROJO_2",
       "vacio": false,
       "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 BAR • Calor 48)",
-      "ticker": "BAR",
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 BANANAS31 • Calor 72)",
+      "ticker": "BANANAS31",
       "pnl_vivo": 0.0,
-      "relevo": "R1:BAR[COMPRESION_LISTA:48] | R2:BANANAS31[COMPRESION_LISTA:28+G2] | R3:KGST[COMPRESION_LISTA:24]"
+      "relevo": "R1:BANANAS31[PRE_CALENTANDO:72+G2] | R2:KAVA[COMPRESION_LISTA:37] | R3:ALICE[COMPRESION_LISTA:24]"
     },
     {
-      "vacio": false,
-      "en_guardia": false,
       "trader": "TRADER_ROJO_3",
-      "ticker": "ZK",
-      "frac_pct": 100,
-      "p_ent": 0.00633,
-      "p_act": 0.0064,
-      "p_stop": 0.00638116,
-      "var_pct": 1.11,
-      "max_sub_pct": 1.26,
-      "ret_pico_pct": -0.16,
-      "pnl_vivo": 5.42,
-      "pnl_parcial": 0.0,
-      "relevo": "R1:CAKE[PRE_CALENTANDO:83] | R2:BNSOL[COMPRESION_LISTA:24] | R3:TKO[COMPRESION_LISTA:17]"
+      "vacio": false,
+      "en_guardia": true,
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 ENSO • Calor 46)",
+      "ticker": "ENSO",
+      "pnl_vivo": 0.0,
+      "relevo": "R1:ENSO[COMPRESION_LISTA:46] | R2:ZKP[COMPRESION_LISTA:24] | R3:JST[COMPRESION_LISTA:23]"
     }
   ]
 }
