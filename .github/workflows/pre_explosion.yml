@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cadena-pre-explosion-main
+  group: cadena-pre-explosion-pipeline
   cancel-in-progress: false
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
   ejecutar-cadena-sincronizada:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
 
     env:
       PYTHONUNBUFFERED: "1"
@@ -38,26 +38,38 @@ jobs:
       HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
       PASE_TRADER_IA_PATH: "pase_trader_ia.json"
       ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
+      LIVE_CACHE_PATH: ".cache_matriz_live.json"
+      BB_1H_CACHE_TTL_SEC: "900"
+      OB_CACHE_TTL_SEC: "180"
+      MATRIZ_LIVE_WORKERS: "4"
 
     steps:
       - name: Checkout repositorio actualizado
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: |
-          python -m pip install --upgrade pip
           if [ -f "requirements.txt" ]; then
-            pip install -r requirements.txt
+            pip install --quiet -r requirements.txt
           fi
-          pip install numpy openpyxl pandas pytz tzdata requests
+          pip install --quiet numpy openpyxl pandas pytz tzdata requests
+
+      - name: Restaurar caché live de Matriz Central
+        uses: actions/cache@v4
+        with:
+          path: .cache_matriz_live.json
+          key: matriz-live-cache-${{ github.run_id }}
+          restore-keys: |
+            matriz-live-cache-
 
       - name: "Paso 0: Sellar y Sincronizar Bóveda Histórica Blindada"
         run: |
@@ -95,12 +107,12 @@ jobs:
               print(f"Sync5B5D -> 5B_comprimidas={m.get('comprimidas_act',0)} | 5D_eventos_rojas={m.get('seguimiento_rojas_5d',0)} | 6_pregatillo={m.get('pregatillo_act',0)}")
           PY
 
-      - name: "Paso 2: Matriz Central V7.8.2 FULL LIVE -> Telegram Topic 33812"
+      - name: "Paso 2: Matriz Central V7.8.3 FULL LIVE -> Telegram Topic 33812"
         env:
           TELEGRAM_TOPIC_ID: "33812"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.8.2-FULL-LIVE-ESPEJO)..."
+            echo "Ejecutando bot_matriz_central.py (V7.8.3-FULL-LIVE-HARDENED)..."
             python bot_matriz_central.py --once --topic-id 33812
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz del repo."
@@ -114,10 +126,23 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Proteger archivos de solo lectura (Cazador V6)
           git checkout -- HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json 2>/dev/null || true
 
-          git add -A -- ':!HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx' ':!reporte_ia_tactico.json'
+          ARCHIVOS=(
+            "historial_maestro_blindado.json"
+            "historico_alertas.csv"
+            "estado_alertas_cripto.json"
+            "senales_en_vivo.json"
+            "MATRIZ_CENTRAL_MAESTRA.xlsx"
+            "historial_pool_verde.json"
+            "pase_trader_ia.json"
+            "estado_matriz_central.json"
+          )
+          for f in "${ARCHIVOS[@]}"; do
+            if [ -f "$f" ]; then
+              git add -f "$f"
+            fi
+          done
           git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
 
           if git diff --staged --quiet; then
@@ -125,7 +150,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.2 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.3 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           for attempt in 1 2 3; do
