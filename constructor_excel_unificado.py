@@ -166,7 +166,7 @@ def generar_excel_maestro_unificado(
     meta_dia = _f(calc_rap.get("meta_diaria_usd"), meta_sem / 7.0)
     cap_len = _f(est_lento.get("capital_lento_usd"), 1700.0)
     deuda_rap = _f(calc_rap.get("deuda_recuperacion_activa_usd"), 0.0)
-    version_rap = str(est_rapido.get("version") or "V7.5.4-PRIORIDAD-E4-POSTCIERRE")
+    version_rap = str(est_rapido.get("version") or "V7.5.7-MICROESTRUCTURA-OPTIMIZADA")
 
     # 1. VIÑETA 1: REPORTE GENERAL
     ws1 = _preparar_hoja("1_REPORTE_GENERAL", f"VIÑETA 1 • REPORTE GENERAL DE RENDIMIENTO Y AUDITORÍA CONSOLIDADA • {ts_art}", 9)
@@ -184,7 +184,7 @@ def generar_excel_maestro_unificado(
                 "=COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"RÁPIDO ROJO\",'6_OPERACIONES_TRADER'!F:F,\"<>Sin cierres\")",
                 "=IF(F5>0,COUNTIFS('6_OPERACIONES_TRADER'!B:B,\"RÁPIDO ROJO\",'6_OPERACIONES_TRADER'!F:F,\"FUNCIONÓ ✅\")/F5,0)",
                 deuda_rap,
-                f"Meta ${meta_sem:,.0f}/sem (${meta_dia:,.2f}/día) | Corte -0.50% | Tol.0 +0.45% | Trail -0.45%/-1.10%/-1.80%",
+                f"Meta ${meta_sem:,.0f}/sem (${meta_dia:,.2f}/día) | Corte -0.45% | Tol.0 +1.15% | Trail -0.45%/-1.10%/-1.80%",
             ],
             [
                 "TRADER LENTO VERDE (Acumulación Swing 4H/1D • Matriz Central)",
@@ -455,7 +455,8 @@ def generar_excel_maestro_unificado(
         "A. EVOLUCIÓN CRONOLÓGICA DE ARQUITECTURA, REGLAS Y PARÁMETROS",
         ["Fecha", "Versión", "Módulo Afectado", "Mejora Implementada", "Parámetros Clave", "Impacto Esperado"],
         [
-            [ts_art, version_rap, "Trader Rápido + YML + Constructor Excel", "Prioridad real a 4_ETAPA4_ROJAS_PREGATILLO (LISTA TRADER / DISPARO con score >= 95.0), exclusión de GANADORA/DESCARTADA en 6_PRE_EXPLOSION_PROCESO, loop 9m con poll vivo 1.5s y lectura real de precio_post/pico_post/var_post_pct/veredicto_post en hoja 7.", "poll_vivo=1.5s, duracion=540s, score_e4>=95, excl_ganadora_pe=true", "Evita que señales vivas queden fuera del Top 20, reduce deslizamiento de stops y destraba 7_OBSERVACION_POST_CIERRE."],
+            [ts_art, version_rap, "Trader Rápido + YML + Constructor Excel", "Filtro estricto de liquidez 24h (sin bypass vol24_r<=0), ventana aggTrades ampliada de 100 a 500 trades, asimetría R/R ajustada y auditoría persistente de rechazos_microestructura.", "corte=-0.45%, tol_0=+1.15%, trail=-0.45%/-1.10%/-1.80%, liq>=3M, aggTrades=500", "Reduce slippage en cortes, da más aire a ganadoras del Tramo 2 y permite auditar filtros de microestructura."],
+            ["2026-12-20 00:00:00 ART", "V7.5.4-PRIORIDAD-E4-POSTCIERRE", "Trader Rápido + YML + Constructor Excel", "Prioridad real a 4_ETAPA4_ROJAS_PREGATILLO (LISTA TRADER / DISPARO con score >= 95.0), exclusión de GANADORA/DESCARTADA en 6_PRE_EXPLOSION_PROCESO, loop vivo 1.5s y lectura real de precio_post/pico_post/var_post_pct/veredicto_post en hoja 7.", "poll_vivo=1.5s, score_e4>=95, excl_ganadora_pe=true", "Evita que señales vivas queden fuera del Top 20, reduce deslizamiento de stops y destraba 7_OBSERVACION_POST_CIERRE."],
             ["2026-12-16 12:00:00 ART", "V7.5.1-META600-BINANCE-FIX", "Trader Rápido + Constructor Excel", "Fix Binance /api/v3/ticker/24hr completo sin symbols=[...] (elimina 0/0 velas), meta semanal $600 ($85.71/día), trailing escalonado T2/T3/T4 y cruce de balas 3x3 con datos vivos de mesa_roja.", f"meta_semanal={meta_sem:.0f}, corte=-0.50%, tol_0=+0.45%, trail=-0.45%/-1.10%/-1.80%", "Sincronización 100% de velas 5m en Binance y lectura viva real de las 9 balas en Excel."],
             ["2026-12-16 07:21:50 ART", "V7.2-RAPIDO-3X3 + V1.2-LENTO-SWING", "Sistema Completo + Libro Maestro", "Separación total entre Trader Rápido Rojo (Compresión/Pregatillo + Relevo 3x3, $1,800) y Trader Lento Verde (Acumulación Swing 4H/1D desde Matriz Central, $1,700) con fórmulas Excel corregidas.", "capital_rapido=1800, capital_lento=1700, corte=-0.50%, tol_0=+0.45%", "Eliminar errores de fórmula (#VALUE!/filas corridas) y alinear ambos carriles con la Matriz Central."],
             ["2026-12-16 07:21:50 ART", "V6.9-ESPEJO-VIVO", "Motor Unificado Anterior", "Modo espejo en vivo con 3 traders verdes y 3 rojos en el mismo ciclo (-$285.50).", "perfil=BALANCEADO, stop_max_pct=1.0", "Evidenció la necesidad de separar ejecución rápida de acumulación lenta."],
