@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cadena-pre-explosion-main
+  group: etapa1-cazador-tactico
   cancel-in-progress: false
 
 permissions:
@@ -15,13 +15,13 @@ permissions:
 jobs:
   run-tactico:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -29,7 +29,7 @@ jobs:
           python-version: '3.11'
 
       - name: Instalar dependencias Python
-        run: pip install --disable-pip-version-check requests matplotlib openpyxl google-genai
+        run: pip install --disable-pip-version-check --quiet requests matplotlib openpyxl google-genai
 
       - name: Ejecutar Cazador Táctico IA
         env:
@@ -44,7 +44,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_tactico.py
 
-      - name: Normalizar umbrales y recalcular Excel V6
+      - name: Normalizar umbrales en Excel V6 (rápido, sin LibreOffice)
         run: |
           EXCEL_OBJ="HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           if [ -f "$EXCEL_OBJ" ]; then
@@ -52,23 +52,22 @@ jobs:
           import openpyxl
           f = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           wb = openpyxl.load_workbook(f)
+          changed = False
           for ws in wb.worksheets:
               for row in ws.iter_rows():
                   for c in row:
                       if isinstance(c.value, str) and c.value.startswith("="):
-                          c.value = (
+                          new_v = (
                               c.value
                               .replace('">=0.08"', '">="&0.08')
                               .replace('">=0.06"', '">="&0.06')
                           )
-          wb.save(f)
+                          if new_v != c.value:
+                              c.value = new_v
+                              changed = True
+          if changed:
+              wb.save(f)
           EOF
-            if ! command -v libreoffice >/dev/null 2>&1; then
-              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc || true
-            fi
-            if command -v libreoffice >/dev/null 2>&1; then
-              libreoffice --headless --convert-to xlsx --outdir /tmp "$EXCEL_OBJ" && mv -f "/tmp/$EXCEL_OBJ" "$EXCEL_OBJ" || true
-            fi
           fi
 
       - name: Guardar historial, Excel táctico V6 y reporte IA sin conflictos
@@ -94,10 +93,10 @@ jobs:
             fi
           done
           for old in "${HEREDADOS[@]}"; do
-            git rm -f --ignore-unmatch "$old"
+            git rm -f --ignore-unmatch "$old" 2>/dev/null || true
           done
 
-          if git diff --staged --quiet; then
+          if git diff --cached --quiet; then
             echo "Sin cambios nuevos para subir."
             exit 0
           fi
