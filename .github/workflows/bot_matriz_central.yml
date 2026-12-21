@@ -40,7 +40,7 @@ jobs:
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           STATE_JSON_PATH: "estado_alertas_cripto.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
-          AUDIT_EXCEL_PATH: "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx"
+          AUDIT_EXCEL_PATH: ${{ vars.AUDIT_EXCEL_PATH || 'AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx' }}
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
