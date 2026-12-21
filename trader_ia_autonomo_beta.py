@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.5.6-MICROESTRUCTURA-VIVA (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
-Mejoras V7.5.6:
-- Doble llave de disparo: confirma la bala R1 con microestructura real de Binance
-  (/api/v3/depth top 20 + /api/v3/aggTrades últimos 60s) justo antes de entrar.
-- Filtra spread abierto (>0.15%), falta de compras a mercado (<60% en 60s) y
-  desbalance vendedor (bid/ask < 1.25).
-- Soporte para modo filtro activo o modo sombra (ACTIVAR_FILTRO_MICROESTRUCTURA).
-- Registra snapshot de microestructura en JSON, lectura técnica y Telegram.
-Mantiene V7.5.5:
-- Filtro de liquidez real 24h (min_vol_usdt_24h >= $3M).
+TRADER IA AUTÓNOMO • V7.5.7-MICROESTRUCTURA-OPTIMIZADA (CARRIL RÁPIDO ROJAS + SALTOS DIRECTOS)
+Mejoras V7.5.7:
+- Filtro estricto de liquidez 24h (elimina excepción vol24_r <= 0).
+- Ventana aggTrades ampliada de 100 a 500 operaciones para rupturas rápidas.
+- Asimetría R/R ajustada: Corte -0.45% | Tol.0 al +1.15% | Trailing T2 -0.45%.
+- Auditoría persistente de rechazos de microestructura (rechazos_microestructura en JSON).
+Mantiene V7.5.6 / V7.5.5:
+- Doble llave de disparo (/api/v3/depth top 20 + /api/v3/aggTrades últimos 60s).
 - Confirmación de vela 5m cerrada (closes[-2]/vols[-2]).
-- Umbrales base ajustados: Vol >= 1.60x, Taker >= 56%, Tol.0 al +0.85%, Trailing T2 -0.55%.
 - Escudo BTC ampliado a caída 24h (<= -4.5%) además del escudo 5m (<= -0.80%).
 - Control de frescura del pase (max_antiguedad_pase_min = 90m).
 """
@@ -41,7 +38,7 @@ import requests
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.5.6-MICROESTRUCTURA-VIVA"
+VERSION_BOT = "V7.5.7-MICROESTRUCTURA-OPTIMIZADA"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -183,13 +180,13 @@ class ConfiguracionCarrilRapido:
     archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
     archivo_excel_base: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_BASE") or "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx").strip())
 
-    # V7.5.6: Doble llave de microestructura en vivo (/depth + /aggTrades)
+    # Doble llave de microestructura en vivo (/depth + /aggTrades)
     activar_filtro_microestructura: bool = field(default_factory=lambda: a_bool(os.getenv("ACTIVAR_FILTRO_MICROESTRUCTURA"), True))
     max_spread_pct: float = field(default_factory=lambda: float(os.getenv("MAX_SPREAD_PCT") or 0.15))
     min_taker_60s_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_60S_PCT") or 60.0))
     min_bid_ask_ratio: float = field(default_factory=lambda: float(os.getenv("MIN_BID_ASK_RATIO") or 1.25))
 
-    # V7.5.5: Filtros endurecidos de liquidez, frescura y fuerza 5m
+    # Filtros endurecidos de liquidez, frescura y fuerza 5m
     min_vol_usdt_24h: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_USDT_24H") or 3_000_000.0))
     max_antiguedad_pase_min: float = field(default_factory=lambda: float(os.getenv("MAX_ANTIGUEDAD_PASE_MIN") or 90.0))
 
@@ -209,11 +206,12 @@ class ConfiguracionCarrilRapido:
     max_bb_1h_compresion_pct: float = field(default_factory=lambda: float(os.getenv("MAX_BB_1H_COMPRESION_PCT") or 6.5))
     vigencia_relevo_horas: float = field(default_factory=lambda: float(os.getenv("VIGENCIA_RELEVO_HORAS") or 6.0))
 
+    # V7.5.7: Asimetría R/R ajustada (Corte -0.45% | Tol.0 +1.15% | Trailing T2 -0.45%)
     comision_ida_vuelta_pct: float = field(default_factory=lambda: float(os.getenv("COMISION_IDA_VUELTA_PCT") or 0.20))
-    stop_perdida_max_pct: float = field(default_factory=lambda: min(0.80, max(0.25, float(os.getenv("STOP_PERDIDA_MAX_PCT") or 0.50))))
-    activacion_tolerancia_cero_pct: float = field(default_factory=lambda: float(os.getenv("ACTIVACION_TOLERANCIA_CERO_PCT") or 0.85))
+    stop_perdida_max_pct: float = field(default_factory=lambda: min(0.80, max(0.25, float(os.getenv("STOP_PERDIDA_MAX_PCT") or 0.45))))
+    activacion_tolerancia_cero_pct: float = field(default_factory=lambda: float(os.getenv("ACTIVACION_TOLERANCIA_CERO_PCT") or 1.15))
     blindaje_piso_real_neto_pct: float = field(default_factory=lambda: float(os.getenv("BLINDAJE_PISO_REAL_NETO_PCT") or 0.05))
-    retroceso_pico_tramo2_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO2_PCT") or 0.55))
+    retroceso_pico_tramo2_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO2_PCT") or 0.45))
     umbral_expansion_tramo3_pct: float = field(default_factory=lambda: float(os.getenv("UMBRAL_EXPANSION_TRAMO3_PCT") or 2.50))
     retroceso_pico_tramo3_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_PICO_TRAMO3_PCT") or 1.10))
     umbral_expansion_tramo4_pct: float = field(default_factory=lambda: float(os.getenv("UMBRAL_EXPANSION_TRAMO4_PCT") or 8.00))
@@ -270,7 +268,7 @@ def evaluar_microestructura_vivo(
     cfg: ConfiguracionCarrilRapido,
 ) -> dict:
     """
-    Escáner en vivo de microestructura (/depth top 20 + /aggTrades últimos 60s).
+    Escáner en vivo de microestructura (/depth top 20 + /aggTrades últimos 60s, hasta 500 trades).
     Se llama únicamente sobre el candidato que ya aprobó los filtros 5m.
     """
     if session is None or not symbol:
@@ -305,11 +303,11 @@ def evaluar_microestructura_vivo(
         ask_usdt = sum(p * q for p, q in asks)
         bid_ask_ratio = round(bid_usdt / ask_usdt, 2) if ask_usdt > 0 else 0.0
 
-    # 2. Flujo real de ejecuciones (últimas 100 operaciones agrupadas, ventana 60s)
+    # 2. Flujo real de ejecuciones (últimas 500 operaciones agrupadas, ventana 60s)
     trades = None
     for base in BINANCE_BASE_URLS:
         trades = _request_json_con_reintento(
-            session, f"{base}/api/v3/aggTrades", params={"symbol": symbol, "limit": 100}, timeout=2.5
+            session, f"{base}/api/v3/aggTrades", params={"symbol": symbol, "limit": 500}, timeout=2.5
         )
         if isinstance(trades, list) and trades:
             break
@@ -1076,7 +1074,7 @@ def evaluar_tolerancia_cero_y_trailing(
         return {
             "stop_activo": round(stop_duro, 8), "debe_cerrar": True,
             "motivo_cierre": f"Corte rápido -{cfg.stop_perdida_max_pct:.2f}% (Neto: {rend_neto_pct:+.2f}% < 1.0%)",
-            "tipo_salida": "CORTE_ERROR_050", "etapa": "CORTE_ERROR_050",
+            "tipo_salida": "CORTE_ERROR_045", "etapa": "CORTE_ERROR_045",
             "max_subida_pct": round(max_subida_bruta_pct, 2), "retroceso_pico_pct": round(retroceso_pico_pct, 2),
             "rend_neto_pct": round(rend_neto_pct, 2),
         }
@@ -1132,6 +1130,7 @@ def sanitizar_aprendizaje_rojo(aprendizaje_prev: dict, reset_total: bool = False
             "perfil_ganadoras": {},
             "historial_cierres": [],
             "bitacora_perdidas_y_acciones": [],
+            "rechazos_microestructura": [],
         }
 
     historial_limpio = [
@@ -1149,6 +1148,11 @@ def sanitizar_aprendizaje_rojo(aprendizaje_prev: dict, reset_total: bool = False
         and bool(b.get("hora"))
         and bool(normalizar_ticker(b.get("ticker")))
     ]
+
+    rechazos_micro_limpios = [
+        r for r in (aprendizaje_prev.get("rechazos_microestructura") or [])
+        if isinstance(r, dict) and bool(r.get("hora")) and bool(normalizar_ticker(r.get("ticker")))
+    ][:100]
 
     pnl_por_tr = {t: 0.0 for t in traders_validos}
     deuda_por_tr = {t: 0.0 for t in traders_validos}
@@ -1200,6 +1204,7 @@ def sanitizar_aprendizaje_rojo(aprendizaje_prev: dict, reset_total: bool = False
     apr["perfil_ganadoras"] = perfil_ganadoras
     apr["historial_cierres"] = historial_limpio
     apr["bitacora_perdidas_y_acciones"] = bitacora_limpia
+    apr["rechazos_microestructura"] = rechazos_micro_limpios
     return apr
 
 
@@ -1507,7 +1512,7 @@ def gestionar_3_francotiradores_relevo_caliente(
                     r.get("disparo_ok")
                     and var_r <= cfg.techo_cambio_24h_entrada_pct
                     and p_r > 0
-                    and (vol24_r <= 0 or vol24_r >= cfg.min_vol_usdt_24h)
+                    and (vol24_r >= cfg.min_vol_usdt_24h)
                 ):
                     micro = evaluar_microestructura_vivo(session, f"{r['ticker']}USDT", cfg)
                     if (not cfg.activar_filtro_microestructura) or micro.get("micro_ok"):
@@ -1516,6 +1521,9 @@ def gestionar_3_francotiradores_relevo_caliente(
                         break
                     else:
                         bloqueo_micro_msg = f"MICRO_BLOQ {r['ticker']}: {micro.get('detalle', '')}"
+                        bloq_list = aprendizaje.setdefault("rechazos_microestructura", [])
+                        bloq_list.insert(0, {"hora": ts_art, "trader": nombre_tr, "ticker": r["ticker"], **micro})
+                        del bloq_list[100:]
                         print(f"🛡️ [{ts_art}] {nombre_tr} {bloqueo_micro_msg}", flush=True)
 
         if elegido_disparo is not None:
@@ -1998,6 +2006,7 @@ def ejecutar_ciclo_carril_rapido(
         aprendizaje["deuda_recuperacion_trader"] = {t: 0.0 for t in traders_ids}
         aprendizaje["historial_cierres"] = []
         aprendizaje["bitacora_perdidas_y_acciones"] = []
+        aprendizaje["rechazos_microestructura"] = []
         print(
             f"🗓️ Cambio de semana detectado ({semana_prev} -> {sem_iso}): contadores semanales reiniciados a $0.00.",
             flush=True,
