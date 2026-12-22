@@ -1,244 +1,90 @@
-name: Trader IA • Carril Rápido Relevo 3x3 (Rojas)
+name: Carril Rapido Relevo 3x3
 
 on:
-  workflow_run:
-    workflows:
-      - "Cadena Pre-Explosion y Matriz Central"
-      - "Etapa 2 - Matriz Central V7.8.3 (Manual / Respaldo)"
-    types:
-      - completed
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
-    inputs:
-      duracion_rapida_segundos:
-        description: "Duración en segundos (300 = 5m vigilancia viva; 0 = ciclo único)"
-        required: false
-        default: "300"
-      enviar_telegram_cada_ciclo:
-        description: "true = envía en cada ciclo | false = envía resumen al cerrar"
-        required: false
-        default: "false"
-      activar_filtro_microestructura:
-        description: "true = filtra entradas por /depth y /aggTrades | false = solo modo sombra"
-        required: false
-        default: "true"
+  schedule:
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: write
 
-concurrency:
-  group: carril-rapido-rojas-loop
-  cancel-in-progress: false
-
 jobs:
   ejecutar-carril-rapido:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 10
 
     steps:
       - name: Descargar repositorio actualizado
         uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 1
-          persist-credentials: true
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
-        run: pip install --quiet requests openpyxl pandas
-
-      - name: Ubicar raíz del proyecto y sanear pase del jefe
-        id: locate_repo
         run: |
-          set -euo pipefail
-          REPO_ROOT="$PWD"
-          if [ ! -f "$REPO_ROOT/trader_ia_autonomo.py" ]; then
-            FOUND="$(find "$REPO_ROOT" -maxdepth 3 -name "trader_ia_autonomo.py" -print -quit || true)"
-            if [ -n "$FOUND" ]; then
-              REPO_ROOT="$(dirname "$FOUND")"
-            fi
-          fi
-          echo "PWD inicial: $PWD"
-          echo "REPO_ROOT detectado: $REPO_ROOT"
-          ls -la "$REPO_ROOT"
-          if [ ! -f "$REPO_ROOT/trader_ia_autonomo.py" ]; then
-            echo "ERROR: No existe trader_ia_autonomo.py en el workspace."
-            exit 1
-          fi
-          echo "repo_root=$REPO_ROOT" >> "$GITHUB_OUTPUT"
-
-          if [ -f "$REPO_ROOT/sanear_pase_trader_ia.py" ] && [ -f "$REPO_ROOT/pase_trader_ia.json" ]; then
-            python "$REPO_ROOT/sanear_pase_trader_ia.py" --input "$REPO_ROOT/pase_trader_ia.json" --output "$REPO_ROOT/pase_trader_ia.json"
-          fi
-
-      - name: Ejecutar Carril Rápido Relevo 3x3 (Rojas)
-        id: run_trader
-        working-directory: ${{ steps.locate_repo.outputs.repo_root }}
-        env:
-          PYTHONUNBUFFERED: "1"
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
-          TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID || '18574' }}
-          ENVIAR_TELEGRAM_CADA_CICLO: ${{ inputs.enviar_telegram_cada_ciclo || 'false' }}
-          ENVIAR_EXCEL_TELEGRAM: "true"
-
-          MODO_RAPIDO_2M: "1"
-          DURACION_RAPIDA_SEGUNDOS: ${{ inputs.duracion_rapida_segundos || '300' }}
-          POLL_VIVO_SEGUNDOS: "1.5"
-          INTERVALO_RADAR_5M_SEG: "20"
-          INTERVALO_EXCEL_SEG: "45"
-
-          AUTO_RESET_SEMANAL: "true"
-          RESET_HISTORIAL_ROJO: "false"
-
-          PASE_JEFE_FUENTES: "pase_trader_ia.json,estado_matriz_central.json,MATRIZ_CENTRAL_MAESTRA.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
-          ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
-          ARCHIVO_REPORTE_TXT: "reporte_trader_ia_autonomo.txt"
-          ARCHIVO_EXCEL_REGISTRO: "REGISTRO_TRADER_IA_MAESTRO.xlsx"
-          ARCHIVO_EXCEL_BASE: "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx"
-
-          CAPITAL_RAPIDO_USD: "1800.0"
-          META_SEMANAL_USD: "600.0"
-
-          ACTIVAR_FILTRO_MICROESTRUCTURA: ${{ inputs.activar_filtro_microestructura || 'true' }}
-          MAX_SPREAD_PCT: "0.15"
-          MIN_TAKER_60S_PCT: "60.0"
-          MIN_BID_ASK_RATIO: "1.25"
-
-          MIN_VOL_USDT_24H: "1200000.0"
-          MAX_ANTIGUEDAD_PASE_MIN: "90.0"
-          ACTIVAR_PISO_SILENCIOSO_15M: "true"
-          MAX_RANGO_VELA_15M_PCT: "1.10"
-          MAX_SPREAD_MA_15M_PCT: "2.50"
-
-          MIN_VOL_SURGE_5M: "1.60"
-          MIN_TAKER_BUY_5M_PCT: "56.0"
-          MIN_VOL_SALTO_VERDE_ROJO_5M: "1.75"
-          MIN_TAKER_SALTO_VERDE_ROJO_PCT: "56.0"
-          MIN_VOL_MADRUGADA_5M: "2.00"
-
-          MIN_VOL_IGNICION_POOL_VERDE: "1.50"
-          MIN_TAKER_IGNICION_POOL_VERDE: "50.0"
-          MIN_POTENCIAL_POOL_VERDE: "60.0"
-
-          ENFRIAMIENTO_CORTE_MIN: "240.0"
-          ENFRIAMIENTO_REINTENTO_PRIORITARIA_MIN: "30.0"
-
-          MAX_BB_1H_COMPRESION_PCT: "6.5"
-          VIGENCIA_RELEVO_HORAS: "6.0"
-          RSI_MIN_IGNICION_5M: "45.0"
-          RSI_MAX_IGNICION_5M: "70.0"
-          MAX_EXTENSION_DESDE_BASE_5M_PCT: "2.20"
-          MAX_MECHA_SUPERIOR_RATIO: "0.45"
-          TECHO_CAMBIO_24H_ENTRADA_PCT: "25.0"
-
-          COMISION_IDA_VUELTA_PCT: "0.20"
-          COLCHON_SLIPPAGE_TOL_CERO_PCT: "0.25"
-          STOP_PERDIDA_MAX_PCT: "0.45"
-          STOP_ESTRUCTURAL_PISO_PCT: "3.5"
-          ACTIVACION_TOLERANCIA_CERO_PCT: "1.15"
-          BLINDAJE_PISO_REAL_NETO_PCT: "0.05"
-          RETROCESO_PICO_TRAMO2_PCT: "0.45"
-          ACTIVAR_TOMA_PARCIAL_50_50: "true"
-          RETROCESO_PICO_TRAMO2_REMANENTE_PCT: "2.50"
-          UMBRAL_EXPANSION_TRAMO3_PCT: "2.50"
-          RETROCESO_PICO_TRAMO3_PCT: "1.10"
-          UMBRAL_EXPANSION_TRAMO4_PCT: "8.00"
-          RETROCESO_PICO_TRAMO4_PCT: "1.80"
-          ESCUDO_BTC_CAIDA_5M_PCT: "-0.80"
-          ESCUDO_BTC_CAIDA_24H_PCT: "-4.50"
-        run: |
-          python trader_ia_autonomo.py
-          if [ -f "reporte_trader_ia_autonomo.txt" ]; then
-            cat reporte_trader_ia_autonomo.txt
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
           else
-            echo "Sin reporte_trader_ia_autonomo.txt generado."
+            pip install requests openpyxl urllib3
           fi
 
-      - name: Subir reporte y Excel Maestro como artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: carril-rapido-rojas-reportes
-          path: |
-            ${{ steps.locate_repo.outputs.repo_root }}/estado_trader_ia_autonomo.json
-            ${{ steps.locate_repo.outputs.repo_root }}/reporte_trader_ia_autonomo.txt
-            ${{ steps.locate_repo.outputs.repo_root }}/REGISTRO_TRADER_IA_MAESTRO.xlsx
-          if-no-files-found: ignore
-
-      - name: Guardar estado, reporte y Excel Maestro en el repositorio
-        if: steps.run_trader.outcome == 'success'
-        working-directory: ${{ steps.locate_repo.outputs.repo_root }}
+      - name: Ubicar raiz del proyecto y sanear pase del jefe
+        id: locate
+        shell: bash
         run: |
           set -euo pipefail
+          echo "PWD inicial: $(pwd)"
+          REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+          cd "$REPO_ROOT"
+          echo "REPO_ROOT detectado: $REPO_ROOT"
+          ls -la
 
-          git config --local user.name "github-actions[bot]"
-          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f "sanear_pase_trader_ia.py" ]; then
+            python -u sanear_pase_trader_ia.py || true
+          fi
 
-          rm -rf __pycache__ */__pycache__ .pytest_cache
-
-          ARCHIVOS=(
-            "estado_trader_ia_autonomo.json"
-            "reporte_trader_ia_autonomo.txt"
-            "REGISTRO_TRADER_IA_MAESTRO.xlsx"
-          )
-
-          TMP_DIR="$(mktemp -d)"
-          for f in "${ARCHIVOS[@]}"; do
-            if [ -f "$f" ]; then
-              cp -f "$f" "$TMP_DIR/$f"
-            fi
-          done
-
-          CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
-          PUSH_OK=0
-
-          for attempt in 1 2 3 4 5; do
-            echo "Intento de sync/push ${attempt}/5 en ${CURRENT_BRANCH}..."
-            git fetch origin "$CURRENT_BRANCH"
-            git reset --hard "origin/$CURRENT_BRANCH"
-
-            COPIADOS=0
-            for f in "${ARCHIVOS[@]}"; do
-              if [ -f "$TMP_DIR/$f" ]; then
-                cp -f "$TMP_DIR/$f" "./$f"
-                git add -f "$f"
-                COPIADOS=1
-              fi
-            done
-
-            if [ "$COPIADOS" -eq 0 ]; then
-              echo "Sin archivos de salida para guardar."
-              rm -rf "$TMP_DIR"
-              exit 0
-            fi
-
-            if git diff --cached --quiet; then
-              echo "Sin cambios nuevos para subir."
-              rm -rf "$TMP_DIR"
-              exit 0
-            fi
-
-            git commit -m "chore(carril-rapido): v7.6.1 piso 15m + reintento + parcial 50/50 + excel maestro [skip ci]"
-            if git push origin "HEAD:$CURRENT_BRANCH"; then
-              echo "Push exitoso en intento ${attempt}."
-              PUSH_OK=1
-              break
-            fi
-
-            sleep $((attempt * 2))
-          done
-
-          rm -rf "$TMP_DIR"
-
-          if [ "$PUSH_OK" -ne 1 ]; then
-            echo "ERROR: No se pudo hacer push tras 5 intentos."
+          if [ -f "trader_ia_autonomo.py" ]; then
+            SCRIPT_OBJ="trader_ia_autonomo.py"
+          elif [ -f "trader_ia_autonomo_beta.py" ]; then
+            SCRIPT_OBJ="trader_ia_autonomo_beta.py"
+          else
+            echo "ERROR: No se encontro trader_ia_autonomo.py ni trader_ia_autonomo_beta.py"
             exit 1
           fi
+
+          echo "SCRIPT_OBJ=$SCRIPT_OBJ" >> "$GITHUB_OUTPUT"
+          echo "Usando script: $SCRIPT_OBJ"
+
+      - name: Ejecutar trader autonomo
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+          cd "$REPO_ROOT"
+          python -u "${{ steps.locate.outputs.SCRIPT_OBJ }}"
+
+      - name: Commit y push de artefactos actualizados
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+          cd "$REPO_ROOT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          if git diff --staged --quiet; then
+            echo "Sin cambios para commitear."
+            exit 0
+          fi
+          git commit -m "chore(carril-rapido): actualizar estado y reportes"
+          git pull --rebase --autostash origin "$(git rev-parse --abbrev-ref HEAD)" || true
+          git push
