@@ -28,50 +28,29 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
 
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install --quiet requests matplotlib pandas openpyxl
+          pip install --quiet requests openpyxl
 
       - name: Ejecutar detector en vivo en caídas
         id: run_bot
         env:
           PYTHONUNBUFFERED: "1"
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TOPIC_ID_PERDEDORAS: ${{ secrets.TOPIC_ID_PERDEDORAS }}
-          STATE_FILE: "perdedoras_silenciosas.json"
-          CAPITAL_REFERENCIA_USD: "2000"
-          ALERT_ON_RECHAZO: "false"
-          COOLDOWN_MINUTES: "15"
-          LIVE_STEP_DROP_PCT: "1.0"
-          LIVE_TICK_DROP_PCT: "0.7"
+          MAESTRO_EXCEL_FILE: "PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx"
+          TOP_MKT_LOSERS: "10"
+          MIN_VOL_MKT_LOSERS: "1000000"
         run: |
           set -euo pipefail
 
-          SCRIPT_PATH=""
-          for candidate in \
-            "bot_perdedoras.py" \
-            "panel-cripto/bot_perdedoras.py" \
-            "perdedoras/bot_perdedoras.py" \
-            "scripts/bot_perdedoras.py"
-          do
-            if [ -f "$candidate" ]; then
-              SCRIPT_PATH="$candidate"
-              break
-            fi
-          done
-
-          if [ -z "$SCRIPT_PATH" ]; then
-            SCRIPT_PATH="$(find . -maxdepth 3 -name '*perdedor*.py' | head -n 1 || true)"
+          SCRIPT_PATH="bot_perdedoras_silencioso.py"
+          if [ ! -f "$SCRIPT_PATH" ]; then
+            SCRIPT_PATH="$(find . -maxdepth 3 -name 'bot_perdedoras_silencioso.py' | head -n 1 || true)"
           fi
 
-          if [ -z "$SCRIPT_PATH" ]; then
-            echo "ERROR: No se encontró bot_perdedoras.py en el repo. Archivos .py disponibles:"
+          if [ -z "$SCRIPT_PATH" ] || [ ! -f "$SCRIPT_PATH" ]; then
+            echo "ERROR: No se encontró bot_perdedoras_silencioso.py en el repo."
             find . -maxdepth 3 -name '*.py' | sort
             exit 1
           fi
@@ -84,34 +63,34 @@ jobs:
           cd "$SCRIPT_DIR"
           python "$SCRIPT_NAME"
 
-      - name: Guardar memoria de caídas sin conflictos
+      - name: Guardar Excel de perdedoras sin conflictos
         if: steps.run_bot.outcome == 'success'
         env:
-          STATE_FILE: "perdedoras_silenciosas.json"
+          MAESTRO_EXCEL_FILE: "PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx"
         run: |
           set -euo pipefail
 
-          STATE_NAME="${STATE_FILE:-perdedoras_silenciosas.json}"
+          EXCEL_NAME="${MAESTRO_EXCEL_FILE:-PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx}"
           BASE_DIR="${SCRIPT_DIR:-$PWD}"
           REPO_ROOT="$PWD"
 
-          if [ -f "$BASE_DIR/$STATE_NAME" ]; then
-            SRC_STATE="$BASE_DIR/$STATE_NAME"
-          elif [ -f "$REPO_ROOT/$STATE_NAME" ]; then
-            SRC_STATE="$REPO_ROOT/$STATE_NAME"
+          if [ -f "$BASE_DIR/$EXCEL_NAME" ]; then
+            SRC_EXCEL="$BASE_DIR/$EXCEL_NAME"
+          elif [ -f "$REPO_ROOT/$EXCEL_NAME" ]; then
+            SRC_EXCEL="$REPO_ROOT/$EXCEL_NAME"
           else
-            echo "Sin archivo de estado ($STATE_NAME) para guardar."
+            echo "Sin archivo Excel ($EXCEL_NAME) para guardar."
             exit 0
           fi
 
-          REL_STATE="${SRC_STATE#$REPO_ROOT/}"
-          [ "$REL_STATE" = "$SRC_STATE" ] && REL_STATE="$STATE_NAME"
+          REL_EXCEL="${SRC_EXCEL#$REPO_ROOT/}"
+          [ "$REL_EXCEL" = "$SRC_EXCEL" ] && REL_EXCEL="$EXCEL_NAME"
 
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           TMP_DIR="$(mktemp -d)"
-          cp -f "$SRC_STATE" "$TMP_DIR/state.json"
+          cp -f "$SRC_EXCEL" "$TMP_DIR/maestro.xlsx"
 
           BRANCH="${GITHUB_REF_NAME:-main}"
           PUSH_OK=0
@@ -120,17 +99,17 @@ jobs:
             git fetch origin "$BRANCH"
             git reset --hard "origin/$BRANCH"
 
-            mkdir -p "$(dirname "$REL_STATE")"
-            cp -f "$TMP_DIR/state.json" "$REL_STATE"
-            git add -f "$REL_STATE"
+            mkdir -p "$(dirname "$REL_EXCEL")"
+            cp -f "$TMP_DIR/maestro.xlsx" "$REL_EXCEL"
+            git add -f "$REL_EXCEL"
 
             if git diff --cached --quiet; then
-              echo "Sin cambios en $REL_STATE."
+              echo "Sin cambios en $REL_EXCEL."
               PUSH_OK=1
               break
             fi
 
-            git commit -m "Auto-update: Memoria Perdedoras En Vivo [skip ci]"
+            git commit -m "Auto-update: Perdedoras Maestro v1_2 [skip ci]"
             if git push origin "HEAD:$BRANCH"; then
               PUSH_OK=1
               break
@@ -141,6 +120,6 @@ jobs:
           rm -rf "$TMP_DIR"
 
           if [ "$PUSH_OK" -ne 1 ]; then
-            echo "ERROR: No se pudo guardar $REL_STATE tras 5 intentos."
+            echo "ERROR: No se pudo guardar $REL_EXCEL tras 5 intentos."
             exit 1
           fi
