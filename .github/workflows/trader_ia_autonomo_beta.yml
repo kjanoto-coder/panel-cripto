@@ -97,10 +97,24 @@ jobs:
           RAMA="$(git rev-parse --abbrev-ref HEAD)"
           for intento in 1 2 3 4; do
             git fetch origin "$RAMA"
-            git rebase --autostash "origin/$RAMA"
-            if git push origin "HEAD:$RAMA"; then
-              echo "Push OK en intento $intento."
-              exit 0
+            if git rebase --autostash -X theirs "origin/$RAMA"; then
+              if git push origin "HEAD:$RAMA"; then
+                echo "Push OK en intento $intento."
+                exit 0
+              fi
+            else
+              echo "Conflicto en rebase; resolviendo artefactos con origin/$RAMA..."
+              git rebase --abort || true
+              git checkout --theirs -- pase_trader_ia.json 2>/dev/null || true
+              git reset --soft "origin/$RAMA" || true
+              git add -A
+              if ! git diff --staged --quiet; then
+                git commit -m "chore(carril-rapido): sync con origin/$RAMA"
+              fi
+              if git push origin "HEAD:$RAMA"; then
+                echo "Push OK tras sincronizar en intento $intento."
+                exit 0
+              fi
             fi
             echo "Reintentando push ($intento/4)..."
             sleep $((intento * 2))
