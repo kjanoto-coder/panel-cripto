@@ -87,23 +87,34 @@ jobs:
           CAPITAL_RAPIDO_USD: "1800.0"
           META_SEMANAL_USD: "600.0"
 
-          # V7.5.7: Doble llave de microestructura en vivo (/depth + /aggTrades limit=500)
+          # Doble llave de microestructura en vivo (/depth + /aggTrades limit=500)
           ACTIVAR_FILTRO_MICROESTRUCTURA: ${{ github.event.inputs.activar_filtro_microestructura || 'true' }}
           MAX_SPREAD_PCT: "0.15"
           MIN_TAKER_60S_PCT: "60.0"
           MIN_BID_ASK_RATIO: "1.25"
 
-          MIN_VOL_USDT_24H: "3000000.0"
+          # V7.6.0 Punto 1: Liquidez flexible ($1.2M) + Piso silencioso 15m
+          MIN_VOL_USDT_24H: "1200000.0"
           MAX_ANTIGUEDAD_PASE_MIN: "90.0"
+          ACTIVAR_PISO_SILENCIOSO_15M: "true"
+          MAX_RANGO_VELA_15M_PCT: "1.10"
+          MAX_SPREAD_MA_15M_PCT: "2.50"
 
           MIN_VOL_SURGE_5M: "1.60"
           MIN_TAKER_BUY_5M_PCT: "56.0"
           MIN_VOL_SALTO_VERDE_ROJO_5M: "1.75"
           MIN_TAKER_SALTO_VERDE_ROJO_PCT: "56.0"
           MIN_VOL_MADRUGADA_5M: "2.00"
-          MIN_VOL_IGNICION_POOL_VERDE: "2.00"
-          MIN_TAKER_IGNICION_POOL_VERDE: "56.0"
+
+          # V7.6.0 Punto 7: Continuidad desde 1_POOL_VERDE_ACUMULATIVO
+          MIN_VOL_IGNICION_POOL_VERDE: "1.50"
+          MIN_TAKER_IGNICION_POOL_VERDE: "50.0"
+          MIN_POTENCIAL_POOL_VERDE: "60.0"
+
+          # V7.6.0 Punto 3: Re-intento rápido en monedas prioritarias
           ENFRIAMIENTO_CORTE_MIN: "240.0"
+          ENFRIAMIENTO_REINTENTO_PRIORITARIA_MIN: "30.0"
+
           MAX_BB_1H_COMPRESION_PCT: "6.5"
           VIGENCIA_RELEVO_HORAS: "6.0"
           RSI_MIN_IGNICION_5M: "45.0"
@@ -112,12 +123,16 @@ jobs:
           MAX_MECHA_SUPERIOR_RATIO: "0.45"
           TECHO_CAMBIO_24H_ENTRADA_PCT: "25.0"
 
-          # V7.5.7: Asimetría R/R ajustada
+          # V7.6.0 Puntos 2, 5 y 6: Stop por origen, parcial 50/50 y colchón slippage
           COMISION_IDA_VUELTA_PCT: "0.20"
+          COLCHON_SLIPPAGE_TOL_CERO_PCT: "0.25"
           STOP_PERDIDA_MAX_PCT: "0.45"
+          STOP_ESTRUCTURAL_PISO_PCT: "3.5"
           ACTIVACION_TOLERANCIA_CERO_PCT: "1.15"
           BLINDAJE_PISO_REAL_NETO_PCT: "0.05"
           RETROCESO_PICO_TRAMO2_PCT: "0.45"
+          ACTIVAR_TOMA_PARCIAL_50_50: "true"
+          RETROCESO_PICO_TRAMO2_REMANENTE_PCT: "2.50"
           UMBRAL_EXPANSION_TRAMO3_PCT: "2.50"
           RETROCESO_PICO_TRAMO3_PCT: "1.10"
           UMBRAL_EXPANSION_TRAMO4_PCT: "8.00"
@@ -195,7 +210,7 @@ jobs:
               exit 0
             fi
 
-            git commit -m "chore(carril-rapido): v7.5.7 relevo 3x3 + microestructura + excel maestro [skip ci]"
+            git commit -m "chore(carril-rapido): v7.6.0 piso 15m + reintento + parcial 50/50 + excel maestro [skip ci]"
             if git push origin "HEAD:$CURRENT_BRANCH"; then
               echo "Push exitoso en intento ${attempt}."
               PUSH_OK=1
