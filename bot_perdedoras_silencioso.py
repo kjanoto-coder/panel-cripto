@@ -34,11 +34,11 @@ EXCL_BASE = {
 }
 
 BINANCE_ENDPOINTS = [
-    "https://data-api.binance.vision",
-    "https://api.binance.com",
-    "https://api1.binance.com",
-    "https://api2.binance.com",
-    "https://api3.binance.com",
+    "[https://data-api.binance.vision](https://data-api.binance.vision)",
+    "[https://api.binance.com](https://api.binance.com)",
+    "[https://api1.binance.com](https://api1.binance.com)",
+    "[https://api2.binance.com](https://api2.binance.com)",
+    "[https://api3.binance.com](https://api3.binance.com)",
 ]
 
 HEADERS = {
@@ -500,4 +500,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-```[cite: 14]
