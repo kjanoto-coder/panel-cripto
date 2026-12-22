@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.9 - Unificado SPOT PURO + Sync Integral + Tech Scan Paralelo + Taker Real 5m + Saneamiento JSON)
+bot_pre_explosion_v3_sincronizado.py (v5.10 - Unificado SPOT PURO + Sync Integral v13 + Tech Scan Paralelo + Taker Real 5m + Saneamiento JSON)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
-  1) Eslabón 1 (JSONs -> Espejo v12 en modo solo lectura respecto a Cazador V6):
+  1) Eslabón 1 (JSONs -> Espejo v13 en modo solo lectura respecto a Cazador V6):
 - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
 - Excluye estrictamente High-Caps y la lista maestra unificada de sintéticos *B (incluye SQQQB y TQQQB).
 - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
@@ -16,7 +16,7 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
 - Actualiza 5B_COMPRIMIDAS_TRADER y 5D_SEGUIMIENTO_ROJAS_DIARIO hasta el último corte real.
 - Sincroniza 6_PREGATILLO_5M_CARRIL2 con las mismas monedas exactas de 5B_COMPRIMIDAS_TRADER y actualiza la referencia de fila en 5B.
 - Actualiza y ordena 5C_VERDE_A_ROJA, 5E_TESOROS_CICLO_COMPLETO y 7_AUTOPSIA_1_CORTE_345 por fecha desc.
-- Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real.
+- Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real y limpia filas sobrantes.
 - Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO (columna D unificada en escala 0-100) y ordena por fecha desc.
 - Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO (preserva pestaña, comentarios y limpia estilos previos).
   4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m + Purga de Pares Muertos + Saneamiento JSON Atómico + Telegram Topic 2464).
@@ -54,8 +54,11 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.9-UNIFICADO-SANEADO-TAKER5M)"
-DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx").strip()
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.10-UNIFICADO-SANEADO-V13)"
+DEFAULT_EXCEL_FILE = os.getenv(
+    "AUDIT_EXCEL_PATH",
+    "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+).strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
@@ -147,7 +150,12 @@ def safe_float(val: Any, default: Optional[float] = 0.0) -> Optional[float]:
         return default
 
 
-def normalizar_max_subida_pct(val: Any) -> float:
+def normalizar_max_subida_pct(val: Any, es_ratio: bool = False) -> float:
+    """
+    Convierte a escala porcentual (ej: 15.5 = +15.5%).
+    Solo multiplica por 100 cuando `es_ratio=True` (p. ej. celdas Excel con formato `%`),
+    evitando inflar subidas pequeñas ya expresadas en % (ej: 0.45% -> 45%).
+    """
     if val is None:
         return 0.0
     if isinstance(val, str):
@@ -158,11 +166,11 @@ def normalizar_max_subida_pct(val: Any) -> float:
         fval = safe_float(s, 0.0)
         if has_pct:
             return fval
-        return fval * 100.0 if abs(fval) < 1.0 else fval
+        return fval * 100.0 if es_ratio else fval
     fval = safe_float(val, 0.0)
     if fval == 0.0:
         return 0.0
-    return fval * 100.0 if abs(fval) < 1.0 else fval
+    return fval * 100.0 if es_ratio else fval
 
 
 def normalizar_prob_ia_pct(val: Any, default: float = 75.0) -> float:
@@ -1370,7 +1378,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.9", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.10", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1672,7 +1680,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
                 }
             return cazador_coins, stats, valid
         except Exception as exc:
-            logger.warning("No se pudo leer Cazador externo (%s); se usa espejo interno de v12.", exc)
+            logger.warning("No se pudo leer Cazador externo (%s); se usa espejo interno del libro maestro.", exc)
 
     if master_xlsx and master_xlsx.exists():
         xls = pd.ExcelFile(master_xlsx)
@@ -1703,7 +1711,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
 
 
 # ==============================================================================
-# ESLABON 3: ACTUALIZACION EN CADENA DE TODAS LAS HOJAS OPERATIVAS DEL EXCEL V12
+# ESLABON 3: ACTUALIZACION EN CADENA DE TODAS LAS HOJAS OPERATIVAS DEL EXCEL V13
 # ==============================================================================
 def _limpiar_rango_celdas(ws: openpyxl.worksheet.worksheet.Worksheet, r_start: int, r_end: int, c_max: int) -> None:
     empty_fill = PatternFill(fill_type=None)
@@ -1932,8 +1940,12 @@ def _leer_extremos_previos_15(wb: openpyxl.Workbook) -> Dict[Tuple[str, str], Tu
             mon = normalize_coin(ws.cell(r, 2).value)
             if not mon:
                 continue
-            p_max = normalizar_max_subida_pct(ws.cell(r, 8).value) if ws.cell(r, 8).value not in (None, "-") else None
-            p_min = normalizar_max_subida_pct(ws.cell(r, 9).value) if ws.cell(r, 9).value not in (None, "-") else None
+            cell_max = ws.cell(r, 8)
+            cell_min = ws.cell(r, 9)
+            es_ratio_max = "%" in str(cell_max.number_format or "")
+            es_ratio_min = "%" in str(cell_min.number_format or "")
+            p_max = normalizar_max_subida_pct(cell_max.value, es_ratio=es_ratio_max) if cell_max.value not in (None, "-") else None
+            p_min = normalizar_max_subida_pct(cell_min.value, es_ratio=es_ratio_min) if cell_min.value not in (None, "-") else None
             extremos[(current_date, mon)] = (p_max, p_min)
     return extremos
 
@@ -2275,6 +2287,7 @@ def sincronizar_y_ordenar_todo_v54(
     df_win_corte = df[(df["Fecha_S"] == fecha_corte) & (df["Max_Sub_Pct"] >= 8.0)].sort_values("Max_Sub_Pct", ascending=False).drop_duplicates(subset=["Moneda_Norm"], keep="first")
     if "8_AUTOPSIA_2_GANADORAS_HOY" in wb.sheetnames and not df_win_corte.empty:
         ws8 = wb["8_AUTOPSIA_2_GANADORAS_HOY"]
+        last_8 = 6 + len(df_win_corte)
         for idx, (_, rr) in enumerate(df_win_corte.iterrows()):
             r_out = 6 + idx
             mon = rr["Moneda_Norm"]
@@ -2286,16 +2299,29 @@ def sincronizar_y_ordenar_todo_v54(
             ws8.cell(r_out, 4, p_act)
             ws8.cell(r_out, 5, round(((p_act - p_ini) / p_ini) * 100.0, 2) if p_ini > 0 else 0.0)
             ws8.cell(r_out, 7, round(float(rr["Max_Sub_Pct"]), 2))
+        for r_clr in range(last_8, ws8.max_row + 1):
+            c1 = str(ws8.cell(r_clr, 1).value or "").strip().upper()
+            if c1.startswith("BLOQUE"):
+                break
+            for col in range(1, 8):
+                ws8.cell(r_clr, col).value = None
         out["autopsia2_hoy"] = len(df_win_corte)
 
     if "9_AUTOPSIA_3_FORENSE_24H" in wb.sheetnames and not df_win_corte.empty:
         ws9 = wb["9_AUTOPSIA_3_FORENSE_24H"]
+        last_9 = 6 + len(df_win_corte)
         for idx, (_, rr) in enumerate(df_win_corte.iterrows()):
             r_out = 6 + idx
             mon = rr["Moneda_Norm"]
             ws9.cell(r_out, 1, fecha_corte)
             ws9.cell(r_out, 2, mon)
             ws9.cell(r_out, 6, f"SUBIDA_DIA: +{round(float(rr['Max_Sub_Pct']), 2)}%")
+        for r_clr in range(last_9, ws9.max_row + 1):
+            c1 = str(ws9.cell(r_clr, 1).value or "").strip().upper()
+            if c1.startswith("BLOQUE"):
+                break
+            for col in range(1, 7):
+                ws9.cell(r_clr, col).value = None
         out["autopsia3_hoy"] = len(df_win_corte)
 
     if "10_CAZADOR_Y_EMBUDO" in wb.sheetnames:
@@ -2482,7 +2508,7 @@ def construir_resumen_telegram(
         btc_line = f"₿ BTC: SIN DATO VIVO ({btc.get('btc_status') or 'ERROR_API'})"
 
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.9 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.10 (SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {', '.join(json_ctx.get('archivos_json', [])) or 'ninguno'}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -2555,8 +2581,15 @@ def guardar_estado_json_vivo(
     purgadas_inactivas = 0
     if tickers_24h:
         antes = len(activos_map)
-        activos_map = {k: v for k, v in activos_map.items() if k in tickers_24h and safe_float(tickers_24h[k].get("lastPrice"), 0.0) > 0}
+        vivos = {k for k in tickers_24h if safe_float(tickers_24h[k].get("lastPrice"), 0.0) > 0}
+        activos_map = {k: v for k, v in activos_map.items() if k in vivos}
         purgadas_inactivas = antes - len(activos_map)
+        for sec in ("pregatillo_5m", "comprimidas", "saltos_verde_a_rojo", "ganadoras_hoy"):
+            cadena_v12[sec] = [
+                x for x in (cadena_v12.get(sec) or [])
+                if normalize_coin(x.get("coin")) in vivos
+            ]
+        saltos_vr = cadena_v12.get("saltos_verde_a_rojo", [])
 
     activos = [activos_map[k] for k in sorted(activos_map.keys())]
     payload = {
@@ -2682,7 +2715,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.9)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.10)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
