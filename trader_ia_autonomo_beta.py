@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.6.1-PISO-SILENCIOSO-Y-REINTENTO
+TRADER IA AUTÓNOMO • V7.6.1-PISO-SILENCIOSO-Y-REINTENTO (CORREGIDO)
 """
 
 import os
@@ -184,7 +184,7 @@ class ConfiguracionCarrilRapido:
 
     archivo_salida_trader: str = field(default_factory=lambda: (os.getenv("ARCHIVO_SALIDA_TRADER") or "estado_trader_ia_autonomo.json").strip())
     archivo_reporte_txt: str = field(default_factory=lambda: (os.getenv("ARCHIVO_REPORTE_TXT") or "reporte_trader_ia_autonomo.txt").strip())
-    archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
+    archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "registro_trader_ia_autonomo.xlsx").strip())
     archivo_excel_base: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_BASE") or "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx").strip())
 
     activar_filtro_microestructura: bool = field(default_factory=lambda: a_bool(os.getenv("ACTIVAR_FILTRO_MICROESTRUCTURA"), True))
@@ -277,6 +277,8 @@ def _request_json_con_reintento(session: requests.Session, url: str, params: dic
 
 
 def evaluar_microestructura_vivo(session: requests.Session, symbol: str, cfg: ConfiguracionCarrilRapido) -> dict:
+    if not cfg.activar_filtro_microestructura:
+        return {"micro_ok": True, "spread_pct": 0.0, "taker_60s_pct": 0.0, "bid_ask_ratio": 0.0, "vol_60s_usdt": 0.0, "detalle": "Filtro desactivado"}
     if session is None or not symbol:
         return {"micro_ok": True, "spread_pct": 0.0, "taker_60s_pct": 0.0, "bid_ask_ratio": 0.0, "vol_60s_usdt": 0.0, "detalle": "Sin sesión"}
     depth = None
@@ -522,7 +524,8 @@ def recibir_colchon_rojas_del_jefe(cfg: ConfiguracionCarrilRapido) -> tuple:
             _cargar_hojas_matriz_central_xlsx(ruta, rojas_map, orden_rojas, cfg)
             continue
         try:
-            data = json.load(open(ruta, "r", encoding="utf-8"))
+            with open(ruta, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
         except Exception:
             continue
         if not isinstance(data, dict):
@@ -667,6 +670,7 @@ def gestionar_3_francotiradores_relevo_caliente(traders_previos, colchon_jefe, m
     hubo_evento = False
     ocupados = set()
     salida = []
+    rechazos_micro = aprendizaje.setdefault("rechazos_microestructura", [])
     for i in range(cfg.traders_rapidos):
         tid = f"TRADER_ROJO_{i + 1}"
         prev = prev_map.get(tid) or {}
@@ -692,11 +696,21 @@ def gestionar_3_francotiradores_relevo_caliente(traders_previos, colchon_jefe, m
                 salida.append({**prev, "trader": tid, "ticker": tk, "fraccion_viva": frac, "pct_vivo": f"{int(frac*100)}%", "precio_actual": p_act, "pico_subida": pico, "rend_actual_pct": ev["rend_neto_pct"], "stop_loss": ev["stop_activo"], "pnl_vivo_usd": round((asig * frac) * (ev["rend_neto_pct"] / 100.0), 2), "estado": f"OPERANDO_SIN_TECHO ({ev['etapa']})"})
                 continue
         relevos = [c for c in colchon_jefe if c["ticker"] not in ocupados and not _moneda_en_enfriamiento_o_vetada(c["ticker"], aprendizaje, cfg, ahora_ts, bool(c.get("es_lista_activa")))[0]][:cfg.relevos_por_trader]
-        elegido = next((r for r in relevos if not escudo_btc_activo and (analisis_5m.get(r["ticker"]) or {}).get("disparo_quirurgico_ok") and evaluar_microestructura_vivo(session, f"{r['ticker']}USDT", cfg).get("micro_ok")), None) if not escudo_btc_activo else None
+        elegido = None
+        if not escudo_btc_activo:
+            for r in relevos:
+                if not (analisis_5m.get(r["ticker"]) or {}).get("disparo_quirurgico_ok"):
+                    continue
+                micro = evaluar_microestructura_vivo(session, f"{r['ticker']}USDT", cfg)
+                if micro.get("micro_ok"):
+                    elegido = r
+                    break
+                rechazos_micro.insert(0, {"hora": ts_art, "trader": tid, "ticker": r["ticker"], "detalle": micro.get("detalle", "")})
+                del rechazos_micro[100:]
         if elegido:
             hubo_evento = True
             ocupados.add(elegido["ticker"])
-            p_n = a_float((mapa_mercado.get(elegido["ticker"]) or {}).get("precio"), a_float(elegido.get("precio_actual"), 0.0))
+            p_n = a_float((mapa_mercado.get(elegido["ticker"]) or {}).get("precio"), a_float(elegido.get("precio_ref"), 0.0))
             asig = cfg.asignacion_base_trader_usd
             salida.append({"trader": tid, "estado": "DISPARO_QUIRURGICO", "ticker": elegido["ticker"], "symbol": f"{elegido['ticker']}USDT", "pct_vivo": "100%", "fraccion_viva": 1.0, "es_piso_15m": bool((analisis_5m.get(elegido["ticker"]) or {}).get("piso_15m_ok")), "fase": elegido.get("fase_origen", "ROJO"), "score": elegido.get("score", 80.0), "precio_entrada": p_n, "precio_actual": p_n, "pico_subida": p_n, "rend_actual_pct": round(-cfg.comision_ida_vuelta_pct, 2), "pnl_vivo_usd": round(asig * (-cfg.comision_ida_vuelta_pct / 100.0), 2), "asignacion_usd": asig, "cola_cupo": [r["ticker"] for r in relevos], "siguiente_relevo": ", ".join(r["ticker"] for r in relevos)})
         else:
@@ -731,13 +745,25 @@ def escribir_texto_atomico(ruta: str, texto: str) -> None:
     os.replace(tmp, ruta)
 
 
+def cargar_estado_previo(ruta: str) -> dict:
+    if not ruta or not os.path.isfile(ruta):
+        return {}
+    try:
+        with open(ruta, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def invocar_constructor_maestro_9_vinetas(estado_nuevo, cfg) -> str:
     for mod_name in ("constructor_excel_unificado_v2", "constructor_excel_unificado"):
         try:
             mod = __import__(mod_name)
             fn = getattr(mod, "generar_excel_maestro_unificado", None)
             if callable(fn):
-                return fn(ruta_estado_rapido=cfg.archivo_salida_trader, ruta_excel_salida=cfg.archivo_excel_registro, estado_rapido_override=estado_nuevo)
+                res = fn(ruta_estado_rapido=cfg.archivo_salida_trader, ruta_excel_salida=cfg.archivo_excel_registro, estado_rapido_override=estado_nuevo)
+                return str(res or cfg.archivo_excel_registro)
         except Exception:
             continue
     return ""
@@ -758,47 +784,104 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
 def enviar_telegram_si_configurado(session, texto_html, cfg, ruta_excel="", incluir_excel=False) -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
         return False
+    ok_msg = False
     try:
         payload = {"chat_id": cfg.telegram_chat_id, "text": texto_html[:4000], "parse_mode": "HTML", "disable_web_page_preview": True}
         if cfg.telegram_topic_id > 0:
             payload["message_thread_id"] = cfg.telegram_topic_id
         r = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage", json=payload, timeout=12)
-        return r.status_code == 200
+        ok_msg = r.status_code == 200
     except Exception:
-        return False
+        ok_msg = False
+    if incluir_excel and cfg.enviar_excel_telegram and ruta_excel and os.path.isfile(ruta_excel):
+        try:
+            data = {"chat_id": cfg.telegram_chat_id}
+            if cfg.telegram_topic_id > 0:
+                data["message_thread_id"] = str(cfg.telegram_topic_id)
+            with open(ruta_excel, "rb") as fh:
+                r_doc = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument", data=data, files={"document": (os.path.basename(ruta_excel), fh)}, timeout=25)
+            return ok_msg or (r_doc.status_code == 200)
+        except Exception:
+            pass
+    return ok_msg
 
 
-def ejecutar_ciclo_carril_rapido(session, cfg, ciclo=1, forzar_excel=False):
+def ejecutar_ciclo_carril_rapido(session, cfg, ciclo=1, forzar_excel=False, estado_previo=None):
     ahora_dt = ahora_art()
     ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
+    semana_act = semana_iso_art(ahora_dt)
+    prev = estado_previo if isinstance(estado_previo, dict) else cargar_estado_previo(cfg.archivo_salida_trader)
+
+    traders_prev = ((prev.get("vineta_2_grupo_trader_rojo") or {}).get("traders")) or []
+    apr_prev = ((prev.get("vineta_4_aprendizaje_y_calculadora") or {}).get("aprendizaje")) or {}
+    reset_semanal = cfg.auto_reset_semanal and bool(prev.get("semana")) and prev.get("semana") != semana_act
+    reset_total = (ciclo == 1 and cfg.reset_historial_rojo) or reset_semanal
+
     colchon, firma, origen = recibir_colchon_rojas_del_jefe(cfg)
     meta = {x["ticker"]: x for x in colchon}
-    tickers = [x["ticker"] for x in colchon]
-    mercado = consultar_radar_vivo_binance(session, tickers, tickers, cfg, meta)
-    apr = sanitizar_aprendizaje_rojo({}, reset_total=(ciclo == 1 and cfg.reset_historial_rojo))
-    traders, hubo = gestionar_3_francotiradores_relevo_caliente([], colchon, mercado.get("mapa") or {}, mercado.get("analisis_5m") or {}, bool(mercado.get("escudo_btc_activo")), apr, ts_art, cfg, session)
+    tickers_abiertos = [normalizar_ticker(t.get("ticker")) for t in traders_prev if isinstance(t, dict)]
+    tickers = list(dict.fromkeys([x["ticker"] for x in colchon] + [t for t in tickers_abiertos if t]))
+    mercado = consultar_radar_vivo_binance(session, tickers, [x["ticker"] for x in colchon], cfg, meta)
+    apr = sanitizar_aprendizaje_rojo(apr_prev, reset_total=reset_total)
+    traders, hubo = gestionar_3_francotiradores_relevo_caliente(
+        traders_prev,
+        colchon,
+        mercado.get("mapa") or {},
+        mercado.get("analisis_5m") or {},
+        bool(mercado.get("escudo_btc_activo")),
+        apr,
+        ts_art,
+        cfg,
+        session,
+    )
     estado = {
-        "bot": VERSION_BOT, "version": VERSION_BOT, "actualizado_art": ts_art, "semana": semana_iso_art(ahora_dt), "firma_cadena": firma,
-        "fuentes_vivo": {"pase_jefe": origen, "binance_live_ok": mercado.get("live_ok"), "klines_5m_ok": mercado.get("klines_5m_ok"), "klines_5m_total": mercado.get("klines_5m_total"), "btc_var_5m": mercado.get("btc_var_5m"), "btc_var_24h": mercado.get("btc_var_24h"), "escudo_btc_activo": mercado.get("escudo_btc_activo")},
+        "bot": VERSION_BOT,
+        "version": VERSION_BOT,
+        "actualizado_art": ts_art,
+        "semana": semana_act,
+        "firma_cadena": firma,
+        "fuentes_vivo": {
+            "pase_jefe": origen,
+            "binance_live_ok": mercado.get("live_ok"),
+            "klines_5m_ok": mercado.get("klines_5m_ok"),
+            "klines_5m_total": mercado.get("klines_5m_total"),
+            "btc_var_5m": mercado.get("btc_var_5m"),
+            "btc_var_24h": mercado.get("btc_var_24h"),
+            "escudo_btc_activo": mercado.get("escudo_btc_activo"),
+        },
         "vineta_2_grupo_trader_rojo": {"traders_count": cfg.traders_rapidos, "traders": traders},
         "vineta_3_mesa_limpia_jefe": {"rojas": colchon},
         "vineta_4_aprendizaje_y_calculadora": {"aprendizaje": apr},
     }
     escribir_json_atomico(cfg.archivo_salida_trader, estado)
+    ruta_excel = ""
     if forzar_excel or hubo:
-        invocar_constructor_maestro_9_vinetas(estado, cfg)
+        ruta_excel = invocar_constructor_maestro_9_vinetas(estado, cfg)
     resumen = construir_resumen_ejecutivo_html(estado, cfg)
     escribir_texto_atomico(cfg.archivo_reporte_txt, resumen + "\n")
-    return estado, (forzar_excel or hubo)
+    return estado, (forzar_excel or hubo), ruta_excel
 
 
 def main():
     cfg = ConfiguracionCarrilRapido()
     session = crear_sesion_resiliente(f"TraderRelevoCaliente/{VERSION_BOT}")
+    es_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
+    max_ciclos = int(os.getenv("MAX_CICLOS") or ("1" if es_ci else "0"))
+    ciclo = 0
+    estado_previo = cargar_estado_previo(cfg.archivo_salida_trader)
     try:
-        est, _ = ejecutar_ciclo_carril_rapido(session, cfg, ciclo=1, forzar_excel=True)
-        print(f"[{est['actualizado_art']}] Pase={est['fuentes_vivo']['pase_jefe']} | BTC5m={est['fuentes_vivo']['btc_var_5m']}%", flush=True)
-        enviar_telegram_si_configurado(session, construir_resumen_ejecutivo_html(est, cfg), cfg)
+        while True:
+            ciclo += 1
+            est, hubo_excel, ruta_excel = ejecutar_ciclo_carril_rapido(
+                session, cfg, ciclo=ciclo, forzar_excel=(ciclo == 1), estado_previo=estado_previo
+            )
+            estado_previo = est
+            print(f"[{est['actualizado_art']}] Ciclo={ciclo} Pase={est['fuentes_vivo']['pase_jefe']} | BTC5m={est['fuentes_vivo']['btc_var_5m']}%", flush=True)
+            if ciclo == 1 or cfg.enviar_telegram_cada_ciclo or hubo_excel:
+                enviar_telegram_si_configurado(session, construir_resumen_ejecutivo_html(est, cfg), cfg, ruta_excel=ruta_excel, incluir_excel=bool(ruta_excel))
+            if max_ciclos > 0 and ciclo >= max_ciclos:
+                break
+            time.sleep(cfg.intervalo_radar_5m_seg)
     finally:
         session.close()
 
