@@ -2,8 +2,14 @@
 # -*- coding: utf-8 -*-
 """
 Actualizador de PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx + Alertas Telegram.
-1) Actualiza el libro Excel (0_DASHBOARD_KPI, CHART_DATA, 1_TOP10_PERDEDORAS,
-   2_HISTORIAL_PERDEDORAS, 3_FAVORITAS_PERDEDORAS, 4_CRUCE_GANADORAS_PE).
+1) Actualiza el libro Excel:
+   - 0_RESUMEN_LIMPIO (vista limpia estilo Monedas Ganadoras)
+   - 0_DASHBOARD_KPI / CHART_DATA
+   - 1_TOP10_PERDEDORAS
+   - 2_HISTORIAL_PERDEDORAS
+   - 3_FAVORITAS_PERDEDORAS
+   - 4_CRUCE_GANADORAS_PE
+   - 6_REPORTE_DIARIO_FAV (ranking diario + bitácora acumulable por fecha)
 2) Envía a Telegram (tópico Monedas perdedoras):
    - Top 10 Perdedoras del día (ordenadas por mayor caída).
    - Tus monedas seguidoras (ordenadas por mayor caída).
@@ -106,6 +112,10 @@ def fmt_precio(p: float) -> str:
     if p < 1:
         return f"${p:.5f}"
     return f"${p:,.4f}"
+
+
+def fmt_excel_precio(p: float) -> str:
+    return "$#,##0.000000" if (p or 0) < 0.01 else "$#,##0.0000"
 
 
 def enviar_telegram(texto: str) -> bool:
@@ -331,9 +341,365 @@ def leer_flags_cruce(ws: openpyxl.worksheet.worksheet.Worksheet) -> Dict[str, Tu
     return flags
 
 
+def leer_bitacora_previa(wb: openpyxl.Workbook, fecha_hoy: str) -> List[dict]:
+    """Recupera filas de bitácora de días anteriores en 6_REPORTE_DIARIO_FAV."""
+    name = "6_REPORTE_DIARIO_FAV"
+    if name not in wb.sheetnames:
+        return []
+    ws = wb[name]
+    prev_rows: List[dict] = []
+    marker_row = None
+    for r in range(1, ws.max_row + 1):
+        val = str(ws.cell(r, 1).value or "")
+        if "BITÁCORA DIARIA" in val:
+            marker_row = r
+            break
+    if marker_row is None:
+        return []
+    for r in range(marker_row + 2, ws.max_row + 1):
+        fecha = str(ws.cell(r, 1).value or "").strip()
+        if not fecha or fecha == fecha_hoy:
+            continue
+        prev_rows.append({
+            "fecha": fecha,
+            "top_coin": ws.cell(r, 2).value or "-",
+            "pct_ratio": ws.cell(r, 3).value if ws.cell(r, 3).value is not None else 0.0,
+            "n_caida": ws.cell(r, 4).value if ws.cell(r, 4).value is not None else 0,
+            "n_rebote": ws.cell(r, 5).value if ws.cell(r, 5).value is not None else 0,
+            "en_top": ws.cell(r, 6).value or "Ninguna",
+            "nota": ws.cell(r, 7).value or "",
+        })
+    return prev_rows
+
+
+def construir_resumen_limpio(
+    wb: openpyxl.Workbook,
+    top10: List[Tuple[str, str, float, float, float]],
+    seg_rows: List[Tuple[str, float, float, float]],
+    hist_map: Dict[str, dict],
+    art_now: str,
+) -> None:
+    name = "0_RESUMEN_LIMPIO"
+    if name in wb.sheetnames:
+        del wb[name]
+    ws = wb.create_sheet(name, 0)
+    ws.views.sheetView[0].showGridLines = True
+
+    navy_fill = PatternFill("solid", fgColor="1E242B")
+    sub_fill = PatternFill("solid", fgColor="F3F4F6")
+    hdr_fill = PatternFill("solid", fgColor="2C3540")
+    zebra_fill = PatternFill("solid", fgColor="F9FAFB")
+    drop_fill = PatternFill("solid", fgColor="FDECEC")
+    pos_fill = PatternFill("solid", fgColor="EAF7EE")
+
+    thin_side = Side(style="thin", color="D1D5DB")
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    font_title = Font(name="Calibri", size=14, bold=True, color="FFFFFF")
+    font_sub = Font(name="Calibri", size=10, italic=True, color="374151")
+    font_sec = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    font_data = Font(name="Calibri", size=10, color="111827")
+    font_bold = Font(name="Calibri", size=10, bold=True, color="111827")
+    font_drop = Font(name="Calibri", size=10, bold=True, color="991B1B")
+    font_pos = Font(name="Calibri", size=10, bold=True, color="166534")
+
+    ws.merge_cells("A1:K1")
+    ws["A1"] = "PERDEDORAS BINANCE — VISTA LIMPIA (ESTILO GANADORAS)"
+    ws["A1"].font = font_title
+    ws["A1"].fill = navy_fill
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:K2")
+    ws["A2"] = f"Corte: {art_now} | Solo lo esencial: N°, Moneda, Precio, Caída 24h y Días Hist."
+    ws["A2"].font = font_sub
+    ws["A2"].fill = sub_fill
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 20
+
+    # Bloque izquierdo: Top 10
+    ws.merge_cells("A4:E4")
+    ws["A4"] = "TOP 10 PERDEDORAS DEL DÍA (SPOT)"
+    ws["A4"].font = font_sec
+    ws["A4"].fill = navy_fill
+    ws["A4"].alignment = Alignment(horizontal="center", vertical="center")
+
+    for c_idx, h in enumerate(["N°", "Moneda", "Precio ($)", "Caída 24h", "Días Hist."], 1):
+        cell = ws.cell(5, c_idx, h)
+        cell.font = font_hdr
+        cell.fill = hdr_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+
+    for i, (coin, _par, precio, pct, _vol) in enumerate(top10[:10]):
+        r = 6 + i
+        dias = int(hist_map.get(coin, {}).get("Dias_Perdedora", 1))
+        vals = [i + 1, coin, precio, pct / 100.0, dias]
+        for c_idx, v in enumerate(vals, 1):
+            cell = ws.cell(r, c_idx, v)
+            cell.border = border
+            if i % 2 == 1:
+                cell.fill = zebra_fill
+            if c_idx == 1:
+                cell.font = font_data
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif c_idx == 2:
+                cell.font = font_bold
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+            elif c_idx == 3:
+                cell.font = font_data
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = fmt_excel_precio(precio)
+            elif c_idx == 4:
+                cell.font = font_drop
+                cell.fill = drop_fill
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = "0.0%"
+            elif c_idx == 5:
+                cell.font = font_data
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    # Bloque derecho: Seguidoras
+    ws.merge_cells("G4:K4")
+    ws["G4"] = "MIS SEGUIDORAS (ORDENADAS POR CAÍDA)"
+    ws["G4"].font = font_sec
+    ws["G4"].fill = navy_fill
+    ws["G4"].alignment = Alignment(horizontal="center", vertical="center")
+
+    for offset, h in enumerate(["N°", "Moneda", "Precio ($)", "Caída 24h", "Estado"]):
+        c_idx = 7 + offset
+        cell = ws.cell(5, c_idx, h)
+        cell.font = font_hdr
+        cell.fill = hdr_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+
+    for i, (coin, precio, pct, _vol) in enumerate(seg_rows):
+        r = 6 + i
+        estado = "EN CAÍDA" if pct < -0.5 else ("PLANA" if pct <= 0.5 else "REBOTE")
+        vals = [i + 1, coin, precio, pct / 100.0, estado]
+        for offset, v in enumerate(vals):
+            c_idx = 7 + offset
+            cell = ws.cell(r, c_idx, v)
+            cell.border = border
+            if i % 2 == 1:
+                cell.fill = zebra_fill
+            if offset == 0:
+                cell.font = font_data
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif offset == 1:
+                cell.font = font_bold
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+            elif offset == 2:
+                cell.font = font_data
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = fmt_excel_precio(precio)
+            elif offset == 3:
+                if pct < 0:
+                    cell.font = font_drop
+                    cell.fill = drop_fill
+                else:
+                    cell.font = font_pos
+                    cell.fill = pos_fill
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = "0.0%"
+            elif offset == 4:
+                cell.font = font_drop if pct < -0.5 else (font_pos if pct > 0.5 else font_data)
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    widths = {
+        "A": 7, "B": 13, "C": 15, "D": 12, "E": 11,
+        "F": 4,
+        "G": 7, "H": 13, "I": 15, "J": 12, "K": 13,
+    }
+    for col_l, w in widths.items():
+        ws.column_dimensions[col_l].width = w
+    max_r = max(16, 6 + max(len(top10), len(seg_rows)))
+    ws.row_dimensions[4].height = 22
+    ws.row_dimensions[5].height = 22
+    for r in range(6, max_r + 1):
+        ws.row_dimensions[r].height = 20
+    ws.freeze_panes = "A6"
+
+
+def construir_reporte_diario_fav(
+    wb: openpyxl.Workbook,
+    top10: List[Tuple[str, str, float, float, float]],
+    seg_rows: List[Tuple[str, float, float, float]],
+    hist_map: Dict[str, dict],
+    fecha_hoy: str,
+    art_now: str,
+    prev_log: List[dict],
+) -> None:
+    name = "6_REPORTE_DIARIO_FAV"
+    if name in wb.sheetnames:
+        del wb[name]
+    ws = wb.create_sheet(name)
+    ws.views.sheetView[0].showGridLines = True
+
+    navy_fill = PatternFill("solid", fgColor="1E242B")
+    sub_fill = PatternFill("solid", fgColor="F3F4F6")
+    hdr_fill = PatternFill("solid", fgColor="2C3540")
+    zebra_fill = PatternFill("solid", fgColor="F9FAFB")
+    drop_fill = PatternFill("solid", fgColor="FDECEC")
+    pos_fill = PatternFill("solid", fgColor="EAF7EE")
+    flat_fill = PatternFill("solid", fgColor="F3F4F6")
+
+    thin_side = Side(style="thin", color="D1D5DB")
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    font_title = Font(name="Calibri", size=14, bold=True, color="FFFFFF")
+    font_sub = Font(name="Calibri", size=10, italic=True, color="374151")
+    font_sec = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    font_data = Font(name="Calibri", size=10, color="111827")
+    font_bold = Font(name="Calibri", size=10, bold=True, color="111827")
+    font_drop = Font(name="Calibri", size=10, bold=True, color="991B1B")
+    font_pos = Font(name="Calibri", size=10, bold=True, color="166534")
+
+    ws.merge_cells("A1:I1")
+    ws["A1"] = "6. REPORTE DIARIO — FAVORITAS / SEGUIDORAS Y CAÍDAS"
+    ws["A1"].font = font_title
+    ws["A1"].fill = navy_fill
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:I2")
+    ws["A2"] = f"Actualizado: {art_now} | Ordenadas de mayor a menor caída del día (formato limpio)"
+    ws["A2"].font = font_sub
+    ws["A2"].fill = sub_fill
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 20
+
+    ws.merge_cells("A4:I4")
+    ws["A4"] = f"DÍA {fecha_hoy} — FAVORITAS / SEGUIDORAS (ORDENADAS POR CAÍDA)"
+    ws["A4"].font = font_sec
+    ws["A4"].fill = navy_fill
+    ws["A4"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[4].height = 22
+
+    headers = [
+        "N°", "Fecha", "Moneda", "Precio ($)", "Caída 24h",
+        "Peor Caída Hist.", "Días Hist.", "En Top 10", "Estado",
+    ]
+    for c_idx, h in enumerate(headers, 1):
+        cell = ws.cell(5, c_idx, h)
+        cell.font = font_hdr
+        cell.fill = hdr_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+    ws.row_dimensions[5].height = 22
+
+    top_coins = {x[0] for x in top10}
+    for i, (coin, precio, pct, _vol) in enumerate(seg_rows):
+        r = 6 + i
+        h_info = hist_map.get(coin, {})
+        peor_val = float(h_info.get("Peor_Caida_Pct", pct if pct < 0 else 0.0))
+        dias_val = int(h_info.get("Dias_Perdedora", 0))
+        en_top = "SÍ" if coin in top_coins else "No"
+        estado = "EN CAÍDA" if pct < -0.5 else ("PLANA" if pct <= 0.5 else "REBOTE")
+
+        vals = [i + 1, fecha_hoy, coin, precio, pct / 100.0, peor_val / 100.0, dias_val, en_top, estado]
+        for c_idx, v in enumerate(vals, 1):
+            cell = ws.cell(r, c_idx, v)
+            cell.border = border
+            if i % 2 == 1:
+                cell.fill = zebra_fill
+            if c_idx in (1, 2, 7, 8):
+                cell.font = font_data
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif c_idx == 3:
+                cell.font = font_bold
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+            elif c_idx == 4:
+                cell.font = font_data
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = fmt_excel_precio(precio)
+            elif c_idx == 5:
+                cell.font = font_drop if pct < 0 else font_pos
+                cell.fill = drop_fill if pct < 0 else pos_fill
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = "0.0%"
+            elif c_idx == 6:
+                cell.font = font_drop if peor_val < 0 else font_data
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = "0.0%"
+            elif c_idx == 9:
+                cell.font = font_drop if estado == "EN CAÍDA" else (font_pos if estado == "REBOTE" else font_data)
+                cell.fill = drop_fill if estado == "EN CAÍDA" else (pos_fill if estado == "REBOTE" else flat_fill)
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[r].height = 20
+
+    start_log = 6 + len(seg_rows) + 2
+    ws.merge_cells(start_row=start_log, start_column=1, end_row=start_log, end_column=9)
+    hdr_log = ws.cell(start_log, 1, "BITÁCORA DIARIA (REGISTRO POR DÍA — SE ACUMULA EN CADA CORRIDA)")
+    hdr_log.font = font_sec
+    hdr_log.fill = navy_fill
+    hdr_log.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[start_log].height = 22
+
+    log_headers = ["Fecha", "Top Caída Favorita", "% Caída", "Monedas en Caída", "Monedas en Rebote", "En Top 10", "Notas"]
+    ws.merge_cells(start_row=start_log + 1, start_column=7, end_row=start_log + 1, end_column=9)
+    for c_idx in range(1, 10):
+        cell = ws.cell(start_log + 1, c_idx, log_headers[c_idx - 1] if c_idx <= 7 else None)
+        cell.font = font_hdr
+        cell.fill = hdr_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+    ws.row_dimensions[start_log + 1].height = 20
+
+    peor_fav = seg_rows[0] if seg_rows else ("-", 0.0, 0.0, 0.0)
+    n_caida = sum(1 for _c, _p, pct, _v in seg_rows if pct < -0.5)
+    n_rebote = sum(1 for _c, _p, pct, _v in seg_rows if pct > 0.5)
+    en_top_lista = ", ".join([c for c, _p, _pct, _v in seg_rows if c in top_coins]) or "Ninguna"
+
+    all_log = list(prev_log) + [{
+        "fecha": fecha_hoy,
+        "top_coin": peor_fav[0],
+        "pct_ratio": peor_fav[2] / 100.0,
+        "n_caida": n_caida,
+        "n_rebote": n_rebote,
+        "en_top": en_top_lista,
+        "nota": f"Corte {art_now}",
+    }]
+
+    for idx_l, entry in enumerate(all_log):
+        r_l = start_log + 2 + idx_l
+        ws.merge_cells(start_row=r_l, start_column=7, end_row=r_l, end_column=9)
+        vals_l = [
+            entry["fecha"], entry["top_coin"], entry["pct_ratio"],
+            entry["n_caida"], entry["n_rebote"], entry["en_top"], entry["nota"],
+            None, None,
+        ]
+        for c_idx in range(1, 10):
+            cell = ws.cell(r_l, c_idx, vals_l[c_idx - 1])
+            cell.border = border
+            cell.font = font_data
+            if c_idx == 3:
+                cell.font = font_drop if (entry["pct_ratio"] or 0) < 0 else font_pos
+                cell.fill = drop_fill if (entry["pct_ratio"] or 0) < 0 else pos_fill
+                cell.number_format = "0.0%"
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+            elif c_idx in (1, 2, 4, 5):
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            else:
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[r_l].height = 20
+
+    widths = {
+        "A": 8, "B": 13, "C": 13, "D": 15, "E": 13,
+        "F": 15, "G": 12, "H": 12, "I": 13,
+    }
+    for col_l, w in widths.items():
+        ws.column_dimensions[col_l].width = w
+    ws.freeze_panes = "A6"
+
+
 def actualizar_libro_maestro(
     top10: List[Tuple[str, str, float, float, float]],
     seg_rows: List[Tuple[str, float, float, float]],
+    art_now: str,
 ) -> Path:
     target_path = resolver_ruta_excel(EXCEL_FILE)
     wb = openpyxl.load_workbook(target_path) if target_path.is_file() else openpyxl.Workbook()
@@ -343,6 +709,7 @@ def actualizar_libro_maestro(
     now_utc = datetime.now(timezone.utc)
     fecha_hoy = now_utc.strftime("%Y-%m-%d")
     hora_hoy = now_utc.strftime("%H:%M:%S")
+    prev_log = leer_bitacora_previa(wb, fecha_hoy)
 
     ws_hist = wb["2_HISTORIAL_PERDEDORAS"]
     ws_cruce = wb["4_CRUCE_GANADORAS_PE"]
@@ -446,7 +813,7 @@ def actualizar_libro_maestro(
             ws_hist, f"E5:E{4 + len(hist_sorted)}", "-30", red_fill
         )
 
-    # 3. Actualizar 3_FAVORITAS_PERDEDORAS con tus seguidoras ordenadas por caída
+    # 3. Actualizar 3_FAVORITAS_PERDEDORAS
     limpiar_filas_desde(ws_fav, 5)
     for i, (coin, precio, pct, _vol) in enumerate(seg_rows):
         rr = 5 + i
@@ -538,6 +905,10 @@ def actualizar_libro_maestro(
         chart.height = 10
         ws_kpi.add_chart(chart, "A12")
 
+    # 6. Construir viñeta 6 (bitácora diaria acumulable) y 0_RESUMEN_LIMPIO al inicio
+    construir_reporte_diario_fav(wb, top10, seg_rows, hist_map, fecha_hoy, art_now, prev_log)
+    construir_resumen_limpio(wb, top10, seg_rows, hist_map, art_now)
+
     for ws in (ws_top10, ws_hist, ws_fav, ws_cruce, ws_kpi):
         for j in range(1, ws.max_column + 1):
             col_l = get_column_letter(j)
@@ -555,8 +926,8 @@ def main() -> None:
         return
 
     now_art = datetime.now(ART_TZ).strftime("%Y-%m-%d %H:%M ART")
+    fecha_hoy = datetime.now(ART_TZ).strftime("%Y-%m-%d")
 
-    # Filtrar top 10 perdedoras del día y mapa completo para seguidoras
     candidatos: List[Tuple[str, str, float, float, float]] = []
     por_moneda: Dict[str, Tuple[float, float, float]] = {}
 
@@ -579,10 +950,9 @@ def main() -> None:
         if es_par_spot_limpio(sym) and pct < 0 and vol >= MIN_VOL_MKT_LOSERS:
             candidatos.append((base, sym, precio, pct, vol))
 
-    candidatos.sort(key=lambda x: x[3])  # Más negativa primero
+    candidatos.sort(key=lambda x: x[3])
     top10 = candidatos[:TOP_MKT_LOSERS]
 
-    # Tus monedas seguidoras ordenadas de la que más bajó a la que menos
     seg_rows: List[Tuple[str, float, float, float]] = []
     for coin in SEGUIDORAS:
         if coin in por_moneda:
@@ -590,11 +960,9 @@ def main() -> None:
             seg_rows.append((coin, p, pct, vol))
     seg_rows.sort(key=lambda x: x[2])
 
-    # 1) Actualizar Excel
-    saved = actualizar_libro_maestro(top10, seg_rows)
+    saved = actualizar_libro_maestro(top10, seg_rows, now_art)
     print(f"[OK] Excel actualizado: {saved} ({time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())})")
 
-    # 2) Enviar Mensaje 1: Top 10 del día
     lineas_top10 = [
         f"📉 TOP {len(top10)} PERDEDORAS DEL DÍA (SPOT)",
         f"🗓 {now_art}",
@@ -609,7 +977,6 @@ def main() -> None:
 
     time.sleep(0.5)
 
-    # 3) Enviar Mensaje 2: Tus seguidoras ordenadas por caída
     lineas_seg = [
         "🎯 MIS SEGUIDORAS (ORDENADAS POR CAÍDA)",
         f"🗓 {now_art}",
@@ -623,12 +990,11 @@ def main() -> None:
         lineas_seg.append("Sin datos disponibles para la lista configurada.")
     enviar_telegram("\n".join(lineas_seg))
 
-    # 4) Enviar Excel adjunto al tópico
     if SEND_EXCEL_TELEGRAM:
         time.sleep(0.5)
         enviar_documento_telegram(
             saved,
-            caption=f"📘 {saved.name} • {now_art}",
+            caption=f"📘 {saved.name} • {fecha_hoy} ({now_art})",
         )
 
 
