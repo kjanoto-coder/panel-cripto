@@ -54,7 +54,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -107,12 +106,12 @@ jobs:
               print(f"Sync5B5D -> 5B_comprimidas={m.get('comprimidas_act',0)} | 5D_eventos_rojas={m.get('seguimiento_rojas_5d',0)} | 6_pregatillo={m.get('pregatillo_act',0)}")
           PY
 
-      - name: "Paso 2: Matriz Central V7.8.3 FULL LIVE -> Telegram Topic 33812"
+      - name: "Paso 2: Matriz Central V7.8.4 FULL LIVE -> Telegram Topic 33812"
         env:
           TELEGRAM_TOPIC_ID: "33812"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.8.3-FULL-LIVE-HARDENED)..."
+            echo "Ejecutando bot_matriz_central.py (V7.8.4-SYNC-BLINDADO)..."
             python bot_matriz_central.py --once --topic-id 33812
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz del repo."
@@ -137,6 +136,8 @@ jobs:
             "historial_pool_verde.json"
             "pase_trader_ia.json"
             "estado_matriz_central.json"
+            # Descomentar si querés persistir el Excel v13 actualizado en el repo:
+            # "$AUDIT_EXCEL_PATH"
           )
           for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
@@ -153,20 +154,20 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.3 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.4 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
-          # Respaldo temporal por si aparece algún archivo modificado sin trackear/stagerar
+          # Respaldo solo de archivos trackeados modificados (sin -u para no borrar .cache_matriz_live.json)
           STASHED=0
           if ! git diff --quiet; then
-            git stash push --keep-index -u -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
+            git stash push --keep-index -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
           fi
 
           PUSH_OK=0
           for attempt in 1 2 3; do
             echo "Intento de push ($attempt/3)..."
             if timeout 60 git fetch origin "$CURRENT_BRANCH"; then
-              if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+              if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
                 if timeout 60 git push origin "HEAD:$CURRENT_BRANCH"; then
                   echo "Push exitoso en intento $attempt."
                   PUSH_OK=1
