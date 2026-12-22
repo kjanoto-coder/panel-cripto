@@ -23,7 +23,7 @@ permissions:
 
 env:
   TZ: America/Argentina/Buenos_Aires
-  FUENTES_BOVEDA_LENTO: "pase_trader_ia.json,estado_matriz_central.json,historial_pool_verde.json,historial_maestro_blindado.json"
+  FUENTES_BOVEDA_LENTO: "pase_trader_ia.json,estado_matriz_central.json,historial_pool_verde.json,historial_maestro_blindado.json,MATRIZ_CENTRAL_MAESTRA.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
   ARCHIVO_ESTADO_LENTO: "estado_trader_lento.json"
   ARCHIVO_SALIDA_TRADER: "estado_trader_ia_autonomo.json"
   ARCHIVO_REPORTE_LENTO: "reporte_trader_lento.txt"
@@ -35,8 +35,16 @@ env:
   COMISION_IDA_VUELTA_PCT: "0.20"
   MAX_DISTANCIA_PISO_ENTRADA_PCT: "4.5"
   MIN_APARICIONES_BOVEDA: "2"
-  MAX_BB_1H_ACUMULACION_PCT: "4.5"
-  INVALIDACION_SOPORTE_PCT: "8.0"
+  DIAS_MADUREZ_PRIORIDAD: "15"
+  MAX_BB_1H_ACUMULACION_PCT: "6.5"
+
+  # V1.4: Firma del piso silencioso en 15m
+  EXIGIR_PISO_SILENCIOSO_15M: "true"
+  MAX_RANGO_VELA_15M_PCT: "1.10"
+  MAX_SPREAD_MA_15M_PCT: "2.50"
+
+  # V1.4: Stop estructural (5.0% default; cambiá a "8.0" si preferís más aire)
+  INVALIDACION_SOPORTE_PCT: "5.0"
   ACTIVACION_TRAILING_SWING_PCT: "15.0"
   OBJETIVO_TOMA_PARCIAL_PCT: "25.0"
   RETROCESO_TRAILING_4H_PCT: "4.5"
@@ -100,7 +108,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(trader-lento): actualizar estado y REGISTRO_TRADER_IA_MAESTRO.xlsx [skip ci]"
+          git commit -m "chore(trader-lento): v1.4 piso 15m + respaldo xlsx + REGISTRO_TRADER_IA_MAESTRO.xlsx [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
           for attempt in 1 2 3; do
             git fetch origin "$CURRENT_BRANCH"
