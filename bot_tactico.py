@@ -1,5 +1,6 @@
 import gc
 import glob
+import hashlib
 import html
 import json
 import os
@@ -513,6 +514,7 @@ def cargar_historial():
       "mencionadas": {},
       "resumen_dia": [],
       "ultimo_envio_excel": "",
+      "ultimo_excel_sha256": "",
       "posta": {},
       "graduadas_pre_explosion": {},
       "historial_completo": {},
@@ -522,6 +524,7 @@ def cargar_historial():
       with open(HISTORIAL_FILE, "r", encoding="utf-8") as f:
         data = json.load(f)
       base["ultimo_envio_excel"] = data.get("ultimo_envio_excel", "")
+      base["ultimo_excel_sha256"] = data.get("ultimo_excel_sha256", "")
       base["historial_completo"] = (
           data.get("historial_completo")
           if isinstance(data.get("historial_completo"), dict)
@@ -616,7 +619,6 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
       continue
 
   posta = historial.get("posta", {})
-  # Limpiar cualquier sintético heredado en posta
   for sym_old in list(posta.keys()):
     if sym_old.endswith("USDT") and sym_old[:-4] in EXCLUDED_SYNTHETIC_B:
       del posta[sym_old]
@@ -1140,8 +1142,6 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
 
 
 def _sincronizar_ganadoras_en_hoja_11(wb, hoy_dt):
-  """Sincroniza ganadoras desde AUDITORIA_VERDE_GANADORAS_UNIFICADA filtrando
-  estrictamente SPOT_PURO y excluyendo sintéticos *B."""
   if "11_BITACORA_GANADORAS_VIVO" not in wb.sheetnames:
     return 0
   ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
@@ -1421,7 +1421,6 @@ def _actualizar_registro_diario_hoja_9(wb, ws3, last_r3, grupos, hoy_dt):
 
 
 def _actualizar_ranking_monedas_hoja_4(wb, ws3, last_r3):
-  """Mantiene 4_RANKING_MONEDAS limpia de sintéticos *B y sin filas fantasmas."""
   if "4_RANKING_MONEDAS" not in wb.sheetnames:
     return
   ws4 = wb["4_RANKING_MONEDAS"]
@@ -1517,7 +1516,6 @@ def _actualizar_ranking_monedas_hoja_4(wb, ws3, last_r3):
 # NUEVAS GRILLAS DIARIAS: 12_PASE_PREEXPLOSION_DIA, 13_AMARILLAS, 14_ROJAS
 # ==============================================================================
 def _cargar_mapa_ganadoras_top10(wb):
-  """Devuelve (win_t10_by_coin, win_all_by_coin) con fecha >= fecha_pase."""
   registros = []
   candidatos_bot = sorted(glob.glob("AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx"))
   if candidatos_bot:
@@ -1695,7 +1693,6 @@ def _escribir_grilla_semanal(wb, sheet_name, titulo_banner, banner_color, items_
 
 
 def _actualizar_grillas_diarias_12_13_14(wb, ws3, last_r3):
-  """Regenera 12_PASE_PREEXPLOSION_DIA, 13_AMARILLAS_POR_DIA y 14_ROJAS_POR_DIA."""
   win_t10, win_all = _cargar_mapa_ganadoras_top10(wb)
   buckets = {"12": {}, "13": {}, "14": {}}
 
@@ -1961,21 +1958,33 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
 
 
 # ==============================================================================
-# ENVÍO A TELEGRAM (FORMATO EXTENDIDO Y DETALLADO)
+# ENVÍO A TELEGRAM (ESTRICTO ANTI-GENERAL + DEDUPLICACIÓN EXCEL)
 # ==============================================================================
+def _hash_archivo_sha256(ruta: str) -> str:
+  h = hashlib.sha256()
+  with open(ruta, "rb") as f:
+    for bloque in iter(lambda: f.read(65536), b""):
+      h.update(bloque)
+  return h.hexdigest()
+
+
 def _tg_post(endpoint, data=None, files=None):
   if not TELEGRAM_BOT_TOKEN:
     print("❌ TELEGRAM_BOT_TOKEN vacío: omitiendo envío a Telegram.")
     return False
+  topic_num = int(TELEGRAM_TOPIC_ID) if str(TELEGRAM_TOPIC_ID).isdigit() else 0
+  if topic_num <= 1:
+    print(f"🛑 Bloqueado envío a General: TOPIC_ID inválido ({TELEGRAM_TOPIC_ID!r}).")
+    return False
+
   url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{endpoint}"
   payload = dict(data or {})
   payload["chat_id"] = TELEGRAM_CHAT_ID
-  if TELEGRAM_TOPIC_ID and str(TELEGRAM_TOPIC_ID).isdigit() and int(TELEGRAM_TOPIC_ID) > 1:
-    payload["message_thread_id"] = int(TELEGRAM_TOPIC_ID)
+  payload["message_thread_id"] = topic_num
   try:
     r = requests.post(url, data=payload, files=files, timeout=20)
     if r.status_code == 200 and r.json().get("ok"):
-      print(f"📨 Telegram OK ({endpoint})")
+      print(f"📨 Telegram OK ({endpoint} -> topic {topic_num})")
       return True
     print(f"⚠️ Telegram error {endpoint} [{r.status_code}]: {r.text[:200]}")
   except Exception as e:
@@ -2060,6 +2069,10 @@ def enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, histo
     _tg_post("sendMessage", {"text": mensaje_actual, "parse_mode": "HTML", "disable_web_page_preview": True})
 
   if os.path.exists(EXCEL_TACTICO_FILE):
+    sha_actual = _hash_archivo_sha256(EXCEL_TACTICO_FILE)
+    if historial.get("ultimo_excel_sha256") == sha_actual:
+      print("⏭️ Excel V6 sin cambios respecto al último envío: omitiendo sendDocument.")
+      return
     with open(EXCEL_TACTICO_FILE, "rb") as f_xls:
       if _tg_post(
           "sendDocument",
@@ -2073,6 +2086,7 @@ def enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, histo
           },
           files={"document": f_xls},
       ):
+        historial["ultimo_excel_sha256"] = sha_actual
         historial["ultimo_envio_excel"] = ahora_art().strftime("%Y-%m-%d %H:%M")
         guardar_historial(historial)
 
