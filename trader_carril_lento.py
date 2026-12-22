@@ -1,19 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.3
+TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING • "HASTA QUE SUBA") V1.4
 ===================================================================
-Motor independiente para monedas de maduración lenta (Verdes / Acumulación en piso):
-1. Lee `historial_maestro_blindado.json`, `pase_trader_ia.json` y `estado_matriz_central.json`
-   (incluyendo `pool_verde_carril_lento`, `ordenes_verdes` y `monedas` con `dias_pool`).
-2. Opera 5 cupos de acumulación (`TRADER_LENTO_1..5`) con billetera separada ($1,700 USD -> $340 c/u).
-3. Compra sin apuros en zona de piso/soporte estructural 4H (ignora ruido intradía 5m).
-4. Sostiene días/semanas HASTA QUE SUBA:
-  - Toma parcial 50% al alcanzar +25% neto.
-  - Trailing amplio 4H (-4.5% desde el pico) una vez superado +15% de subida.
-  - Invalidación estructural solo si pierde soporte mayor (-8.0%).
-5. Vuelca la información combinada de ambos carriles al Excel Maestro Unificado
-   (`REGISTRO_TRADER_IA_MAESTRO.xlsx`) y reporta en Telegram ante eventos reales.
+Mejoras V1.4 sobre V1.3:
+1. Prioriza `data-api.binance.vision` para evitar bloqueos/timeouts en GitHub Actions.
+2. Lee también `.xlsx` (`1_POOL_VERDE_ACUMULATIVO` y `5E_TESOROS_CICLO_COMPLETO`) como respaldo directo.
+3. Incorpora filtro opcional de piso silencioso 15m (`rango_15m <= 1.10%` y `spread_MA(7/25/99) <= 2.50%`).
+4. Prioriza monedas maduras (`apariciones >= 15` días) en el ranking de compra.
+5. Stop estructural configurable (`5.0%` default, editable por `INVALIDACION_SOPORTE_PCT`).
 """
 
 import os
@@ -36,11 +31,11 @@ for mod, pkg in [("requests", "requests"), ("openpyxl", "openpyxl")]:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
 
 import requests
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V1.3-CARRIL-LENTO-SWING"
+VERSION_BOT = "V1.4-CARRIL-LENTO-PISO-15M"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -49,10 +44,11 @@ EXCL_BASE = {
 }
 
 BINANCE_BASE_URLS = [
-    "https://api.binance.com",
+    "https://data-api.binance.vision",
+    "https://api-gcp.binance.com",
     "https://api1.binance.com",
     "https://api2.binance.com",
-    "https://data-api.binance.vision",
+    "https://api.binance.com",
 ]
 
 
@@ -147,7 +143,7 @@ class ConfiguracionCarrilLento:
     fuentes_boveda: list = field(default_factory=lambda: [
         p.strip() for p in (
             os.getenv("FUENTES_BOVEDA_LENTO")
-            or "pase_trader_ia.json,estado_matriz_central.json,historial_pool_verde.json,historial_maestro_blindado.json"
+            or "pase_trader_ia.json,estado_matriz_central.json,historial_pool_verde.json,historial_maestro_blindado.json,MATRIZ_CENTRAL_MAESTRA.xlsx,AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"
         ).split(",") if p.strip()
     ])
 
@@ -160,19 +156,23 @@ class ConfiguracionCarrilLento:
         or "REGISTRO_TRADER_IA_MAESTRO.xlsx"
     ).strip())
 
-    # Capital y cupos del Carril Lento ($1,700 USD -> 5 cupos de $340 USD)
     capital_lento_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_LENTO_USD") or 1700.0))
     cupos_lentos: int = field(default_factory=lambda: int(float(os.getenv("CUPOS_LENTOS") or 5)))
     meta_mensual_lenta_usd: float = field(default_factory=lambda: float(os.getenv("META_MENSUAL_LENTA_USD") or 600.0))
 
-    # Reglas Swing "HASTA QUE SUBA"
     comision_ida_vuelta_pct: float = field(default_factory=lambda: float(os.getenv("COMISION_IDA_VUELTA_PCT") or 0.20))
     max_distancia_piso_entrada_pct: float = field(default_factory=lambda: float(os.getenv("MAX_DISTANCIA_PISO_ENTRADA_PCT") or 4.5))
     min_apariciones_boveda: int = field(default_factory=lambda: int(float(os.getenv("MIN_APARICIONES_BOVEDA") or 1)))
+    dias_madurez_prioridad: int = field(default_factory=lambda: int(float(os.getenv("DIAS_MADUREZ_PRIORIDAD") or 15)))
     max_bb_1h_acumulacion_pct: float = field(default_factory=lambda: float(os.getenv("MAX_BB_1H_ACUMULACION_PCT") or 6.5))
 
-    # Salidas estructurales amplias (inmunes al ruido intradía)
-    invalidacion_soporte_pct: float = field(default_factory=lambda: float(os.getenv("INVALIDACION_SOPORTE_PCT") or 8.0))
+    # V1.4: Firma del piso silencioso en 15m
+    exigir_piso_silencioso_15m: bool = field(default_factory=lambda: a_bool(os.getenv("EXIGIR_PISO_SILENCIOSO_15M"), True))
+    max_rango_vela_15m_pct: float = field(default_factory=lambda: float(os.getenv("MAX_RANGO_VELA_15M_PCT") or 1.10))
+    max_spread_ma_15m_pct: float = field(default_factory=lambda: float(os.getenv("MAX_SPREAD_MA_15M_PCT") or 2.50))
+
+    # V1.4: Stop estructural por defecto 5.0% (configurable vía env hasta 8.0%)
+    invalidacion_soporte_pct: float = field(default_factory=lambda: float(os.getenv("INVALIDACION_SOPORTE_PCT") or 5.0))
     activacion_trailing_swing_pct: float = field(default_factory=lambda: float(os.getenv("ACTIVACION_TRAILING_SWING_PCT") or 15.0))
     objetivo_toma_parcial_pct: float = field(default_factory=lambda: float(os.getenv("OBJETIVO_TOMA_PARCIAL_PCT") or 25.0))
     retroceso_trailing_4h_pct: float = field(default_factory=lambda: float(os.getenv("RETROCESO_TRAILING_4H_PCT") or 4.5))
@@ -188,7 +188,7 @@ class ConfiguracionCarrilLento:
 
 
 def _request_json(session: requests.Session, url: str, params: dict = None, timeout: float = 7.0):
-    for intento, espera in enumerate((0.4, 1.0, 1.8)):
+    for intento, espera in enumerate((0.3, 0.8, 1.5)):
         try:
             r = session.get(url, params=params, timeout=timeout)
             if r.status_code == 200:
@@ -208,6 +208,12 @@ def _ema_serie(valores: list, periodo: int) -> list:
     for v in valores[1:]:
         emas.append(v * k + emas[-1] * (1.0 - k))
     return emas
+
+
+def _sma_ultimo(valores: list, periodo: int) -> float:
+    if not valores or len(valores) < periodo:
+        return 0.0
+    return sum(valores[-periodo:]) / float(periodo)
 
 
 def _registrar_candidato(
@@ -235,26 +241,71 @@ def _registrar_candidato(
     prev = candidatos_map.get(tk)
     if not prev or sc > prev["score"] or ap > prev["apariciones"]:
         candidatos_map[tk] = {
-            "ticker": tk,
-            "symbol": f"{tk}USDT",
-            "fase": fase,
-            "apariciones": ap,
-            "precio_piso_boveda": p_piso_ok,
-            "precio_ref": p_ref_ok,
+            "ticker": tk, "symbol": f"{tk}USDT", "fase": fase, "apariciones": ap,
+            "precio_piso_boveda": p_piso_ok, "precio_ref": p_ref_ok,
             "bb_1h_pct": a_float(bb_1h, 4.0),
             "fecha_origen": str(fecha_det or ahora_art().strftime("%Y-%m-%d")),
             "score": sc,
         }
 
 
+def _ingestar_desde_xlsx(ruta_xlsx: str, candidatos_map: dict, cfg: ConfiguracionCarrilLento) -> None:
+    """Punto 7: Respaldo directo leyendo hojas verdes/tesoros del Excel."""
+    wb = None
+    try:
+        wb = load_workbook(ruta_xlsx, data_only=True)
+        for h_name in ("1_POOL_VERDE_ACUMULATIVO", "5E_TESOROS_CICLO_COMPLETO"):
+            if h_name not in wb.sheetnames:
+                continue
+            ws = wb[h_name]
+            header_row, col_map = None, {}
+            for r_idx in range(1, min(15, ws.max_row + 1)):
+                vals = [str(ws.cell(r_idx, c_idx).value or "").strip() for c_idx in range(1, ws.max_column + 1)]
+                if any(v.lower() == "moneda" for v in vals):
+                    header_row = r_idx
+                    for c_idx, v in enumerate(vals, 1):
+                        if v:
+                            col_map[v] = c_idx
+                    break
+            if not header_row:
+                continue
+            for r_idx in range(header_row + 1, ws.max_row + 1):
+                tk = normalizar_ticker(ws.cell(r_idx, col_map["Moneda"]).value if "Moneda" in col_map else None)
+                if not tk or tk == "BTC":
+                    continue
+                row = {k: ws.cell(r_idx, c_idx).value for k, c_idx in col_map.items()}
+                p_ref = a_float(row.get("Precio ($)") or row.get("Precio Actual ($)") or row.get("Precio Entrada ($)"), 0.0)
+                ap = int(a_float(row.get("Días Pool") or row.get("Días Seguimiento") or row.get("Días"), 1))
+                bb_1h = a_float(row.get("BB 1H (%)"), 4.0)
+                sc = a_float(row.get("Potencial Subida") or row.get("Prioridad (%)"), 70.0)
+                if h_name == "5E_TESOROS_CICLO_COMPLETO":
+                    ap = max(ap, cfg.dias_madurez_prioridad)
+                    sc = max(sc, 82.0)
+                _registrar_candidato(
+                    candidatos_map, tk=tk, apariciones=ap, p_piso=p_ref, p_ref=p_ref,
+                    bb_1h=bb_1h, score=sc, fase="TESORO_CICLO" if "TESOROS" in h_name else "VERDE_ACUMULACION",
+                )
+    except Exception:
+        return
+    finally:
+        if wb is not None:
+            try:
+                wb.close()
+            except Exception:
+                pass
+
+
 def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
-    """Lee el Pase de la Matriz / Bóveda Verde para detectar acumulación en piso."""
     candidatos_map = {}
 
     for fuente in cfg.fuentes_boveda:
         ruta = buscar_archivo_mas_reciente(fuente)
         if not ruta or not os.path.isfile(ruta):
             continue
+        if ruta.lower().endswith(".xlsx"):
+            _ingestar_desde_xlsx(ruta, candidatos_map, cfg)
+            continue
+
         try:
             with open(ruta, "r", encoding="utf-8") as fp:
                 data = json.load(fp)
@@ -263,7 +314,6 @@ def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
         if not isinstance(data, dict):
             continue
 
-        # 1. Listas verdes explícitas generadas por bot_matriz_central.py
         for k_list in ("pool_verde_carril_lento", "ordenes_verdes", "carril_lento_verdes", "acumulacion_swing"):
             arr = data.get(k_list)
             if not isinstance(arr, list):
@@ -276,25 +326,15 @@ def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
                 p_piso = a_float(it.get("limit_2") or it.get("limit_1") or it.get("precio_piso") or p_ref, p_ref)
                 ap = int(a_float(it.get("dias_pool") or it.get("apariciones"), 2))
                 sc = a_float(
-                    it.get("prioridad_pct")
-                    or it.get("score")
-                    or it.get("potencial_subida")
-                    or it.get("score_final"),
+                    it.get("prioridad_pct") or it.get("score") or it.get("potencial_subida") or it.get("score_final"),
                     75.0,
                 )
                 _registrar_candidato(
-                    candidatos_map,
-                    tk=tk,
-                    apariciones=ap,
-                    p_piso=p_piso,
-                    p_ref=p_ref,
-                    bb_1h=a_float(it.get("bb_1h"), 4.0),
-                    score=sc,
-                    fecha_det=str(data.get("actualizado_art") or "")[:10],
-                    fase="VERDE_ACUMULACION",
+                    candidatos_map, tk=tk, apariciones=ap, p_piso=p_piso, p_ref=p_ref,
+                    bb_1h=a_float(it.get("bb_1h"), 4.0), score=sc,
+                    fecha_det=str(data.get("actualizado_art") or "")[:10], fase="VERDE_ACUMULACION",
                 )
 
-        # 2. Diccionario `monedas` (compatible con `historial_pool_verde.json` y `historial_maestro_blindado.json`)
         monedas_dict = data.get("monedas")
         if isinstance(monedas_dict, dict):
             for tk_raw, info in monedas_dict.items():
@@ -305,7 +345,8 @@ def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
                     continue
                 apariciones = int(a_float(info.get("dias_pool") or info.get("apariciones") or info.get("conteo"), 1))
                 p_piso = a_float(
-                    info.get("precio_piso") or info.get("precio_inicial") or info.get("precio_min") or info.get("ultimo_precio") or info.get("precio"),
+                    info.get("precio_piso") or info.get("precio_inicial") or info.get("precio_min")
+                    or info.get("ultimo_precio") or info.get("precio"),
                     0.0,
                 )
                 p_ult = a_float(
@@ -324,23 +365,37 @@ def cargar_candidatos_acumulacion(cfg: ConfiguracionCarrilLento) -> list:
                     100.0, 55.0 + apariciones * 5.0 + (10.0 if bb_1h <= cfg.max_bb_1h_acumulacion_pct else 0.0)
                 )
                 _registrar_candidato(
-                    candidatos_map,
-                    tk=tk,
-                    apariciones=apariciones,
-                    p_piso=p_piso,
-                    p_ref=p_ult,
-                    bb_1h=bb_1h,
-                    score=score,
-                    fecha_det=fecha_det,
-                    fase=fase,
+                    candidatos_map, tk=tk, apariciones=apariciones, p_piso=p_piso, p_ref=p_ult,
+                    bb_1h=bb_1h, score=score, fecha_det=fecha_det, fase=fase,
                 )
 
-    lista = sorted(candidatos_map.values(), key=lambda x: (-x["score"], -x["apariciones"], x["ticker"]))
+    # Prioriza monedas maduras (15+ días) sin descartar el resto
+    lista = sorted(
+        candidatos_map.values(),
+        key=lambda x: (-int(x["apariciones"] >= cfg.dias_madurez_prioridad), -x["score"], -x["apariciones"], x["ticker"]),
+    )
     return lista[:25]
 
 
-def evaluar_estructura_4h_binance(session: requests.Session, tickers: list) -> dict:
-    """Consulta precios actuales y estructura 4H en Binance (sin mirar ruido de 5m)."""
+def _evaluar_piso_silencioso_15m(kl_15m: list, cfg: ConfiguracionCarrilLento) -> tuple:
+    if not isinstance(kl_15m, list) or len(kl_15m) < 100:
+        return False, 99.0, 99.0
+    validas = [k for k in kl_15m if isinstance(k, (list, tuple)) and len(k) >= 6]
+    if len(validas) < 100:
+        return False, 99.0, 99.0
+    closes = [a_float(k[4]) for k in validas]
+    o_prev, h_prev, l_prev = a_float(validas[-2][1]), a_float(validas[-2][2]), a_float(validas[-2][3])
+    rango_pct = round(((h_prev - l_prev) / o_prev) * 100.0, 2) if o_prev > 0 else 99.0
+    ma7 = _sma_ultimo(closes[:-1], 7)
+    ma25 = _sma_ultimo(closes[:-1], 25)
+    ma99 = _sma_ultimo(closes[:-1], 99)
+    ma_min, ma_max = min(ma7, ma25, ma99), max(ma7, ma25, ma99)
+    spread_ma_pct = round(((ma_max - ma_min) / ma_min) * 100.0, 2) if ma_min > 0 else 99.0
+    ok = (rango_pct <= cfg.max_rango_vela_15m_pct) and (spread_ma_pct <= cfg.max_spread_ma_15m_pct)
+    return ok, rango_pct, spread_ma_pct
+
+
+def evaluar_estructura_4h_binance(session: requests.Session, tickers: list, cfg: ConfiguracionCarrilLento) -> dict:
     objetivos = [t for t in dict.fromkeys(normalizar_ticker(x) for x in (tickers or [])) if t]
     if not objetivos:
         return {}
@@ -365,44 +420,42 @@ def evaluar_estructura_4h_binance(session: requests.Session, tickers: list) -> d
             continue
 
         kl_4h = _request_json(
-            session,
-            f"{base_activa}/api/v3/klines",
-            params={"symbol": f"{tk}USDT", "interval": "4h", "limit": 60},
-            timeout=6.0,
+            session, f"{base_activa}/api/v3/klines",
+            params={"symbol": f"{tk}USDT", "interval": "4h", "limit": 60}, timeout=6.0,
         )
         closes_4h = [a_float(k[4]) for k in (kl_4h or []) if len(k) >= 5]
         lows_4h = [a_float(k[3]) for k in (kl_4h or []) if len(k) >= 5]
-
         ema25_4h = _ema_serie(closes_4h, 25)[-1] if len(closes_4h) >= 25 else precio
         soporte_4h = min(lows_4h[-18:]) if len(lows_4h) >= 18 else (min(lows_4h) if lows_4h else precio * 0.92)
-        piso_ok = (precio >= soporte_4h * 0.985) and (precio <= ema25_4h * 1.08)
+        piso_4h_ok = (precio >= soporte_4h * 0.985) and (precio <= ema25_4h * 1.08)
+
+        piso_15m_ok, rango_15m, spread_ma = True, 0.0, 0.0
+        if cfg.exigir_piso_silencioso_15m:
+            kl_15m = _request_json(
+                session, f"{base_activa}/api/v3/klines",
+                params={"symbol": f"{tk}USDT", "interval": "15m", "limit": 102}, timeout=6.0,
+            )
+            piso_15m_ok, rango_15m, spread_ma = _evaluar_piso_silencioso_15m(kl_15m, cfg)
 
         resultado[tk] = {
-            "ticker": tk,
-            "precio": precio,
+            "ticker": tk, "precio": precio,
             "cambio_24h": round(a_float(t.get("priceChangePercent"), 0.0), 2),
-            "ema25_4h": round(ema25_4h, 8),
-            "soporte_4h": round(soporte_4h, 8),
-            "zona_acumulacion_valida": piso_ok,
+            "ema25_4h": round(ema25_4h, 8), "soporte_4h": round(soporte_4h, 8),
+            "piso_15m_ok": piso_15m_ok, "rango_15m_pct": rango_15m, "spread_ma_15m_pct": spread_ma,
+            "zona_acumulacion_valida": piso_4h_ok and (piso_15m_ok if cfg.exigir_piso_silencioso_15m else True),
         }
     return resultado
 
 
 def gestionar_cupos_carril_lento(
-    cupos_previos: list,
-    candidatos_boveda: list,
-    mercado_4h: dict,
-    historial_cierres: list,
-    stats: dict,
-    ts_art: str,
-    cfg: ConfiguracionCarrilLento,
+    cupos_previos: list, candidatos_boveda: list, mercado_4h: dict,
+    historial_cierres: list, stats: dict, ts_art: str, cfg: ConfiguracionCarrilLento,
 ) -> tuple:
     prev_por_id = {str(c.get("trader")): c for c in (cupos_previos or []) if isinstance(c, dict) and c.get("trader")}
     en_uso = set()
     cupos_salida = [None] * cfg.cupos_lentos
     eventos_importantes = []
 
-    # 1. Revisar posiciones activas ("HASTA QUE SUBA")
     for i in range(cfg.cupos_lentos):
         tid = f"TRADER_LENTO_{i + 1}"
         prev = prev_por_id.get(tid) or {}
@@ -437,8 +490,9 @@ def gestionar_cupos_carril_lento(
             pnl_op = round((asig_usd * fraccion) * (rend_neto_pct / 100.0), 2)
             stats["pnl_cerrado_usd"] = round(a_float(stats.get("pnl_cerrado_usd"), 0.0) + pnl_op, 2)
             stats["cerradas"] = int(a_float(stats.get("cerradas"), 0)) + 1
-            msg_ev = f"🛑 {tid} cerró {tk} por pérdida de soporte estructural ({rend_neto_pct:+.2f}% | {pnl_op:+.2f} USD)"
-            eventos_importantes.append(msg_ev)
+            eventos_importantes.append(
+                f"🛑 {tid} cerró {tk} por pérdida de soporte estructural ({rend_neto_pct:+.2f}% | {pnl_op:+.2f} USD)"
+            )
             historial_cierres.insert(0, {
                 "hora_cierre": ts_art, "trader": tid, "ticker": tk, "tipo_salida": "INVALIDACION_SOPORTE_1D",
                 "precio_entrada": p_ent, "pico_subida": pico, "precio_salida": p_act,
@@ -489,25 +543,14 @@ def gestionar_cupos_carril_lento(
         )
 
         cupos_salida[i] = {
-            "trader": tid,
-            "estado": f"ACUMULANDO ({fase_hold})",
-            "ticker": tk,
-            "symbol": f"{tk}USDT",
-            "fraccion_viva": fraccion,
-            "toma_parcial_hecha": toma_parcial_hecha,
-            "fecha_entrada": fecha_ent,
-            "dias_en_cartera": dias_hold,
-            "precio_entrada": p_ent,
-            "pico_subida": pico,
-            "max_subida_pct": round(max_subida_pct, 2),
-            "precio_actual": p_act,
-            "rend_neto_pct": round(rend_neto_pct, 2),
-            "stop_estructural": stop_est,
-            "asignacion_usd": asig_usd,
-            "pnl_vivo_usd": pnl_vivo,
+            "trader": tid, "estado": f"ACUMULANDO ({fase_hold})", "ticker": tk, "symbol": f"{tk}USDT",
+            "fraccion_viva": fraccion, "toma_parcial_hecha": toma_parcial_hecha,
+            "fecha_entrada": fecha_ent, "dias_en_cartera": dias_hold,
+            "precio_entrada": p_ent, "pico_subida": pico, "max_subida_pct": round(max_subida_pct, 2),
+            "precio_actual": p_act, "rend_neto_pct": round(rend_neto_pct, 2),
+            "stop_estructural": stop_est, "asignacion_usd": asig_usd, "pnl_vivo_usd": pnl_vivo,
         }
 
-    # 2. Llenar cupos libres comprando en zona de piso sin apuros
     for i in range(cfg.cupos_lentos):
         if cupos_salida[i] is not None:
             continue
@@ -534,45 +577,26 @@ def gestionar_cupos_carril_lento(
             en_uso.add(tk)
             asig_usd = cfg.asignacion_por_cupo_usd
             pnl_ini = round(asig_usd * (-cfg.comision_ida_vuelta_pct / 100.0), 2)
+            tag_p15 = f" | P15m R:{m['rango_15m_pct']:.2f}% MA:{m['spread_ma_15m_pct']:.2f}%" if cfg.exigir_piso_silencioso_15m else ""
             eventos_importantes.append(
-                f"🐢 {tid} compró piso de acumulación en {tk} @ {fmt_precio(p_ent)} (Bóveda: {cand['apariciones']}d • BB1H {cand['bb_1h_pct']:.1f}%)"
+                f"🐢 {tid} compró piso de acumulación en {tk} @ {fmt_precio(p_ent)} (Bóveda: {cand['apariciones']}d{tag_p15})"
             )
             cupos_salida[i] = {
-                "trader": tid,
-                "estado": "ACUMULANDO (COMPRA EN PISO • HASTA QUE SUBA)",
-                "ticker": tk,
-                "symbol": f"{tk}USDT",
-                "fraccion_viva": 1.0,
-                "toma_parcial_hecha": False,
-                "fecha_entrada": ts_art,
-                "dias_en_cartera": 0,
-                "precio_entrada": p_ent,
-                "pico_subida": p_ent,
-                "max_subida_pct": 0.0,
-                "precio_actual": p_ent,
+                "trader": tid, "estado": "ACUMULANDO (COMPRA EN PISO • HASTA QUE SUBA)",
+                "ticker": tk, "symbol": f"{tk}USDT", "fraccion_viva": 1.0, "toma_parcial_hecha": False,
+                "fecha_entrada": ts_art, "dias_en_cartera": 0, "precio_entrada": p_ent,
+                "pico_subida": p_ent, "max_subida_pct": 0.0, "precio_actual": p_ent,
                 "rend_neto_pct": round(-cfg.comision_ida_vuelta_pct, 2),
                 "stop_estructural": round(p_ent * (1.0 - cfg.invalidacion_soporte_pct / 100.0), 8),
-                "asignacion_usd": asig_usd,
-                "pnl_vivo_usd": pnl_ini,
+                "asignacion_usd": asig_usd, "pnl_vivo_usd": pnl_ini,
             }
         else:
             cupos_salida[i] = {
-                "trader": tid,
-                "estado": "ESPERANDO_PISO_BOVEDA",
-                "ticker": "—",
-                "symbol": "—",
-                "fraccion_viva": 0.0,
-                "toma_parcial_hecha": False,
-                "fecha_entrada": "",
-                "dias_en_cartera": 0,
-                "precio_entrada": 0.0,
-                "pico_subida": 0.0,
-                "max_subida_pct": 0.0,
-                "precio_actual": 0.0,
-                "rend_neto_pct": 0.0,
-                "stop_estructural": 0.0,
-                "asignacion_usd": cfg.asignacion_por_cupo_usd,
-                "pnl_vivo_usd": 0.0,
+                "trader": tid, "estado": "ESPERANDO_PISO_BOVEDA", "ticker": "—", "symbol": "—",
+                "fraccion_viva": 0.0, "toma_parcial_hecha": False, "fecha_entrada": "", "dias_en_cartera": 0,
+                "precio_entrada": 0.0, "pico_subida": 0.0, "max_subida_pct": 0.0, "precio_actual": 0.0,
+                "rend_neto_pct": 0.0, "stop_estructural": 0.0,
+                "asignacion_usd": cfg.asignacion_por_cupo_usd, "pnl_vivo_usd": 0.0,
             }
 
     return cupos_salida, eventos_importantes
@@ -589,12 +613,12 @@ def construir_reporte_lento_html(est: dict, cfg: ConfiguracionCarrilLento) -> st
     total_lento = round(pnl_cerrado + pnl_vivo, 2)
 
     lines = [
-        f"🐢 <b>TRADER IA • CARRIL LENTO (ACUMULACIÓN SWING)</b> • <code>{ts_art}</code>",
+        f"🐢 <b>TRADER IA • CARRIL LENTO {html.escape(VERSION_BOT)}</b> • <code>{ts_art}</code>",
         "",
         "<blockquote>"
         f"💼 <b>BILLETERA LENTA: ${cfg.capital_lento_usd:,.0f} USD</b> ({cfg.cupos_lentos} cupos de ${cfg.asignacion_por_cupo_usd:,.0f})\n"
         f"💰 <b>RESULTADO NETO LENTO: {total_lento:+.2f} USD</b> (Cobrado: {pnl_cerrado:+.2f}$ | Cartera: {pnl_vivo:+.2f}$)\n"
-        f"🎯 <b>ESTRATEGIA:</b> Compra en piso Bóveda • Sostiene 4H/1D hasta +25% / Trailing -4.5%"
+        f"🎯 <b>ESTRATEGIA:</b> Piso 4H{' + 15m' if cfg.exigir_piso_silencioso_15m else ''} • Stop -{cfg.invalidacion_soporte_pct:.1f}% • TP50% +{cfg.objetivo_toma_parcial_pct:.0f}% / Trail -{cfg.retroceso_trailing_4h_pct:.1f}%"
         "</blockquote>",
     ]
 
@@ -628,7 +652,6 @@ def construir_reporte_lento_html(est: dict, cfg: ConfiguracionCarrilLento) -> st
 
 
 def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -> str:
-    """Fallback local combinando Carril Lento y Carril Rápido si no existe constructor_excel_unificado."""
     wb = Workbook()
     wb.remove(wb.active)
     ts_art = str((est or {}).get("actualizado_art") or ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"))
@@ -677,12 +700,8 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
     stats_r = est_rapido.get("estadisticas") if isinstance(est_rapido.get("estadisticas"), dict) else {}
     v2 = est_rapido.get("vineta_2_grupo_trader_rojo") if isinstance(est_rapido.get("vineta_2_grupo_trader_rojo"), dict) else {}
     cupos_r = [
-        c for c in (
-            est_rapido.get("cupos_operativos")
-            or est_rapido.get("cupos")
-            or v2.get("traders")
-            or []
-        ) if isinstance(c, dict)
+        c for c in (est_rapido.get("cupos_operativos") or est_rapido.get("cupos") or v2.get("traders") or [])
+        if isinstance(c, dict)
     ]
     cap_r = a_float(calc_r.get("capital_rapido_usd") or est_rapido.get("capital_usd"), 1800.0)
     pnl_cerr_r = a_float(apr_r.get("pnl_cerrado_sprint_usd") or stats_r.get("pnl_cerrado_usd"), 0.0)
@@ -694,80 +713,31 @@ def generar_excel_respaldo_lento(est: dict, est_rapido: dict, ruta_excel: str) -
         f"REGISTRO MAESTRO UNIFICADO • CARRIL LENTO + CARRIL RÁPIDO • {ts_art}",
         ["Carril", "Capital ($)", "PnL Cerrado ($)", "PnL Vivo ($)", "PnL Neto Total ($)", "Operaciones Cerradas"],
         [
-            [
-                "CARRIL LENTO (SWING)",
-                a_float((est or {}).get("capital_lento_usd"), 1700.0),
-                pnl_cerr_l,
-                pnl_vivo_l,
-                round(pnl_cerr_l + pnl_vivo_l, 2),
-                int(a_float(stats_l.get("cerradas"), 0)),
-            ],
-            [
-                "CARRIL RÁPIDO (INTRADÍA)",
-                cap_r,
-                pnl_cerr_r,
-                pnl_vivo_r,
-                round(pnl_cerr_r + pnl_vivo_r, 2),
-                cerradas_r,
-            ],
-            [
-                "TOTAL CONSOLIDADO",
-                round(a_float((est or {}).get("capital_lento_usd"), 1700.0) + cap_r, 2),
-                round(pnl_cerr_l + pnl_cerr_r, 2),
-                round(pnl_vivo_l + pnl_vivo_r, 2),
-                round(pnl_cerr_l + pnl_vivo_l + pnl_cerr_r + pnl_vivo_r, 2),
-                int(a_float(stats_l.get("cerradas"), 0)) + cerradas_r,
-            ],
+            ["CARRIL LENTO (SWING)", a_float((est or {}).get("capital_lento_usd"), 1700.0), pnl_cerr_l, pnl_vivo_l, round(pnl_cerr_l + pnl_vivo_l, 2), int(a_float(stats_l.get("cerradas"), 0))],
+            ["CARRIL RÁPIDO (INTRADÍA)", cap_r, pnl_cerr_r, pnl_vivo_r, round(pnl_cerr_r + pnl_vivo_r, 2), cerradas_r],
+            ["TOTAL CONSOLIDADO", round(a_float((est or {}).get("capital_lento_usd"), 1700.0) + cap_r, 2), round(pnl_cerr_l + pnl_cerr_r, 2), round(pnl_vivo_l + pnl_vivo_r, 2), round(pnl_cerr_l + pnl_vivo_l + pnl_cerr_r + pnl_vivo_r, 2), int(a_float(stats_l.get("cerradas"), 0)) + cerradas_r],
         ],
         fill_verde,
     )
-
     _hoja(
         "1_CARTERA_CARRIL_LENTO",
         f"CARRIL LENTO • ACUMULACIÓN SWING HASTA QUE SUBA • {ts_art}",
         ["Cupo", "Estado", "Moneda", "Días", "Fracción", "Entrada ($)", "Pico ($)", "Actual ($)", "Rend Neto %", "PnL Vivo ($)", "Stop Estructural ($)"],
-        [
-            [
-                c.get("trader"), c.get("estado"), c.get("ticker"), c.get("dias_en_cartera"),
-                c.get("fraccion_viva"), c.get("precio_entrada"), c.get("pico_subida"),
-                c.get("precio_actual"), c.get("rend_neto_pct"), c.get("pnl_vivo_usd"), c.get("stop_estructural"),
-            ]
-            for c in cupos_l
-        ],
+        [[c.get("trader"), c.get("estado"), c.get("ticker"), c.get("dias_en_cartera"), c.get("fraccion_viva"), c.get("precio_entrada"), c.get("pico_subida"), c.get("precio_actual"), c.get("rend_neto_pct"), c.get("pnl_vivo_usd"), c.get("stop_estructural")] for c in cupos_l],
         fill_verde,
     )
-
     _hoja(
         "2_CARTERA_CARRIL_RAPIDO",
         f"CARRIL RÁPIDO • OPERATIVA ACTIVA • {ts_art}",
         ["Cupo", "Estado", "Moneda", "Entrada ($)", "Actual ($)", "Rend Neto %", "PnL Vivo ($)"],
-        [
-            [
-                c.get("trader") or c.get("cupo"),
-                c.get("estado"),
-                c.get("ticker") or c.get("moneda"),
-                c.get("precio_entrada"),
-                c.get("precio_actual"),
-                c.get("rend_neto_pct") if c.get("rend_neto_pct") is not None else c.get("rend_actual_pct"),
-                c.get("pnl_vivo_usd"),
-            ]
-            for c in cupos_r
-        ],
+        [[c.get("trader") or c.get("cupo"), c.get("estado"), c.get("ticker") or c.get("moneda"), c.get("precio_entrada"), c.get("precio_actual"), c.get("rend_neto_pct") if c.get("rend_neto_pct") is not None else c.get("rend_actual_pct"), c.get("pnl_vivo_usd")] for c in cupos_r],
         fill_azul,
     )
-
     _hoja(
         "3_CIERRES_CARRIL_LENTO",
         f"HISTORIAL DE CIERRES • CARRIL LENTO • {ts_art}",
         ["Hora Cierre", "Cupo", "Moneda", "Tipo Salida", "Entrada ($)", "Pico ($)", "Salida ($)", "Rend %", "PnL ($)", "Días"],
-        [
-            [
-                h.get("hora_cierre"), h.get("trader"), h.get("ticker"), h.get("tipo_salida"),
-                h.get("precio_entrada"), h.get("pico_subida"), h.get("precio_salida"),
-                h.get("rend_pct"), h.get("pnl_usd"), h.get("dias_hold"),
-            ]
-            for h in ((est or {}).get("historial_cierres") or []) if isinstance(h, dict)
-        ],
+        [[h.get("hora_cierre"), h.get("trader"), h.get("ticker"), h.get("tipo_salida"), h.get("precio_entrada"), h.get("pico_subida"), h.get("precio_salida"), h.get("rend_pct"), h.get("pnl_usd"), h.get("dias_hold")] for h in ((est or {}).get("historial_cierres") or []) if isinstance(h, dict)],
         fill_verde,
     )
 
@@ -887,10 +857,8 @@ def enviar_telegram_lento(session: requests.Session, texto_html: str, cfg: Confi
         if cfg.telegram_topic_id > 0:
             payload["message_thread_id"] = cfg.telegram_topic_id
         r = _post_tg_con_429(
-            session,
-            f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage",
-            json=payload,
-            timeout=10,
+            session, f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage",
+            json=payload, timeout=10,
         )
         if r is None or r.status_code != 200:
             return False
@@ -900,11 +868,8 @@ def enviar_telegram_lento(session: requests.Session, texto_html: str, cfg: Confi
                 data_doc["message_thread_id"] = payload["message_thread_id"]
             with open(ruta_excel, "rb") as f_xlsx:
                 _post_tg_con_429(
-                    session,
-                    f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument",
-                    data=data_doc,
-                    files={"document": (os.path.basename(ruta_excel), f_xlsx)},
-                    timeout=20,
+                    session, f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument",
+                    data=data_doc, files={"document": (os.path.basename(ruta_excel), f_xlsx)}, timeout=20,
                 )
         return True
     except Exception:
@@ -937,7 +902,7 @@ def main():
 
     session = requests.Session()
     session.headers.update({"User-Agent": f"TraderCarrilLento/{VERSION_BOT}"})
-    mercado_4h = evaluar_estructura_4h_binance(session, tickers_consulta)
+    mercado_4h = evaluar_estructura_4h_binance(session, tickers_consulta, cfg)
 
     stats = dict(estado_previo.get("estadisticas") or {})
     stats.setdefault("pnl_cerrado_usd", 0.0)
@@ -946,22 +911,14 @@ def main():
 
     cupos_act, eventos = gestionar_cupos_carril_lento(
         estado_previo.get("cupos_acumulacion") or [],
-        candidatos,
-        mercado_4h,
-        historial_cierres,
-        stats,
-        ts_art,
-        cfg,
+        candidatos, mercado_4h, historial_cierres, stats, ts_art, cfg,
     )
 
     estado_nuevo = {
         "bot": "TRADER IA CARRIL LENTO (ACUMULACIÓN SWING)",
-        "version": VERSION_BOT,
-        "actualizado_art": ts_art,
-        "capital_lento_usd": cfg.capital_lento_usd,
-        "estadisticas": stats,
-        "eventos_ciclo": eventos,
-        "cupos_acumulacion": cupos_act,
+        "version": VERSION_BOT, "actualizado_art": ts_art,
+        "capital_lento_usd": cfg.capital_lento_usd, "estadisticas": stats,
+        "eventos_ciclo": eventos, "cupos_acumulacion": cupos_act,
         "historial_cierres": historial_cierres[:150],
     }
 
