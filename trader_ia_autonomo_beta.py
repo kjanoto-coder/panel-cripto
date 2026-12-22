@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO • V7.6.0-PISO-SILENCIOSO-Y-REINTENTO
-Mejoras V7.6.0 sobre V7.5.7:
-1. Filtro liquidez 24h flexible ($1.2M) + detector opcional de piso silencioso 15m (MA7/25/99 <= 2.5%, rango <= 1.1%).
-2. Stop separado por origen: -0.45% en ruptura rápida | -3.50% estructural si la entrada es piso silencioso 15m.
-3. Enfriamiento inteligente: 1 re-intento permitido tras 30m en monedas prioritarias (evita perder rallies tipo BMT).
-4. Puente Radar Maduro × Ignición: bypass de "CUPO E4 LLENO" para monedas con Potencial >= 70.0 (caso AIGENSYN).
+TRADER IA AUTÓNOMO • V7.6.1-PISO-SILENCIOSO-Y-REINTENTO
+Mejoras sobre V7.6.0:
+1. Filtro liquidez 24h flexible ($1.2M) + detector piso silencioso 15m (MA7/25/99 <= 2.5%, rango <= 1.1%).
+2. Stop separado por origen: -0.45% ruptura rápida | -3.50% estructural piso 15m.
+3. Enfriamiento inteligente: 1 re-intento tras 30m en monedas prioritarias.
+4. Puente Radar Maduro × Ignición: bypass "CUPO E4 LLENO" para Potencial >= 70.0.
 5. Salida parcial 50/50 en TRAMO_2_PROTEGIDO (asegura 50% y deja correr 50% con trailing -2.50%).
-6. Colchón de slippage (+0.25%) en TOLERANCIA_CERO_NETA para que no cierre en pérdida tras fees.
-7. Continuidad desde 1_POOL_VERDE_ACUMULATIVO (Potencial >= 60.0) aunque no esté en 5B_COMPRIMIDAS_TRADER.
+6. Colchón de slippage (+0.25%) en TOLERANCIA_CERO_NETA.
+7. Continuidad desde 1_POOL_VERDE_ACUMULATIVO (Potencial >= 60.0).
+8. Fixes V7.6.1: re-intento prioritario sin bloqueo por pausa diaria, bypass limpio sin depth,
+   guardia de volumen en RECHAZO_5M, limpieza de cola al cerrar y HTTPAdapter con Retry.
 """
 
 import os
@@ -33,10 +35,12 @@ for mod, pkg in [("requests", "requests"), ("openpyxl", "openpyxl")]:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", pkg])
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V7.6.0-PISO-SILENCIOSO-Y-REINTENTO"
+VERSION_BOT = "V7.6.1-PISO-SILENCIOSO-Y-REINTENTO"
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -61,6 +65,21 @@ BINANCE_BASE_URLS = [
     "https://api2.binance.com",
     "https://api.binance.com",
 ]
+
+
+def crear_sesion_resiliente(user_agent: str) -> requests.Session:
+    s = requests.Session()
+    retry = Retry(
+        total=2,
+        backoff_factor=0.3,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=("GET", "POST"),
+    )
+    adapter = HTTPAdapter(max_retries=retry, pool_connections=16, pool_maxsize=16)
+    s.mount("https://", adapter)
+    s.mount("http://", adapter)
+    s.headers.update({"User-Agent": user_agent})
+    return s
 
 
 def ahora_art() -> datetime:
@@ -178,17 +197,14 @@ class ConfiguracionCarrilRapido:
     archivo_excel_registro: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_REGISTRO") or "REGISTRO_TRADER_IA_MAESTRO.xlsx").strip())
     archivo_excel_base: str = field(default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_BASE") or "REGISTRO_TRADER_IA_MAESTRO-v4.xlsx").strip())
 
-    # Doble llave de microestructura en vivo (/depth + /aggTrades)
     activar_filtro_microestructura: bool = field(default_factory=lambda: a_bool(os.getenv("ACTIVAR_FILTRO_MICROESTRUCTURA"), True))
     max_spread_pct: float = field(default_factory=lambda: float(os.getenv("MAX_SPREAD_PCT") or 0.15))
     min_taker_60s_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_60S_PCT") or 60.0))
     min_bid_ask_ratio: float = field(default_factory=lambda: float(os.getenv("MIN_BID_ASK_RATIO") or 1.25))
 
-    # Punto 1: Liquidez 24h flexible ($1.2M) para no descartar pisos tipo ZKC ($2.71M)
     min_vol_usdt_24h: float = field(default_factory=lambda: float(os.getenv("MIN_VOL_USDT_24H") or 1_200_000.0))
     max_antiguedad_pase_min: float = field(default_factory=lambda: float(os.getenv("MAX_ANTIGUEDAD_PASE_MIN") or 90.0))
 
-    # Punto 1: Parámetros del piso silencioso 15m (confirmados en MIRA, BMT, GTC, ZKC)
     activar_piso_silencioso_15m: bool = field(default_factory=lambda: a_bool(os.getenv("ACTIVAR_PISO_SILENCIOSO_15M"), True))
     max_rango_vela_15m_pct: float = field(default_factory=lambda: float(os.getenv("MAX_RANGO_VELA_15M_PCT") or 1.10))
     max_spread_ma_15m_pct: float = field(default_factory=lambda: float(os.getenv("MAX_SPREAD_MA_15M_PCT") or 2.50))
@@ -210,7 +226,6 @@ class ConfiguracionCarrilRapido:
     max_bb_1h_compresion_pct: float = field(default_factory=lambda: float(os.getenv("MAX_BB_1H_COMPRESION_PCT") or 6.5))
     vigencia_relevo_horas: float = field(default_factory=lambda: float(os.getenv("VIGENCIA_RELEVO_HORAS") or 6.0))
 
-    # Puntos 2, 5 y 6: Asimetría R/R, stop estructural de piso, parcial 50/50 y colchón de slippage en Tol.0
     comision_ida_vuelta_pct: float = field(default_factory=lambda: float(os.getenv("COMISION_IDA_VUELTA_PCT") or 0.20))
     colchon_slippage_tol_cero_pct: float = field(default_factory=lambda: float(os.getenv("COLCHON_SLIPPAGE_TOL_CERO_PCT") or 0.25))
     stop_perdida_max_pct: float = field(default_factory=lambda: min(0.80, max(0.25, float(os.getenv("STOP_PERDIDA_MAX_PCT") or 0.45))))
@@ -229,7 +244,6 @@ class ConfiguracionCarrilRapido:
     escudo_btc_caida_24h_pct: float = field(default_factory=lambda: float(os.getenv("ESCUDO_BTC_CAIDA_24H_PCT") or -4.50))
     max_cortes_veto_moneda: int = field(default_factory=lambda: int(float(os.getenv("MAX_CORTES_VETO_MONEDA") or 2)))
     enfriamiento_corte_min: float = field(default_factory=lambda: float(os.getenv("ENFRIAMIENTO_CORTE_MIN") or 240.0))
-    # Punto 3: Re-intento rápido en monedas prioritarias tras 1 solo corte
     enfriamiento_reintento_prioritaria_min: float = field(default_factory=lambda: float(os.getenv("ENFRIAMIENTO_REINTENTO_PRIORITARIA_MIN") or 30.0))
 
     capital_rapido_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_RAPIDO_USD") or 1800.0))
@@ -291,18 +305,20 @@ def evaluar_microestructura_vivo(
         if isinstance(depth, dict) and depth.get("bids") and depth.get("asks"):
             break
 
-    spread_pct = 99.0
-    bid_ask_ratio = 0.0
-    if depth:
-        bids = [(a_float(p), a_float(q)) for p, q in depth["bids"][:20]]
-        asks = [(a_float(p), a_float(q)) for p, q in depth["asks"][:20]]
-        best_bid = bids[0][0] if bids else 0.0
-        best_ask = asks[0][0] if asks else 0.0
-        if best_bid > 0 and best_ask > 0:
-            spread_pct = round(((best_ask - best_bid) / best_bid) * 100.0, 4)
-        bid_usdt = sum(p * q for p, q in bids)
-        ask_usdt = sum(p * q for p, q in asks)
-        bid_ask_ratio = round(bid_usdt / ask_usdt, 2) if ask_usdt > 0 else 0.0
+    if not depth:
+        return {
+            "micro_ok": True, "spread_pct": 0.0, "taker_60s_pct": 0.0,
+            "bid_ask_ratio": 0.0, "vol_60s_usdt": 0.0, "detalle": "BYPASS_SIN_DEPTH",
+        }
+
+    bids = [(a_float(p), a_float(q)) for p, q in depth["bids"][:20]]
+    asks = [(a_float(p), a_float(q)) for p, q in depth["asks"][:20]]
+    best_bid = bids[0][0] if bids else 0.0
+    best_ask = asks[0][0] if asks else 0.0
+    spread_pct = round(((best_ask - best_bid) / best_bid) * 100.0, 4) if (best_bid > 0 and best_ask > 0) else 99.0
+    bid_usdt = sum(p * q for p, q in bids)
+    ask_usdt = sum(p * q for p, q in asks)
+    bid_ask_ratio = round(bid_usdt / ask_usdt, 2) if ask_usdt > 0 else 0.0
 
     trades = None
     for base in BINANCE_BASE_URLS:
@@ -329,7 +345,7 @@ def evaluar_microestructura_vivo(
     motivos = []
     if spread_pct > cfg.max_spread_pct:
         motivos.append(f"Spread {spread_pct:.3f}%>{cfg.max_spread_pct:.2f}%")
-    if taker_60s_pct < cfg.min_taker_60s_pct:
+    if total_usdt > 0 and taker_60s_pct < cfg.min_taker_60s_pct:
         motivos.append(f"Taker60s {taker_60s_pct:.1f}%<{cfg.min_taker_60s_pct:.0f}%")
     if bid_ask_ratio < cfg.min_bid_ask_ratio:
         motivos.append(f"Bid/Ask {bid_ask_ratio:.2f}<{cfg.min_bid_ask_ratio:.2f}")
@@ -574,7 +590,7 @@ def _evaluar_chispa_hibrida_5m(
     )
 
     score_4 = int(c1_soporte_ema7) + int(c2_flujo_real) + int(c3_ventana_temprana) + int(c4_impulso_limpio)
-    es_rechazo = (c_act < o_act and mecha_sup_ratio > 0.65) or (mecha_sup_ratio > 0.78 and vol_surge >= 2.0)
+    es_rechazo = (vols[-1] > 0) and ((c_act < o_act and mecha_sup_ratio > 0.65) or (mecha_sup_ratio > 0.78 and vol_surge >= 2.0))
 
     bonus_comp = 0.0
     if 0.0 < bb_1h_pct <= cfg.max_bb_1h_compresion_pct:
@@ -1263,23 +1279,22 @@ def _moneda_en_enfriamiento_o_vetada(
     if cortes_prev >= cfg.max_cortes_veto_moneda or "VETADA" in str(penal.get("regla_aprendida") or "").upper():
         return True, f"VETADA ({cortes_prev}/{cfg.max_cortes_veto_moneda} cortes)"
 
+    ultimo_corte_epoch = a_float(penal.get("ultimo_corte_epoch"), 0.0)
     if es_prioritaria and cortes_prev == 1:
-        ultimo_corte_epoch = a_float(penal.get("ultimo_corte_epoch"), 0.0)
         if ultimo_corte_epoch > 0:
             restante_min = (cfg.enfriamiento_reintento_prioritaria_min * 60.0 - (ahora_ts - ultimo_corte_epoch)) / 60.0
             if restante_min > 0:
                 return True, f"Re-intento en {restante_min:.0f}m"
         return False, ""
 
-    hoy_art = fecha_art_str()
-    if str(penal.get("ultimo_corte_fecha_art") or "") == hoy_art:
-        return True, f"Pausa diaria ({hoy_art})"
-
-    ultimo_corte_epoch = a_float(penal.get("ultimo_corte_epoch"), 0.0)
     if ultimo_corte_epoch > 0:
         restante_min = (cfg.enfriamiento_corte_min * 60.0 - (ahora_ts - ultimo_corte_epoch)) / 60.0
         if restante_min > 0:
             return True, f"Enfriando {restante_min:.0f}m"
+
+    hoy_art = fecha_art_str()
+    if str(penal.get("ultimo_corte_fecha_art") or "") == hoy_art and ultimo_corte_epoch <= 0:
+        return True, f"Pausa diaria ({hoy_art})"
     return False, ""
 
 
@@ -1767,11 +1782,6 @@ def vigilar_salidas_en_vivo(
                 t["pnl_vivo_usd"] = round((asig_usd * frac_rest) * (rend_neto_pct / 100.0), 2)
                 t["estado"] = f"OPERANDO_SIN_TECHO (PARCIAL 50% TOMADO | trail -{cfg.retroceso_pico_tramo2_remanente_pct:.2f}%)"
                 cerro_algo = True
-                print(
-                    f"🟢 [{ts_art}] PARCIAL 50% EN VIVO {t['trader']} {tk} @ {fmt_precio(p_act)} "
-                    f"({rend_neto_pct:+.2f}% | {pnl_parcial:+.2f} USD)",
-                    flush=True,
-                )
             else:
                 pnl_op = round((asig_usd * frac) * (rend_neto_pct / 100.0), 2)
                 _registrar_cierre_operacion(
@@ -1786,12 +1796,9 @@ def vigilar_salidas_en_vivo(
                 t["pnl_vivo_usd"] = 0.0
                 t["precio_entrada"] = 0.0
                 t["pico_subida"] = 0.0
+                t["cola_cupo"] = []
+                t["siguiente_relevo"] = "Reponiendo relevos"
                 cerro_algo = True
-                print(
-                    f"⚡ [{ts_art}] SALIDA EN VIVO {t['trader']} {tk} @ {fmt_precio(p_act)} "
-                    f"({rend_neto_pct:+.2f}% | {pnl_op:+.2f} USD) • {eval_sal['tipo_salida']}",
-                    flush=True,
-                )
         else:
             t["pnl_vivo_usd"] = round((asig_usd * frac) * (rend_neto_pct / 100.0), 2)
             t["estado"] = f"OPERANDO_SIN_TECHO ({eval_sal['etapa']})"
@@ -1799,10 +1806,12 @@ def vigilar_salidas_en_vivo(
     estado_actual["actualizado_art"] = ts_art
     pnl_cerrado = a_float(apr.get("pnl_cerrado_sprint_usd"), 0.0)
     pnl_flotante = round(sum(a_float(x.get("pnl_vivo_usd")) for x in traders), 2)
+    deuda_total = round(sum(a_float(v) for v in (apr.get("deuda_recuperacion_trader") or {}).values()), 2)
     calc = (estado_actual.get("vineta_4_aprendizaje_y_calculadora") or {}).get("calculadora_meta") or {}
     calc["pnl_cerrado_sprint_usd"] = pnl_cerrado
     calc["pnl_flotante_vivo_usd"] = pnl_flotante
     calc["pnl_neto_semana_usd"] = round(pnl_cerrado + pnl_flotante, 2)
+    calc["deuda_recuperacion_activa_usd"] = deuda_total
     estado_actual["vineta_5_ejecucion_pre_gatillo_y_ganancias"] = {"historial_cierres": apr.get("historial_cierres") or []}
     estado_actual["vineta_7_bitacora_perdidas_ia"] = {"registros": apr.get("bitacora_perdidas_y_acciones") or []}
     escribir_json_atomico(cfg.archivo_salida_trader, estado_actual)
@@ -2121,10 +2130,6 @@ def ejecutar_ciclo_carril_rapido(
         aprendizaje["historial_cierres"] = []
         aprendizaje["bitacora_perdidas_y_acciones"] = []
         aprendizaje["rechazos_microestructura"] = []
-        print(
-            f"🗓️ Cambio de semana detectado ({semana_prev} -> {sem_iso}): contadores semanales reiniciados a $0.00.",
-            flush=True,
-        )
 
     aprendizaje.update({
         "version_activa": VERSION_BOT,
@@ -2217,8 +2222,7 @@ def main():
     inicio_mono = time.monotonic()
     ultimo_radar_mono = 0.0
     ultimo_excel_mono = 0.0
-    session = requests.Session()
-    session.headers.update({"User-Agent": f"TraderRelevoCaliente/{VERSION_BOT}"})
+    session = crear_sesion_resiliente(f"TraderRelevoCaliente/{VERSION_BOT}")
 
     ciclo = 0
     ultimo_estado = None
@@ -2232,8 +2236,8 @@ def main():
     try:
         while True:
             t0 = time.monotonic()
-            toca_radar = (ultimo_state_none := (ultimo_estado is None)) or ((t0 - ultimo_radar_mono) >= cfg.intervalo_radar_5m_seg)
-            toca_excel = (ultimo_state_none) or ((t0 - ultimo_excel_mono) >= cfg.intervalo_excel_seg)
+            toca_radar = (ultimo_estado is None) or ((t0 - ultimo_radar_mono) >= cfg.intervalo_radar_5m_seg)
+            toca_excel = (ultimo_estado is None) or ((t0 - ultimo_excel_mono) >= cfg.intervalo_excel_seg)
 
             try:
                 if not toca_radar and ultimo_estado is not None:
