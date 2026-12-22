@@ -54,14 +54,33 @@ jobs:
       - name: Instalar dependencias
         run: pip install --quiet requests openpyxl pandas
 
-      - name: Sanear pase del jefe antes de ejecutar
+      - name: Ubicar raíz del proyecto y sanear pase del jefe
+        id: locate_repo
         run: |
-          if [ -f "sanear_pase_trader_ia.py" ] && [ -f "pase_trader_ia.json" ]; then
-            python sanear_pase_trader_ia.py --input pase_trader_ia.json --output pase_trader_ia.json
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          if [ ! -f "$REPO_ROOT/trader_ia_autonomo.py" ]; then
+            FOUND="$(find "$REPO_ROOT" -maxdepth 3 -name "trader_ia_autonomo.py" -print -quit || true)"
+            if [ -n "$FOUND" ]; then
+              REPO_ROOT="$(dirname "$FOUND")"
+            fi
+          fi
+          echo "PWD inicial: $PWD"
+          echo "REPO_ROOT detectado: $REPO_ROOT"
+          ls -la "$REPO_ROOT"
+          if [ ! -f "$REPO_ROOT/trader_ia_autonomo.py" ]; then
+            echo "ERROR: No existe trader_ia_autonomo.py en el workspace."
+            exit 1
+          fi
+          echo "repo_root=$REPO_ROOT" >> "$GITHUB_OUTPUT"
+
+          if [ -f "$REPO_ROOT/sanear_pase_trader_ia.py" ] && [ -f "$REPO_ROOT/pase_trader_ia.json" ]; then
+            python "$REPO_ROOT/sanear_pase_trader_ia.py" --input "$REPO_ROOT/pase_trader_ia.json" --output "$REPO_ROOT/pase_trader_ia.json"
           fi
 
       - name: Ejecutar Carril Rápido Relevo 3x3 (Rojas)
         id: run_trader
+        working-directory: ${{ steps.locate_repo.outputs.repo_root }}
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -149,13 +168,14 @@ jobs:
         with:
           name: carril-rapido-rojas-reportes
           path: |
-            estado_trader_ia_autonomo.json
-            reporte_trader_ia_autonomo.txt
-            REGISTRO_TRADER_IA_MAESTRO.xlsx
+            ${{ steps.locate_repo.outputs.repo_root }}/estado_trader_ia_autonomo.json
+            ${{ steps.locate_repo.outputs.repo_root }}/reporte_trader_ia_autonomo.txt
+            ${{ steps.locate_repo.outputs.repo_root }}/REGISTRO_TRADER_IA_MAESTRO.xlsx
           if-no-files-found: ignore
 
       - name: Guardar estado, reporte y Excel Maestro en el repositorio
         if: steps.run_trader.outcome == 'success'
+        working-directory: ${{ steps.locate_repo.outputs.repo_root }}
         run: |
           set -euo pipefail
 
@@ -206,7 +226,7 @@ jobs:
               exit 0
             fi
 
-            git commit -m "chore(carril-rapido): v7.6.0 piso 15m + reintento + parcial 50/50 + excel maestro [skip ci]"
+            git commit -m "chore(carril-rapido): v7.6.1 piso 15m + reintento + parcial 50/50 + excel maestro [skip ci]"
             if git push origin "HEAD:$CURRENT_BRANCH"; then
               echo "Push exitoso en intento ${attempt}."
               PUSH_OK=1
