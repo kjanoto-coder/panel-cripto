@@ -423,11 +423,6 @@ def _rsi_ultimo(cierres: list, periodo: int = 14) -> float:
 
 
 def _evaluar_piso_silencioso_15m(klines_15m: list, cfg: ConfiguracionCarrilRapido) -> dict:
-    """
-    Punto 1: Detecta la firma real de piso silencioso en 15m (MIRA, BMT, GTC, ZKC):
-    - Rango de la vela cerrada <= max_rango_vela_15m_pct (default 1.10%)
-    - Spread entre MA(7), MA(25) y MA(99) <= max_spread_ma_15m_pct (default 2.50%)
-    """
     if not isinstance(klines_15m, list) or len(klines_15m) < 100:
         return {"piso_15m_ok": False, "rango_15m_pct": 99.0, "spread_ma_15m_pct": 99.0, "detalle": "Velas 15m insuficientes"}
     validas = [k for k in klines_15m if isinstance(k, (list, tuple)) and len(k) >= 6]
@@ -710,7 +705,6 @@ def _cargar_hojas_matriz_central_xlsx(
                 if tp1 > 0:
                     rojas_map[tk]["tp1_precio"] = tp1
 
-        # Punto 4: Puente prioritario en 5_CARRIL_VERDE_A_ROJA (salta "CUPO E4 LLENO" tipo AIGENSYN)
         filas_vr, _ = _leer_tabla("5_CARRIL_VERDE_A_ROJA")
         for r in filas_vr:
             tk = r["_ticker"]
@@ -755,7 +749,6 @@ def _cargar_hojas_matriz_central_xlsx(
                     "es_lista_activa": False, "origen_jefe": f"6_PRE_EXPLOSION ({estado_pe})",
                 }
 
-        # Punto 7: Continuidad desde 1_POOL_VERDE_ACUMULATIVO sin depender de 5B_COMPRIMIDAS_TRADER
         filas_pv, _ = _leer_tabla("1_POOL_VERDE_ACUMULATIVO")
         for r in filas_pv:
             tk = r["_ticker"]
@@ -1006,7 +999,6 @@ def consultar_radar_vivo_binance(
             taker_min_override=a_float(m_info.get("taker_min_relevo"), 0.0),
             precio_gatillo=a_float(m_info.get("precio_gatillo"), 0.0),
         )
-        # Punto 1: Telemetría de piso silencioso 15m solo cuando está habilitado
         piso_15m = {"piso_15m_ok": False, "rango_15m_pct": 99.0, "spread_ma_15m_pct": 99.0, "detalle": ""}
         if cfg.activar_piso_silencioso_15m:
             kl_15m, _ = _request_klines_con_fallback(
@@ -1086,7 +1078,6 @@ def evaluar_tolerancia_cero_y_trailing(
     rend_bruto_pct = ((precio_actual - precio_entrada) / precio_entrada) * 100.0
     rend_neto_pct = rend_bruto_pct - fee_pct
 
-    # Punto 2: Stop separado según origen de la entrada
     stop_pct_activo = cfg.stop_estructural_piso_pct if es_piso_15m else cfg.stop_perdida_max_pct
     stop_duro = precio_entrada * (1.0 - stop_pct_activo / 100.0)
     if 0 < soporte_inicial < precio_entrada and not es_piso_15m:
@@ -1098,7 +1089,6 @@ def evaluar_tolerancia_cero_y_trailing(
     en_tramo_3 = max_subida_bruta_pct >= cfg.umbral_expansion_tramo3_pct
     en_tramo_4 = max_subida_bruta_pct >= cfg.umbral_expansion_tramo4_pct
 
-    # Punto 6: Colchón de slippage real en Tolerancia 0
     piso_bruto_tol_cero = fee_pct + cfg.blindaje_piso_real_neto_pct + cfg.colchon_slippage_tol_cero_pct
     piso_tol_cero = precio_entrada * (1.0 + piso_bruto_tol_cero / 100.0) if en_tramo_protegido else stop_duro
 
@@ -1109,7 +1099,6 @@ def evaluar_tolerancia_cero_y_trailing(
         retroceso_gatillo = cfg.retroceso_pico_tramo3_pct
         tramo_tag = "TRAMO_3_EXPANSION"
     else:
-        # Punto 5: Si ya se tomó el 50% parcial, dar más aire al 50% restante
         retroceso_gatillo = (
             cfg.retroceso_pico_tramo2_remanente_pct
             if (cfg.activar_toma_parcial_50_50 and fraccion_viva <= 0.55)
@@ -1274,7 +1263,6 @@ def _moneda_en_enfriamiento_o_vetada(
     if cortes_prev >= cfg.max_cortes_veto_moneda or "VETADA" in str(penal.get("regla_aprendida") or "").upper():
         return True, f"VETADA ({cortes_prev}/{cfg.max_cortes_veto_moneda} cortes)"
 
-    # Punto 3: Si es prioritaria del radar y lleva solo 1 corte, permitir 1 re-intento tras enfriamiento corto
     if es_prioritaria and cortes_prev == 1:
         ultimo_corte_epoch = a_float(penal.get("ultimo_corte_epoch"), 0.0)
         if ultimo_corte_epoch > 0:
@@ -1598,12 +1586,13 @@ def gestionar_3_francotiradores_relevo_caliente(
                 m_r = mapa_mercado.get(r["ticker"]) or {}
                 var_r = a_float(m_r.get("cambio_24h"), a_float(r.get("var_24h"), 0.0))
                 p_r = a_float(m_r.get("precio"), a_float(r.get("precio_actual"), 0.0))
-                vol24_r = a_float(m_r.get("vol_usdt"), 0.0)
+                vol24_r = a_float(m_r.get("vol_usdt"), a_float(r.get("vol_usdt"), 0.0))
+                liq_ok = (vol24_r >= cfg.min_vol_usdt_24h) if vol24_r > 0 else True
                 if (
                     r.get("disparo_ok")
                     and var_r <= cfg.techo_cambio_24h_entrada_pct
                     and p_r > 0
-                    and (vol24_r >= cfg.min_vol_usdt_24h)
+                    and liq_ok
                 ):
                     micro = evaluar_microestructura_vivo(session, f"{r['ticker']}USDT", cfg)
                     if (not cfg.activar_filtro_microestructura) or micro.get("micro_ok"):
@@ -1790,10 +1779,13 @@ def vigilar_salidas_en_vivo(
                     eval_sal["tipo_salida"], eval_sal["motivo_cierre"], ts_art, cfg
                 )
                 t["estado"] = f"CERRADA_VIVO ({eval_sal['tipo_salida']})"
+                t["ticker"] = "—"
+                t["symbol"] = "—"
                 t["fraccion_viva"] = 0.0
                 t["pct_vivo"] = "0%"
                 t["pnl_vivo_usd"] = 0.0
                 t["precio_entrada"] = 0.0
+                t["pico_subida"] = 0.0
                 cerro_algo = True
                 print(
                     f"⚡ [{ts_art}] SALIDA EN VIVO {t['trader']} {tk} @ {fmt_precio(p_act)} "
@@ -1854,7 +1846,7 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
             f"🛡️ <b>SALIDA V7.6:</b> Corte <b>-{cfg.stop_perdida_max_pct:.2f}%</b> (Piso15m <b>-{cfg.stop_estructural_piso_pct:.1f}%</b>) | "
             f"Tol.0 al <b>+{cfg.activacion_tolerancia_cero_pct:.2f}%</b> (+slip {cfg.colchon_slippage_tol_cero_pct:.2f}%) | Parcial <b>50/50</b>"
         ),
-        f"📉 <b>PÉRDIDAS NETAS: {perdidas_3_tr:+.2f} USD</b> | ⏳ <b>FALTA META: ${falta_meta:,.2f} USD</b>",
+        f"📉 <b>PÉRDIDAS BRUTAS (EN NETO): {perdidas_3_tr:+.2f} USD</b> | ⏳ <b>FALTA META: ${falta_meta:,.2f} USD</b>",
     ]
 
     traders_lines = ["", "🎯 <b>FRANCOTIRADORES ROJOS + 3 RELEVOS EN RECÁMARA:</b>"]
@@ -2191,17 +2183,22 @@ def ejecutar_ciclo_carril_rapido(
     }
 
     escribir_json_atomico(cfg.archivo_salida_trader, estado_nuevo)
+    excel_ok = True
     if forzar_excel or hubo_evento:
         try:
             invocar_constructor_maestro_9_vinetas(estado_nuevo, cfg)
         except Exception as e:
+            excel_ok = False
             print(f"⚠️ Excel no actualizado: {e}", flush=True)
 
     resumen_html = construir_resumen_ejecutivo_html(estado_nuevo, cfg)
     escribir_texto_atomico(cfg.archivo_reporte_txt, resumen_html + "\n")
 
     if cfg.enviar_telegram_cada_ciclo:
-        enviar_telegram_si_configurado(session, resumen_html, cfg, cfg.archivo_excel_registro, cfg.enviar_excel_telegram)
+        enviar_telegram_si_configurado(
+            session, resumen_html, cfg, cfg.archivo_excel_registro,
+            incluir_excel=(cfg.enviar_excel_telegram and excel_ok),
+        )
 
     return estado_nuevo, (forzar_excel or hubo_evento)
 
@@ -2276,16 +2273,19 @@ def main():
                 restante = min(restante, restante_rapida)
             time.sleep(restante)
 
+        excel_ok = True
         if ultimo_estado is not None:
             try:
                 invocar_constructor_maestro_9_vinetas(ultimo_estado, cfg)
-            except Exception:
-                pass
+            except Exception as e:
+                excel_ok = False
+                print(f"⚠️ Constructor final falló (no se adjunta Excel desactualizado): {e}", flush=True)
             if not cfg.enviar_telegram_cada_ciclo:
                 resumen_final = construir_resumen_ejecutivo_html(ultimo_estado, cfg)
                 tg_ok = enviar_telegram_si_configurado(
                     session, resumen_final, cfg,
-                    ruta_excel=cfg.archivo_excel_registro, incluir_excel=cfg.enviar_excel_telegram,
+                    ruta_excel=cfg.archivo_excel_registro,
+                    incluir_excel=(cfg.enviar_excel_telegram and excel_ok),
                 )
                 print(f"📨 Reporte final Telegram: {'OK' if tg_ok else 'NO_ENVIADO'}", flush=True)
     finally:
