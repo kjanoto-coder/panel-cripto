@@ -1,4 +1,4 @@
-name: Etapa 2 - Matriz Central V7.8.3 (Manual / Respaldo)
+name: Etapa 2 - Matriz Central V7.8.4 (Manual / Respaldo)
 
 on:
   workflow_dispatch:
@@ -26,7 +26,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -40,7 +39,7 @@ jobs:
           restore-keys: |
             matriz-live-cache-
 
-      - name: Ejecutar Matriz Central V7.8.3 -> Topic 33812
+      - name: Ejecutar Matriz Central V7.8.4 -> Topic 33812
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -61,7 +60,7 @@ jobs:
           MATRIZ_LIVE_WORKERS: "4"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.8.3-FULL-LIVE-HARDENED)..."
+            echo "Ejecutando bot_matriz_central.py (V7.8.4-SYNC-BLINDADO)..."
             python bot_matriz_central.py --once --topic-id 33812
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz."
@@ -91,13 +90,13 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(matriz-central-v7.8.3): actualizar matriz, pool verde y pase ia [skip ci]"
+          git commit -m "chore(matriz-central-v7.8.4): actualizar matriz, pool verde y pase ia [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
-          # Respaldo extra si quedara algún archivo trackeado modificado
+          # Respaldo solo de archivos trackeados modificados (sin -u para no borrar .cache_matriz_live.json)
           STASHED=0
           if ! git diff --quiet; then
-            git stash push --keep-index -u -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
+            git stash push --keep-index -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
           fi
 
           PUSH_OK=0
