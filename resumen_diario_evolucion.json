@@ -1,12 +1,12 @@
 {
   "fecha": "2026-12-22",
-  "actualizado_art": "2026-12-22 11:33:23 ART",
+  "actualizado_art": "2026-12-22 11:43:25 ART",
   "version_motor": "V7.6.0-PISO-SILENCIOSO-Y-REINTENTO",
   "semana": "2026-W52",
   "capital_rapido_usd": 1800.0,
   "capital_lento_usd": 1700.0,
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": -43.21,
+  "ganancia_acumulada_usd": -42.04,
   "perdidas_cerradas_usd": -79.93,
   "perdidas_cerradas_detalle": [
     "TRADER_ROJO_1 (ENA: -4.08$)",
@@ -31,12 +31,12 @@
   "en_retroceso_vivo": [],
   "progreso_meta_pct": 0.0,
   "faltante_meta_pct": 100.0,
-  "faltante_usd": 643.21,
+  "faltante_usd": 642.04,
   "pnl_cerrado_usd": -43.21,
-  "pnl_flotante_usd": 0.0,
+  "pnl_flotante_usd": 1.17,
   "ganancia_total_por_trader": {
     "TRADER_ROJO_1": -8.13,
-    "TRADER_ROJO_2": -16.68,
+    "TRADER_ROJO_2": -15.51,
     "TRADER_ROJO_3": -18.4
   },
   "posiciones_rojas": [
@@ -44,28 +44,35 @@
       "trader": "TRADER_ROJO_1",
       "vacio": false,
       "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 GENIUS • Calor 41)",
-      "ticker": "GENIUS",
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 SEI • Calor 90)",
+      "ticker": "SEI",
       "pnl_vivo": 0.0,
-      "relevo": "R1:GENIUS[COMPRESION_LISTA:41•P15] | R2:THE[COMPRESION_LISTA:25•P15] | R3:BAR[COMPRESION_LISTA:25]"
+      "relevo": "R1:SEI[COMPRESION_LISTA:90•P15] | R2:BNSOL[COMPRESION_LISTA:90•P15] | R3:STEEM[COMPRESION_LISTA:86]"
     },
     {
-      "trader": "TRADER_ROJO_2",
       "vacio": false,
-      "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 BANANAS31 • Calor 62)",
-      "ticker": "BANANAS31",
-      "pnl_vivo": 0.0,
-      "relevo": "R1:BANANAS31[COMPRESION_LISTA:62+G2•P15] | R2:RAY[COMPRESION_LISTA:61•P15] | R3:VTHO[COMPRESION_LISTA:28•P15]"
+      "en_guardia": false,
+      "trader": "TRADER_ROJO_2",
+      "ticker": "ALLO",
+      "frac_pct": 100,
+      "p_ent": 0.1764,
+      "p_act": 0.1764,
+      "p_stop": 0.170226,
+      "var_pct": 0.0,
+      "max_sub_pct": 0.79,
+      "ret_pico_pct": -0.79,
+      "pnl_vivo": 1.17,
+      "pnl_parcial": 0.0,
+      "relevo": "R1:CYBER[PRE_CALENTANDO:110•P15] | R2:UMA[COMPRESION_LISTA:90•P15] | R3:ORDI[COMPRESION_LISTA:85•P15]"
     },
     {
       "trader": "TRADER_ROJO_3",
       "vacio": false,
       "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 SSV • Calor 83)",
-      "ticker": "SSV",
+      "estado_txt": "EN_GUARDIA_3X3 (Apuntando R1 SUSHI • Calor 122)",
+      "ticker": "SUSHI",
       "pnl_vivo": 0.0,
-      "relevo": "R1:SSV[PRE_CALENTANDO:83•P15] | R2:DUSK[COMPRESION_LISTA:56•P15] | R3:APE[COMPRESION_LISTA:41•P15]"
+      "relevo": "R1:SUSHI[SALTO_VERDE_ROJO:122•P15] | R2:THE[COMPRESION_LISTA:90•P15] | R3:CELO[COMPRESION_LISTA:90•P15]"
     }
   ]
 }
