@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (V7.8.3-FULL-LIVE-HARDENED)
+bot_matriz_central.py (V7.8.4-SYNC-BLINDADO)
 --------------------------------------------------
-- Evoluciona de V7.8.2-FULL-LIVE-ESPEJO a V7.8.3 HARDENED:
-  1. Control de concurrencia + rate-limit suave y contadores de error HTTP
-     (429, 451, 403, timeout, otros) en live_coverage.
-  2. Caché con TTL en disco para BB 1H y OB Ratio (configurable por env) para
-     reducir presión de IP en GitHub Actions sin perder frescura operativa.
-  3. Logging con throttling en fetches de Binance (adiós a excepciones mudas).
-  4. Blindaje de ceros reales (0.0), normalización unificada de MSTRB y
-     detección conservadora de columnas porcentuales decimales en Excel.
-  5. Envío a Telegram con chunking seguro (<=4096), trazabilidad de
-     doc_sent / msg_sent / telegram_ok y aviso de recorte por cupo.
+- Evoluciona de V7.8.3-FULL-LIVE-HARDENED a V7.8.4 SYNC-BLINDADO:
+  1. Espejo total de ganadoras (ganadoras_consolidadas) unificando
+     Pre-Explosión (cadena_v13["ganadoras_hoy"]), seguimiento_rojas_hoy,
+     autopsia_rojas_mes (>= +8%) y proceso_rows (>= +8%), sin recortes.
+  2. Reinicio de _NET_STATS por ciclo en modo continuo para que live_coverage
+     refleje solo el corte actual.
+  3. Lock global reutilizable (_DEFAULT_CACHE_LOCK) para caché de BB 1H / OB.
+  4. Protección de dato_5m_valido en _aplicar_live_5m cuando solo llegan
+     bb_1h u ob_ratio en el batch.
+  5. Heurística conservadora mejorada en _col_is_decimal_pct (exige fracción
+     < 0.05 y sube techo a 1.50 para evitar falsos positivos).
+  6. Control de concurrencia, caché TTL en disco, escritura atómica y
+     envío a Telegram con chunking seguro (<=4000).
 """
 
 from __future__ import annotations
@@ -99,10 +102,12 @@ VALID_TICKER_RE = re.compile(r"^[A-Z0-9]{2,15}$")
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [matriz_central_v783] %(message)s",
+    format="%(asctime)s [%(levelname)s] [matriz_central_v784] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("matriz_central_v783")
+logger = logging.getLogger("matriz_central_v784")
+
+_DEFAULT_CACHE_LOCK = threading.Lock()
 
 
 class _EndpointTelemetry:
@@ -117,6 +122,12 @@ class _EndpointTelemetry:
             "timeout": 0,
             "network_err": 0,
         }
+
+    def reset(self) -> None:
+        with self._lock:
+            self._last_err_log.clear()
+            for k in self.counts:
+                self.counts[k] = 0
 
     def record(self, key: str, msg: str = "") -> None:
         with self._lock:
@@ -181,9 +192,9 @@ def _col_is_decimal_pct(series: pd.Series) -> bool:
     vals = [abs(safe_float(x, 0.0)) for x in series.dropna() if safe_float(x, 0.0) != 0.0]
     if len(vals) < 3:
         return False
-    # Conservador: solo si la mayoría es <= 1.0 y el máximo no supera 1.25
     under_one = sum(1 for v in vals if v <= 1.0)
-    return (under_one / len(vals)) >= 0.85 and max(vals) <= 1.25
+    has_small_frac = any(0.0 < v < 0.05 for v in vals)
+    return (under_one / len(vals)) >= 0.85 and max(vals) <= 1.50 and has_small_frac
 
 
 def normalize_color(raw: Any) -> str:
@@ -295,7 +306,7 @@ def _binance_get_json(path_with_query: str, timeout: int = 8, start_idx: int = 0
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "MatrizCentralV783/1.0", "Accept": "application/json"},
+                headers={"User-Agent": "MatrizCentralV784/1.0", "Accept": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -425,6 +436,7 @@ def fetch_binance_5m_microflow(
     sym = f"{coin}USDT"
     out: Dict[str, Any] = {}
     now_ts = time.time()
+    eff_lock = cache_lock or _DEFAULT_CACHE_LOCK
 
     if fetch_5m:
         try:
@@ -495,7 +507,7 @@ def fetch_binance_5m_microflow(
     if fetch_bb1h:
         bb_cached: Optional[float] = None
         if cache_data is not None and BB_CACHE_TTL_SEC > 0:
-            with (cache_lock or threading.Lock()):
+            with eff_lock:
                 entry = (cache_data.get("bb_1h") or {}).get(coin)
                 if isinstance(entry, dict) and (now_ts - safe_float(entry.get("ts"), 0.0)) <= BB_CACHE_TTL_SEC:
                     val = safe_float(entry.get("val"), 0.0)
@@ -508,13 +520,13 @@ def fetch_binance_5m_microflow(
             if bb is not None and bb > 0:
                 out["bb_1h"] = bb
                 if cache_data is not None and BB_CACHE_TTL_SEC > 0:
-                    with (cache_lock or threading.Lock()):
+                    with eff_lock:
                         cache_data.setdefault("bb_1h", {})[coin] = {"val": bb, "ts": now_ts}
 
     if fetch_ob:
         ob_cached: Optional[float] = None
         if cache_data is not None and OB_CACHE_TTL_SEC > 0:
-            with (cache_lock or threading.Lock()):
+            with eff_lock:
                 entry = (cache_data.get("ob_ratio") or {}).get(coin)
                 if isinstance(entry, dict) and (now_ts - safe_float(entry.get("ts"), 0.0)) <= OB_CACHE_TTL_SEC:
                     val = safe_float(entry.get("val"), 0.0)
@@ -527,7 +539,7 @@ def fetch_binance_5m_microflow(
             if ob_r is not None and ob_r > 0:
                 out["ob_ratio"] = ob_r
                 if cache_data is not None and OB_CACHE_TTL_SEC > 0:
-                    with (cache_lock or threading.Lock()):
+                    with eff_lock:
                         cache_data.setdefault("ob_ratio", {})[coin] = {"val": ob_r, "ts": now_ts}
 
     return out if out else None
@@ -1082,7 +1094,7 @@ def send_telegram_document(
 ) -> bool:
     if not token or not chat_id or not file_path.exists():
         return False
-    boundary = f"----MatrizCentralV783{int(time.time() * 1000)}"
+    boundary = f"----MatrizCentralV784{int(time.time() * 1000)}"
     body = bytearray()
     fields: Dict[str, Any] = {"chat_id": chat_id}
     if topic_id is not None:
@@ -1642,6 +1654,7 @@ def cargar_estado_y_cadena(
         "fecha_corte_rojas": "",
         "rojas_corte_hoy": [],
         "seguimiento_rojas_hoy": [],
+        "ganadoras_consolidadas": [],
         "live_coverage": {},
     }
 
@@ -1877,7 +1890,12 @@ def _aplicar_live_5m(row: Dict[str, Any], live_5m_batch: Dict[str, Dict[str, Any
         row["ob_ratio"] = mf5["ob_ratio"]
     if _is_valid_al5m(mf5.get("alineacion_5m")):
         row["alineacion_5m"] = mf5["alineacion_5m"]
-    row["dato_5m_valido"] = bool(mf5.get("dato_5m_valido"))
+    if "dato_5m_valido" in mf5:
+        row["dato_5m_valido"] = bool(mf5.get("dato_5m_valido"))
+    else:
+        row["dato_5m_valido"] = bool(
+            row.get("vol_5m_mult") is not None and row.get("taker_buy_pct") is not None
+        )
     row["dashboard_url"] = construir_dashboard_url(c, row["precio"], safe_float(row.get("var_24h_pct"), 0.0))
 
 
@@ -2710,12 +2728,6 @@ def construir_universo_espejo(
             "en_pregatillo_5m": c in pg_map_by_coin,
         })
 
-    if meta_ciclo is not None:
-        meta_ciclo["fecha_corte_rojas"] = fecha_corte_rojas
-        meta_ciclo["rojas_corte_hoy"] = rojas_corte_hoy
-        meta_ciclo["seguimiento_rojas_hoy"] = seguimiento_rojas_hoy
-        meta_ciclo["lista_trader_recortadas_cupo"] = recortadas_cupo
-
     proceso_rows = _construir_proceso_pre_explosion(
         proceso_15=aud.get("proceso_15") or [],
         rojas_corte_hoy=rojas_corte_hoy,
@@ -2735,6 +2747,100 @@ def construir_universo_espejo(
         pool_verde_map=pool_verde_map,
         autopsia_stats=autopsia_stats,
     )
+
+    if meta_ciclo is not None:
+        meta_ciclo["fecha_corte_rojas"] = fecha_corte_rojas
+        meta_ciclo["rojas_corte_hoy"] = rojas_corte_hoy
+        meta_ciclo["seguimiento_rojas_hoy"] = seguimiento_rojas_hoy
+        meta_ciclo["lista_trader_recortadas_cupo"] = recortadas_cupo
+
+        # Consolidación espejo de TODAS las ganadoras (sin recortes ni pérdidas entre bots)
+        ganadoras_cons_map: Dict[str, Dict[str, Any]] = {}
+
+        def _reg_ganadora(
+            coin_raw: Any,
+            fuente: str,
+            pct_max: float,
+            precio_det: float = 0.0,
+            precio_vivo: float = 0.0,
+            fecha: str = "",
+        ) -> None:
+            ck = normalize_coin(coin_raw)
+            if not ck:
+                return
+            pm = round(safe_float(pct_max, 0.0), 2)
+            prev = ganadoras_cons_map.get(ck)
+            if prev is None:
+                ganadoras_cons_map[ck] = {
+                    "moneda": ck,
+                    "symbol": f"{ck}USDT",
+                    "fuente": fuente,
+                    "max_subida_pct": pm,
+                    "precio_deteccion": precio_det,
+                    "precio_vivo": precio_vivo,
+                    "fecha": fecha,
+                }
+            else:
+                if fuente not in prev["fuente"]:
+                    prev["fuente"] = f"{prev['fuente']} + {fuente}"
+                prev["max_subida_pct"] = max(prev["max_subida_pct"], pm)
+                if precio_vivo > 0:
+                    prev["precio_vivo"] = precio_vivo
+                if prev["precio_deteccion"] <= 0 and precio_det > 0:
+                    prev["precio_deteccion"] = precio_det
+
+        # 1. Directo desde Pre-Explosión (cadena_v13["ganadoras_hoy"])
+        for g in (cadena_v13.get("ganadoras_hoy") or []):
+            c_g = normalize_coin(g.get("coin") or g.get("moneda"))
+            _reg_ganadora(
+                c_g,
+                "PRE_EXPLOSION_HOY",
+                safe_float(g.get("max_subida_hoy_pct") or g.get("subida_hoy_pct"), 0.0),
+                safe_float(g.get("precio_inicial"), 0.0),
+                safe_float((live_tickers.get(c_g) or {}).get("precio") or g.get("precio"), 0.0),
+                fecha_corte_rojas,
+            )
+
+        # 2. Desde seguimiento_rojas_hoy (>= +8%)
+        for sg in seguimiento_rojas_hoy:
+            if bool(sg.get("es_ganadora_8pct")):
+                _reg_ganadora(
+                    sg.get("moneda"),
+                    "ROJA_HOY_8PCT",
+                    safe_float(sg.get("max_subida_pct"), 0.0),
+                    safe_float(sg.get("precio_deteccion"), 0.0),
+                    safe_float(sg.get("precio_vivo"), 0.0),
+                    str(sg.get("fecha_roja") or fecha_corte_rojas),
+                )
+
+        # 3. Desde autopsia_rojas_mes (>= +8%)
+        for ar in autopsia_rojas_mes:
+            if ar.get("supero_8") == "SÍ":
+                _reg_ganadora(
+                    ar.get("moneda"),
+                    "AUTOPSIA_ROJAS_MES",
+                    safe_float(ar.get("pct_max"), 0.0),
+                    safe_float(ar.get("p_primera"), 0.0),
+                    safe_float(ar.get("p_vivo"), 0.0),
+                    str(ar.get("f_primera") or ""),
+                )
+
+        # 4. Desde proceso_rows (>= +8%)
+        for pr in proceso_rows:
+            if safe_float(pr.get("pct_max"), 0.0) >= 8.0:
+                _reg_ganadora(
+                    pr.get("moneda"),
+                    "PROCESO_PRE_EXP",
+                    safe_float(pr.get("pct_max"), 0.0),
+                    safe_float(pr.get("precio_entrada"), 0.0),
+                    safe_float(pr.get("precio_vivo"), 0.0),
+                    str(pr.get("fecha_1ra") or ""),
+                )
+
+        meta_ciclo["ganadoras_consolidadas"] = sorted(
+            ganadoras_cons_map.values(),
+            key=lambda x: (-safe_float(x.get("max_subida_pct"), 0.0), str(x.get("moneda") or "")),
+        )
 
     amarillas_map: Dict[str, Dict[str, Any]] = {}
     rojas_exp_map: Dict[str, Dict[str, Any]] = {}
@@ -2896,6 +3002,7 @@ def construir_y_guardar_pase_trader_ia(
         for x in (meta.get("seguimiento_rojas_hoy") or [])
         if bool(x.get("es_ganadora_8pct"))
     }
+    ganadoras_consolidadas = meta.get("ganadoras_consolidadas") or []
 
     listas_trader = [
         r for r in rojas_pregatillo
@@ -2992,7 +3099,7 @@ def construir_y_guardar_pase_trader_ia(
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
 
     payload = {
-        "version": "V7.8.3-FULL-LIVE-HARDENED",
+        "version": "V7.8.4-SYNC-BLINDADO",
         "id_ciclo": meta.get("id_ciclo", ""),
         "fecha_corte_rojas": meta.get("fecha_corte_rojas", ""),
         "rojas_corte_hoy": meta.get("rojas_corte_hoy", []),
@@ -3001,6 +3108,8 @@ def construir_y_guardar_pase_trader_ia(
         "lista_trader_recortadas_cupo": int(meta.get("lista_trader_recortadas_cupo", 0)),
         "autopsia_rojas_mes_count": len(rojas_mes),
         "autopsia_recompresion_count": len(recompresion_mes),
+        "ganadoras_consolidadas_count": len(ganadoras_consolidadas),
+        "ganadoras_consolidadas": ganadoras_consolidadas,
         "seguimiento_rojas_hoy": meta.get("seguimiento_rojas_hoy", []),
         "corte_pre_explosion_art": meta.get("corte_vivo_art", ""),
         "btc_vivo": meta.get("btc_vivo", {}),
@@ -3072,7 +3181,7 @@ def escribir_matriz_excel_9_hojas(
     fill_neg_bg = PatternFill("solid", fgColor="FFFEE2E2")
 
     sheet_themes = {
-        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.8.3 HARDENED — RESUMEN EJECUTIVO"),
+        "0_RESUMEN_EJECUTIVO": ("FF1E3A8A", "FF0F172A", "FF1E3A8A", "MATRIZ CENTRAL V7.8.4 SYNC-BLINDADO — RESUMEN EJECUTIVO"),
         "1_POOL_VERDE_ACUMULATIVO": ("FF15803D", "FF14532D", "FF166534", "ETAPA 1 • POOL VERDE ACUMULATIVO (100% VIVO)"),
         "2_ETAPA2_AMARILLAS_SEGUIMIENTO": ("FFD97706", "FF78350F", "FFB45309", "ETAPA 2 • AMARILLAS EN SEGUIMIENTO (100% VIVO)"),
         "3_ETAPA3_ROJAS_EXPANSION": ("FFDC2626", "FF7F1D1D", "FFB91C1C", "ETAPA 3 • MONEDAS ROJAS (RANKING % PRIORIDAD)"),
@@ -3186,6 +3295,7 @@ def escribir_matriz_excel_9_hojas(
     rojas_hoy_lst = pase_ia.get("rojas_corte_hoy") or []
     seg_hoy = pase_ia.get("seguimiento_rojas_hoy") or []
     ganadoras_hoy_cnt = sum(1 for x in seg_hoy if bool(x.get("es_ganadora_8pct")))
+    ganadoras_cons = pase_ia.get("ganadoras_consolidadas") or []
 
     ws0 = wb.create_sheet(title="0_RESUMEN_EJECUTIVO")
     for _ in range(3):
@@ -3194,6 +3304,7 @@ def escribir_matriz_excel_9_hojas(
     ws0.append(["ID Ciclo Sincronizado", id_ciclo])
     ws0.append(["Fecha Corte Rojas (Cazador)", fecha_corte_rojas])
     ws0.append(["Rojas del Día (Total | En E4 | Ganadoras >=+8%)", f"{len(rojas_hoy_lst)} | {pase_ia.get('rojas_hoy_en_e4_count', 0)} | {ganadoras_hoy_cnt} ({', '.join(rojas_hoy_lst[:12])})"])
+    ws0.append(["Ganadoras Consolidadas (Espejo Total)", f"{len(ganadoras_cons)} ({', '.join(x['moneda'] for x in ganadoras_cons[:12])})"])
     ws0.append(["BTC Vivo", btc_txt])
     ws0.append(["Cobertura EN VIVO (5m | BB1H | OB)", cov_txt])
     ws0.append(["Errores Red Binance", json.dumps(cov.get("net_errors") or {}, ensure_ascii=False)])
@@ -3331,6 +3442,7 @@ def construir_resumen_telegram_matriz(
     rojas_hoy = pase_ia.get("rojas_corte_hoy") or []
     seg_hoy = pase_ia.get("seguimiento_rojas_hoy") or []
     ganadoras_hoy = [x["moneda"] for x in seg_hoy if bool(x.get("es_ganadora_8pct"))]
+    ganadoras_cons = pase_ia.get("ganadoras_consolidadas") or []
 
     btc = pase_ia.get("btc_vivo") or {}
     if btc.get("btc_live_ok") and btc.get("btc_precio_vivo") is not None:
@@ -3360,10 +3472,11 @@ def construir_resumen_telegram_matriz(
     cupo_note = f" (cupo top 6; {recortadas} movidas a relevo)" if recortadas > 0 else ""
 
     lines = [
-        f"🧭 MATRIZ CENTRAL V7.8.3 HARDENED • {ts} | Ciclo {id_ciclo}",
+        f"🧭 MATRIZ CENTRAL V7.8.4 SYNC-BLINDADO • {ts} | Ciclo {id_ciclo}",
         btc_line,
         cov_line,
         f"📅 Corte Rojas: {fecha_corte} ({len(rojas_hoy)} total | {rojas_hoy_en_e4} en E4 | {len(ganadoras_hoy)} >=+8%: {', '.join(ganadoras_hoy[:6]) or 'ninguna'})",
+        f"🏆 Ganadoras Consolidadas (Espejo): {len(ganadoras_cons)} ({', '.join(x['moneda'] for x in ganadoras_cons[:8]) or 'ninguna'})",
         f"📘 Excel: {matriz_filename}",
         f"📊 Verde: {len(etapa1_rows)} | Amarillas: {len(amarillas)} | Rojas: {len(rojas_expansion)} | Pre-Gatillo: {len(rojas_pregatillo)} (V→R en E4: {vr_en_e4})",
         f"♻️ Autopsia Mensual Rojas: {rojas_mes_cnt} seguidas | {recomp_cnt} en Re-Compresión",
@@ -3406,7 +3519,8 @@ def ejecutar_ciclo(
     topic_id: Optional[int] = DEFAULT_TOPIC_ID,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    logger.info("=== Iniciando ciclo Matriz Central V7.8.3 HARDENED ===")
+    _NET_STATS.reset()
+    logger.info("=== Iniciando ciclo Matriz Central V7.8.4 SYNC-BLINDADO ===")
     telemetria, cadena_v13, meta_ciclo = cargar_estado_y_cadena(state_json, signals_json)
     logger.info("Telemetría JSON: %d monedas | Ciclo=%s", len(telemetria), meta_ciclo.get("id_ciclo") or "-")
 
@@ -3434,6 +3548,7 @@ def ejecutar_ciclo(
             "dry_run": True,
             "id_ciclo": meta_ciclo.get("id_ciclo", ""),
             "fecha_corte_rojas": meta_ciclo.get("fecha_corte_rojas", ""),
+            "ganadoras_consolidadas_count": len(meta_ciclo.get("ganadoras_consolidadas") or []),
             "live_coverage": meta_ciclo.get("live_coverage", {}),
         }
 
@@ -3489,12 +3604,12 @@ def ejecutar_ciclo(
     escribir_json_atomico(pase_ia_json, pase_ia)
     escribir_json_atomico(estado_matriz_json, pase_ia)
 
-    logger.info("=== Ciclo Matriz Central V7.8.3 HARDENED finalizado (tg_ok=%s) ===", tg_status["ok"])
+    logger.info("=== Ciclo Matriz Central V7.8.4 SYNC-BLINDADO finalizado (tg_ok=%s) ===", tg_status["ok"])
     return pase_ia
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central V7.8.3 HARDENED")
+    parser = argparse.ArgumentParser(description="Matriz Central V7.8.4 SYNC-BLINDADO")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--topic-id", "--thread-id", dest="topic_id", type=int, default=DEFAULT_TOPIC_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
