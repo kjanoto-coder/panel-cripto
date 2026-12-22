@@ -42,11 +42,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "PWD inicial: $(pwd)"
           REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
           cd "$REPO_ROOT"
-          echo "REPO_ROOT detectado: $REPO_ROOT"
-          ls -la
 
           if [ -f "sanear_pase_trader_ia.py" ]; then
             python -u sanear_pase_trader_ia.py || true
@@ -78,6 +75,29 @@ jobs:
           cd "$REPO_ROOT"
           python -u "${{ steps.locate.outputs.SCRIPT_OBJ }}"
 
+      - name: Diagnostico Telegram (sin exponer token)
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, requests
+          tok = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+          chat = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+          topic = (os.getenv("TELEGRAM_TOPIC_ID") or "").strip()
+          print(f"TOKEN_SET={bool(tok)} CHAT_ID={chat!r} TOPIC_ID={topic!r}")
+          if not tok or not chat:
+              raise SystemExit(0)
+          payload = {"chat_id": chat, "text": "Diagnostico CI: carril-rapido"}
+          if topic.lstrip("-").isdigit() and int(topic) > 0:
+              payload["message_thread_id"] = int(topic)
+          r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json=payload, timeout=15)
+          print("TG_STATUS:", r.status_code, r.text[:300])
+          PY
+
       - name: Commit y push de artefactos actualizados
         shell: bash
         run: |
@@ -103,18 +123,9 @@ jobs:
                 exit 0
               fi
             else
-              echo "Conflicto en rebase; resolviendo artefactos con origin/$RAMA..."
+              echo "Conflicto en rebase; abortando para no pisar historial."
               git rebase --abort || true
-              git checkout --theirs -- pase_trader_ia.json 2>/dev/null || true
-              git reset --soft "origin/$RAMA" || true
-              git add -A
-              if ! git diff --staged --quiet; then
-                git commit -m "chore(carril-rapido): sync con origin/$RAMA"
-              fi
-              if git push origin "HEAD:$RAMA"; then
-                echo "Push OK tras sincronizar en intento $intento."
-                exit 0
-              fi
+              exit 1
             fi
             echo "Reintentando push ($intento/4)..."
             sleep $((intento * 2))
