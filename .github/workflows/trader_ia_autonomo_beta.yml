@@ -35,7 +35,7 @@ jobs:
   ejecutar-carril-rapido:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
 
     steps:
       - name: Descargar repositorio actualizado
@@ -43,6 +43,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
+          persist-credentials: true
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
@@ -66,11 +67,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID || '18574' }}
-          ENVIAR_TELEGRAM_CADA_CICLO: ${{ github.event.inputs.enviar_telegram_cada_ciclo || 'false' }}
+          ENVIAR_TELEGRAM_CADA_CICLO: ${{ inputs.enviar_telegram_cada_ciclo || 'false' }}
           ENVIAR_EXCEL_TELEGRAM: "true"
 
           MODO_RAPIDO_2M: "1"
-          DURACION_RAPIDA_SEGUNDOS: ${{ github.event.inputs.duracion_rapida_segundos || '300' }}
+          DURACION_RAPIDA_SEGUNDOS: ${{ inputs.duracion_rapida_segundos || '300' }}
           POLL_VIVO_SEGUNDOS: "1.5"
           INTERVALO_RADAR_5M_SEG: "20"
           INTERVALO_EXCEL_SEG: "45"
@@ -87,13 +88,11 @@ jobs:
           CAPITAL_RAPIDO_USD: "1800.0"
           META_SEMANAL_USD: "600.0"
 
-          # Doble llave de microestructura en vivo (/depth + /aggTrades limit=500)
-          ACTIVAR_FILTRO_MICROESTRUCTURA: ${{ github.event.inputs.activar_filtro_microestructura || 'true' }}
+          ACTIVAR_FILTRO_MICROESTRUCTURA: ${{ inputs.activar_filtro_microestructura || 'true' }}
           MAX_SPREAD_PCT: "0.15"
           MIN_TAKER_60S_PCT: "60.0"
           MIN_BID_ASK_RATIO: "1.25"
 
-          # V7.6.0 Punto 1: Liquidez flexible ($1.2M) + Piso silencioso 15m
           MIN_VOL_USDT_24H: "1200000.0"
           MAX_ANTIGUEDAD_PASE_MIN: "90.0"
           ACTIVAR_PISO_SILENCIOSO_15M: "true"
@@ -106,12 +105,10 @@ jobs:
           MIN_TAKER_SALTO_VERDE_ROJO_PCT: "56.0"
           MIN_VOL_MADRUGADA_5M: "2.00"
 
-          # V7.6.0 Punto 7: Continuidad desde 1_POOL_VERDE_ACUMULATIVO
           MIN_VOL_IGNICION_POOL_VERDE: "1.50"
           MIN_TAKER_IGNICION_POOL_VERDE: "50.0"
           MIN_POTENCIAL_POOL_VERDE: "60.0"
 
-          # V7.6.0 Punto 3: Re-intento rápido en monedas prioritarias
           ENFRIAMIENTO_CORTE_MIN: "240.0"
           ENFRIAMIENTO_REINTENTO_PRIORITARIA_MIN: "30.0"
 
@@ -123,7 +120,6 @@ jobs:
           MAX_MECHA_SUPERIOR_RATIO: "0.45"
           TECHO_CAMBIO_24H_ENTRADA_PCT: "25.0"
 
-          # V7.6.0 Puntos 2, 5 y 6: Stop por origen, parcial 50/50 y colchón slippage
           COMISION_IDA_VUELTA_PCT: "0.20"
           COLCHON_SLIPPAGE_TOL_CERO_PCT: "0.25"
           STOP_PERDIDA_MAX_PCT: "0.45"
@@ -140,7 +136,7 @@ jobs:
           ESCUDO_BTC_CAIDA_5M_PCT: "-0.80"
           ESCUDO_BTC_CAIDA_24H_PCT: "-4.50"
         run: |
-          python trader_ia_autonomo_beta.py
+          python trader_ia_autonomo.py
           if [ -f "reporte_trader_ia_autonomo.txt" ]; then
             cat reporte_trader_ia_autonomo.txt
           else
