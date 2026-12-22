@@ -31,6 +31,8 @@ from openpyxl import load_workbook
 
 TZ_ART = timezone(timedelta(hours=-3))
 VERSION_BOT = "V7.6.1-PISO-SILENCIOSO-Y-REINTENTO"
+DEFAULT_TELEGRAM_CHAT_ID = "-1003937091631"
+DEFAULT_TELEGRAM_TOPIC_ID = 18574
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD", "BRL", "ARS", "TRY", "BUSD",
@@ -146,14 +148,18 @@ def normalizar_ticker(raw) -> str:
     return s
 
 
-def _parsear_topic_id(raw: str) -> int:
+def _parsear_topic_id(raw: str, default: int = DEFAULT_TELEGRAM_TOPIC_ID) -> int:
     s = str(raw or "").strip()
     if not s:
-        return 0
+        return default
+    m = re.search(r"(\d+)$", s)
+    if not m:
+        return default
     try:
-        return int(s)
+        val = int(m.group(1))
+        return val if val > 0 else default
     except ValueError:
-        return 0
+        return default
 
 
 def buscar_archivo_mas_reciente(patron_o_nombre: str) -> str:
@@ -247,8 +253,8 @@ class ConfiguracionCarrilRapido:
     auto_reset_semanal: bool = field(default_factory=lambda: a_bool(os.getenv("AUTO_RESET_SEMANAL"), True))
 
     telegram_bot_token: str = field(default_factory=lambda: (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip())
-    telegram_chat_id: str = field(default_factory=lambda: (os.getenv("TELEGRAM_CHAT_ID") or "").strip())
-    telegram_topic_id: int = field(default_factory=lambda: _parsear_topic_id(os.getenv("TELEGRAM_TOPIC_ID") or ""))
+    telegram_chat_id: str = field(default_factory=lambda: (os.getenv("TELEGRAM_CHAT_ID") or DEFAULT_TELEGRAM_CHAT_ID).strip())
+    telegram_topic_id: int = field(default_factory=lambda: _parsear_topic_id(os.getenv("TELEGRAM_TOPIC_ID") or "", DEFAULT_TELEGRAM_TOPIC_ID))
     enviar_telegram_cada_ciclo: bool = field(default_factory=lambda: a_bool(os.getenv("ENVIAR_TELEGRAM_CADA_CICLO"), False))
     enviar_excel_telegram: bool = field(default_factory=lambda: a_bool(os.getenv("ENVIAR_EXCEL_TELEGRAM"), True))
 
@@ -783,26 +789,43 @@ def construir_resumen_ejecutivo_html(est: dict, cfg: ConfiguracionCarrilRapido) 
 
 def enviar_telegram_si_configurado(session, texto_html, cfg, ruta_excel="", incluir_excel=False) -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
+        print("[TG] Omitido: falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID", flush=True)
         return False
+    topic_id = _parsear_topic_id(str(cfg.telegram_topic_id), DEFAULT_TELEGRAM_TOPIC_ID)
     ok_msg = False
     try:
-        payload = {"chat_id": cfg.telegram_chat_id, "text": texto_html[:4000], "parse_mode": "HTML", "disable_web_page_preview": True}
-        if cfg.telegram_topic_id > 0:
-            payload["message_thread_id"] = cfg.telegram_topic_id
+        payload = {
+            "chat_id": cfg.telegram_chat_id,
+            "message_thread_id": topic_id,
+            "text": texto_html[:4000],
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
         r = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage", json=payload, timeout=12)
         ok_msg = r.status_code == 200
-    except Exception:
+        if not ok_msg:
+            print(f"[TG] sendMessage status={r.status_code} topic={topic_id} resp={r.text[:250]}", flush=True)
+    except Exception as exc:
+        print(f"[TG] Error sendMessage: {exc}", flush=True)
         ok_msg = False
     if incluir_excel and cfg.enviar_excel_telegram and ruta_excel and os.path.isfile(ruta_excel):
         try:
-            data = {"chat_id": cfg.telegram_chat_id}
-            if cfg.telegram_topic_id > 0:
-                data["message_thread_id"] = str(cfg.telegram_topic_id)
+            data = {
+                "chat_id": cfg.telegram_chat_id,
+                "message_thread_id": str(topic_id),
+            }
             with open(ruta_excel, "rb") as fh:
-                r_doc = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument", data=data, files={"document": (os.path.basename(ruta_excel), fh)}, timeout=25)
+                r_doc = session.post(
+                    f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument",
+                    data=data,
+                    files={"document": (os.path.basename(ruta_excel), fh)},
+                    timeout=25,
+                )
+            if r_doc.status_code != 200:
+                print(f"[TG] sendDocument status={r_doc.status_code} topic={topic_id} resp={r_doc.text[:250]}", flush=True)
             return ok_msg or (r_doc.status_code == 200)
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[TG] Error sendDocument: {exc}", flush=True)
     return ok_msg
 
 
