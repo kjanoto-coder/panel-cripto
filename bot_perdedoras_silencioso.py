@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Actualizador de PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx
-Conserva la estructura exacta del libro v1/v1_2 (0_DASHBOARD_KPI, CHART_DATA,
-1_TOP10_PERDEDORAS, 2_HISTORIAL_PERDEDORAS, 3_FAVORITAS_PERDEDORAS,
-4_CRUCE_GANADORAS_PE) y acumula las caídas negativas (< 0%) en vivo.
+Actualizador de PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx + Alertas Telegram.
+1) Actualiza el libro Excel (0_DASHBOARD_KPI, CHART_DATA, 1_TOP10_PERDEDORAS,
+   2_HISTORIAL_PERDEDORAS, 3_FAVORITAS_PERDEDORAS, 4_CRUCE_GANADORAS_PE).
+2) Envía a Telegram (tópico Monedas perdedoras):
+   - Top 10 Perdedoras del día (ordenadas por mayor caída).
+   - Tus monedas seguidoras (ordenadas por mayor caída).
 """
 
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -21,11 +23,32 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 import requests
 
+ART_TZ = timezone(timedelta(hours=-3))
+
 EXCEL_FILE = Path(
     os.getenv("MAESTRO_EXCEL_FILE", "PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx")
 )
 TOP_MKT_LOSERS = int(os.getenv("TOP_MKT_LOSERS", "10"))
 MIN_VOL_MKT_LOSERS = float(os.getenv("MIN_VOL_MKT_LOSERS", "1000000"))
+
+TELEGRAM_BOT_TOKEN = (
+    os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or ""
+).strip()
+TELEGRAM_CHAT_ID = (
+    os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "-1003937091631"
+).strip()
+_raw_topic = os.getenv("TOPIC_ID_PERDEDORAS", "14669").strip()
+TOPIC_ID_PERDEDORAS = int(_raw_topic) if _raw_topic.isdigit() else 14669
+
+# Lista editable por variable de entorno (separada por comas)
+_DEFAULT_SEGUIDORAS = (
+    "LUNC,HMSTR,ONDO,STO,TOWNS,ACE,NEIRO,PUMP,ZAMA,COS,TUT,ADA,RSR,HBAR"
+)
+SEGUIDORAS = [
+    x.strip().upper().replace("USDT", "")
+    for x in os.getenv("WATCHLIST_SEGUIDORAS", _DEFAULT_SEGUIDORAS).split(",")
+    if x.strip()
+]
 
 EXCL_BASE = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD",
@@ -34,35 +57,16 @@ EXCL_BASE = {
 }
 
 BINANCE_ENDPOINTS = [
-    "[https://data-api.binance.vision](https://data-api.binance.vision)",
-    "[https://api.binance.com](https://api.binance.com)",
-    "[https://api1.binance.com](https://api1.binance.com)",
-    "[https://api2.binance.com](https://api2.binance.com)",
-    "[https://api3.binance.com](https://api3.binance.com)",
+    "https://data-api.binance.vision",
+    "https://api.binance.com",
+    "https://api1.binance.com",
+    "https://api2.binance.com",
+    "https://api3.binance.com",
 ]
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     "Accept": "application/json",
-}
-
-# Referencias de favoritas alineadas con la hoja 3_FAVORITAS_PERDEDORAS
-FAVORITAS_META: Dict[str, Tuple[str, str, str, str, str]] = {
-    "JST": ("ESTRUCTURAL", "30% - 35%", "Tendencia alcista sólida", "0.1430 / 0.1425", "Soporte defensivo 1D | Toma de ganancias tras tramos extendidos"),
-    "MAGIC": ("ESTRUCTURAL", "25% - 30%", "Rebote con flujo spot positivo", "0.0659 / 0.0640", "Reacción cerca de MA(99) | Pérdida de volumen en rebote"),
-    "BNB": ("ESTRUCTURAL", "20% - 25%", "Alta liquidez y soporte defendido", "510.0 / 503.75", "Soporte estructural alta liquidez | Resistencia superior"),
-    "PLUME": ("ESTRUCTURAL", "20% - 25%", "Rebote fuerte con desbloqueo próximo", "0.0104 / 0.0102", "Soporte con entradas spot | Agenda de desbloqueos"),
-    "RSR": ("ESTRUCTURAL", "20% - 25%", "Rebote limpio sujeto a agenda", "0.00122 / 0.00118", "Estructura limpia 15m | Eventos programados"),
-    "ZEC": ("TACTICA_PUENTE", "15% - 20%", "Alta liquidez en rebote desde sobreventa", "778.0 / 764.0", "Reacción sobreventa | RSI alto en cortos"),
-    "ZAMA": ("TACTICA_PUENTE", "15% - 20%", "Fortaleza relativa y narrativa FHE", "0.0585 / 0.0576", "Soporte profundo Fib 0.786 | Oferta bloqueada"),
-    "ADA": ("TACTICA_PUENTE", "15% - 20%", "Rebote desde sobreventa extrema", "0.1410 / 0.1400", "Soporte clave | Pérdida de soporte con salidas"),
-    "HBAR": ("TACTICA_PUENTE", "15% - 20%", "Rebote técnico en tendencia débil", "0.0505 / 0.0495", "Piso corto plazo | Estructura frágil"),
-    "PENGU": ("TACTICA_PUENTE", "15% - 20%", "Rebote técnico en zona baja", "0.00415 / 0.004141", "Reacción sobreventa | Rotación fuera de memes"),
-    "HOT": ("CAZA_REBOTE", "10% - 15%", "Rebote con flujo spot", "0.000339 / 0.000331", "Medias intradía | Concentración moderada"),
-    "JUP": ("CAZA_REBOTE", "10% - 15%", "Ingresos activos con desbloqueo cercano", "0.2065 / 0.2000", "Zona soporte | Desbloqueos programados"),
-    "ALGO": ("CAZA_REBOTE", "10% - 15%", "Rebote corto en estructura bajista", "0.0715 / 0.0712", "Piso corto plazo | Tendencia diaria débil"),
-    "HYPE": ("CAZA_REBOTE", "5% - 10%", "Alta liquidez con corrección activa", "56.0 / 55.80", "Sobreventa alta liquidez | Salidas de capital"),
-    "RIF": ("CAZA_REBOTE", "5% - 10%", "Rebote técnico de corto plazo", "0.0450 / 0.0449", "RSI bajo en soporte | Volumen moderado"),
 }
 
 
@@ -90,6 +94,38 @@ def fetch_tickers_24h() -> List[dict]:
         except requests.RequestException:
             continue
     return []
+
+
+def fmt_precio(p: float) -> str:
+    if p < 0.001:
+        return f"${p:.6f}"
+    if p < 1:
+        return f"${p:.5f}"
+    return f"${p:,.4f}"
+
+
+def enviar_telegram(texto: str) -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("[WARN] Faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID.")
+        return False
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "message_thread_id": TOPIC_ID_PERDEDORAS,
+        "text": texto,
+        "disable_web_page_preview": True,
+    }
+    try:
+        r = requests.post(url, json=payload, timeout=15)
+        if r.status_code == 200:
+            print(f"[OK] Mensaje enviado al tópico {TOPIC_ID_PERDEDORAS}.")
+            return True
+        print(f"[ERROR] Telegram {r.status_code}: {r.text}")
+        return False
+    except requests.RequestException as exc:
+        print(f"[ERROR] Excepción enviando a Telegram: {exc}")
+        return False
 
 
 def resolver_ruta_excel(path: Path) -> Path:
@@ -139,12 +175,11 @@ def asegurar_estructura_libro(wb: openpyxl.Workbook) -> None:
             ],
         ),
         "3_FAVORITAS_PERDEDORAS": (
-            "3. MONEDAS PERDEDORAS FAVORITAS (CURADAS)",
-            "Estructurales, Tácticas Puente y Caza de Rebote sincronizadas con ASSETS_DB",
+            "3. MONEDAS SEGUIDORAS (WATCHLIST)",
+            "Ordenadas por mayor caída actual",
             [
-                "Moneda", "Grupo", "Asignación Ref.", "Perfil", "Dip Targets",
-                "Lectura Técnica", "Riesgo a Vigilar", "Días Hist.",
-                "Peor Caída Hist. (%)", "Última Fecha",
+                "Moneda", "Par", "Precio Actual ($)", "Cambio 24h (%)",
+                "Días Hist.", "Peor Caída Hist. (%)", "Última Fecha",
             ],
         ),
         "4_CRUCE_GANADORAS_PE": (
@@ -152,7 +187,7 @@ def asegurar_estructura_libro(wb: openpyxl.Workbook) -> None:
             "Conexión por ticker para detectar giros desde caída profunda hacia ignición",
             [
                 "Moneda", "Par", "Días Perdedora", "Alertas Negativas",
-                "Peor Caída (%)", "Última Fecha", "Es Favorita",
+                "Peor Caída (%)", "Última Fecha", "Es Seguidora",
                 "En Ganadoras (Ref.)", "En Pre-Explosión (Ref.)", "Estado Cruce",
             ],
         ),
@@ -252,36 +287,18 @@ def leer_flags_cruce(ws: openpyxl.worksheet.worksheet.Worksheet) -> Dict[str, Tu
     return flags
 
 
-def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
+def actualizar_libro_maestro(
+    top10: List[Tuple[str, str, float, float, float]],
+    seg_rows: List[Tuple[str, float, float, float]],
+) -> Path:
     target_path = resolver_ruta_excel(EXCEL_FILE)
-    if target_path.is_file():
-        wb = openpyxl.load_workbook(target_path)
-    else:
-        wb = openpyxl.Workbook()
+    wb = openpyxl.load_workbook(target_path) if target_path.is_file() else openpyxl.Workbook()
 
     asegurar_estructura_libro(wb)
 
     now_utc = datetime.now(timezone.utc)
     fecha_hoy = now_utc.strftime("%Y-%m-%d")
     hora_hoy = now_utc.strftime("%H:%M:%S")
-
-    # Filtrar top 10 perdedoras negativas en vivo
-    candidatos: List[Tuple[str, str, float, float, float]] = []
-    for t in tickers_raw:
-        sym = str(t.get("symbol", "")).upper()
-        if not es_par_spot_limpio(sym):
-            continue
-        try:
-            precio = float(t.get("lastPrice", 0.0))
-            pct = float(t.get("priceChangePercent", 0.0))
-            vol = float(t.get("quoteVolume", 0.0))
-        except (TypeError, ValueError):
-            continue
-        if precio > 0 and pct < 0 and vol >= MIN_VOL_MKT_LOSERS:
-            candidatos.append((sym[:-4], sym, precio, pct, vol))
-
-    candidatos.sort(key=lambda x: x[3])
-    top10 = candidatos[:TOP_MKT_LOSERS]
 
     ws_hist = wb["2_HISTORIAL_PERDEDORAS"]
     ws_cruce = wb["4_CRUCE_GANADORAS_PE"]
@@ -293,7 +310,6 @@ def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
     hist_map = leer_historial_existente(ws_hist)
     flags_map = leer_flags_cruce(ws_cruce)
 
-    # Acumular caídas negativas del corte actual en el historial
     for coin, par, precio, pct, _vol in top10:
         entry = hist_map.get(coin)
         if entry is None:
@@ -386,34 +402,33 @@ def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
             ws_hist, f"E5:E{4 + len(hist_sorted)}", "-30", red_fill
         )
 
-    # 3. Actualizar 3_FAVORITAS_PERDEDORAS
+    # 3. Actualizar 3_FAVORITAS_PERDEDORAS con tus seguidoras ordenadas por caída
     limpiar_filas_desde(ws_fav, 5)
-    for i, (coin, (grp, alloc, prof, targets, tech_risk)) in enumerate(FAVORITAS_META.items()):
+    for i, (coin, precio, pct, _vol) in enumerate(seg_rows):
         rr = 5 + i
-        partes = tech_risk.split("|", 1)
-        lectura = partes[0].strip()
-        riesgo = partes[1].strip() if len(partes) > 1 else ""
         h = hist_map.get(coin)
         dias_h = int(h["Dias_Perdedora"]) if h else 0
         peor_h = round(float(h["Peor_Caida_Pct"]), 2) if h else 0.0
         ult_f = h["Ultima_Fecha"] if h else "Sin registro"
-        vals = [coin, grp, alloc, prof, targets, lectura, riesgo, dias_h, peor_h, ult_f]
+        vals = [coin, f"{coin}USDT", precio, round(pct, 2), dias_h, peor_h, ult_f]
         for j, v in enumerate(vals, 1):
             c = ws_fav.cell(rr, j, v)
             c.font = Font(name="Calibri", size=9.5, color="111827")
             if i % 2 == 1:
                 c.fill = zebra
             c.border = border
-            if j == 9:
+            if j == 3:
+                c.number_format = "$#,##0.000000"
+            elif j in (4, 6):
                 c.number_format = "0.00"
 
     # 4. Actualizar 4_CRUCE_GANADORAS_PE
-    fav_set = set(FAVORITAS_META.keys())
+    seg_set = set(SEGUIDORAS)
     limpiar_filas_desde(ws_cruce, 5)
     for i, h in enumerate(hist_sorted):
         rr = 5 + i
         coin = h["Moneda"]
-        es_fav = coin in fav_set
+        es_seg = coin in seg_set
         en_gan, en_pe = flags_map.get(coin, (False, False))
         if en_gan and en_pe:
             estado = "GIRO_Y_RADAR_PE"
@@ -421,14 +436,14 @@ def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
             estado = "GIRO_A_GANADORA"
         elif en_pe:
             estado = "RADAR_PRE_EXPLOSION"
-        elif es_fav:
-            estado = "FAVORITA_EN_CAIDA"
+        elif es_seg:
+            estado = "SEGUIDORA_EN_CAIDA"
         else:
             estado = "SOLO_CAIDA"
         vals = [
             coin, h["Par"], h["Dias_Perdedora"], h["Alertas_Negativas"],
             round(h["Peor_Caida_Pct"], 2), h["Ultima_Fecha"],
-            es_fav, en_gan, en_pe, estado,
+            es_seg, en_gan, en_pe, estado,
         ]
         for j, v in enumerate(vals, 1):
             c = ws_cruce.cell(rr, j, v)
@@ -450,7 +465,7 @@ def actualizar_libro_maestro(tickers_raw: List[dict]) -> Path:
         ["Fecha Corte Historial Negativo", fecha_hoy, "Actualizado en vivo (< 0%)"],
         ["Monedas Únicas con Caída", f"=COUNTA('2_HISTORIAL_PERDEDORAS'!A5:A{max_hist_row})", "Referencia en hoja 2"],
         ["Total Alertas Negativas", f"=SUM('2_HISTORIAL_PERDEDORAS'!D5:D{max_hist_row})", "Registros limpios sin rebotes positivos"],
-        ["Favoritas Curadas (ASSETS_DB)", f"=COUNTA('3_FAVORITAS_PERDEDORAS'!A5:A{4 + len(FAVORITAS_META)})", "Estructurales, Puente y Caza Rebote"],
+        ["Monedas Seguidoras (Watchlist)", len(seg_rows), "Ordenadas por mayor caída"],
         ["Cruces en Ganadoras (Ref.)", f"=COUNTIF('4_CRUCE_GANADORAS_PE'!H5:H{max_hist_row},TRUE)", "Coincidencia con libros de referencia"],
         ["Cruces en Pre-Explosión (Ref.)", f"=COUNTIF('4_CRUCE_GANADORAS_PE'!I5:I{max_hist_row},TRUE)", "Coincidencia con radar/matriz"],
     ]
@@ -494,8 +509,75 @@ def main() -> None:
     if not tickers:
         print("[ERROR] No se pudieron obtener tickers de Binance.")
         return
-    saved = actualizar_libro_maestro(tickers)
-    print(f"[OK] Actualizado: {saved} ({time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())})")
+
+    now_art = datetime.now(ART_TZ).strftime("%Y-%m-%d %H:%M ART")
+
+    # Filtrar top 10 perdedoras del día y mapa completo para seguidoras
+    candidatos: List[Tuple[str, str, float, float, float]] = []
+    por_moneda: Dict[str, Tuple[float, float, float]] = {}
+
+    for t in tickers:
+        sym = str(t.get("symbol", "")).upper()
+        if not sym.endswith("USDT"):
+            continue
+        base = sym[:-4]
+        try:
+            precio = float(t.get("lastPrice", 0.0))
+            pct = float(t.get("priceChangePercent", 0.0))
+            vol = float(t.get("quoteVolume", 0.0))
+        except (TypeError, ValueError):
+            continue
+        if precio <= 0:
+            continue
+
+        por_moneda[base] = (precio, pct, vol)
+
+        if es_par_spot_limpio(sym) and pct < 0 and vol >= MIN_VOL_MKT_LOSERS:
+            candidatos.append((base, sym, precio, pct, vol))
+
+    candidatos.sort(key=lambda x: x[3])  # Más negativa primero
+    top10 = candidatos[:TOP_MKT_LOSERS]
+
+    # Tus monedas seguidoras ordenadas de la que más bajó a la que menos
+    seg_rows: List[Tuple[str, float, float, float]] = []
+    for coin in SEGUIDORAS:
+        if coin in por_moneda:
+            p, pct, vol = por_moneda[coin]
+            seg_rows.append((coin, p, pct, vol))
+    seg_rows.sort(key=lambda x: x[2])
+
+    # 1) Actualizar Excel
+    saved = actualizar_libro_maestro(top10, seg_rows)
+    print(f"[OK] Excel actualizado: {saved} ({time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())})")
+
+    # 2) Enviar Mensaje 1: Top 10 del día
+    lineas_top10 = [
+        f"📉 TOP {len(top10)} PERDEDORAS DEL DÍA (SPOT)",
+        f"🗓 {now_art}",
+        "",
+    ]
+    for i, (coin, _par, precio, pct, vol) in enumerate(top10, 1):
+        vol_m = vol / 1_000_000
+        lineas_top10.append(
+            f"{i}. {coin} | {fmt_precio(precio)} | {pct:+.2f}% | Vol ${vol_m:.1f}M"
+        )
+    enviar_telegram("\n".join(lineas_top10))
+
+    time.sleep(0.5)
+
+    # 3) Enviar Mensaje 2: Tus seguidoras ordenadas por caída
+    lineas_seg = [
+        "🎯 MIS SEGUIDORAS (ORDENADAS POR CAÍDA)",
+        f"🗓 {now_art}",
+        "",
+    ]
+    if seg_rows:
+        for i, (coin, precio, pct, _vol) in enumerate(seg_rows, 1):
+            marca = "🔴" if pct < 0 else "🟢"
+            lineas_seg.append(f"{i}. {marca} {coin} | {fmt_precio(precio)} | {pct:+.2f}%")
+    else:
+        lineas_seg.append("Sin datos disponibles para la lista configurada.")
+    enviar_telegram("\n".join(lineas_seg))
 
 
 if __name__ == "__main__":
