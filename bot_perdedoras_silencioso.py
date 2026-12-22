@@ -7,6 +7,7 @@ Actualizador de PERDEDORAS_BINANCE_MAESTRO-v1_2.xlsx + Alertas Telegram.
 2) Envía a Telegram (tópico Monedas perdedoras):
    - Top 10 Perdedoras del día (ordenadas por mayor caída).
    - Tus monedas seguidoras (ordenadas por mayor caída).
+   - Archivo Excel actualizado adjunto (opcional vía SEND_EXCEL_TELEGRAM=true).
 """
 
 import os
@@ -39,6 +40,9 @@ TELEGRAM_CHAT_ID = (
 ).strip()
 _raw_topic = os.getenv("TOPIC_ID_PERDEDORAS", "14669").strip()
 TOPIC_ID_PERDEDORAS = int(_raw_topic) if _raw_topic.isdigit() else 14669
+SEND_EXCEL_TELEGRAM = os.getenv("SEND_EXCEL_TELEGRAM", "true").strip().lower() in (
+    "1", "true", "yes", "si", "sí", "on"
+)
 
 # Lista editable por variable de entorno (separada por comas)
 _DEFAULT_SEGUIDORAS = (
@@ -125,6 +129,46 @@ def enviar_telegram(texto: str) -> bool:
         return False
     except requests.RequestException as exc:
         print(f"[ERROR] Excepción enviando a Telegram: {exc}")
+        return False
+
+
+def enviar_documento_telegram(file_path: Path, caption: str = "") -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("[WARN] Faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID para enviar Excel.")
+        return False
+    if not file_path.is_file():
+        print(f"[WARN] No se encontró el archivo Excel para adjuntar: {file_path}")
+        return False
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+    data = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "message_thread_id": str(TOPIC_ID_PERDEDORAS),
+    }
+    if caption:
+        data["caption"] = caption[:1024]
+
+    try:
+        with file_path.open("rb") as fh:
+            r = requests.post(
+                url,
+                data=data,
+                files={
+                    "document": (
+                        file_path.name,
+                        fh,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                },
+                timeout=30,
+            )
+        if r.status_code == 200:
+            print(f"[OK] Excel {file_path.name} enviado al tópico {TOPIC_ID_PERDEDORAS}.")
+            return True
+        print(f"[ERROR] Telegram sendDocument {r.status_code}: {r.text}")
+        return False
+    except requests.RequestException as exc:
+        print(f"[ERROR] Excepción enviando Excel a Telegram: {exc}")
         return False
 
 
@@ -578,6 +622,14 @@ def main() -> None:
     else:
         lineas_seg.append("Sin datos disponibles para la lista configurada.")
     enviar_telegram("\n".join(lineas_seg))
+
+    # 4) Enviar Excel adjunto al tópico
+    if SEND_EXCEL_TELEGRAM:
+        time.sleep(0.5)
+        enviar_documento_telegram(
+            saved,
+            caption=f"📘 {saved.name} • {now_art}",
+        )
 
 
 if __name__ == "__main__":
