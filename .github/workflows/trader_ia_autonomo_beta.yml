@@ -5,6 +5,10 @@ on:
   schedule:
     - cron: "*/15 * * * *"
 
+concurrency:
+  group: carril-rapido-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -16,6 +20,8 @@ jobs:
     steps:
       - name: Descargar repositorio actualizado
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
@@ -64,6 +70,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID }}
+          ENVIAR_TELEGRAM_CADA_CICLO: "true"
           PYTHONUNBUFFERED: "1"
         run: |
           set -euo pipefail
@@ -86,5 +93,16 @@ jobs:
             exit 0
           fi
           git commit -m "chore(carril-rapido): actualizar estado y reportes"
-          git pull --rebase --autostash origin "$(git rev-parse --abbrev-ref HEAD)" || true
-          git push
+
+          RAMA="$(git rev-parse --abbrev-ref HEAD)"
+          for intento in 1 2 3 4; do
+            git fetch origin "$RAMA"
+            git rebase --autostash "origin/$RAMA"
+            if git push origin "HEAD:$RAMA"; then
+              echo "Push OK en intento $intento."
+              exit 0
+            fi
+            echo "Reintentando push ($intento/4)..."
+            sleep $((intento * 2))
+          done
+          exit 1
