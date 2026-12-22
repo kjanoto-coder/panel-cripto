@@ -645,38 +645,388 @@
     "calce_autopsia": "PARCIAL",
     "detalle_autopsia": "Falta: BB>4.5%",
     "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=API3&price=0.1445&change=2.7",
-    "es_roja_corte_hoy": false
+    "es_roja_corte_hoy": false,
+    "carril": "ROJO",
+    "var_24h": 2.7
   },
   "listas_trader_activas": [
     {
-      "moneda": "API3",
-      "symbol": "API3USDT",
-      "bloque_origen": "V->R VIVA",
-      "rol_pg": "🎯 LISTA TRADER • ENTRADA ACTIVA",
-      "bloque_ab": "LISTA TRADER • DISPARO / CEBO ACTIVO",
-      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
-      "punteria_trader": "DISPARO SPOT 5M VERIFICADO • SL/TP1 LISTOS",
-      "prioridad_pct": 90.1,
-      "urgencia_pct": 88.5,
-      "score": 90.9,
-      "potencial_subida": 35.3,
-      "wins_8pct": 1,
-      "precio": 0.1445,
-      "var_24h_pct": 2.7,
-      "alineacion_5m": "4/4",
-      "bb_1h": 5.88,
-      "vol_5m_mult": 11.77,
-      "taker_buy_pct": 98.3,
-      "dato_5m_valido": true,
-      "ob_ratio": 3.83,
-      "gatillo": "DISPARO SPOT 5M VERIFICADO • SL/TP1 LISTOS",
-      "stop_loss": 0.1394425,
-      "tp1": 0.1668975,
-      "consejo_entrada": "🎯 DISPARO VERIFICADO [Autopsia PARCIAL + V->R (1W hist)]: 50% mercado ($0.14450) + 50% cebo -1.5% ($0.14233) | OB 3.83 | SL $0.13944 -> TP1 $0.16690",
-      "calce_autopsia": "PARCIAL",
-      "detalle_autopsia": "Falta: BB>4.5%",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=API3&price=0.1445&change=2.7",
-      "es_roja_corte_hoy": false
+      "moneda": "USUAL",
+      "symbol": "USUALUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 78.4,
+      "score": 86.8,
+      "precio": 0.01157,
+      "var_24h": -1.11,
+      "var_24h_pct": -1.11,
+      "stop_loss": 0.01116505,
+      "tp1": 0.01336335,
+      "bb_1h": 7.71
+    },
+    {
+      "moneda": "BEAMX",
+      "symbol": "BEAMXUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 76.1,
+      "score": 81.0,
+      "precio": 0.00352,
+      "var_24h": 0.57,
+      "var_24h_pct": 0.57,
+      "stop_loss": 0.0033968,
+      "tp1": 0.0040656,
+      "bb_1h": 2.88
+    },
+    {
+      "moneda": "CELO",
+      "symbol": "CELOUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 75.8,
+      "score": 83.2,
+      "precio": 0.04757,
+      "var_24h": 3.82,
+      "var_24h_pct": 3.82,
+      "stop_loss": 0.04590505,
+      "tp1": 0.05494335,
+      "bb_1h": 7.28
+    },
+    {
+      "moneda": "ATM",
+      "symbol": "ATMUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 75.7,
+      "score": 80.9,
+      "precio": 0.694,
+      "var_24h": 1.61,
+      "var_24h_pct": 1.61,
+      "stop_loss": 0.66971,
+      "tp1": 0.80157,
+      "bb_1h": 3.07
+    },
+    {
+      "moneda": "CITY",
+      "symbol": "CITYUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 75.7,
+      "score": 79.7,
+      "precio": 0.187,
+      "var_24h": 2.19,
+      "var_24h_pct": 2.19,
+      "stop_loss": 0.180455,
+      "tp1": 0.215985,
+      "bb_1h": 2.7
+    },
+    {
+      "moneda": "AMP",
+      "symbol": "AMPUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 75.4,
+      "score": 80.3,
+      "precio": 0.000455,
+      "var_24h": 3.65,
+      "var_24h_pct": 3.65,
+      "stop_loss": 0.00043907,
+      "tp1": 0.00052552,
+      "bb_1h": 3.9
+    },
+    {
+      "moneda": "MEGA",
+      "symbol": "MEGAUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 75.2,
+      "score": 80.1,
+      "precio": 0.03938,
+      "var_24h": 4.34,
+      "var_24h_pct": 4.34,
+      "stop_loss": 0.0380017,
+      "tp1": 0.0454839,
+      "bb_1h": 4.38
+    },
+    {
+      "moneda": "YGG",
+      "symbol": "YGGUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 72.8,
+      "score": 78.4,
+      "precio": 0.01818,
+      "var_24h": 4.84,
+      "var_24h_pct": 4.84,
+      "stop_loss": 0.0175437,
+      "tp1": 0.0209979,
+      "bb_1h": 5.19
+    },
+    {
+      "moneda": "HOT",
+      "symbol": "HOTUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 72.8,
+      "score": 78.0,
+      "precio": 0.000292,
+      "var_24h": 3.18,
+      "var_24h_pct": 3.18,
+      "stop_loss": 0.00028178,
+      "tp1": 0.00033726,
+      "bb_1h": 5.05
+    },
+    {
+      "moneda": "SHELL",
+      "symbol": "SHELLUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 72.7,
+      "score": 77.6,
+      "precio": 0.028,
+      "var_24h": 1.89,
+      "var_24h_pct": 1.89,
+      "stop_loss": 0.02702,
+      "tp1": 0.03234,
+      "bb_1h": 5.02
+    },
+    {
+      "moneda": "VTHO",
+      "symbol": "VTHOUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 72.6,
+      "score": 77.4,
+      "precio": 0.000365,
+      "var_24h": 3.69,
+      "var_24h_pct": 3.69,
+      "stop_loss": 0.00035222,
+      "tp1": 0.00042157,
+      "bb_1h": 5.56
+    },
+    {
+      "moneda": "SOPH",
+      "symbol": "SOPHUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 72.6,
+      "score": 76.6,
+      "precio": 0.000579,
+      "var_24h": 2.95,
+      "var_24h_pct": 2.95,
+      "stop_loss": 0.00055873,
+      "tp1": 0.00066874,
+      "bb_1h": 6.33
+    },
+    {
+      "moneda": "NXPC",
+      "symbol": "NXPCUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 72.0,
+      "score": 77.3,
+      "precio": 0.1038,
+      "var_24h": 3.08,
+      "var_24h_pct": 3.08,
+      "stop_loss": 0.100167,
+      "tp1": 0.119889,
+      "bb_1h": 5.72
+    },
+    {
+      "moneda": "RARE",
+      "symbol": "RAREUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 71.7,
+      "score": 77.1,
+      "precio": 0.0092,
+      "var_24h": 2.79,
+      "var_24h_pct": 2.79,
+      "stop_loss": 0.008878,
+      "tp1": 0.010626,
+      "bb_1h": 5.05
+    },
+    {
+      "moneda": "TST",
+      "symbol": "TSTUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 71.7,
+      "score": 76.1,
+      "precio": 0.00952,
+      "var_24h": 3.25,
+      "var_24h_pct": 3.25,
+      "stop_loss": 0.0091868,
+      "tp1": 0.0109956,
+      "bb_1h": 6.23
+    },
+    {
+      "moneda": "KERNEL",
+      "symbol": "KERNELUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 71.5,
+      "score": 77.1,
+      "precio": 0.0461,
+      "var_24h": -1.07,
+      "var_24h_pct": -1.07,
+      "stop_loss": 0.0444865,
+      "tp1": 0.0532455,
+      "bb_1h": 6.39
+    },
+    {
+      "moneda": "SAHARA",
+      "symbol": "SAHARAUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 71.4,
+      "score": 76.5,
+      "precio": 0.00384,
+      "var_24h": 2.68,
+      "var_24h_pct": 2.68,
+      "stop_loss": 0.0037056,
+      "tp1": 0.0044352,
+      "bb_1h": 5.39
+    },
+    {
+      "moneda": "ALLO",
+      "symbol": "ALLOUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 71.0,
+      "score": 77.9,
+      "precio": 0.1764,
+      "var_24h": 0.69,
+      "var_24h_pct": 0.69,
+      "stop_loss": 0.170226,
+      "tp1": 0.203742,
+      "bb_1h": 4.09
+    },
+    {
+      "moneda": "ANIME",
+      "symbol": "ANIMEUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 70.9,
+      "score": 76.2,
+      "precio": 0.001987,
+      "var_24h": 4.91,
+      "var_24h_pct": 4.91,
+      "stop_loss": 0.00191745,
+      "tp1": 0.00229499,
+      "bb_1h": 6.2
+    },
+    {
+      "moneda": "OPG",
+      "symbol": "OPGUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 70.4,
+      "score": 76.5,
+      "precio": 0.1577,
+      "var_24h": 2.41,
+      "var_24h_pct": 2.41,
+      "stop_loss": 0.1521805,
+      "tp1": 0.1821435,
+      "bb_1h": 3.82
+    },
+    {
+      "moneda": "WCT",
+      "symbol": "WCTUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 70.2,
+      "score": 75.5,
+      "precio": 0.02233,
+      "var_24h": 3.73,
+      "var_24h_pct": 3.73,
+      "stop_loss": 0.02154845,
+      "tp1": 0.02579115,
+      "bb_1h": 5.48
+    },
+    {
+      "moneda": "ERA",
+      "symbol": "ERAUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 69.6,
+      "score": 75.9,
+      "precio": 0.0477,
+      "var_24h": 1.49,
+      "var_24h_pct": 1.49,
+      "stop_loss": 0.0460305,
+      "tp1": 0.0550935,
+      "bb_1h": 5.58
+    },
+    {
+      "moneda": "MAGIC",
+      "symbol": "MAGICUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 67.7,
+      "score": 73.8,
+      "precio": 0.0769,
+      "var_24h": -0.39,
+      "var_24h_pct": -0.39,
+      "stop_loss": 0.0742085,
+      "tp1": 0.0888195,
+      "bb_1h": 8.46
+    },
+    {
+      "moneda": "BLUR",
+      "symbol": "BLURUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 66.7,
+      "score": 70.9,
+      "precio": 0.00287,
+      "var_24h": 4.36,
+      "var_24h_pct": 4.36,
+      "stop_loss": 0.00276955,
+      "tp1": 0.00331485,
+      "bb_1h": 5.38
+    },
+    {
+      "moneda": "DODO",
+      "symbol": "DODOUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 64.1,
+      "score": 67.7,
+      "precio": 0.0378,
+      "var_24h": -4.53,
+      "var_24h_pct": -4.53,
+      "stop_loss": 0.036477,
+      "tp1": 0.043659,
+      "bb_1h": 6.36
+    },
+    {
+      "moneda": "VANA",
+      "symbol": "VANAUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 60.9,
+      "score": 69.8,
+      "precio": 0.626,
+      "var_24h": 5.39,
+      "var_24h_pct": 5.39,
+      "stop_loss": 0.60409,
+      "tp1": 0.72303,
+      "bb_1h": 7.19
+    },
+    {
+      "moneda": "AUDIO",
+      "symbol": "AUDIOUSDT",
+      "carril": "ROJO",
+      "accion": "GATILLO_5M_ROJO",
+      "prioridad_pct": 49.7,
+      "score": 51.9,
+      "precio": 0.00817,
+      "var_24h": 2.0,
+      "var_24h_pct": 2.0,
+      "stop_loss": 0.00788405,
+      "tp1": 0.00943635,
+      "bb_1h": 2.45
     }
   ],
   "relevos_urgentes_explotar": [
@@ -708,7 +1058,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 3.69
     },
     {
       "moneda": "NXPC",
@@ -738,7 +1090,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1038&change=3.08",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 3.08
     },
     {
       "moneda": "AUDIO",
@@ -768,7 +1122,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: Vol<1.5x, Taker<60%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.00817&change=2.0",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 2.0
     },
     {
       "moneda": "USUAL",
@@ -798,7 +1154,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=USUAL&price=0.01157&change=-1.11",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -1.11
     },
     {
       "moneda": "BEAMX",
@@ -828,7 +1186,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEAMX&price=0.00352&change=0.57",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 0.57
     },
     {
       "moneda": "CELO",
@@ -858,7 +1218,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=CELO&price=0.04757&change=3.82",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.82
     },
     {
       "moneda": "ATM",
@@ -888,7 +1250,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ATM&price=0.694&change=1.61",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 1.61
     },
     {
       "moneda": "CITY",
@@ -918,7 +1282,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=CITY&price=0.187&change=2.19",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.19
     },
     {
       "moneda": "AMP",
@@ -948,7 +1314,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AMP&price=0.000455&change=3.65",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.65
     },
     {
       "moneda": "MEGA",
@@ -978,7 +1346,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MEGA&price=0.03938&change=4.34",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.34
     },
     {
       "moneda": "HOT",
@@ -1008,7 +1378,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HOT&price=0.000292&change=3.18",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.18
     },
     {
       "moneda": "YGG",
@@ -1038,7 +1410,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=YGG&price=0.01818&change=4.84",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.84
     },
     {
       "moneda": "SHELL",
@@ -1068,7 +1442,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 1.89
     },
     {
       "moneda": "SOPH",
@@ -1098,7 +1474,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.95
     },
     {
       "moneda": "RARE",
@@ -1128,7 +1506,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RARE&price=0.0092&change=2.79",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.79
     },
     {
       "moneda": "TST",
@@ -1158,7 +1538,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=TST&price=0.00952&change=3.25",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.25
     },
     {
       "moneda": "KERNEL",
@@ -1188,7 +1570,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KERNEL&price=0.0461&change=-1.07",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -1.07
     },
     {
       "moneda": "SAHARA",
@@ -1218,7 +1602,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SAHARA&price=0.00384&change=2.68",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.68
     },
     {
       "moneda": "ALLO",
@@ -1248,7 +1634,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 0.69
     },
     {
       "moneda": "ANIME",
@@ -1278,7 +1666,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ANIME&price=0.001987&change=4.91",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.91
     },
     {
       "moneda": "OPG",
@@ -1308,7 +1698,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.1577&change=2.41",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.41
     },
     {
       "moneda": "WCT",
@@ -1338,7 +1730,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=WCT&price=0.02233&change=3.73",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.73
     },
     {
       "moneda": "ERA",
@@ -1368,7 +1762,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 1.49
     },
     {
       "moneda": "MAGIC",
@@ -1398,7 +1794,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MAGIC&price=0.0769&change=-0.39",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -0.39
     },
     {
       "moneda": "BLUR",
@@ -1428,7 +1826,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.36
     },
     {
       "moneda": "DODO",
@@ -1458,7 +1858,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=DODO&price=0.0378&change=-4.53",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -4.53
     },
     {
       "moneda": "VANA",
@@ -1488,7 +1890,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VANA&price=0.626&change=5.39",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 5.39
     }
   ],
   "relevos": [
@@ -1520,7 +1924,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 3.69
     },
     {
       "moneda": "NXPC",
@@ -1550,7 +1956,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1038&change=3.08",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 3.08
     },
     {
       "moneda": "AUDIO",
@@ -1580,7 +1988,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: Vol<1.5x, Taker<60%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.00817&change=2.0",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 2.0
     },
     {
       "moneda": "USUAL",
@@ -1610,7 +2020,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=USUAL&price=0.01157&change=-1.11",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -1.11
     },
     {
       "moneda": "BEAMX",
@@ -1640,7 +2052,9 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEAMX&price=0.00352&change=0.57",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 0.57
     },
     {
       "moneda": "CELO",
@@ -1670,7 +2084,681 @@
       "calce_autopsia": "PARCIAL",
       "detalle_autopsia": "Falta: BB>4.5%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=CELO&price=0.04757&change=3.82",
-      "es_roja_corte_hoy": false
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.82
+    },
+    {
+      "moneda": "ATM",
+      "symbol": "ATMUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Vol 0.5x<1.5x • OB 0.58<1.0",
+      "prioridad_pct": 75.7,
+      "urgencia_pct": 66.0,
+      "score": 80.9,
+      "potencial_subida": 46.3,
+      "wins_8pct": 3,
+      "precio": 0.694,
+      "var_24h_pct": 1.61,
+      "alineacion_5m": "3/4",
+      "bb_1h": 3.07,
+      "vol_5m_mult": 0.5,
+      "taker_buy_pct": 80.7,
+      "dato_5m_valido": true,
+      "ob_ratio": 0.58,
+      "gatillo": "FALTA: Vol 0.5x<1.5x • OB 0.58<1.0",
+      "stop_loss": 0.66971,
+      "tp1": 0.80157,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.68012) | SL $0.66971",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ATM&price=0.694&change=1.61",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 1.61
+    },
+    {
+      "moneda": "CITY",
+      "symbol": "CITYUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Vol 0.8x<1.5x",
+      "prioridad_pct": 75.7,
+      "urgencia_pct": 68.3,
+      "score": 79.7,
+      "potencial_subida": 45.3,
+      "wins_8pct": 2,
+      "precio": 0.187,
+      "var_24h_pct": 2.19,
+      "alineacion_5m": "3/4",
+      "bb_1h": 2.7,
+      "vol_5m_mult": 0.84,
+      "taker_buy_pct": 84.1,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.32,
+      "gatillo": "FALTA: Vol 0.8x<1.5x",
+      "stop_loss": 0.180455,
+      "tp1": 0.215985,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.18326) | SL $0.18046",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=CITY&price=0.187&change=2.19",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.19
+    },
+    {
+      "moneda": "AMP",
+      "symbol": "AMPUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Vol 0.1x<1.5x • OB 0.72<1.0",
+      "prioridad_pct": 75.4,
+      "urgencia_pct": 66.2,
+      "score": 80.3,
+      "potencial_subida": 48.6,
+      "wins_8pct": 4,
+      "precio": 0.000455,
+      "var_24h_pct": 3.65,
+      "alineacion_5m": "3/4",
+      "bb_1h": 3.9,
+      "vol_5m_mult": 0.15,
+      "taker_buy_pct": 98.0,
+      "dato_5m_valido": true,
+      "ob_ratio": 0.72,
+      "gatillo": "FALTA: Vol 0.1x<1.5x • OB 0.72<1.0",
+      "stop_loss": 0.00043907,
+      "tp1": 0.00052552,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.000446) | SL $0.000439",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AMP&price=0.000455&change=3.65",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.65
+    },
+    {
+      "moneda": "MEGA",
+      "symbol": "MEGAUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Vol 0.2x<1.5x • OB 0.73<1.0",
+      "prioridad_pct": 75.2,
+      "urgencia_pct": 66.2,
+      "score": 80.1,
+      "potencial_subida": 56.7,
+      "wins_8pct": 6,
+      "precio": 0.03938,
+      "var_24h_pct": 4.34,
+      "alineacion_5m": "3/4",
+      "bb_1h": 4.38,
+      "vol_5m_mult": 0.16,
+      "taker_buy_pct": 83.4,
+      "dato_5m_valido": true,
+      "ob_ratio": 0.73,
+      "gatillo": "FALTA: Vol 0.2x<1.5x • OB 0.73<1.0",
+      "stop_loss": 0.0380017,
+      "tp1": 0.0454839,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.03859) | SL $0.03800",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MEGA&price=0.03938&change=4.34",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.34
+    },
+    {
+      "moneda": "HOT",
+      "symbol": "HOTUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Vol 1.0x<1.5x",
+      "prioridad_pct": 72.8,
+      "urgencia_pct": 63.0,
+      "score": 78.0,
+      "potencial_subida": 49.3,
+      "wins_8pct": 7,
+      "precio": 0.000292,
+      "var_24h_pct": 3.18,
+      "alineacion_5m": "3/4",
+      "bb_1h": 5.05,
+      "vol_5m_mult": 0.97,
+      "taker_buy_pct": 96.0,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.22,
+      "gatillo": "FALTA: Vol 1.0x<1.5x",
+      "stop_loss": 0.00028178,
+      "tp1": 0.00033726,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.000286) | SL $0.000282",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HOT&price=0.000292&change=3.18",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.18
+    },
+    {
+      "moneda": "YGG",
+      "symbol": "YGGUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Vol 1.1x<1.5x • OB 0.94<1.0",
+      "prioridad_pct": 72.8,
+      "urgencia_pct": 62.5,
+      "score": 78.4,
+      "potencial_subida": 46.5,
+      "wins_8pct": 3,
+      "precio": 0.01818,
+      "var_24h_pct": 4.84,
+      "alineacion_5m": "3/4",
+      "bb_1h": 5.19,
+      "vol_5m_mult": 1.1,
+      "taker_buy_pct": 84.6,
+      "dato_5m_valido": true,
+      "ob_ratio": 0.94,
+      "gatillo": "FALTA: Vol 1.1x<1.5x • OB 0.94<1.0",
+      "stop_loss": 0.0175437,
+      "tp1": 0.0209979,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.01782) | SL $0.01754",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=YGG&price=0.01818&change=4.84",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.84
+    },
+    {
+      "moneda": "SHELL",
+      "symbol": "SHELLUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Vol 0.8x<1.5x",
+      "prioridad_pct": 72.7,
+      "urgencia_pct": 63.7,
+      "score": 77.6,
+      "potencial_subida": 60.6,
+      "wins_8pct": 7,
+      "precio": 0.028,
+      "var_24h_pct": 1.89,
+      "alineacion_5m": "3/4",
+      "bb_1h": 5.02,
+      "vol_5m_mult": 0.82,
+      "taker_buy_pct": 83.6,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.47,
+      "gatillo": "FALTA: Vol 0.8x<1.5x",
+      "stop_loss": 0.02702,
+      "tp1": 0.03234,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.02744) | SL $0.02702",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 1.89
+    },
+    {
+      "moneda": "SOPH",
+      "symbol": "SOPHUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: Vol 1.0x<1.5x",
+      "prioridad_pct": 72.6,
+      "urgencia_pct": 65.3,
+      "score": 76.6,
+      "potencial_subida": 55.8,
+      "wins_8pct": 12,
+      "precio": 0.000579,
+      "var_24h_pct": 2.95,
+      "alineacion_5m": "3/4",
+      "bb_1h": 6.33,
+      "vol_5m_mult": 1.03,
+      "taker_buy_pct": 86.3,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.86,
+      "gatillo": "FALTA: Vol 1.0x<1.5x",
+      "stop_loss": 0.00055873,
+      "tp1": 0.00066874,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: BB>4.5%, Vol<1.5x | Cebo Limit -2.0% ($0.000567) | SL $0.000559",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.95
+    },
+    {
+      "moneda": "RARE",
+      "symbol": "RAREUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Prio 71.7%<72% • Vol 0.3x<1.5x",
+      "prioridad_pct": 71.7,
+      "urgencia_pct": 61.7,
+      "score": 77.1,
+      "potencial_subida": 53.1,
+      "wins_8pct": 5,
+      "precio": 0.0092,
+      "var_24h_pct": 2.79,
+      "alineacion_5m": "3/4",
+      "bb_1h": 5.05,
+      "vol_5m_mult": 0.27,
+      "taker_buy_pct": 92.6,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.14,
+      "gatillo": "FALTA: Prio 71.7%<72% • Vol 0.3x<1.5x",
+      "stop_loss": 0.008878,
+      "tp1": 0.010626,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.009016) | SL $0.008878",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RARE&price=0.0092&change=2.79",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.79
+    },
+    {
+      "moneda": "TST",
+      "symbol": "TSTUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: Prio 71.7%<72% • Vol 0.4x<1.5x",
+      "prioridad_pct": 71.7,
+      "urgencia_pct": 63.5,
+      "score": 76.1,
+      "potencial_subida": 45.7,
+      "wins_8pct": 4,
+      "precio": 0.00952,
+      "var_24h_pct": 3.25,
+      "alineacion_5m": "3/4",
+      "bb_1h": 6.23,
+      "vol_5m_mult": 0.43,
+      "taker_buy_pct": 100.0,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.59,
+      "gatillo": "FALTA: Prio 71.7%<72% • Vol 0.4x<1.5x",
+      "stop_loss": 0.0091868,
+      "tp1": 0.0109956,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: BB>4.5%, Vol<1.5x | Cebo Limit -2.0% ($0.009330) | SL $0.009187",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=TST&price=0.00952&change=3.25",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.25
+    },
+    {
+      "moneda": "KERNEL",
+      "symbol": "KERNELUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: Prio 71.5%<72%",
+      "prioridad_pct": 71.5,
+      "urgencia_pct": 61.0,
+      "score": 77.1,
+      "potencial_subida": 42.0,
+      "wins_8pct": 2,
+      "precio": 0.0461,
+      "var_24h_pct": -1.07,
+      "alineacion_5m": "4/4",
+      "bb_1h": 6.39,
+      "vol_5m_mult": 6.34,
+      "taker_buy_pct": 63.1,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.12,
+      "gatillo": "FALTA: Prio 71.5%<72%",
+      "stop_loss": 0.0444865,
+      "tp1": 0.0532455,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: BB>4.5%, OB<1.50 | Cebo Limit -2.0% ($0.04518) | SL $0.04449",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: BB>4.5%, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KERNEL&price=0.0461&change=-1.07",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -1.07
+    },
+    {
+      "moneda": "SAHARA",
+      "symbol": "SAHARAUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Prio 71.4%<72% • Vol 0.0x<1.5x",
+      "prioridad_pct": 71.4,
+      "urgencia_pct": 62.0,
+      "score": 76.5,
+      "potencial_subida": 46.8,
+      "wins_8pct": 3,
+      "precio": 0.00384,
+      "var_24h_pct": 2.68,
+      "alineacion_5m": "3/4",
+      "bb_1h": 5.39,
+      "vol_5m_mult": 0.03,
+      "taker_buy_pct": 95.6,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.31,
+      "gatillo": "FALTA: Prio 71.4%<72% • Vol 0.0x<1.5x",
+      "stop_loss": 0.0037056,
+      "tp1": 0.0044352,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.003763) | SL $0.003706",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SAHARA&price=0.00384&change=2.68",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.68
+    },
+    {
+      "moneda": "ALLO",
+      "symbol": "ALLOUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Prio 71.0%<72%",
+      "prioridad_pct": 71.0,
+      "urgencia_pct": 58.3,
+      "score": 77.9,
+      "potencial_subida": 54.2,
+      "wins_8pct": 5,
+      "precio": 0.1764,
+      "var_24h_pct": 0.69,
+      "alineacion_5m": "4/4",
+      "bb_1h": 4.09,
+      "vol_5m_mult": 2.25,
+      "taker_buy_pct": 60.7,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.0,
+      "gatillo": "FALTA: Prio 71.0%<72%",
+      "stop_loss": 0.170226,
+      "tp1": 0.203742,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: OB<1.50 | Cebo Limit -2.0% ($0.17287) | SL $0.17023",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 0.69
+    },
+    {
+      "moneda": "ANIME",
+      "symbol": "ANIMEUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: Prio 70.9%<72% • Vol 0.1x<1.5x",
+      "prioridad_pct": 70.9,
+      "urgencia_pct": 61.0,
+      "score": 76.2,
+      "potencial_subida": 48.2,
+      "wins_8pct": 3,
+      "precio": 0.001987,
+      "var_24h_pct": 4.91,
+      "alineacion_5m": "3/4",
+      "bb_1h": 6.2,
+      "vol_5m_mult": 0.11,
+      "taker_buy_pct": 100.0,
+      "dato_5m_valido": true,
+      "ob_ratio": 0.99,
+      "gatillo": "FALTA: Prio 70.9%<72% • Vol 0.1x<1.5x",
+      "stop_loss": 0.00191745,
+      "tp1": 0.00229499,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.001947) | SL $0.001917",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ANIME&price=0.001987&change=4.91",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.91
+    },
+    {
+      "moneda": "OPG",
+      "symbol": "OPGUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Prio 70.4%<72% • Vol 0.5x<1.5x",
+      "prioridad_pct": 70.4,
+      "urgencia_pct": 59.0,
+      "score": 76.5,
+      "potencial_subida": 55.8,
+      "wins_8pct": 6,
+      "precio": 0.1577,
+      "var_24h_pct": 2.41,
+      "alineacion_5m": "3/4",
+      "bb_1h": 3.82,
+      "vol_5m_mult": 0.54,
+      "taker_buy_pct": 69.6,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.12,
+      "gatillo": "FALTA: Prio 70.4%<72% • Vol 0.5x<1.5x",
+      "stop_loss": 0.1521805,
+      "tp1": 0.1821435,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.15455) | SL $0.15218",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.1577&change=2.41",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 2.41
+    },
+    {
+      "moneda": "WCT",
+      "symbol": "WCTUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Prio 70.2%<72%",
+      "prioridad_pct": 70.2,
+      "urgencia_pct": 60.3,
+      "score": 75.5,
+      "potencial_subida": 41.6,
+      "wins_8pct": 1,
+      "precio": 0.02233,
+      "var_24h_pct": 3.73,
+      "alineacion_5m": "4/4",
+      "bb_1h": 5.48,
+      "vol_5m_mult": 4.02,
+      "taker_buy_pct": 64.2,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.69,
+      "gatillo": "FALTA: Prio 70.2%<72%",
+      "stop_loss": 0.02154845,
+      "tp1": 0.02579115,
+      "consejo_entrada": "⏳ RELEVO [Autopsia PARCIAL + V->R] Falta: BB>4.5% | Cebo Limit -2.0% ($0.02188) | SL $0.02155",
+      "calce_autopsia": "PARCIAL",
+      "detalle_autopsia": "Falta: BB>4.5%",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=WCT&price=0.02233&change=3.73",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 3.73
+    },
+    {
+      "moneda": "ERA",
+      "symbol": "ERAUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: Prio 69.6%<72% • Vol 0.1x<1.5x",
+      "prioridad_pct": 69.6,
+      "urgencia_pct": 57.9,
+      "score": 75.9,
+      "potencial_subida": 57.4,
+      "wins_8pct": 7,
+      "precio": 0.0477,
+      "var_24h_pct": 1.49,
+      "alineacion_5m": "3/4",
+      "bb_1h": 5.58,
+      "vol_5m_mult": 0.08,
+      "taker_buy_pct": 75.5,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.32,
+      "gatillo": "FALTA: Prio 69.6%<72% • Vol 0.1x<1.5x",
+      "stop_loss": 0.0460305,
+      "tp1": 0.0550935,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.04675) | SL $0.04603",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 1.49
+    },
+    {
+      "moneda": "MAGIC",
+      "symbol": "MAGICUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: BB>6.5% • Prio 67.7%<72%",
+      "prioridad_pct": 67.7,
+      "urgencia_pct": 56.3,
+      "score": 73.8,
+      "potencial_subida": 49.8,
+      "wins_8pct": 3,
+      "precio": 0.0769,
+      "var_24h_pct": -0.39,
+      "alineacion_5m": "3/4",
+      "bb_1h": 8.46,
+      "vol_5m_mult": 1.39,
+      "taker_buy_pct": 94.6,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.19,
+      "gatillo": "FALTA: BB>6.5% • Prio 67.7%<72%",
+      "stop_loss": 0.0742085,
+      "tp1": 0.0888195,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.07536) | SL $0.07421",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MAGIC&price=0.0769&change=-0.39",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -0.39
+    },
+    {
+      "moneda": "BLUR",
+      "symbol": "BLURUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN EXTREMA (P1)",
+      "punteria_trader": "FALTA: Prio 66.7%<72% • Vol 0.0x<1.5x",
+      "prioridad_pct": 66.7,
+      "urgencia_pct": 59.0,
+      "score": 70.9,
+      "potencial_subida": 57.5,
+      "wins_8pct": 6,
+      "precio": 0.00287,
+      "var_24h_pct": 4.36,
+      "alineacion_5m": "2/4",
+      "bb_1h": 5.38,
+      "vol_5m_mult": 0.0,
+      "taker_buy_pct": 100.0,
+      "dato_5m_valido": true,
+      "ob_ratio": 1.41,
+      "gatillo": "FALTA: Prio 66.7%<72% • Vol 0.0x<1.5x",
+      "stop_loss": 0.00276955,
+      "tp1": 0.00331485,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.002813) | SL $0.002770",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 4.36
+    },
+    {
+      "moneda": "DODO",
+      "symbol": "DODOUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: Prio 64.1%<72% • Vol 0.1x<1.5x",
+      "prioridad_pct": 64.1,
+      "urgencia_pct": 57.5,
+      "score": 67.7,
+      "potencial_subida": 57.7,
+      "wins_8pct": 9,
+      "precio": 0.0378,
+      "var_24h_pct": -4.53,
+      "alineacion_5m": "2/4",
+      "bb_1h": 6.36,
+      "vol_5m_mult": 0.08,
+      "taker_buy_pct": 94.0,
+      "dato_5m_valido": true,
+      "ob_ratio": 0.63,
+      "gatillo": "FALTA: Prio 64.1%<72% • Vol 0.1x<1.5x",
+      "stop_loss": 0.036477,
+      "tp1": 0.043659,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.03704) | SL $0.03648",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=DODO&price=0.0378&change=-4.53",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": -4.53
+    },
+    {
+      "moneda": "VANA",
+      "symbol": "VANAUSDT",
+      "bloque_origen": "V->R VIVA",
+      "rol_pg": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+      "bloque_ab": "RELEVO URGENTE • COLA CALIENTE TRADER",
+      "compresion_jefe": "HISTÓRICA V->R • COMPRESIÓN ALTA (P2)",
+      "punteria_trader": "FALTA: BB>6.5% • Prio 60.9%<72%",
+      "prioridad_pct": 60.9,
+      "urgencia_pct": 44.3,
+      "score": 69.8,
+      "potencial_subida": 57.4,
+      "wins_8pct": 4,
+      "precio": 0.626,
+      "var_24h_pct": 5.39,
+      "alineacion_5m": "3/4",
+      "bb_1h": 7.19,
+      "vol_5m_mult": 0.36,
+      "taker_buy_pct": 66.9,
+      "dato_5m_valido": true,
+      "ob_ratio": 0.8,
+      "gatillo": "FALTA: BB>6.5% • Prio 60.9%<72%",
+      "stop_loss": 0.60409,
+      "tp1": 0.72303,
+      "consejo_entrada": "⏳ RELEVO [Autopsia NO + V->R] Falta: BB>4.5%, Vol<1.5x, OB<1.50 | Cebo Limit -2.0% ($0.61348) | SL $0.60409",
+      "calce_autopsia": "NO",
+      "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, OB<1.50",
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VANA&price=0.626&change=5.39",
+      "es_roja_corte_hoy": false,
+      "carril": "ROJO",
+      "var_24h": 5.39
     }
   ],
   "en_caja_vigilancia": [
@@ -1702,7 +2790,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, Taker<60%",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2947&change=6.04",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 6.04
     },
     {
       "moneda": "BANANAS31",
@@ -1732,7 +2822,9 @@
       "calce_autopsia": "NO",
       "detalle_autopsia": "Falta: BB>4.5%, Vol<1.5x, Taker<60%, OB<1.50",
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.004927&change=2.97",
-      "es_roja_corte_hoy": true
+      "es_roja_corte_hoy": true,
+      "carril": "ROJO",
+      "var_24h": 2.97
     }
   ],
   "en_caja_sin_dato_5m": [
@@ -1848,7 +2940,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 1.47,
       "motivo": "BB1H 5.0% • OB 1.47 • Salto Directo (Max 126.5%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 1.89,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "VTHO",
@@ -1868,7 +2964,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 1.47,
       "motivo": "BB1H 5.6% • OB 1.47 • Salto Directo (Max 68.8%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 3.69,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "ERA",
@@ -1888,7 +2988,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 1.32,
       "motivo": "BB1H 5.6% • OB 1.32 • Salto Directo (Max 57.9%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 1.49,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "SOPH",
@@ -1908,7 +3012,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 1.86,
       "motivo": "BB1H 6.3% • OB 1.86 • Salto Directo (Max 74.0%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 2.95,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "MEGA",
@@ -1928,7 +3036,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 0.73,
       "motivo": "BB1H 4.4% • OB 0.73 • Salto Directo (Max 41.5%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MEGA&price=0.03938&change=4.34"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MEGA&price=0.03938&change=4.34",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 4.34,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "KAVA",
@@ -1948,7 +3060,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 0.77,
       "motivo": "BB1H 6.3% • OB 0.77 • Salto Directo (Max 31.7%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.0277&change=6.09"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.0277&change=6.09",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 6.09,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "DODO",
@@ -1968,7 +3084,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 0.63,
       "motivo": "BB1H 6.4% • OB 0.63 • Salto Directo (Max 113.4%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=DODO&price=0.0378&change=-4.53"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=DODO&price=0.0378&change=-4.53",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": -4.53,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "BLUR",
@@ -1988,7 +3108,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 1.41,
       "motivo": "BB1H 5.4% • OB 1.41 • Salto Directo (Max 64.2%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 4.36,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "BEAMX",
@@ -2008,7 +3132,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 0.58,
       "motivo": "BB1H 2.9% • OB 0.58 • Salto Directo (Max 96.8%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEAMX&price=0.00352&change=0.57"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BEAMX&price=0.00352&change=0.57",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 0.57,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     },
     {
       "moneda": "ALLO",
@@ -2028,7 +3156,11 @@
       "dato_5m_valido": true,
       "ob_ratio": 1.0,
       "motivo": "BB1H 4.1% • OB 1.00 • Salto Directo (Max 42.9%)",
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69",
+      "carril": "SALTO_VERDE_ROJO",
+      "var_24h": 0.69,
+      "score": 0.0,
+      "prioridad_pct": 0.0
     }
   ],
   "autopsia_rojas_mensual": [
@@ -6283,7 +7415,9 @@
       "score": 83.7,
       "dias_pool": 58,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89",
+      "var_24h": 1.89,
+      "prioridad_pct": 83.7
     },
     {
       "orden_id": "TRV-20261222-02",
@@ -6310,7 +7444,9 @@
       "score": 82.7,
       "dias_pool": 10,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69",
+      "var_24h": 3.69,
+      "prioridad_pct": 82.7
     },
     {
       "orden_id": "TRV-20261222-03",
@@ -6337,7 +7473,9 @@
       "score": 79.9,
       "dias_pool": 72,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49",
+      "var_24h": 1.49,
+      "prioridad_pct": 79.9
     },
     {
       "orden_id": "TRV-20261222-04",
@@ -6364,7 +7502,9 @@
       "score": 79.3,
       "dias_pool": 50,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95",
+      "var_24h": 2.95,
+      "prioridad_pct": 79.3
     },
     {
       "orden_id": "TRV-20261222-05",
@@ -6391,7 +7531,9 @@
       "score": 78.2,
       "dias_pool": 67,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36",
+      "var_24h": 4.36,
+      "prioridad_pct": 78.2
     },
     {
       "orden_id": "TRV-20261222-06",
@@ -6418,7 +7560,9 @@
       "score": 78.2,
       "dias_pool": 62,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NIGHT&price=0.04033&change=1.82"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NIGHT&price=0.04033&change=1.82",
+      "var_24h": 1.82,
+      "prioridad_pct": 78.2
     },
     {
       "orden_id": "TRV-20261222-07",
@@ -6445,7 +7589,9 @@
       "score": 77.4,
       "dias_pool": 29,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69",
+      "var_24h": 0.69,
+      "prioridad_pct": 77.4
     },
     {
       "orden_id": "TRV-20261222-08",
@@ -6472,7 +7618,9 @@
       "score": 77.0,
       "dias_pool": 31,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.1577&change=2.41"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.1577&change=2.41",
+      "var_24h": 2.41,
+      "prioridad_pct": 77.0
     },
     {
       "orden_id": "TRV-20261222-09",
@@ -6499,7 +7647,9 @@
       "score": 76.5,
       "dias_pool": 10,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1038&change=3.08"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1038&change=3.08",
+      "var_24h": 3.08,
+      "prioridad_pct": 76.5
     },
     {
       "orden_id": "TRV-20261222-10",
@@ -6526,7 +7676,9 @@
       "score": 75.6,
       "dias_pool": 30,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RARE&price=0.0092&change=2.79"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RARE&price=0.0092&change=2.79",
+      "var_24h": 2.79,
+      "prioridad_pct": 75.6
     },
     {
       "orden_id": "TRV-20261222-11",
@@ -6553,7 +7705,9 @@
       "score": 72.8,
       "dias_pool": 41,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HOT&price=0.000292&change=3.18"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HOT&price=0.000292&change=3.18",
+      "var_24h": 3.18,
+      "prioridad_pct": 72.8
     },
     {
       "orden_id": "TRV-20261222-12",
@@ -6580,7 +7734,9 @@
       "score": 72.8,
       "dias_pool": 52,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MARSCOIN&price=0.0414&change=2.98"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MARSCOIN&price=0.0414&change=2.98",
+      "var_24h": 2.98,
+      "prioridad_pct": 72.8
     },
     {
       "orden_id": "TRV-20261222-13",
@@ -6607,7 +7763,9 @@
       "score": 72.6,
       "dias_pool": 56,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VANA&price=0.626&change=5.39"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VANA&price=0.626&change=5.39",
+      "var_24h": 5.39,
+      "prioridad_pct": 72.6
     },
     {
       "orden_id": "TRV-20261222-14",
@@ -6634,7 +7792,9 @@
       "score": 72.2,
       "dias_pool": 58,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BABY&price=0.00472&change=6.31"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BABY&price=0.00472&change=6.31",
+      "var_24h": 6.31,
+      "prioridad_pct": 72.2
     },
     {
       "orden_id": "TRV-20261222-15",
@@ -6661,7 +7821,9 @@
       "score": 72.0,
       "dias_pool": 73,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BAT&price=0.0642&change=5.58"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BAT&price=0.0642&change=5.58",
+      "var_24h": 5.58,
+      "prioridad_pct": 72.0
     }
   ],
   "ordenes_verdes": [
@@ -6690,7 +7852,9 @@
       "score": 83.7,
       "dias_pool": 58,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.028&change=1.89",
+      "var_24h": 1.89,
+      "prioridad_pct": 83.7
     },
     {
       "orden_id": "TRV-20261222-02",
@@ -6717,7 +7881,9 @@
       "score": 82.7,
       "dias_pool": 10,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VTHO&price=0.000365&change=3.69",
+      "var_24h": 3.69,
+      "prioridad_pct": 82.7
     },
     {
       "orden_id": "TRV-20261222-03",
@@ -6744,7 +7910,9 @@
       "score": 79.9,
       "dias_pool": 72,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ERA&price=0.0477&change=1.49",
+      "var_24h": 1.49,
+      "prioridad_pct": 79.9
     },
     {
       "orden_id": "TRV-20261222-04",
@@ -6771,7 +7939,9 @@
       "score": 79.3,
       "dias_pool": 50,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SOPH&price=0.000579&change=2.95",
+      "var_24h": 2.95,
+      "prioridad_pct": 79.3
     },
     {
       "orden_id": "TRV-20261222-05",
@@ -6798,7 +7968,9 @@
       "score": 78.2,
       "dias_pool": 67,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00287&change=4.36",
+      "var_24h": 4.36,
+      "prioridad_pct": 78.2
     },
     {
       "orden_id": "TRV-20261222-06",
@@ -6825,7 +7997,9 @@
       "score": 78.2,
       "dias_pool": 62,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NIGHT&price=0.04033&change=1.82"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NIGHT&price=0.04033&change=1.82",
+      "var_24h": 1.82,
+      "prioridad_pct": 78.2
     },
     {
       "orden_id": "TRV-20261222-07",
@@ -6852,7 +8026,9 @@
       "score": 77.4,
       "dias_pool": 29,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALLO&price=0.1764&change=0.69",
+      "var_24h": 0.69,
+      "prioridad_pct": 77.4
     },
     {
       "orden_id": "TRV-20261222-08",
@@ -6879,7 +8055,9 @@
       "score": 77.0,
       "dias_pool": 31,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.1577&change=2.41"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.1577&change=2.41",
+      "var_24h": 2.41,
+      "prioridad_pct": 77.0
     },
     {
       "orden_id": "TRV-20261222-09",
@@ -6906,7 +8084,9 @@
       "score": 76.5,
       "dias_pool": 10,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1038&change=3.08"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1038&change=3.08",
+      "var_24h": 3.08,
+      "prioridad_pct": 76.5
     },
     {
       "orden_id": "TRV-20261222-10",
@@ -6933,7 +8113,9 @@
       "score": 75.6,
       "dias_pool": 30,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RARE&price=0.0092&change=2.79"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RARE&price=0.0092&change=2.79",
+      "var_24h": 2.79,
+      "prioridad_pct": 75.6
     },
     {
       "orden_id": "TRV-20261222-11",
@@ -6960,7 +8142,9 @@
       "score": 72.8,
       "dias_pool": 41,
       "apariciones": 1758,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HOT&price=0.000292&change=3.18"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HOT&price=0.000292&change=3.18",
+      "var_24h": 3.18,
+      "prioridad_pct": 72.8
     },
     {
       "orden_id": "TRV-20261222-12",
@@ -6987,7 +8171,9 @@
       "score": 72.8,
       "dias_pool": 52,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MARSCOIN&price=0.0414&change=2.98"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=MARSCOIN&price=0.0414&change=2.98",
+      "var_24h": 2.98,
+      "prioridad_pct": 72.8
     },
     {
       "orden_id": "TRV-20261222-13",
@@ -7014,7 +8200,9 @@
       "score": 72.6,
       "dias_pool": 56,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VANA&price=0.626&change=5.39"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=VANA&price=0.626&change=5.39",
+      "var_24h": 5.39,
+      "prioridad_pct": 72.6
     },
     {
       "orden_id": "TRV-20261222-14",
@@ -7041,7 +8229,9 @@
       "score": 72.2,
       "dias_pool": 58,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BABY&price=0.00472&change=6.31"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BABY&price=0.00472&change=6.31",
+      "var_24h": 6.31,
+      "prioridad_pct": 72.2
     },
     {
       "orden_id": "TRV-20261222-15",
@@ -7068,15 +8258,19 @@
       "score": 72.0,
       "dias_pool": 73,
       "apariciones": 1875,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BAT&price=0.0642&change=5.58"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BAT&price=0.0642&change=5.58",
+      "var_24h": 5.58,
+      "prioridad_pct": 72.0
     }
   ],
   "ordenes_verdes_count": 15,
-  "total_candidatas": 28,
+  "total_candidatas": 34,
   "telegram_status": {
     "enabled": true,
     "doc_sent": true,
     "msg_sent": true,
     "ok": true
-  }
+  },
+  "saneado_en_art": "2026-12-22 20:03:28 ART",
+  "saneador_version": "v2.1"
 }
