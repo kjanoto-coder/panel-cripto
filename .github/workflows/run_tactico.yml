@@ -2,7 +2,7 @@ name: Etapa 1 - Cazador Tactico
 
 on:
   schedule:
-    - cron: '5,35 * * * *'
+    - cron: "5,35 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -21,12 +21,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Instalar dependencias Python
         run: pip install --disable-pip-version-check --quiet requests matplotlib openpyxl google-genai
@@ -48,7 +48,7 @@ jobs:
         run: |
           EXCEL_OBJ="HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           if [ -f "$EXCEL_OBJ" ]; then
-            python3 - << 'EOF'
+            python3 - <<'EOF'
           import openpyxl
           f = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           wb = openpyxl.load_workbook(f)
@@ -105,7 +105,7 @@ jobs:
           for i in 1 2 3; do
             echo "Intento de push ($i/3)..."
             git fetch origin main
-            if git rebase -X theirs origin/main; then
+            if git rebase --autostash -X theirs origin/main; then
               if git push origin HEAD:main; then
                 echo "Push exitoso en intento $i."
                 exit 0
