@@ -207,6 +207,29 @@ def fmt_vol(val) -> str:
     return f"${v:.0f}"
 
 
+def filtrar_congeladas(limpios: list, dias_combinados: dict, fecha_hoy_str: str) -> list:
+    """Descarta tickers que repiten exactamente el mismo precio base y actual en >=2 días previos."""
+    fechas_previas = sorted([f for f in dias_combinados.keys() if f < fecha_hoy_str], reverse=True)[:3]
+    if len(fechas_previas) < 2:
+        return limpios
+
+    vistos_identicos = {}
+    for fp in fechas_previas:
+        for it in dias_combinados.get(fp, []):
+            nom = normalizar_simbolo(it.get("nombre", ""))
+            key = (nom, round(float(it.get("base", 0) or 0), 6), round(float(it.get("actual", 0) or 0), 6))
+            vistos_identicos[key] = vistos_identicos.get(key, 0) + 1
+
+    filtrados = []
+    for it in limpios:
+        key = (it["nombre"], round(it["base"], 6), round(it["actual"], 6))
+        if vistos_identicos.get(key, 0) >= 2:
+            print(f"[GUARD] Ticker congelado omitido hoy: {it['nombre']} ({it['base']} -> {it['actual']})")
+            continue
+        filtrados.append(it)
+    return filtrados
+
+
 def obtener_tickers_binance() -> dict:
     """Obtiene precios actuales, variación 24h y volumen con fallback ante bloqueo HTTP 451."""
     headers = {
@@ -361,7 +384,6 @@ def fusionar_y_deduplicar_radar(listas_radar: list) -> list:
                 }
             else:
                 prev = mapa[key]
-                # Conservar siempre el registro con más información real
                 if (prev.get("precio_radar", 0) or 0) <= 0 and p_rad > 0:
                     prev["precio_radar"] = p_rad
                 if (not prev.get("categoria") or prev.get("categoria") == "🏆 TOP ORO") and cat and cat != "🏆 TOP ORO":
@@ -390,7 +412,7 @@ def cargar_semilla_backup_excel() -> list:
 
 
 # ==============================================================================
-# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.7 BLINDADA)
+# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.8 BLINDADA)
 # ==============================================================================
 def _binance_klines(par: str, interval: str = "5m", limit: int = 288) -> list:
     """Obtiene klines con fallback ante HTTP 451."""
@@ -474,7 +496,6 @@ def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
     limpios = fusionar_y_deduplicar_radar([en_disco, en_backup, radar_hist, nuevas_pe])
     agregadas = len(limpios) - prev_total_disco
 
-    # Blindaje anti-achicamiento para RADAR_HISTORIAL_FILE
     if len(limpios) < prev_total_disco:
         print(
             f"[GUARD] Se bloqueó sobrescritura de {RADAR_HISTORIAL_FILE}: "
@@ -491,7 +512,6 @@ def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
     else:
         print(f"[INFO] Radar blindado y al día ({len(limpios)} registros totales).")
 
-    # Espejo de respaldo: solo se actualiza si crece o iguala al backup previo
     if len(limpios) >= prev_total_backup and len(limpios) > 0:
         guardar_json(RADAR_BACKUP_FILE, limpios, hacer_backup=False)
 
@@ -527,7 +547,6 @@ def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list) -> dict:
         ts_ms = int(kl5[idx][0])
         return datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).astimezone(ZONA_ART).strftime("%H:%M")
 
-    # Foto previa T-1 (velas cerradas antes del despegue)
     pre_start = max(0, idx_ign - 24)
     pre_vols = vols5[pre_start:idx_ign] if idx_ign > pre_start else vols5[:idx_ign + 1]
     avg_vol_pre = (sum(pre_vols) / len(pre_vols)) if pre_vols else 0.0
@@ -547,7 +566,6 @@ def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list) -> dict:
         bb_1h_pre = _bb_width_pct(closes1h, 20)
         rsi_1h_pre = _rsi_simple(closes1h, 14)
 
-    # Contexto BTC en esa misma vela
     btc_1h_pct = None
     if btc_klines_5m and idx_ign < len(btc_klines_5m) and idx_ign >= 12:
         b_now = float(btc_klines_5m[idx_ign][4])
@@ -606,7 +624,6 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
         if not mon or not es_spot_puro(mon):
             continue
         key = f"{fecha_hoy_str}|{mon}"
-        # Solo descarga velas si aún no tenemos la foto fija del día
         if key not in cache:
             info = analizar_autopsia_5m(mon, btc_kl5)
             if info:
@@ -620,7 +637,6 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
             cache[key]["pct_vivo"] = round(((p_act - p_base) / p_base) * 100.0, 2) if p_base > 0 else 0.0
             cache[key]["retroceso_pico_pct"] = round(((p_act - p_pico) / p_pico) * 100.0, 2) if p_pico > 0 else 0.0
 
-    # Guardia anti-achicamiento para cache de autopsia
     if len(cache) >= prev_keys:
         guardar_json(AUTOPSIA_CACHE_FILE, cache, hacer_backup=True)
     else:
@@ -726,13 +742,14 @@ def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
                     try:
                         base_v = float(cell_base) if cell_base is not None else 0.0
                         act_v = float(cell_act) if cell_act is not None else 0.0
-                        if cell_pct is not None:
+                        # FIX ESCALA x100: calcular siempre desde precios reales cuando existen
+                        if base_v > 0 and act_v > 0:
+                            pct_v = ((act_v - base_v) / base_v) * 100.0
+                        elif cell_pct is not None:
                             pct_v = float(cell_pct)
                             num_fmt = str(cell_pct_obj.number_format or "")
                             if "%" in num_fmt:
                                 pct_v = pct_v * 100.0
-                        elif base_v > 0 and act_v > 0:
-                            pct_v = ((act_v - base_v) / base_v) * 100.0
                         else:
                             pct_v = 0.0
                         registros.append({
@@ -967,7 +984,6 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
     ws_det = wb["DETALLE_OPERACIONES"]
     ws_param = wb["PARAMETROS_RADAR"]
 
-    # Guardia anti-achicamiento sobre DETALLE_OPERACIONES
     existentes_det = leer_detalle_operaciones_desde_wb(wb)
     radar_final = fusionar_y_deduplicar_radar([existentes_det, radar_hist])
     if len(radar_final) < len(existentes_det):
@@ -977,13 +993,20 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
         )
         radar_final = existentes_det
 
-    primera_ganadora = {}
-    for nom, st in todas_las_monedas_stats.items():
-        orden_fechas = sorted(st["fechas_win"], key=lambda x: x[0])
-        if orden_fechas:
-            primera_ganadora[nom] = orden_fechas[0]
+    # FIX CRUCE TEMPORAL: buscar exclusivamente wins con fecha >= fecha_radar (nunca del pasado)
+    wins_por_moneda = {
+        nom: sorted(st["fechas_win"], key=lambda x: x[0])
+        for nom, st in todas_las_monedas_stats.items()
+    }
+
+    def buscar_win_posterior(mon: str, f_rad_str: str):
+        for f_w, pct_w, p_w in wins_por_moneda.get(mon, []):
+            if f_w >= f_rad_str:
+                return (f_w, pct_w, p_w)
+        return None
 
     aciertos = 0
+    aciertos_mismo_dia = 0
     pendientes = 0
     expiradas = 0
     demoras_acierto = []
@@ -1013,7 +1036,7 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
             except Exception:
                 p_rad = 0.0
 
-            win_info = primera_ganadora.get(mon)
+            win_info = buscar_win_posterior(mon, f_rad)
             f_gan = ""
             p_gan = ""
             sub_radar = ""
@@ -1027,28 +1050,38 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
             except Exception:
                 dt_rad = ahora_dt.replace(tzinfo=None)
 
+            win_valido = False
             if win_info:
-                f_gan, pct_gan, precio_gan = win_info
-                estado = "ACIERTO"
-                aciertos += 1
-                p_gan = precio_gan
-                sub_dia_gan = round(pct_gan, 2)
-                subidas_dia_ganadora.append(pct_gan)
+                f_gan_tmp, pct_gan, precio_gan = win_info
                 try:
-                    dt_gan = datetime.strptime(f_gan, "%Y-%m-%d")
-                    dem = max(0, (dt_gan - dt_rad).days)
+                    dt_gan = datetime.strptime(f_gan_tmp, "%Y-%m-%d")
+                    dem = (dt_gan - dt_rad).days
                 except Exception:
-                    dem = 0
-                dias_dem = dem
-                demoras_acierto.append(dem)
-                if p_rad > 0 and precio_gan > 0:
-                    sub_r = ((precio_gan - p_rad) / p_rad) * 100.0
-                    sub_radar = round(sub_r, 2)
-                    res_radar = "GANANCIA DESDE RADAR" if sub_r >= 0 else "REBOTE TRAS CAÍDA"
-                else:
-                    sub_radar = 0.0
-                    res_radar = "GANANCIA DESDE RADAR"
-            else:
+                    dem = -1
+
+                if dem >= 0:
+                    win_valido = True
+                    f_gan = f_gan_tmp
+                    p_gan = precio_gan
+                    sub_dia_gan = round(pct_gan, 2)
+                    subidas_dia_ganadora.append(pct_gan)
+                    dias_dem = dem
+                    if dem > 0:
+                        estado = "ACIERTO"
+                        aciertos += 1
+                        demoras_acierto.append(dem)
+                    else:
+                        estado = "ACIERTO_MISMO_DIA"
+                        aciertos_mismo_dia += 1
+                    if p_rad > 0 and precio_gan > 0:
+                        sub_r = ((precio_gan - p_rad) / p_rad) * 100.0
+                        sub_radar = round(sub_r, 2)
+                        res_radar = "GANANCIA DESDE RADAR" if sub_r >= 0 else "REBOTE TRAS CAÍDA"
+                    else:
+                        sub_radar = 0.0
+                        res_radar = "GANANCIA DESDE RADAR"
+
+            if not win_valido:
                 edad = max(0, (ahora_dt.replace(tzinfo=None) - dt_rad).days)
                 dias_esp = edad
                 if edad <= VENTANA_MADURACION_RADAR_DIAS:
@@ -1063,7 +1096,7 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
                 ws_det.cell(r_idx, c_i, val)
             r_idx += 1
 
-        total_det = aciertos + pendientes + expiradas
+        total_det = aciertos + aciertos_mismo_dia + pendientes + expiradas
         cerradas = aciertos + expiradas
         efectividad = f"{(aciertos / cerradas * 100):.1f}%" if cerradas > 0 else "0.0%"
         conversion = f"{(aciertos / total_det * 100):.1f}%" if total_det > 0 else "0.0%"
@@ -1089,15 +1122,16 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
 
         filas_param = [
             ("Total Monedas Detectadas en Radar", total_det, "Universo auditado desde Cazador Táctico & Pre-Explosión"),
-            ("Aciertos Confirmados (Llegaron a Ganadoras)", aciertos, "Monedas que entraron al Top Ganadoras o superaron +15%"),
+            ("Aciertos Confirmados (>0 días anticipación)", aciertos, "Monedas que ganaron en fecha POSTERIOR al radar"),
+            ("Aciertos Mismo Día (0d sin anticipación)", aciertos_mismo_dia, "Detectadas el mismo día del movimiento"),
             ("En Seguimiento Activo (<= 10 días)", pendientes, "Aún dentro de la ventana de maduración"),
             ("Expiradas (> 10 días sin ganar)", expiradas, "Señales cerradas fuera de ventana de 10d"),
-            ("Efectividad sobre Señales Cerradas", efectividad, "Aciertos / (Aciertos + Expiradas >10d)"),
-            ("Conversión Real sobre Universo Total", conversion, "Aciertos / Total Monedas Auditadas"),
-            ("TIEMPO PROMEDIO DE DEMORA (Aciertos)", prom_dem, "Calculado exclusivamente sobre ACIERTO confirmados"),
-            ("MEDIANA DE DEMORA (Aciertos)", med_dem, "Tiempo típico (P50) en ACIERTO confirmados"),
-            ("PERCENTIL 75 DE DEMORA (Aciertos)", p75_dem, "Ventana cubierta en el 75% de los aciertos"),
-            ("DISTRIBUCIÓN DE DEMORA POR TRAMOS", f"0-10d: {t0_10} | 11-25d: {t11_25} | 26-45d: {t26_45} | >45d: {t45p}", "Conteo de aciertos según días desde radar hasta ganadora"),
+            ("Efectividad sobre Señales Cerradas (>0d)", efectividad, "Aciertos (>0d) / (Aciertos (>0d) + Expiradas >10d)"),
+            ("Conversión Real sobre Universo Total (>0d)", conversion, "Aciertos (>0d) / Total Monedas Auditadas"),
+            ("TIEMPO PROMEDIO DE DEMORA (Aciertos >0d)", prom_dem, "Calculado exclusivamente sobre ACIERTO con demora >0d"),
+            ("MEDIANA DE DEMORA (Aciertos >0d)", med_dem, "Tiempo típico (P50) en ACIERTO con demora >0d"),
+            ("PERCENTIL 75 DE DEMORA (Aciertos >0d)", p75_dem, "Ventana cubierta en el 75% de los aciertos >0d"),
+            ("DISTRIBUCIÓN DE DEMORA POR TRAMOS", f"1-10d: {t0_10} | 11-25d: {t11_25} | 26-45d: {t26_45} | >45d: {t45p}", "Conteo de aciertos según días desde radar hasta ganadora"),
             ("Subida Promedio al Convertirse en Ganadora", prom_sub_gan, "Rendimiento promedio en el día de explosión"),
         ]
         for idx_p, (p_nom, p_val, p_int) in enumerate(filas_param, start=5):
@@ -1470,9 +1504,11 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     for f_str, lista in historial_json.items():
         if not isinstance(lista, list) or not lista:
             continue
+        # FIX SPOT_PURO: filtrar también al cargar historial_json
         validos = [
             it for it in lista
-            if isinstance(it, dict) and normalizar_simbolo(it.get("nombre") or it.get("simbolo") or "")
+            if isinstance(it, dict)
+            and es_spot_puro(normalizar_simbolo(it.get("nombre") or it.get("simbolo") or ""))
         ]
         if validos and (f_str not in dias_combinados or len(validos) > len(dias_combinados[f_str])):
             dias_combinados[f_str] = validos
@@ -1481,7 +1517,8 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         limpios = []
         for item in datos_hoy:
             nom = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
-            if not nom:
+            # FIX SPOT_PURO: doble validación antes de guardar el día
+            if not nom or not es_spot_puro(nom):
                 continue
             try:
                 pct_v = float(item.get("pct_24h") if item.get("pct_24h") is not None else item.get("pct", 0))
@@ -1495,6 +1532,8 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
                 "actual": act_v,
                 "pct": round(pct_v, 4),
             })
+        # FIX CONGELADAS: descartar tickers idénticos repetidos >=2 días previos
+        limpios = filtrar_congeladas(limpios, dias_combinados, fecha_hoy_str)
         if limpios:
             limpios.sort(key=lambda x: x["pct"], reverse=True)
             dias_combinados[fecha_hoy_str] = limpios[:20]
@@ -1503,7 +1542,6 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
 
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
 
-    # Fusión INCONDICIONAL de todas las fuentes históricas del radar (sin límite < 100)
     radar_excel_actual = leer_detalle_operaciones_desde_wb(wb)
     radar_semilla_backup = cargar_semilla_backup_excel()
     radar_hist = fusionar_y_deduplicar_radar([radar_excel_actual, radar_semilla_backup])
@@ -1513,7 +1551,6 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     autopsia_cache = actualizar_autopsia_viva(wb, datos_hoy, fecha_hoy_str)
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist, autopsia_cache)
 
-    # Backup automático del Excel existente antes de reemplazarlo
     if os.path.exists(EXCEL_UNIFICADO_FILE):
         bk_path = crear_backup_archivo(EXCEL_UNIFICADO_FILE)
         if bk_path:
