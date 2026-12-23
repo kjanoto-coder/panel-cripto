@@ -230,6 +230,58 @@ def filtrar_congeladas(limpios: list, dias_combinados: dict, fecha_hoy_str: str)
     return filtrados
 
 
+def purgar_congeladas_historico(dias_combinados: dict, min_reps: int = 3) -> tuple:
+    """
+    Purga automáticamente filas históricas congeladas:
+    cualquier (moneda, base_redondeada, actual_redondeado) repetida en >= min_reps fechas distintas.
+    Devuelve (dias_limpios, cantidad_eliminadas).
+    """
+    apariciones = {}
+    for f_str, lista in dias_combinados.items():
+        if not isinstance(lista, list):
+            continue
+        for it in lista:
+            if not isinstance(it, dict):
+                continue
+            nom = normalizar_simbolo(it.get("nombre") or it.get("simbolo") or "")
+            if not nom:
+                continue
+            try:
+                b = round(float(it.get("base", 0) or 0), 6)
+                a = round(float(it.get("actual", 0) or 0), 6)
+            except Exception:
+                continue
+            key = (nom, b, a)
+            apariciones.setdefault(key, set()).add(f_str)
+
+    congeladas = {k for k, fechas in apariciones.items() if len(fechas) >= min_reps}
+    if not congeladas:
+        return dias_combinados, 0
+
+    eliminadas = 0
+    dias_limpios = {}
+    for f_str, lista in dias_combinados.items():
+        nueva_lista = []
+        for it in lista:
+            nom = normalizar_simbolo(it.get("nombre") or it.get("simbolo") or "")
+            try:
+                b = round(float(it.get("base", 0) or 0), 6)
+                a = round(float(it.get("actual", 0) or 0), 6)
+            except Exception:
+                nueva_lista.append(it)
+                continue
+            if (nom, b, a) in congeladas:
+                eliminadas += 1
+                continue
+            nueva_lista.append(it)
+        if nueva_lista:
+            dias_limpios[f_str] = nueva_lista
+
+    tickers_purgados = sorted({k[0] for k in congeladas})
+    print(f"[GUARD] Purga histórica automática: -{eliminadas} filas congeladas ({tickers_purgados})")
+    return dias_limpios, eliminadas
+
+
 def obtener_tickers_binance() -> dict:
     """Obtiene precios actuales, variación 24h y volumen con fallback ante bloqueo HTTP 451."""
     headers = {
@@ -808,6 +860,14 @@ def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetim
         cell.font = header_font
         cell.border = borde
         cell.alignment = Alignment(horizontal="center" if idx in (0, 4) else "left")
+
+    # Limpiar los 20 renglones previos del bloque para no dejar filas viejas tras una purga
+    for offset in range(20):
+        rr_clr = start_row + 2 + offset
+        for cc_off in range(5):
+            c_clr = ws.cell(rr_clr, start_col + cc_off)
+            c_clr.value = None
+            c_clr.border = Border()
 
     for i, item in enumerate(lista_monedas[:20], start=1):
         rr = start_row + 1 + i
@@ -1513,6 +1573,10 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         if validos and (f_str not in dias_combinados or len(validos) > len(dias_combinados[f_str])):
             dias_combinados[f_str] = validos
 
+    # FIX PURGA HISTÓRICA: eliminar automáticamente filas congeladas (>=3 días con mismo base/actual)
+    dias_combinados, n_purgadas = purgar_congeladas_historico(dias_combinados, min_reps=3)
+    hubo_cambios_json = n_purgadas > 0
+
     if datos_hoy:
         limpios = []
         for item in datos_hoy:
@@ -1537,8 +1601,10 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         if limpios:
             limpios.sort(key=lambda x: x["pct"], reverse=True)
             dias_combinados[fecha_hoy_str] = limpios[:20]
-            historial_json[fecha_hoy_str] = dias_combinados[fecha_hoy_str]
-            guardar_json(HISTORIAL_GANADORAS_FILE, historial_json, hacer_backup=True)
+            hubo_cambios_json = True
+
+    if hubo_cambios_json:
+        guardar_json(HISTORIAL_GANADORAS_FILE, dias_combinados, hacer_backup=True)
 
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
 
