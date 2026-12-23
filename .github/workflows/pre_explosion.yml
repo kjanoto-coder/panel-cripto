@@ -171,10 +171,11 @@ jobs:
       - name: "Paso 2: Matriz Central V7.8.4 FULL LIVE -> Telegram Topic 33812"
         env:
           TELEGRAM_TOPIC_ID: "33812"
+          TELEGRAM_THREAD_ID: "33812"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
             echo "Ejecutando bot_matriz_central.py (V7.8.4-SYNC-BLINDADO)..."
-            python bot_matriz_central.py --once --topic-id 33812
+            python bot_matriz_central.py --once --thread-id 33812
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz del repo."
             ls -la
