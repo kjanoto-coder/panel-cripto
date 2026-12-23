@@ -125,17 +125,24 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git checkout -- HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx reporte_ia_tactico.json 2>/dev/null || true
+          # Revertir individualmente archivos de Etapa 1 o temporales sin afectar caché
+          for r in \
+            "$CAZADOR_EXCEL_PATH" \
+            "$REPORTE_IA_TACTICO_PATH" \
+            "backups/" \
+            "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx"; do
+            git checkout -- "$r" 2>/dev/null || true
+          done
 
           ARCHIVOS=(
-            "historial_maestro_blindado.json"
-            "historico_alertas.csv"
-            "estado_alertas_cripto.json"
-            "senales_en_vivo.json"
-            "MATRIZ_CENTRAL_MAESTRA.xlsx"
-            "historial_pool_verde.json"
-            "pase_trader_ia.json"
-            "estado_matriz_central.json"
+            "$BOVEDA_JSON_PATH"
+            "$HISTORICO_ALERTAS_CSV"
+            "$STATE_JSON_PATH"
+            "$SIGNALS_JSON_PATH"
+            "$MATRIZ_EXCEL_PATH"
+            "$HISTORIAL_POOL_VERDE_PATH"
+            "$PASE_TRADER_IA_PATH"
+            "$ESTADO_MATRIZ_JSON_PATH"
             "$AUDIT_EXCEL_PATH"
           )
           for f in "${ARCHIVOS[@]}"; do
@@ -143,9 +150,7 @@ jobs:
               git add -f "$f"
             fi
           done
-          git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
-
-          git checkout -- .cache_matriz_live.json backups/ AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx 2>/dev/null || true
+          git reset --quiet -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
 
           if git diff --staged --quiet; then
             echo "Sin cambios en archivos del repositorio."
