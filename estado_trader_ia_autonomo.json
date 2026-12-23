@@ -1,16 +1,16 @@
 {
   "bot": "V7.6.1-PISO-SILENCIOSO-Y-REINTENTO",
   "version": "V7.6.1-PISO-SILENCIOSO-Y-REINTENTO",
-  "actualizado_art": "2026-12-23 11:53:20 ART",
+  "actualizado_art": "2026-12-23 12:04:48 ART",
   "semana": "2026-W52",
   "firma_cadena": "d76e26b87c8d6327",
   "fuentes_vivo": {
-    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (11:52:54 ART) + AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx (11:52:54 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (11:52:54 ART) + estado_matriz_central.json (11:52:55 ART) + pase_trader_ia.json (11:53:18 ART)",
+    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (12:04:23 ART) + AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx (12:04:23 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (12:04:23 ART) + estado_matriz_central.json (12:04:23 ART) + pase_trader_ia.json (12:04:46 ART)",
     "binance_live_ok": true,
     "klines_5m_ok": 20,
     "klines_5m_total": 20,
-    "btc_var_5m": -0.4,
-    "btc_var_24h": 2.43,
+    "btc_var_5m": 0.29,
+    "btc_var_24h": 2.86,
     "escudo_btc_activo": false
   },
   "vineta_2_grupo_trader_rojo": {
@@ -50,12 +50,19 @@
       },
       {
         "trader": "TRADER_ROJO_3",
-        "estado": "EN_GUARDIA_3X3",
+        "estado": "DISPARO_QUIRURGICO",
         "ticker": "1000CAT",
         "symbol": "1000CATUSDT",
-        "pct_vivo": "0%",
-        "fraccion_viva": 0.0,
-        "pnl_vivo_usd": 0.0,
+        "pct_vivo": "100%",
+        "fraccion_viva": 1.0,
+        "es_piso_15m": true,
+        "fase": "SALTO_VERDE_ROJO",
+        "score": 72.0,
+        "precio_entrada": 0.001133,
+        "precio_actual": 0.001133,
+        "pico_subida": 0.001133,
+        "rend_actual_pct": -0.2,
+        "pnl_vivo_usd": -1.2,
         "asignacion_usd": 600.0,
         "cola_cupo": [
           "1000CAT",
@@ -85,7 +92,7 @@
         "precio_gatillo": 0.205,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "NXPC",
@@ -104,7 +111,7 @@
         "precio_gatillo": 0.1016,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "PROM",
@@ -123,7 +130,7 @@
         "precio_gatillo": 3.766,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "SUN",
@@ -142,7 +149,7 @@
         "precio_gatillo": 0.0131,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "PORTO",
@@ -161,7 +168,7 @@
         "precio_gatillo": 0.306,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "0G",
@@ -180,7 +187,7 @@
         "precio_gatillo": 0.0668,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "1000CAT",
@@ -199,7 +206,7 @@
         "precio_gatillo": 0.00113,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "1000SATS",
@@ -218,7 +225,7 @@
         "precio_gatillo": 5.76e-06,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "1INCH",
@@ -237,7 +244,7 @@
         "precio_gatillo": 0.0498,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "2Z",
@@ -256,7 +263,7 @@
         "precio_gatillo": 0.01313,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "ACE",
@@ -275,7 +282,7 @@
         "precio_gatillo": 0.0627,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "ACH",
@@ -294,7 +301,7 @@
         "precio_gatillo": 0.00291,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "ACM",
@@ -313,7 +320,7 @@
         "precio_gatillo": 0.171,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "AERO",
@@ -332,7 +339,7 @@
         "precio_gatillo": 0.3803,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "AEVO",
@@ -351,7 +358,7 @@
         "precio_gatillo": 0.01333,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "AGLD",
@@ -370,7 +377,7 @@
         "precio_gatillo": 0.1019,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "AI",
@@ -389,7 +396,7 @@
         "precio_gatillo": 0.0096,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "AIGENSYN",
@@ -408,7 +415,7 @@
         "precio_gatillo": 0.0111,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "AIXBT",
@@ -427,7 +434,7 @@
         "precio_gatillo": 0.01028,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       },
       {
         "ticker": "ALICE",
@@ -446,7 +453,7 @@
         "precio_gatillo": 0.08,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 17:53 ART"
+        "expira_en": "2026-12-23 18:04 ART"
       }
     ]
   },
@@ -497,6 +504,12 @@
       ],
       "bitacora_perdidas_y_acciones": [],
       "rechazos_microestructura": [
+        {
+          "hora": "2026-12-23 12:04:48 ART",
+          "trader": "TRADER_ROJO_1",
+          "ticker": "NXPC",
+          "detalle": "RECHAZO [Taker60s 21.7%<60%, Bid/Ask 1.07<1.25]"
+        },
         {
           "hora": "2026-12-23 08:54:21 ART",
           "trader": "TRADER_ROJO_3",
