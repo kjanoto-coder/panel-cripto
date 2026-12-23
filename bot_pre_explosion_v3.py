@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.13 - Unificado SPOT PURO + Sync Integral v13 + Tech Scan Paralelo + Taker Real 5m + Deduplicado + Saneamiento JSON + Protección Bloques)
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+bot_pre_explosion_v3_sincronizado.py (v5.14 - Unificado SPOT PURO + Sync Integral v13 + Tech Scan Paralelo + Taker Real 5m Blindado + Deduplicado + Saneamiento JSON + Protección Bloques)
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Espejo v13 en modo solo lectura respecto a Cazador V6):
 - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
@@ -18,8 +18,8 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
 - Deduplica, unifica rutas y borra filas sobrantes en 5C_VERDE_A_ROJA.
 - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real protegiendo Bloque B.
 - Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO (columna D unificada en escala 0-100) y ordena por fecha desc.
-- Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO (preserva pestaña, comentarios y limpia estilos previos).
-  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m + Purga de Pares Muertos + Saneamiento JSON Atómico + Telegram Topic 2464).
+- Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO con Únicas = tickers deduplicados (preserva pestaña, comentarios y limpia estilos previos).
+  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m con fallback en velas cerradas + Purga de Pares Muertos + Saneamiento JSON Atómico + Telegram Topic 2464).
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.13-UNIFICADO-SANEADO-V13)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.14-UNIFICADO-SANEADO-V13)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
@@ -172,11 +172,6 @@ def _fmt_opt_metric(val: Any, fmt: str, suffix: str = "") -> str:
 
 
 def normalizar_max_subida_pct(val: Any, es_ratio: bool = False) -> float:
-    """
-    Convierte a escala porcentual (ej: 15.5 = +15.5%).
-    Solo multiplica por 100 cuando `es_ratio=True` (p. ej. celdas Excel con formato `%`),
-    evitando inflar subidas pequeñas ya expresadas en % (ej: 0.45% -> 45%).
-    """
     if val is None:
         return 0.0
     if isinstance(val, str):
@@ -240,7 +235,6 @@ def calcular_niveles_spot(precio_actual: float, sl_pct: float = 0.035, tp1_pct: 
 
 
 def _calcular_campos_5m_unificados(t_info: Dict[str, Any]) -> Dict[str, Any]:
-    """Cálculo único de campos 5m/15m compartido por 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2."""
     tf5 = (t_info.get("timeframes") or {}).get("5m", {})
     tf15 = (t_info.get("timeframes") or {}).get("15m", {})
     ma7_5, ma25_5, ma99_5 = tf5.get("ma7"), tf5.get("ma25"), tf5.get("ma99")
@@ -275,7 +269,6 @@ def _calcular_campos_5m_unificados(t_info: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _cargar_mapa_ganadoras_historial(wb: openpyxl.Workbook) -> Tuple[Dict[str, float], Dict[str, str]]:
-    """Lee subidas reales y primera fecha de WIN (>= +8%) desde 2_HISTORIAL_DIARIO_OCT_DIC."""
     max_sub_coin: Dict[str, float] = {}
     first_win_date: Dict[str, str] = {}
     if "2_HISTORIAL_DIARIO_OCT_DIC" not in wb.sheetnames:
@@ -369,10 +362,6 @@ def guardar_excel_atomico(wb: openpyxl.Workbook, target_path: Path) -> None:
 
 
 def sanear_payload_estado(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Reconcilia de forma determinista el JSON de estado para evitar contradicciones
-    y duplicados entre `activos`, `cadena_v12`, `saltos_verde_a_rojo` y `metricas_cadena_excel`.
-    """
     activos = payload.get("activos") or []
     idx: Dict[str, Dict[str, Any]] = {}
     for a in activos:
@@ -1480,7 +1469,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.13", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.14", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1593,12 +1582,21 @@ def analizar_simbolo_tecnico(client: BinanceSpotClient, symbol: str, ticker_24h:
         avg_vol = (sum(vols[:-1]) / len(vols[:-1])) if len(vols) > 10 else 0.0
         vol_ratio: Optional[float] = (vols[-1] / avg_vol) if (vols and avg_vol > 0) else None
         if tf == "5m" and klines_closed:
-            last_k = klines_closed[-1]
-            if len(last_k) >= 10:
-                base_vol = safe_float(last_k[5], 0.0)
-                taker_base = safe_float(last_k[9], 0.0)
-                if base_vol > 0:
-                    taker_buy_5m_real_pct = round(max(0.0, min(100.0, (taker_base / base_vol) * 100.0)), 1)
+            # Busca en las últimas 3 velas cerradas para evitar Taker Buy = 0 falso por velas sin trades
+            fallback_taker: Optional[float] = None
+            for k_cand in reversed(klines_closed[-3:]):
+                if len(k_cand) >= 10:
+                    base_vol = safe_float(k_cand[5], 0.0)
+                    taker_base = safe_float(k_cand[9], 0.0)
+                    if base_vol > 0:
+                        pct = round(max(0.0, min(100.0, (taker_base / base_vol) * 100.0)), 1)
+                        if taker_base > 0:
+                            taker_buy_5m_real_pct = pct
+                            break
+                        if fallback_taker is None:
+                            fallback_taker = pct
+            if taker_buy_5m_real_pct is None and fallback_taker is not None and fallback_taker > 0:
+                taker_buy_5m_real_pct = fallback_taker
         if precio_actual <= 0 and closes:
             precio_actual = closes[-1]
         tf_data[tf] = {
@@ -1841,10 +1839,6 @@ def _escribir_bloque_a_protegido(
     rows_data: List[List[Any]],
     cols_to_write: List[int],
 ) -> None:
-    """
-    Escribe filas en el Bloque A (desde start_row) protegiendo cualquier sección
-    posterior que comience con 'BLOQUE'. Inserta filas si hace falta y limpia sobrantes.
-    """
     bloque_b_row = next(
         (r for r in range(start_row, ws.max_row + 1) if str(ws.cell(r, 1).value or "").strip().upper().startswith("BLOQUE")),
         None,
@@ -1981,6 +1975,8 @@ def actualizar_libro_en_vivo(
                     row_vals[12] = t_info.get("vol_5m_mult")
                 row_vals[13] = c5m["rsi_5m"]
                 row_vals[14] = f"ACTIVO ({fecha_corte_5b})"
+            else:
+                row_vals[14] = f"SIN DATO 5M ({fecha_corte_5b})"
             if p_act > 0 and len(row_vals) >= 18:
                 sl_v, tp1_v, tp2_v = calcular_niveles_spot(p_act)
                 row_vals[15], row_vals[16], row_vals[17] = sl_v, tp1_v, tp2_v
@@ -2185,8 +2181,13 @@ def actualizar_seguimiento_continuo_15(
         ws.cell(1, col).fill = fill_title
 
     total_dias = df_day["Fecha_S"].nunique()
+    unicas_tickers = df_day["Moneda_Norm"].nunique()
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=num_cols)
-    ws.cell(2, 1, f"Únicas: {len(df_day)} | Días: {total_dias} ({df_day['Fecha_S'].min()} a {df_day['Fecha_S'].max()}) | Actualizado: {ts_art}").font = Font(name="Calibri", size=9, italic=True, color="FF334155")
+    ws.cell(
+        2,
+        1,
+        f"Únicas: {unicas_tickers} | Eventos: {len(df_day)} | Días: {total_dias} ({df_day['Fecha_S'].min()} a {df_day['Fecha_S'].max()}) | Actualizado: {ts_art}",
+    ).font = Font(name="Calibri", size=9, italic=True, color="FF334155")
     for col in range(1, num_cols + 1):
         ws.cell(2, col).fill = fill_sub
 
@@ -2372,11 +2373,15 @@ def sincronizar_y_ordenar_todo_v54(
                 if mc in coin_to_row_6:
                     ws5b.cell(r, 21, f"6_PREGATILLO_5M_CARRIL2 (Fila {coin_to_row_6[mc]})")
 
-    if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames and coins_5b:
+    if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames:
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
-        last_r6 = 6 + len(coins_5b) - 1
-        ws0["B11"] = f"=COUNTA('6_PREGATILLO_5M_CARRIL2'!A6:A{last_r6})"
-        ws0["C11"] = f"Pestaña 6_PREGATILLO_5M_CARRIL2 ({len(coins_5b)} sincronizadas con 5B)"
+        if coins_5b:
+            last_r6 = 6 + len(coins_5b) - 1
+            ws0["B11"] = f"=COUNTA('6_PREGATILLO_5M_CARRIL2'!A6:A{last_r6})"
+            ws0["C11"] = f"Pestaña 6_PREGATILLO_5M_CARRIL2 ({len(coins_5b)} sincronizadas con 5B)"
+        else:
+            ws0["B11"] = 0
+            ws0["C11"] = "Pestaña 6_PREGATILLO_5M_CARRIL2 (0 activas)"
 
     if "5C_VERDE_A_ROJA" in wb.sheetnames:
         ws5c = wb["5C_VERDE_A_ROJA"]
@@ -2664,7 +2669,7 @@ def construir_resumen_telegram(
         btc_line = f"₿ BTC: SIN DATO VIVO ({btc.get('btc_status') or 'ERROR_API'})"
 
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.13 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.14 (SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {', '.join(json_ctx.get('archivos_json', [])) or 'ninguno'}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -2791,9 +2796,11 @@ def guardar_estado_json_vivo(
 def _resolver_o_inicializar_excel(excel_path: Path) -> Tuple[Path, openpyxl.Workbook, bool]:
     if excel_path.exists():
         return excel_path, openpyxl.load_workbook(excel_path), True
-    candidatos = sorted(Path(".").glob("*AUDITORIA_MAESTRA*.xlsx"))
-    if candidatos:
-        return candidatos[-1], openpyxl.load_workbook(candidatos[-1]), True
+    candidatos_v13 = sorted(Path(".").glob("*AUDITORIA_MAESTRA*v13*MATRIZ_CENTRAL*.xlsx"))
+    if candidatos_v13:
+        logger.info("Usando Excel v13 encontrado: %s", candidatos_v13[-1].name)
+        return candidatos_v13[-1], openpyxl.load_workbook(candidatos_v13[-1]), True
+    logger.warning("No se encontró %s; inicializando libro nuevo v13 (no se reutiliza v12 viejo).", excel_path.name)
     wb = openpyxl.Workbook()
     wb.active.title = "0_DASHBOARD_EJECUTIVO"
     return excel_path, wb, False
@@ -2891,7 +2898,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.13)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.14)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
