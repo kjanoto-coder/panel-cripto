@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.15 - MODO SIN BORRADO + Backup Automático + MATRIZ_CENTRAL_MAESTRA)
+bot_pre_explosion_v3_sincronizado.py (v5.16 - MODO SIN BORRADO + Backup Automático + MATRIZ_CENTRAL_MAESTRA)
 -------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
-  - Apunta por defecto a MATRIZ_CENTRAL_MAESTRA.xlsx (nunca crea un libro vacío).
-  - Crea backup de seguridad (.BACKUP_SEGURIDAD.xlsx) antes de cada guardado atómico.
-  - Desactiva todos los delete_rows, limpiezas destructivas de celdas y sobrescritura de hojas históricas.
+- Apunta por defecto a MATRIZ_CENTRAL_MAESTRA.xlsx (nunca crea un libro vacío).
+- Crea backup de seguridad (.BACKUP_SEGURIDAD.xlsx) antes de cada guardado atómico.
+- Desactiva todos los delete_rows, limpiezas destructivas de celdas y sobrescritura de hojas históricas.
+- Incluye escritura segura ante MergedCell, fórmulas AGGREGATE compatibles, protección contra desborde en 5B,
+  inserción precisa en hojas 4/5, lectura exacta de ceros en JSON y cierre seguro de ExcelFile.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 
 import openpyxl
+from openpyxl.cell.cell import MergedCell
 from openpyxl.comments import Comment
 from openpyxl.styles import Border, Font, PatternFill
 import pandas as pd
@@ -41,7 +44,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.15-SIN-BORRADO)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.16-SIN-BORRADO)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "MATRIZ_CENTRAL_MAESTRA.xlsx",
@@ -109,6 +112,20 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("bot_pre_explosion_v3_sync")
+
+
+def _first_not_none(*vals: Any) -> Any:
+    for v in vals:
+        if v is not None:
+            return v
+    return None
+
+
+def _set_cell_safe(ws: openpyxl.worksheet.worksheet.Worksheet, row: int, col: int, value: Any) -> None:
+    cell = ws.cell(row, col)
+    if isinstance(cell, MergedCell):
+        return
+    cell.value = value
 
 
 @overload
@@ -977,20 +994,39 @@ def _extraer_items_desde_json(obj: Any, source_name: str) -> List[Dict[str, Any]
         fecha_s = ts_raw[:10] if len(ts_raw) >= 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", ts_raw[:10]) else ahora_art().strftime("%Y-%m-%d")
         hora_s = str(item.get("hora") or (ts_raw[11:16] if len(ts_raw) >= 16 else ahora_art().strftime("%H:%M")))
         p_ini = safe_float(
-            item.get("precio_inicial")
-            if item.get("precio_inicial") is not None
-            else (item.get("precio_inicio") if item.get("precio_inicio") is not None else (item.get("precio_actual") if item.get("precio_actual") is not None else item.get("precio"))),
+            _first_not_none(
+                item.get("precio_inicial"),
+                item.get("precio_inicio"),
+                item.get("precio_actual"),
+                item.get("precio"),
+            ),
             0.0,
         )
-        var24 = safe_float(item.get("var_24h") if item.get("var_24h") is not None else item.get("cambio_24h_pct"), 0.0)
-        vol1h_raw = item.get("vol_1h") or item.get("vol_5m_mult") or item.get("timeframes", {}).get("1h", {}).get("vol_ratio")
+        var24 = safe_float(_first_not_none(item.get("var_24h"), item.get("cambio_24h_pct")), 0.0)
+        vol1h_raw = _first_not_none(
+            item.get("vol_1h"),
+            item.get("vol_5m_mult"),
+            item.get("timeframes", {}).get("1h", {}).get("vol_ratio"),
+        )
         vol1h = safe_float(vol1h_raw, None) if vol1h_raw is not None else None
-        prob_ia = normalizar_prob_ia_pct(item.get("prob_ia") or item.get("blindaje_pct") or item.get("evaluacion_ia", {}).get("score_seleccion"), 75.0)
-        bb_1h_raw = item.get("bb_1h") if item.get("bb_1h") is not None else item.get("timeframes", {}).get("1h", {}).get("bollinger", {}).get("width_pct")
+        prob_raw = _first_not_none(
+            item.get("prob_ia"),
+            item.get("blindaje_pct"),
+            item.get("evaluacion_ia", {}).get("score_seleccion"),
+        )
+        prob_ia = normalizar_prob_ia_pct(prob_raw, 75.0)
+        bb_1h_raw = _first_not_none(
+            item.get("bb_1h"),
+            item.get("timeframes", {}).get("1h", {}).get("bollinger", {}).get("width_pct"),
+        )
         bb_1h = safe_float(bb_1h_raw, None) if bb_1h_raw is not None else None
         if bb_1h is not None and (bb_1h < 0 or bb_1h > MAX_BB_WIDTH_OUTLIER_PCT):
             bb_1h = None
-        taker_raw = item.get("taker_buy_pct") if item.get("taker_buy_pct") is not None else (item.get("taker_buy") or item.get("libro_ordenes", {}).get("taker_buy_pct"))
+        taker_raw = _first_not_none(
+            item.get("taker_buy_pct"),
+            item.get("taker_buy"),
+            item.get("libro_ordenes", {}).get("taker_buy_pct"),
+        )
         taker_buy_pct = safe_float(taker_raw, None) if taker_raw is not None else None
         alineacion_5m = str(item.get("alineacion_5m") or "N/D").strip()
 
@@ -1120,16 +1156,16 @@ def sincronizar_cazador_en_libro_v12(
             estado_madurez = "SALTO_DIRECTO_VERDE_ROJO" if es_salto_vr else "EN_MADURACION (<=3d)"
 
             nr = max(5, ws10.max_row + 1)
-            ws10.cell(nr, 1, f_str)
-            ws10.cell(nr, 2, m)
-            ws10.cell(nr, 3, cat)
-            ws10.cell(nr, 4, normalizar_prob_ia_pct(it.get("prob_ia"), 75.0))
-            ws10.cell(nr, 5, p_val)
-            ws10.cell(nr, 6, "1d")
-            ws10.cell(nr, 7, accion_embudo)
-            ws10.cell(nr, 8, estado_madurez)
-            ws10.cell(nr, 9, f"Sincronizado en cadena desde {it['origen_json']}" + (" [SALTO VERDE->ROJO]" if es_salto_vr else ""))
-            ws10.cell(nr, 10, 0)
+            _set_cell_safe(ws10, nr, 1, f_str)
+            _set_cell_safe(ws10, nr, 2, m)
+            _set_cell_safe(ws10, nr, 3, cat)
+            _set_cell_safe(ws10, nr, 4, normalizar_prob_ia_pct(it.get("prob_ia"), 75.0))
+            _set_cell_safe(ws10, nr, 5, p_val)
+            _set_cell_safe(ws10, nr, 6, "1d")
+            _set_cell_safe(ws10, nr, 7, accion_embudo)
+            _set_cell_safe(ws10, nr, 8, estado_madurez)
+            _set_cell_safe(ws10, nr, 9, f"Sincronizado en cadena desde {it['origen_json']}" + (" [SALTO VERDE->ROJO]" if es_salto_vr else ""))
+            _set_cell_safe(ws10, nr, 10, 0)
             existing_10.add(key10)
             agregados_10 += 1
 
@@ -1163,17 +1199,17 @@ def sincronizar_cazador_en_libro_v12(
                 v_c = max(int(safe_float(ws10b.cell(r, 4).value, 0)), agg[m]["v"])
                 a_c = max(int(safe_float(ws10b.cell(r, 5).value, 0)), agg[m]["a"])
                 r_c = max(int(safe_float(ws10b.cell(r, 6).value, 0)), agg[m]["r"])
-                ws10b.cell(r, 3, v_c + a_c + r_c)
-                ws10b.cell(r, 4, v_c)
-                ws10b.cell(r, 5, a_c)
-                ws10b.cell(r, 6, r_c)
+                _set_cell_safe(ws10b, r, 3, v_c + a_c + r_c)
+                _set_cell_safe(ws10b, r, 4, v_c)
+                _set_cell_safe(ws10b, r, 5, a_c)
+                _set_cell_safe(ws10b, r, 6, r_c)
                 if agg[m]["f2"]:
-                    ws10b.cell(r, 8, agg[m]["f2"])
+                    _set_cell_safe(ws10b, r, 8, agg[m]["f2"])
                     f1_val = _fmt_fecha_10(ws10b.cell(r, 7).value or agg[m]["f1"])
                     try:
                         d1 = datetime.strptime(f1_val, "%Y-%m-%d")
                         d2 = datetime.strptime(agg[m]["f2"][:10], "%Y-%m-%d")
-                        ws10b.cell(r, 9, max(0, (d2 - d1).days))
+                        _set_cell_safe(ws10b, r, 9, max(0, (d2 - d1).days))
                     except Exception:
                         pass
 
@@ -1202,11 +1238,11 @@ def reparar_formulas_motor_patrones(wb: openpyxl.Workbook) -> int:
     for row_idx, (col_letter, needle) in specs.items():
         cell = ws.cell(row_idx, 8)
         target_formula = (
-            f'=IF(B{row_idx}>0, _xlfn.AGGREGATE(16, 6, '
+            f'=IF(B{row_idx}>0, AGGREGATE(16, 6, '
             f'$V$32:$V${last_data_row}/ISNUMBER(SEARCH("{needle}", ${col_letter}$32:${col_letter}${last_data_row})), 0.5), 0)'
         )
         if cell.value != target_formula:
-            cell.value = target_formula
+            _set_cell_safe(ws, row_idx, 8, target_formula)
             fixed += 1
     if fixed > 0:
         logger.info("Reparadas %d fórmulas de mediana (#VALUE! -> AGGREGATE) en 1_MOTOR_PATRONES_ACUMULATIVO.", fixed)
@@ -1295,11 +1331,10 @@ def sincronizar_hojas_3_4_5_desde_cazador(
                 info["f1"], info["dias"],
             ]
             for c, v in enumerate(vals, start=1):
-                ws3.cell(r_next, c, v)
+                _set_cell_safe(ws3, r_next, c, v)
             r_next += 1
         res["agregadas_3"] = len(missing_3)
 
-        # MODO SIN BORRADO: omitimos ws3.delete_rows salvo que DEPURAR_VERDES_SIN_PASE=1 explícito
         if depurar_verdes_sin_pase and pase_si_set:
             logger.info("DEPURAR_VERDES_SIN_PASE activo pero protegido en modo sin borrado.")
 
@@ -1320,7 +1355,7 @@ def sincronizar_hojas_3_4_5_desde_cazador(
             existing_4.discard("")
             missing_4 = sorted([m for m in df[df["Cat_Norm"] == "AMARILLA"]["Moneda_Norm"].unique() if m and m not in existing_4])
             if missing_4:
-                ins = b_hdr - 1
+                ins = b_hdr - 1 if str(ws4.cell(b_hdr - 1, 1).value or "").strip() == "" else b_hdr
                 ws4.insert_rows(ins, amount=len(missing_4))
                 for i, m in enumerate(missing_4):
                     info = by_coin[m]
@@ -1336,7 +1371,7 @@ def sincronizar_hojas_3_4_5_desde_cazador(
                         "EN_CAZADOR", None, None, 1 if info["gano_8"] == "SI" else 0, info["max_sub"],
                     ]
                     for c, v in enumerate(vals, start=1):
-                        ws4.cell(ins + i, c, v)
+                        _set_cell_safe(ws4, ins + i, c, v)
                 last_4a = ins + len(missing_4) - 1
                 start_4b = b_hdr + len(missing_4) + 2
                 last_4b = ws4.max_row
@@ -1356,7 +1391,7 @@ def sincronizar_hojas_3_4_5_desde_cazador(
             existing_5.discard("")
             missing_5 = sorted([m for m in df[df["Cat_Norm"] == "ROJA"]["Moneda_Norm"].unique() if m and m not in existing_5])
             if missing_5:
-                ins = b5_hdr - 1
+                ins = b5_hdr - 1 if str(ws5.cell(b5_hdr - 1, 1).value or "").strip() == "" else b5_hdr
                 ws5.insert_rows(ins, amount=len(missing_5))
                 for i, m in enumerate(missing_5):
                     info = by_coin[m]
@@ -1379,7 +1414,7 @@ def sincronizar_hojas_3_4_5_desde_cazador(
                         "EN_CAZADOR", None, None, 1 if info["gano_8"] == "SI" else 0, info["max_sub"],
                     ]
                     for c, v in enumerate(vals, start=1):
-                        ws5.cell(ins + i, c, v)
+                        _set_cell_safe(ws5, ins + i, c, v)
                 last_5a = ins + len(missing_5) - 1
                 start_5b = b5_hdr + len(missing_5) + 2
                 last_5b = ws5.max_row
@@ -1448,7 +1483,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.15", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.16", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1765,28 +1800,28 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
             logger.warning("No se pudo leer Cazador externo (%s); se usa espejo interno del libro maestro.", exc)
 
     if master_xlsx and master_xlsx.exists():
-        xls = pd.ExcelFile(master_xlsx)
         rows_synth: List[Dict[str, Any]] = []
-        if "10B_ESPEJO_CAZADOR_TACTICO" in xls.sheet_names:
-            es_ratio_10b = _detectar_columna_ratio_pct(master_xlsx, "10B_ESPEJO_CAZADOR_TACTICO", 4, "Máx. Subida (%)")
-            df_10b = pd.read_excel(xls, sheet_name="10B_ESPEJO_CAZADOR_TACTICO", header=3)
-            for _, r in df_10b.iterrows():
-                m = normalize_coin(r.get("Moneda"))
-                if not m:
-                    continue
-                v_cnt = int(safe_float(r.get("Veces_VERDE"), 0))
-                a_cnt = int(safe_float(r.get("Veces_AMARILLA"), 0))
-                r_cnt = int(safe_float(r.get("Reps_Cazador_ROJA", r.get("Veces_ROJA")), 0))
-                reps = int(safe_float(r.get("Reps_Cazador"), v_cnt + a_cnt + r_cnt))
-                stats[m] = {"reps_cazador": reps, "veces_verde": v_cnt, "veces_amarilla": a_cnt, "veces_roja": r_cnt}
-                cat_dom = "ROJA" if r_cnt >= max(v_cnt, a_cnt) and r_cnt > 0 else ("AMARILLA" if a_cnt > v_cnt else "VERDE")
-                max_sub_raw = r.get("Máx. Subida (%)", r.get("Max_Subida_Pct", 0.0))
-                rows_synth.append({
-                    "Moneda_Norm": m, "Cat_Norm": cat_dom,
-                    "Fecha_dt": pd.to_datetime(r.get("Ultima_Fecha_Cazador"), errors="coerce"),
-                    "Precio Inicial ($)": 0.0, "Var. 24h Detec. (%)": 0.0,
-                    "Máx. Subida (%)": normalizar_max_subida_pct(max_sub_raw, es_ratio=es_ratio_10b),
-                })
+        with pd.ExcelFile(master_xlsx) as xls:
+            if "10B_ESPEJO_CAZADOR_TACTICO" in xls.sheet_names:
+                es_ratio_10b = _detectar_columna_ratio_pct(master_xlsx, "10B_ESPEJO_CAZADOR_TACTICO", 4, "Máx. Subida (%)")
+                df_10b = pd.read_excel(xls, sheet_name="10B_ESPEJO_CAZADOR_TACTICO", header=3)
+                for _, r in df_10b.iterrows():
+                    m = normalize_coin(r.get("Moneda"))
+                    if not m:
+                        continue
+                    v_cnt = int(safe_float(r.get("Veces_VERDE"), 0))
+                    a_cnt = int(safe_float(r.get("Veces_AMARILLA"), 0))
+                    r_cnt = int(safe_float(r.get("Reps_Cazador_ROJA", r.get("Veces_ROJA")), 0))
+                    reps = int(safe_float(r.get("Reps_Cazador"), v_cnt + a_cnt + r_cnt))
+                    stats[m] = {"reps_cazador": reps, "veces_verde": v_cnt, "veces_amarilla": a_cnt, "veces_roja": r_cnt}
+                    cat_dom = "ROJA" if r_cnt >= max(v_cnt, a_cnt) and r_cnt > 0 else ("AMARILLA" if a_cnt > v_cnt else "VERDE")
+                    max_sub_raw = r.get("Máx. Subida (%)", r.get("Max_Subida_Pct", 0.0))
+                    rows_synth.append({
+                        "Moneda_Norm": m, "Cat_Norm": cat_dom,
+                        "Fecha_dt": pd.to_datetime(r.get("Ultima_Fecha_Cazador"), errors="coerce"),
+                        "Precio Inicial ($)": 0.0, "Var. 24h Detec. (%)": 0.0,
+                        "Máx. Subida (%)": normalizar_max_subida_pct(max_sub_raw, es_ratio=es_ratio_10b),
+                    })
         df_out = pd.DataFrame(rows_synth) if rows_synth else pd.DataFrame(columns=empty_cols)
         return set(stats.keys()), stats, df_out
 
@@ -1820,7 +1855,7 @@ def _escribir_bloque_a_protegido(
     for idx, vals in enumerate(rows_data):
         r_out = start_row + idx
         for col_i, val in zip(cols_to_write, vals):
-            ws.cell(r_out, col_i, val)
+            _set_cell_safe(ws, r_out, col_i, val)
     # MODO SIN BORRADO: no limpiar filas sobrantes existentes
 
 
@@ -1882,7 +1917,7 @@ def actualizar_libro_en_vivo(
             rojas_activas_count = len(kept_b)
             for idx, row_vals in enumerate(kept_b):
                 for c, val in enumerate(row_vals, start=1):
-                    ws5.cell(start_b + idx, c).value = val
+                    _set_cell_safe(ws5, start_b + idx, c, val)
             # MODO SIN BORRADO: no eliminar filas históricas en 5_ROJAS_Y_COMPRIMIDAS
 
     comprimidas_hoy_set: Set[str] = set()
@@ -1947,11 +1982,24 @@ def actualizar_libro_en_vivo(
                 row_vals[20] = f"CORTE VIVO {fecha_corte_5b} • ROJA CAZADOR"
             kept_5b.append(row_vals)
 
+        next_sec_5b = next(
+            (
+                r for r in range(5, ws5b.max_row + 1)
+                if str(ws5b.cell(r, 1).value or "").strip().upper().startswith("2.")
+                or str(ws5b.cell(r, 2).value or "").strip().upper().startswith("2.")
+            ),
+            None,
+        )
+        if next_sec_5b is not None:
+            avail_5b = max(0, next_sec_5b - 5)
+            if len(kept_5b) > avail_5b:
+                ws5b.insert_rows(next_sec_5b, amount=len(kept_5b) - avail_5b)
+
         for idx, row_vals in enumerate(kept_5b):
             for c, val in enumerate(row_vals, start=1):
-                ws5b.cell(5 + idx, c).value = val
+                _set_cell_safe(ws5b, 5 + idx, c, val)
         # MODO SIN BORRADO: no eliminar filas sobrantes en 5B_COMPRIMIDAS_TRADER
-        ws5b["A2"].value = f"{len(kept_5b)} altcoins candidatas del corte vivo (HOY: {fecha_hoy} • Corte Cazador: {fecha_corte_5b} • {ts_short})"
+        _set_cell_safe(ws5b, 2, 1, f"{len(kept_5b)} altcoins candidatas del corte vivo (HOY: {fecha_hoy} • Corte Cazador: {fecha_corte_5b} • {ts_short})")
 
     if "5D_SEGUIMIENTO_ROJAS_DIARIO" in wb.sheetnames and df_reg is not None and not df_reg.empty:
         ws5d = wb["5D_SEGUIMIENTO_ROJAS_DIARIO"]
@@ -1978,15 +2026,15 @@ def actualizar_libro_en_vivo(
                 sub_pct = round(safe_float(rr["Max_Sub_Pct"], 0.0), 2)
                 max_hist = round(max(safe_float(max_by_coin.get(mon, sub_pct), 0.0), safe_float(hist_max_win.get(mon, 0.0), 0.0)), 2)
                 en_pre = (mon in comprimidas_hoy_set and f_str == fecha_corte_5b)
-                ws5d.cell(row_idx, 1, f_str)
-                ws5d.cell(row_idx, 2, mon)
-                ws5d.cell(row_idx, 3, int(roja_counts.get(mon, 1)))
-                ws5d.cell(row_idx, 4, round(safe_float(rr["Precio_Det"], 0.0), 8))
-                ws5d.cell(row_idx, 5, sub_pct)
-                ws5d.cell(row_idx, 6, "GANADORA (>= +8%)" if sub_pct >= WIN_THRESHOLD_PCT else ("GANADORA EN OTRA FECHA (>= +8%)" if max_hist >= WIN_THRESHOLD_PCT else "SIN CONVERSIÓN / FALSO ROJO"))
-                ws5d.cell(row_idx, 7, "ROJA CON IMPULSO / GANADORA" if max_hist >= WIN_THRESHOLD_PCT else "FALSO ROJO / SIN IMPULSO")
-                ws5d.cell(row_idx, 8, "SÍ — EN PRE-GATILLO 5M" if en_pre else "NO EN CORTE VIVO 5M")
-                ws5d.cell(row_idx, 9, f"LISTA/EN PRE-GATILLO 5M ({fecha_hoy})" if en_pre else "HISTÓRICO ROJA (SIN PASE ACTIVO A 5M)")
+                _set_cell_safe(ws5d, row_idx, 1, f_str)
+                _set_cell_safe(ws5d, row_idx, 2, mon)
+                _set_cell_safe(ws5d, row_idx, 3, int(roja_counts.get(mon, 1)))
+                _set_cell_safe(ws5d, row_idx, 4, round(safe_float(rr["Precio_Det"], 0.0), 8))
+                _set_cell_safe(ws5d, row_idx, 5, sub_pct)
+                _set_cell_safe(ws5d, row_idx, 6, "GANADORA (>= +8%)" if sub_pct >= WIN_THRESHOLD_PCT else ("GANADORA EN OTRA FECHA (>= +8%)" if max_hist >= WIN_THRESHOLD_PCT else "SIN CONVERSIÓN / FALSO ROJO"))
+                _set_cell_safe(ws5d, row_idx, 7, "ROJA CON IMPULSO / GANADORA" if max_hist >= WIN_THRESHOLD_PCT else "FALSO ROJO / SIN IMPULSO")
+                _set_cell_safe(ws5d, row_idx, 8, "SÍ — EN PRE-GATILLO 5M" if en_pre else "NO EN CORTE VIVO 5M")
+                _set_cell_safe(ws5d, row_idx, 9, f"LISTA/EN PRE-GATILLO 5M ({fecha_hoy})" if en_pre else "HISTÓRICO ROJA (SIN PASE ACTIVO A 5M)")
                 row_idx += 1
             metrics["seguimiento_rojas_5d"] = row_idx - 5
             # MODO SIN BORRADO: no eliminar filas sobrantes en 5D_SEGUIMIENTO_ROJAS_DIARIO
@@ -2001,10 +2049,10 @@ def actualizar_libro_en_vivo(
             if mon and mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
                 p_act = tickers_24h[mon]["lastPrice"]
                 p_v = safe_float(ws7.cell(r, 5).value, 0.0)
-                ws7.cell(r, 6, p_act)
+                _set_cell_safe(ws7, r, 6, p_act)
                 if p_v > 0:
-                    ws7.cell(r, 7, round((p_act - p_v) / p_v, 4))
-                ws7.cell(r, 8, round(tickers_24h[mon]["priceChangePercent"] / 100.0, 4))
+                    _set_cell_safe(ws7, r, 7, round((p_act - p_v) / p_v, 4))
+                _set_cell_safe(ws7, r, 8, round(tickers_24h[mon]["priceChangePercent"] / 100.0, 4))
                 metrics["autopsia1_act"] += 1
 
     if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames:
@@ -2017,10 +2065,10 @@ def actualizar_libro_en_vivo(
             if mon and mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
                 p_act = tickers_24h[mon]["lastPrice"]
                 sl_v, tp1_v, _ = calcular_niveles_spot(p_act)
-                ws0.cell(r, 9, p_act)
-                ws0.cell(r, 10, sl_v)
-                ws0.cell(r, 11, tp1_v)
-                ws0.cell(r, 12, round(tickers_24h[mon]["priceChangePercent"] / 100.0, 4))
+                _set_cell_safe(ws0, r, 9, p_act)
+                _set_cell_safe(ws0, r, 10, sl_v)
+                _set_cell_safe(ws0, r, 11, tp1_v)
+                _set_cell_safe(ws0, r, 12, round(tickers_24h[mon]["priceChangePercent"] / 100.0, 4))
                 metrics["top10_act"] += 1
 
     return metrics
@@ -2287,21 +2335,21 @@ def sincronizar_y_ordenar_todo_v54(
             vol_5m = t_info.get("vol_5m_mult")
             tk_b = t_info.get("taker_buy_5m_real_pct") if t_info.get("taker_buy_5m_real_pct") is not None else t_info.get("taker_buy_pct")
             sl_v, tp1_v, _ = calcular_niveles_spot(p_act) if p_act > 0 else (0.0, 0.0, 0.0)
-            ws6.cell(rr, 1, mon)
-            ws6.cell(rr, 2, p_act)
-            ws6.cell(rr, 3, c5m["checks_15m"])
-            ws6.cell(rr, 4, ob_r if ob_r is not None else "-")
-            ws6.cell(rr, 5, bb_w if bb_w is not None else "-")
-            ws6.cell(rr, 6, al_5m)
-            ws6.cell(rr, 7, c5m["emas_5m"])
-            ws6.cell(rr, 8, c5m["macd_5m"])
-            ws6.cell(rr, 9, vol_5m if vol_5m is not None else "-")
-            ws6.cell(rr, 10, tk_b if tk_b is not None else "-")
-            ws6.cell(rr, 11, c5m["rsi_5m"] if c5m["rsi_5m"] is not None else "-")
+            _set_cell_safe(ws6, rr, 1, mon)
+            _set_cell_safe(ws6, rr, 2, p_act)
+            _set_cell_safe(ws6, rr, 3, c5m["checks_15m"])
+            _set_cell_safe(ws6, rr, 4, ob_r if ob_r is not None else "-")
+            _set_cell_safe(ws6, rr, 5, bb_w if bb_w is not None else "-")
+            _set_cell_safe(ws6, rr, 6, al_5m)
+            _set_cell_safe(ws6, rr, 7, c5m["emas_5m"])
+            _set_cell_safe(ws6, rr, 8, c5m["macd_5m"])
+            _set_cell_safe(ws6, rr, 9, vol_5m if vol_5m is not None else "-")
+            _set_cell_safe(ws6, rr, 10, tk_b if tk_b is not None else "-")
+            _set_cell_safe(ws6, rr, 11, c5m["rsi_5m"] if c5m["rsi_5m"] is not None else "-")
             if ws6.max_column >= 14:
-                ws6.cell(rr, 13, sl_v)
-                ws6.cell(rr, 14, tp1_v)
-        ws6.cell(4, 1, f"1. ROJAS COMPRIMIDAS ACTIVAS EN PRE-GATILLO 5M (CORTE VIVO {ts_short} • {len(coins_5b)} MONEDAS • SYNC 5B)")
+                _set_cell_safe(ws6, rr, 13, sl_v)
+                _set_cell_safe(ws6, rr, 14, tp1_v)
+        _set_cell_safe(ws6, 4, 1, f"1. ROJAS COMPRIMIDAS ACTIVAS EN PRE-GATILLO 5M (CORTE VIVO {ts_short} • {len(coins_5b)} MONEDAS • SYNC 5B)")
         out["pregatillo_sync_5b"] = len(coins_5b)
 
         if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
@@ -2312,7 +2360,7 @@ def sincronizar_y_ordenar_todo_v54(
                     break
                 mc = normalize_coin(raw_m)
                 if mc in coin_to_row_6:
-                    ws5b.cell(r, 21, f"6_PREGATILLO_5M_CARRIL2 (Fila {coin_to_row_6[mc]})")
+                    _set_cell_safe(ws5b, r, 21, f"6_PREGATILLO_5M_CARRIL2 (Fila {coin_to_row_6[mc]})")
 
     if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames and coins_5b:
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
@@ -2344,7 +2392,7 @@ def sincronizar_y_ordenar_todo_v54(
         for idx, vals in enumerate(rows_5c):
             vals[0] = idx + 1
             for c, v in enumerate(vals, start=1):
-                ws5c.cell(5 + idx, c, v)
+                _set_cell_safe(ws5c, 5 + idx, c, v)
         # MODO SIN BORRADO: no eliminar filas sobrantes en 5C_VERDE_A_ROJA
         out["c5_total"] = len(rows_5c)
 
@@ -2374,7 +2422,7 @@ def sincronizar_y_ordenar_todo_v54(
         rows_5e.sort(key=lambda x: (_fmt_fecha_10(x[1]), safe_float(x[2], 0.0)), reverse=True)
         for idx, vals in enumerate(rows_5e):
             for c, v in enumerate(vals, start=1):
-                ws5e.cell(5 + idx, c, v)
+                _set_cell_safe(ws5e, 5 + idx, c, v)
         # MODO SIN BORRADO: no eliminar filas sobrantes en 5E_TESOROS_CICLO_COMPLETO
         out["e5_total"] = len(rows_5e)
 
@@ -2386,7 +2434,7 @@ def sincronizar_y_ordenar_todo_v54(
             rows_7a.sort(key=lambda x: _fmt_fecha_10(x[2]), reverse=True)
             for idx, vals in enumerate(rows_7a):
                 for c, v in enumerate(vals, start=1):
-                    ws7.cell(6 + idx, c, v)
+                    _set_cell_safe(ws7, 6 + idx, c, v)
             out["autopsia1_ordenadas"] = len(rows_7a)
 
     df_win_corte = df[(df["Fecha_S"] == fecha_corte) & (df["Max_Sub_Pct"] >= 8.0)].sort_values("Max_Sub_Pct", ascending=False).drop_duplicates(subset=["Moneda_Norm"], keep="first")
@@ -2449,7 +2497,7 @@ def sincronizar_y_ordenar_todo_v54(
         rows_10.sort(key=lambda x: (_fmt_fecha_10(x[0]), str(x[1] or "")), reverse=True)
         for idx, vals in enumerate(rows_10):
             for c, v in enumerate(vals, start=1):
-                ws10.cell(5 + idx, c, v)
+                _set_cell_safe(ws10, 5 + idx, c, v)
         # MODO SIN BORRADO: no eliminar filas sobrantes en 10_CAZADOR_Y_EMBUDO
         out["embudo10_total"] = len(rows_10)
 
@@ -2600,7 +2648,7 @@ def construir_resumen_telegram(
         btc_line = f"₿ BTC: SIN DATO VIVO ({btc.get('btc_status') or 'ERROR_API'})"
 
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.15 (SIN BORRADO • SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.16 (SIN BORRADO • SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {', '.join(json_ctx.get('archivos_json', [])) or 'ninguno'}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -2836,7 +2884,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.15 - Sin Borrado)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.16 - Sin Borrado)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
