@@ -95,6 +95,14 @@ jobs:
             exit 0
           fi
 
+          # Respaldo local de los archivos generados por este bot
+          TMP_OUT=$(mktemp -d)
+          for f in $ARCHIVOS; do
+            if [ -f "$f" ]; then
+              cp -f "$f" "$TMP_OUT/"
+            fi
+          done
+
           git commit -m "chore(ganadoras): actualizar archivo unificado, autopsia y viñetas [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
@@ -102,20 +110,30 @@ jobs:
             git fetch origin "$CURRENT_BRANCH" --depth=5
             if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
               if git push origin "HEAD:$CURRENT_BRANCH"; then
+                rm -rf "$TMP_OUT"
                 echo "Push exitoso en intento $attempt."
                 exit 0
               fi
             else
-              echo "Conflicto en rebase (intento $attempt/3); resolviendo con artefactos locales..."
+              echo "Conflicto en rebase (intento $attempt/3); aplicando solo archivos de ganadoras sobre origin/$CURRENT_BRANCH..."
               git rebase --abort 2>/dev/null || true
               git fetch origin "$CURRENT_BRANCH" --depth=5
-              git reset --soft "origin/$CURRENT_BRANCH"
+              git reset --hard "origin/$CURRENT_BRANCH"
+              for f in $ARCHIVOS; do
+                if [ -f "$TMP_OUT/$f" ]; then
+                  cp -f "$TMP_OUT/$f" "$f"
+                fi
+              done
               stage_files
-              if ! git diff --cached --quiet; then
-                git commit -m "chore(ganadoras): actualizar archivo unificado, autopsia y viñetas [skip ci]"
+              if git diff --cached --quiet; then
+                rm -rf "$TMP_OUT"
+                echo "Sin cambios efectivos tras sincronizar."
+                exit 0
               fi
+              git commit -m "chore(ganadoras): actualizar archivo unificado, autopsia y viñetas [skip ci]"
               if git push origin "HEAD:$CURRENT_BRANCH"; then
-                echo "Push exitoso tras reset en intento $attempt."
+                rm -rf "$TMP_OUT"
+                echo "Push exitoso tras reset limpio en intento $attempt."
                 exit 0
               fi
             fi
@@ -123,5 +141,6 @@ jobs:
             sleep 3
           done
 
+          rm -rf "$TMP_OUT"
           echo "ERROR: No se pudo hacer push tras 3 intentos."
           exit 1
