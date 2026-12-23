@@ -1,16 +1,16 @@
 {
   "bot": "V7.6.1-PISO-SILENCIOSO-Y-REINTENTO",
   "version": "V7.6.1-PISO-SILENCIOSO-Y-REINTENTO",
-  "actualizado_art": "2026-12-22 21:32:59 ART",
+  "actualizado_art": "2026-12-22 21:44:44 ART",
   "semana": "2026-W52",
-  "firma_cadena": "ed89f459d317e0b3",
+  "firma_cadena": "a625e820fc648ca9",
   "fuentes_vivo": {
-    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (21:32:41 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (21:32:41 ART) + estado_matriz_central.json (21:32:41 ART) + pase_trader_ia.json (21:32:58 ART)",
+    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (21:44:13 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (21:44:13 ART) + estado_matriz_central.json (21:44:13 ART) + pase_trader_ia.json (21:44:42 ART)",
     "binance_live_ok": true,
     "klines_5m_ok": 20,
     "klines_5m_total": 20,
-    "btc_var_5m": -0.16,
-    "btc_var_24h": 5.24,
+    "btc_var_5m": 0.51,
+    "btc_var_24h": 5.65,
     "escudo_btc_activo": false
   },
   "vineta_2_grupo_trader_rojo": {
@@ -19,210 +19,210 @@
       {
         "trader": "TRADER_ROJO_1",
         "estado": "EN_GUARDIA_3X3",
-        "ticker": "KAVA",
-        "symbol": "KAVAUSDT",
+        "ticker": "BREV",
+        "symbol": "BREVUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "pnl_vivo_usd": 0.0,
         "asignacion_usd": 600.0,
         "cola_cupo": [
-          "KAVA",
+          "BREV",
           "QKC",
-          "JST"
+          "KAVA"
         ],
-        "siguiente_relevo": "KAVA, QKC, JST"
+        "siguiente_relevo": "BREV, QKC, KAVA"
       },
       {
         "trader": "TRADER_ROJO_2",
         "estado": "EN_GUARDIA_3X3",
-        "ticker": "ACT",
-        "symbol": "ACTUSDT",
+        "ticker": "APE",
+        "symbol": "APEUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "pnl_vivo_usd": 0.0,
         "asignacion_usd": 600.0,
         "cola_cupo": [
-          "ACT",
-          "TREE",
-          "AERO"
+          "APE",
+          "JST",
+          "LAZIO"
         ],
-        "siguiente_relevo": "ACT, TREE, AERO"
+        "siguiente_relevo": "APE, JST, LAZIO"
       },
       {
         "trader": "TRADER_ROJO_3",
         "estado": "EN_GUARDIA_3X3",
-        "ticker": "APT",
-        "symbol": "APTUSDT",
+        "ticker": "PSG",
+        "symbol": "PSGUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "pnl_vivo_usd": 0.0,
         "asignacion_usd": 600.0,
         "cola_cupo": [
-          "APT",
-          "ARB",
-          "BMT"
+          "PSG",
+          "ZK",
+          "AERO"
         ],
-        "siguiente_relevo": "APT, ARB, BMT"
+        "siguiente_relevo": "PSG, ZK, AERO"
       }
     ]
   },
   "vineta_3_mesa_limpia_jefe": {
     "rojas": [
       {
-        "ticker": "KAVA",
-        "symbol": "KAVAUSDT",
+        "ticker": "BREV",
+        "symbol": "BREVUSDT",
         "rama": "ROJO",
         "fase_origen": "ROJO",
-        "score": 83.2,
-        "precio_ref": 0.02757,
-        "soporte_compresion": 0.02660505,
-        "bb_1h_pct": 7.46,
-        "indice_compresion": 83.2,
+        "score": 83.9,
+        "precio_ref": 0.0558,
+        "soporte_compresion": 0.053847,
+        "bb_1h_pct": 8.07,
+        "indice_compresion": 83.9,
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 1,
         "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
-        "precio_gatillo": 0.02757,
+        "precio_gatillo": 0.0558,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
         "ticker": "QKC",
         "symbol": "QKCUSDT",
         "rama": "ROJO",
         "fase_origen": "ROJO",
-        "score": 82.1,
-        "precio_ref": 0.001681,
-        "soporte_compresion": 0.00162216,
-        "bb_1h_pct": 3.74,
-        "indice_compresion": 82.1,
+        "score": 83.1,
+        "precio_ref": 0.001702,
+        "soporte_compresion": 0.00164243,
+        "bb_1h_pct": 4.37,
+        "indice_compresion": 83.1,
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 2,
         "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
-        "precio_gatillo": 0.001681,
+        "precio_gatillo": 0.001702,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
+      },
+      {
+        "ticker": "KAVA",
+        "symbol": "KAVAUSDT",
+        "rama": "ROJO",
+        "fase_origen": "ROJO",
+        "score": 82.3,
+        "precio_ref": 0.02744,
+        "soporte_compresion": 0.0264796,
+        "bb_1h_pct": 7.3,
+        "indice_compresion": 82.3,
+        "es_lista_activa": true,
+        "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
+        "rank_jefe": 3,
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "precio_gatillo": 0.02744,
+        "vol_min_relevo": 1.6,
+        "taker_min_relevo": 56.0,
+        "expira_en": "2026-12-23 03:44 ART"
+      },
+      {
+        "ticker": "APE",
+        "symbol": "APEUSDT",
+        "rama": "ROJO",
+        "fase_origen": "SALTO_VERDE_ROJO",
+        "score": 79.3,
+        "precio_ref": 0.0511,
+        "soporte_compresion": 0.0,
+        "bb_1h_pct": 9.56,
+        "indice_compresion": 79.3,
+        "es_lista_activa": true,
+        "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
+        "rank_jefe": 4,
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "precio_gatillo": 0.0511,
+        "vol_min_relevo": 1.75,
+        "taker_min_relevo": 56.0,
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
         "ticker": "JST",
         "symbol": "JSTUSDT",
         "rama": "ROJO",
         "fase_origen": "ROJO",
-        "score": 76.5,
-        "precio_ref": 0.16662,
-        "soporte_compresion": 0.1607883,
-        "bb_1h_pct": 4.51,
-        "indice_compresion": 76.5,
-        "es_lista_activa": true,
-        "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
-        "rank_jefe": 3,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
-        "precio_gatillo": 0.16662,
-        "vol_min_relevo": 1.6,
-        "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
-      },
-      {
-        "ticker": "ACT",
-        "symbol": "ACTUSDT",
-        "rama": "ROJO",
-        "fase_origen": "ROJO",
-        "score": 76.4,
-        "precio_ref": 0.00719,
-        "soporte_compresion": 0.00693835,
-        "bb_1h_pct": 5.13,
-        "indice_compresion": 76.4,
-        "es_lista_activa": true,
-        "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
-        "rank_jefe": 4,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
-        "precio_gatillo": 0.00719,
-        "vol_min_relevo": 1.6,
-        "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
-      },
-      {
-        "ticker": "TREE",
-        "symbol": "TREEUSDT",
-        "rama": "ROJO",
-        "fase_origen": "ROJO",
-        "score": 76.0,
-        "precio_ref": 0.023,
-        "soporte_compresion": 0.022195,
-        "bb_1h_pct": 7.58,
-        "indice_compresion": 76.0,
+        "score": 78.4,
+        "precio_ref": 0.16666,
+        "soporte_compresion": 0.1608269,
+        "bb_1h_pct": 4.52,
+        "indice_compresion": 78.4,
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 5,
         "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
-        "precio_gatillo": 0.023,
+        "precio_gatillo": 0.16666,
         "vol_min_relevo": 1.6,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
+      },
+      {
+        "ticker": "LAZIO",
+        "symbol": "LAZIOUSDT",
+        "rama": "ROJO",
+        "fase_origen": "ROJO",
+        "score": 76.9,
+        "precio_ref": 0.261,
+        "soporte_compresion": 0.251865,
+        "bb_1h_pct": 4.47,
+        "indice_compresion": 76.9,
+        "es_lista_activa": true,
+        "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
+        "rank_jefe": 6,
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "precio_gatillo": 0.261,
+        "vol_min_relevo": 1.6,
+        "taker_min_relevo": 56.0,
+        "expira_en": "2026-12-23 03:44 ART"
+      },
+      {
+        "ticker": "PSG",
+        "symbol": "PSGUSDT",
+        "rama": "ROJO",
+        "fase_origen": "ROJO",
+        "score": 76.9,
+        "precio_ref": 0.249,
+        "soporte_compresion": 0.240285,
+        "bb_1h_pct": 4.54,
+        "indice_compresion": 76.9,
+        "es_lista_activa": true,
+        "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
+        "rank_jefe": 7,
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "precio_gatillo": 0.249,
+        "vol_min_relevo": 1.6,
+        "taker_min_relevo": 56.0,
+        "expira_en": "2026-12-23 03:44 ART"
+      },
+      {
+        "ticker": "ZK",
+        "symbol": "ZKUSDT",
+        "rama": "ROJO",
+        "fase_origen": "SALTO_VERDE_ROJO",
+        "score": 76.7,
+        "precio_ref": 0.00621,
+        "soporte_compresion": 0.0,
+        "bb_1h_pct": 11.21,
+        "indice_compresion": 76.7,
+        "es_lista_activa": true,
+        "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
+        "rank_jefe": 8,
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "precio_gatillo": 0.00621,
+        "vol_min_relevo": 1.75,
+        "taker_min_relevo": 56.0,
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
         "ticker": "AERO",
         "symbol": "AEROUSDT",
-        "rama": "ROJO",
-        "fase_origen": "SALTO_VERDE_ROJO",
-        "score": 75.0,
-        "precio_ref": 0.0,
-        "soporte_compresion": 0.0,
-        "bb_1h_pct": 0.0,
-        "indice_compresion": 75.0,
-        "es_lista_activa": true,
-        "origen_jefe": "6_PRE_EXPLOSION_PROCESO",
-        "rank_jefe": 6,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
-        "precio_gatillo": 0.0,
-        "vol_min_relevo": 1.75,
-        "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
-      },
-      {
-        "ticker": "APT",
-        "symbol": "APTUSDT",
-        "rama": "ROJO",
-        "fase_origen": "SALTO_VERDE_ROJO",
-        "score": 75.0,
-        "precio_ref": 0.0,
-        "soporte_compresion": 0.0,
-        "bb_1h_pct": 0.0,
-        "indice_compresion": 75.0,
-        "es_lista_activa": true,
-        "origen_jefe": "6_PRE_EXPLOSION_PROCESO",
-        "rank_jefe": 7,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
-        "precio_gatillo": 0.0,
-        "vol_min_relevo": 1.75,
-        "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
-      },
-      {
-        "ticker": "ARB",
-        "symbol": "ARBUSDT",
-        "rama": "ROJO",
-        "fase_origen": "SALTO_VERDE_ROJO",
-        "score": 75.0,
-        "precio_ref": 0.0,
-        "soporte_compresion": 0.0,
-        "bb_1h_pct": 0.0,
-        "indice_compresion": 75.0,
-        "es_lista_activa": true,
-        "origen_jefe": "6_PRE_EXPLOSION_PROCESO",
-        "rank_jefe": 8,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
-        "precio_gatillo": 0.0,
-        "vol_min_relevo": 1.75,
-        "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
-      },
-      {
-        "ticker": "BMT",
-        "symbol": "BMTUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -237,11 +237,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "CRV",
-        "symbol": "CRVUSDT",
+        "ticker": "APT",
+        "symbol": "APTUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -256,11 +256,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "DODO",
-        "symbol": "DODOUSDT",
+        "ticker": "ARB",
+        "symbol": "ARBUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -275,11 +275,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "ENA",
-        "symbol": "ENAUSDT",
+        "ticker": "ASTER",
+        "symbol": "ASTERUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -294,11 +294,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "ETHFI",
-        "symbol": "ETHFIUSDT",
+        "ticker": "BMT",
+        "symbol": "BMTUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -313,11 +313,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "FET",
-        "symbol": "FETUSDT",
+        "ticker": "CRV",
+        "symbol": "CRVUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -332,11 +332,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "FIL",
-        "symbol": "FILUSDT",
+        "ticker": "DODO",
+        "symbol": "DODOUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -351,11 +351,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "HBAR",
-        "symbol": "HBARUSDT",
+        "ticker": "ENA",
+        "symbol": "ENAUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -370,11 +370,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "INIT",
-        "symbol": "INITUSDT",
+        "ticker": "ETHFI",
+        "symbol": "ETHFIUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -389,11 +389,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "NIGHT",
-        "symbol": "NIGHTUSDT",
+        "ticker": "FET",
+        "symbol": "FETUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -408,11 +408,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "ONDO",
-        "symbol": "ONDOUSDT",
+        "ticker": "FIL",
+        "symbol": "FILUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -427,11 +427,11 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       },
       {
-        "ticker": "POL",
-        "symbol": "POLUSDT",
+        "ticker": "HBAR",
+        "symbol": "HBARUSDT",
         "rama": "ROJO",
         "fase_origen": "SALTO_VERDE_ROJO",
         "score": 75.0,
@@ -446,7 +446,7 @@
         "precio_gatillo": 0.0,
         "vol_min_relevo": 1.75,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-23 03:33 ART"
+        "expira_en": "2026-12-23 03:44 ART"
       }
     ]
   },
@@ -480,6 +480,12 @@
       ],
       "bitacora_perdidas_y_acciones": [],
       "rechazos_microestructura": [
+        {
+          "hora": "2026-12-22 21:44:44 ART",
+          "trader": "TRADER_ROJO_1",
+          "ticker": "BREV",
+          "detalle": "RECHAZO [Spread 0.179%>0.15%]"
+        },
         {
           "hora": "2026-12-22 21:13:59 ART",
           "trader": "TRADER_ROJO_2",
