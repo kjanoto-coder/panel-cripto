@@ -48,6 +48,7 @@ HOJAS_UNIFICADAS = [
 ]
 
 # Exclusiones explícitas alineadas con Pre-Explosión y Matriz Central
+# Incluye tickers congelados/delistados para evitar falsos ganadores
 EXCLUDED_SYNTHETIC_B = {
     "WBTC", "WBETH", "BETH", "WETH", "FDUSD", "TUSD", "USDC", "USDP", "BUSD",
     "DAI", "USDE", "EUR", "AEUR", "EURI", "USD1", "RLUSD", "XUSD", "USTC",
@@ -59,6 +60,7 @@ EXCLUDED_SYNTHETIC_B = {
     "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB",
     "BEB", "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB",
     "GOOGLB", "METAB", "MSFTB", "SQQQB", "TQQQB",
+    "CLV", "CREAM", "ELF", "ERN", "FLM", "HIFI", "HOOK", "KDA", "REN",
 }
 _DEFAULT_HIGH_CAP = {
     "BTC", "ETH", "BNB", "SOL", "QNT", "COMP", "XRP", "ADA", "DOGE", "TRX",
