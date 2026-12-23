@@ -103,7 +103,7 @@ jobs:
               m = d.get("metricas_cadena_excel") or {}
               print(f"Ciclo={d.get('id_ciclo')} | BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
               print(f"Sync345 -> 3_VERDES(+{m.get('agregadas_3',0)}/-{m.get('depuradas_3',0)}) | 4_AMARILLAS(+{m.get('agregadas_4a',0)}) | 5_ROJAS(+{m.get('agregadas_5a',0)})")
-              print(f"Sync5B5D -> 5B_comprimidas={m.get('comprimidas_act',0)} | 5D_eventos_rojas={m.get('seguimiento_rojas_5d',0)} | 6_pregatillo={m.get('pregatillo_act',0)}")
+              print(f"Sync5B5D -> 5B={m.get('comprimidas_act',0)} | 5C={m.get('c5_total',0)} | 5D={m.get('seguimiento_rojas_5d',0)} | 5E={m.get('e5_total',0)} | 6_pregatillo={m.get('pregatillo_sync_5b', m.get('pregatillo_act',0))}")
           PY
 
       - name: "Paso 2: Matriz Central V7.8.4 FULL LIVE -> Telegram Topic 33812"
@@ -136,8 +136,7 @@ jobs:
             "historial_pool_verde.json"
             "pase_trader_ia.json"
             "estado_matriz_central.json"
-            # Descomentar si querés persistir el Excel v13 actualizado en el repo:
-            # "$AUDIT_EXCEL_PATH"
+            "$AUDIT_EXCEL_PATH"
           )
           for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
@@ -146,7 +145,6 @@ jobs:
           done
           git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
 
-          # Descartar cambios residuales no contemplados (caché, backups, auditoría v12)
           git checkout -- .cache_matriz_live.json backups/ AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx 2>/dev/null || true
 
           if git diff --staged --quiet; then
@@ -156,12 +154,6 @@ jobs:
 
           git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.4 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
-
-          # Respaldo solo de archivos trackeados modificados (sin -u para no borrar .cache_matriz_live.json)
-          STASHED=0
-          if ! git diff --quiet; then
-            git stash push --keep-index -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
-          fi
 
           PUSH_OK=0
           for attempt in 1 2 3; do
@@ -182,10 +174,6 @@ jobs:
             fi
             sleep 10
           done
-
-          if [ "$STASHED" -eq 1 ]; then
-            git stash drop >/dev/null 2>&1 || true
-          fi
 
           if [ "$PUSH_OK" -ne 1 ]; then
             echo "ERROR: No se pudo hacer push tras 3 intentos."
