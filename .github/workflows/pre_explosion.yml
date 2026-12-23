@@ -25,8 +25,11 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: "gemini-2.5-flash"
       DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
       DEPURAR_VERDES_SIN_PASE: "1"
+
+      # Archivos de Bóveda / Cazador / Pre-Explosión v13
       BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
       HISTORICO_ALERTAS_CSV: "historico_alertas.csv"
       AUDIT_EXCEL_PATH: ${{ vars.AUDIT_EXCEL_PATH || 'AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx' }}
@@ -34,6 +37,22 @@ jobs:
       REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
+
+      # Parámetros operativos v5.14 (Pre-Explosión v3)
+      RSI_OVERSOLD: "32.0"
+      SURGE_24H_THRESHOLD: "20.0"
+      VOLUME_SPIKE_RATIO: "2.2"
+      ORDERBOOK_WALL_MULTIPLIER: "4.0"
+      WIN_THRESHOLD_PCT: "8.0"
+      MAX_BB_1H_COMPRESION_PCT: "6.5"
+      MAX_BB_WIDTH_OUTLIER_PCT: "50.0"
+      MIN_VOL_SALTO_VR: "1.65"
+      MIN_TAKER_SALTO_VR: "55.0"
+      MIN_VOL_24H_RADAR_VIVO: "1500000.0"
+      MAX_TECH_SCAN_COINS: "18"
+      TECH_SCAN_WORKERS: "4"
+
+      # Archivos y caché de Matriz Central
       MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
       HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
       PASE_TRADER_IA_PATH: "pase_trader_ia.json"
@@ -79,12 +98,20 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.14) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
           if [ -f "bot_pre_explosion_v3_sincronizado.py" ]; then
-            python bot_pre_explosion_v3_sincronizado.py --once --tech-scan --thread-id 2464
+            python bot_pre_explosion_v3_sincronizado.py \
+              --once \
+              --tech-scan \
+              --chat-id "$TELEGRAM_CHAT_ID" \
+              --thread-id 2464 \
+              --excel "$AUDIT_EXCEL_PATH" \
+              --cazador "$CAZADOR_EXCEL_PATH" \
+              --signals "$SIGNALS_JSON_PATH" \
+              --state-json "$STATE_JSON_PATH"
           elif [ -f "bot_pre_explosion_v3.py" ]; then
             echo "Aviso: usando bot_pre_explosion_v3.py"
             python bot_pre_explosion_v3.py --once --tech-scan --thread-id 2464
@@ -93,18 +120,52 @@ jobs:
             ls -la
             exit 1
           fi
+
           python - <<'PY'
-          import json
+          import json, os, sys
           from pathlib import Path
-          p = Path("estado_alertas_cripto.json")
-          if p.exists():
-              d = json.loads(p.read_text(encoding="utf-8"))
-              btc = d.get("btc_vivo") or {}
-              m = d.get("metricas_cadena_excel") or {}
-              print(f"Ciclo={d.get('id_ciclo')} | BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
-              print(f"Radar={d.get('total_radar_vivo_binance',0)} | Saltos_VR={d.get('total_saltos_verde_a_rojo',0)} | Purgadas={d.get('purgadas_inactivas_count',0)}")
-              print(f"Sync345 -> 3_VERDES(+{m.get('agregadas_3',0)}/-{m.get('depuradas_3',0)}) | 4_AMARILLAS(+{m.get('agregadas_4a',0)}) | 5_ROJAS(+{m.get('agregadas_5a',0)})")
-              print(f"Sync5B5D -> 5B={m.get('comprimidas_act',0)} | 5C={m.get('c5_total',0)} | 5D={m.get('seguimiento_rojas_5d',0)} | 5E={m.get('e5_total',0)} | 6_pregatillo={m.get('pregatillo_sync_5b', m.get('pregatillo_act',0))}")
+          import openpyxl
+
+          # 1) Validar Excel v13 (mínimo 12 hojas y 8 hojas core)
+          excel_path = Path(os.environ["AUDIT_EXCEL_PATH"])
+          if not excel_path.exists():
+              print(f"ERROR: No se generó {excel_path}", file=sys.stderr)
+              sys.exit(1)
+
+          wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
+          sheets = set(wb.sheetnames)
+          wb.close()
+
+          core = {
+              "0_DASHBOARD_EJECUTIVO",
+              "1_MOTOR_PATRONES_ACUMULATIVO",
+              "2_HISTORIAL_DIARIO_OCT_DIC",
+              "3_VERDES_ANALISIS",
+              "4_AMARILLAS_ANALISIS",
+              "5_ROJAS_Y_COMPRIMIDAS",
+              "5B_COMPRIMIDAS_TRADER",
+              "6_PREGATILLO_5M_CARRIL2",
+              "10_CAZADOR_Y_EMBUDO",
+              "10B_ESPEJO_CAZADOR_TACTICO",
+          }
+          print(f"Excel v13 OK: {len(sheets)} hojas | Core={len(core & sheets)}/{len(core)}")
+          if len(sheets) < 12 or len(core & sheets) < 8:
+              print(f"ERROR: Excel {excel_path} incompleto. Hojas: {sorted(sheets)}", file=sys.stderr)
+              sys.exit(1)
+
+          # 2) Validar y resumir estado_alertas_cripto.json
+          p = Path(os.environ["STATE_JSON_PATH"])
+          if not p.exists():
+              print(f"ERROR: No se generó {p}", file=sys.stderr)
+              sys.exit(1)
+
+          d = json.loads(p.read_text(encoding="utf-8"))
+          btc = d.get("btc_vivo") or {}
+          m = d.get("metricas_cadena_excel") or {}
+          print(f"Ciclo={d.get('id_ciclo')} | BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
+          print(f"Radar={d.get('total_radar_vivo_binance',0)} | Saltos_VR={d.get('total_saltos_verde_a_rojo',0)} | Purgadas={d.get('purgadas_inactivas_count',0)}")
+          print(f"Sync345 -> 3_VERDES(+{m.get('agregadas_3',0)}/-{m.get('depuradas_3',0)}) | 4_AMARILLAS(+{m.get('agregadas_4a',0)}) | 5_ROJAS(+{m.get('agregadas_5a',0)})")
+          print(f"Sync5B5D -> 5B={m.get('comprimidas_act',0)} | 5C={m.get('c5_total',0)} | 5D={m.get('seguimiento_rojas_5d',0)} | 5E={m.get('e5_total',0)} | 6_pregatillo={m.get('pregatillo_sync_5b', m.get('pregatillo_act',0))}")
           PY
 
       - name: "Paso 2: Matriz Central V7.8.4 FULL LIVE -> Telegram Topic 33812"
@@ -158,7 +219,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion + matriz central v7.8.4 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.14 + matriz central v7.8.4 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
