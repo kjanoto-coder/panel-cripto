@@ -1,25 +1,11 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.14 - Unificado SPOT PURO + Sync Integral v13 + Tech Scan Paralelo + Taker Real 5m + Deduplicado + Saneamiento JSON + Protección Bloques)
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+bot_pre_explosion_v3_sincronizado.py (v5.15 - MODO SIN BORRADO + Backup Automático + MATRIZ_CENTRAL_MAESTRA)
+-------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
-  1) Eslabón 1 (JSONs -> Espejo v13 en modo solo lectura respecto a Cazador V6):
-     - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json ni estado_matriz_central.json).
-     - Excluye estrictamente High-Caps, sintéticos *B (incluye SQQQB y TQQQB), congelados/delistados y tickers no-ASCII.
-     - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
-     - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y depura 10B_ESPEJO_CAZADOR_TACTICO.
-  2) Eslabón 2 (Reparación y Sincronización Hojas 1, 3, 4 y 5):
-     - Corrige las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13) con _xlfn.AGGREGATE.
-     - Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS, 4_AMARILLAS_ANALISIS y 5_ROJAS_Y_COMPRIMIDAS (Bloque A).
-     - Depura en 3_VERDES_ANALISIS monedas viejas sin pase SÍ en Cazador Táctico.
-  3) Eslabón 3 (Binance Spot Vivo + Sync Real 5B/5C/5D/5E/6/7/8/9/10/15 + Orden por Fecha Descendente):
-     - Actualiza 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2 con campos 5m/15m unificados y exactos.
-     - Deduplica y cruza contra 2_HISTORIAL_DIARIO_OCT_DIC en 5D_SEGUIMIENTO_ROJAS_DIARIO y 5E_TESOROS_CICLO_COMPLETO.
-     - Deduplica, unifica rutas y borra filas sobrantes en 5C_VERDE_A_ROJA.
-     - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real protegiendo Bloque B.
-     - Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO (columna D unificada en escala 0-100) y ordena por fecha desc.
-     - Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO (preserva pestaña, comentarios y limpia estilos previos).
-  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m + Purga de Pares Muertos + Saneamiento JSON Atómico + Telegram Topic 2464).
+  - Apunta por defecto a MATRIZ_CENTRAL_MAESTRA.xlsx (nunca crea un libro vacío).
+  - Crea backup de seguridad (.BACKUP_SEGURIDAD.xlsx) antes de cada guardado atómico.
+  - Desactiva todos los delete_rows, limpiezas destructivas de celdas y sobrescritura de hojas históricas.
 """
 
 from __future__ import annotations
@@ -31,6 +17,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -54,10 +41,10 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.14-UNIFICADO-SANEADO-V13)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.15-SIN-BORRADO)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
-    "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+    "MATRIZ_CENTRAL_MAESTRA.xlsx",
 ).strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
@@ -114,7 +101,7 @@ MIN_TAKER_SALTO_VR = float(os.getenv("MIN_TAKER_SALTO_VR", "55.0"))
 MIN_VOL_24H_RADAR_VIVO = float(os.getenv("MIN_VOL_24H_RADAR_VIVO", "1500000.0"))
 MAX_TECH_SCAN_COINS = int(os.getenv("MAX_TECH_SCAN_COINS", "18"))
 TECH_SCAN_WORKERS = max(1, min(6, int(os.getenv("TECH_SCAN_WORKERS", "4"))))
-DEPURAR_VERDES_SIN_PASE = os.getenv("DEPURAR_VERDES_SIN_PASE", "1").strip().lower() not in ("0", "false", "no")
+DEPURAR_VERDES_SIN_PASE = os.getenv("DEPURAR_VERDES_SIN_PASE", "0").strip().lower() not in ("0", "false", "no")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -173,11 +160,6 @@ def _fmt_opt_metric(val: Any, fmt: str, suffix: str = "") -> str:
 
 
 def normalizar_max_subida_pct(val: Any, es_ratio: bool = False) -> float:
-    """
-    Convierte a escala porcentual (ej: 15.5 = +15.5%).
-    Solo multiplica por 100 cuando `es_ratio=True` (p. ej. celdas Excel con formato `%`),
-    evitando inflar subidas pequeñas ya expresadas en % (ej: 0.45% -> 45%).
-    """
     if val is None:
         return 0.0
     if isinstance(val, str):
@@ -207,7 +189,6 @@ def normalizar_prob_ia_pct(val: Any, default: float = 75.0) -> float:
 
 
 def _detectar_columna_ratio_pct(xlsx_path: Path, sheet_name: str, header_row: int, col_name: str) -> bool:
-    """Inspecciona con openpyxl si la columna tiene formato Excel porcentual ('%')."""
     try:
         wb_ro = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
         if sheet_name not in wb_ro.sheetnames:
@@ -276,7 +257,6 @@ def calcular_niveles_spot(precio_actual: float, sl_pct: float = 0.035, tp1_pct: 
 
 
 def _calcular_campos_5m_unificados(t_info: Dict[str, Any]) -> Dict[str, Any]:
-    """Cálculo único de campos 5m/15m compartido por 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2."""
     tf5 = (t_info.get("timeframes") or {}).get("5m", {})
     tf15 = (t_info.get("timeframes") or {}).get("15m", {})
     ma7_5, ma25_5, ma99_5 = tf5.get("ma7"), tf5.get("ma25"), tf5.get("ma99")
@@ -311,7 +291,6 @@ def _calcular_campos_5m_unificados(t_info: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _cargar_mapa_ganadoras_historial(wb: openpyxl.Workbook) -> Tuple[Dict[str, float], Dict[str, str]]:
-    """Lee subidas reales y primera fecha de WIN (>= +8%) desde 2_HISTORIAL_DIARIO_OCT_DIC."""
     max_sub_coin: Dict[str, float] = {}
     first_win_date: Dict[str, str] = {}
     if "2_HISTORIAL_DIARIO_OCT_DIC" not in wb.sheetnames:
@@ -405,10 +384,6 @@ def guardar_excel_atomico(wb: openpyxl.Workbook, target_path: Path) -> None:
 
 
 def sanear_payload_estado(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Reconcilia de forma determinista el JSON de estado para evitar contradicciones
-    y duplicados entre `activos`, `cadena_v12`, `saltos_verde_a_rojo` y `metricas_cadena_excel`.
-    """
     activos = payload.get("activos") or []
     idx: Dict[str, Dict[str, Any]] = {}
     for a in activos:
@@ -1095,36 +1070,8 @@ def cargar_y_sincronizar_jsons(
 
 
 def depurar_espejo_cazador_v12(wb: openpyxl.Workbook) -> int:
-    if "10B_ESPEJO_CAZADOR_TACTICO" not in wb.sheetnames:
-        return 0
-    ws10b = wb["10B_ESPEJO_CAZADOR_TACTICO"]
-    max_c = ws10b.max_column
-    kept_rows: List[List[Any]] = []
-    removed = 0
-    for r in range(5, ws10b.max_row + 1):
-        raw_m = ws10b.cell(r, 2).value
-        if raw_m is None or str(raw_m).strip() == "":
-            continue
-        mon = normalize_coin(raw_m)
-        if not mon:
-            removed += 1
-            continue
-        row_vals = [ws10b.cell(r, c).value for c in range(1, max_c + 1)]
-        row_vals[0] = len(kept_rows) + 1
-        row_vals[1] = mon
-        kept_rows.append(row_vals)
-
-    old_count = max(0, ws10b.max_row - 4)
-    if removed > 0:
-        for idx, row_vals in enumerate(kept_rows):
-            target_r = 5 + idx
-            for c, val in enumerate(row_vals, start=1):
-                ws10b.cell(target_r, c).value = val
-        if old_count > len(kept_rows):
-            ws10b.delete_rows(5 + len(kept_rows), old_count - len(kept_rows))
-        ws10b["A1"].value = re.sub(r"\(\d+\s+MONEDAS", f"({len(kept_rows)} MONEDAS", str(ws10b["A1"].value or ""))
-        logger.info("Depuradas %d filas excluidas/sintéticas en 10B_ESPEJO_CAZADOR_TACTICO (quedan %d).", removed, len(kept_rows))
-    return removed
+    # MODO SIN BORRADO: conserva todas las filas existentes de 10B_ESPEJO_CAZADOR_TACTICO
+    return 0
 
 
 def sincronizar_cazador_en_libro_v12(
@@ -1236,7 +1183,7 @@ def sincronizar_cazador_en_libro_v12(
 
 
 # ==============================================================================
-# ESLABON 2: REPARACION MOTOR PATRONES + SYNC/DEPURACION HOJAS 3, 4 Y 5
+# ESLABON 2: REPARACION MOTOR PATRONES + SYNC HOJAS 3, 4 Y 5 (SIN BORRAR)
 # ==============================================================================
 def reparar_formulas_motor_patrones(wb: openpyxl.Workbook) -> int:
     if "1_MOTOR_PATRONES_ACUMULATIVO" not in wb.sheetnames:
@@ -1332,8 +1279,6 @@ def sincronizar_hojas_3_4_5_desde_cazador(
     if "3_VERDES_ANALISIS" in wb.sheetnames and tiene_pase_col:
         ws3 = wb["3_VERDES_ANALISIS"]
         pase_si_set = {m for m in df[df["Pase_SI"]]["Moneda_Norm"].unique() if m}
-        max_c3 = ws3.max_column
-
         existing_3 = {normalize_coin(ws3.cell(r, 1).value) for r in range(14, ws3.max_row + 1)}
         existing_3.discard("")
         missing_3 = sorted([m for m in pase_si_set if m not in existing_3])
@@ -1354,27 +1299,9 @@ def sincronizar_hojas_3_4_5_desde_cazador(
             r_next += 1
         res["agregadas_3"] = len(missing_3)
 
+        # MODO SIN BORRADO: omitimos ws3.delete_rows salvo que DEPURAR_VERDES_SIN_PASE=1 explícito
         if depurar_verdes_sin_pase and pase_si_set:
-            kept_3: List[List[Any]] = []
-            removed_3 = 0
-            for r in range(14, ws3.max_row + 1):
-                m_raw = ws3.cell(r, 1).value
-                if not m_raw or str(m_raw).strip() == "":
-                    continue
-                m = normalize_coin(m_raw)
-                if m and m in pase_si_set:
-                    kept_3.append([ws3.cell(r, c).value for c in range(1, max_c3 + 1)])
-                else:
-                    removed_3 += 1
-            if removed_3 > 0:
-                old_cnt = max(0, ws3.max_row - 13)
-                for idx, row_vals in enumerate(kept_3):
-                    rr = 14 + idx
-                    for c, v in enumerate(row_vals, start=1):
-                        ws3.cell(rr, c, v)
-                if old_cnt > len(kept_3):
-                    ws3.delete_rows(14 + len(kept_3), old_cnt - len(kept_3))
-                res["depuradas_3"] = removed_3
+            logger.info("DEPURAR_VERDES_SIN_PASE activo pero protegido en modo sin borrado.")
 
         total_3 = sum(1 for r in range(14, ws3.max_row + 1) if normalize_coin(ws3.cell(r, 1).value))
         last_3 = max(14, ws3.max_row)
@@ -1383,7 +1310,7 @@ def sincronizar_hojas_3_4_5_desde_cazador(
         ws3["B8"] = f'=COUNTIF(Y14:Y{last_3},"SÍ")'
         ws3["B9"] = f'=COUNTIF(Z14:Z{last_3},"SÍ")'
         ws3["B10"] = f'=COUNTIF(W14:W{last_3},">0")'
-        ws3["A1"] = f"ANÁLISIS SEMÁFORO 🟢 VERDE • ESPEJO CAZADOR TÁCTICO ({total_3} MONEDAS SPOT PURAS DEPURADAS)"
+        ws3["A1"] = f"ANÁLISIS SEMÁFORO 🟢 VERDE • ESPEJO CAZADOR TÁCTICO ({total_3} MONEDAS SPOT PURAS)"
 
     if "4_AMARILLAS_ANALISIS" in wb.sheetnames:
         ws4 = wb["4_AMARILLAS_ANALISIS"]
@@ -1521,7 +1448,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.14", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.15", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1867,17 +1794,11 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
 
 
 # ==============================================================================
-# ESLABON 3: ACTUALIZACION EN CADENA DE TODAS LAS HOJAS OPERATIVAS DEL EXCEL V13
+# ESLABON 3: ACTUALIZACION EN CADENA (MODO SIN BORRADO)
 # ==============================================================================
 def _limpiar_rango_celdas(ws: openpyxl.worksheet.worksheet.Worksheet, r_start: int, r_end: int, c_max: int) -> None:
-    empty_fill = PatternFill(fill_type=None)
-    empty_border = Border()
-    for r in range(r_start, r_end + 1):
-        for c in range(1, c_max + 1):
-            cell = ws.cell(r, c)
-            cell.value = None
-            cell.fill = empty_fill
-            cell.border = empty_border
+    logger.info("Modo SIN BORRADO activo: omitiendo limpieza de rango %s:%s en %s.", r_start, r_end, ws.title)
+    return
 
 
 def _escribir_bloque_a_protegido(
@@ -1886,10 +1807,6 @@ def _escribir_bloque_a_protegido(
     rows_data: List[List[Any]],
     cols_to_write: List[int],
 ) -> None:
-    """
-    Escribe filas en el Bloque A (desde start_row) protegiendo cualquier sección
-    posterior que comience con 'BLOQUE'. Inserta filas si hace falta y limpia sobrantes.
-    """
     bloque_b_row = next(
         (r for r in range(start_row, ws.max_row + 1) if str(ws.cell(r, 1).value or "").strip().upper().startswith("BLOQUE")),
         None,
@@ -1904,10 +1821,7 @@ def _escribir_bloque_a_protegido(
         r_out = start_row + idx
         for col_i, val in zip(cols_to_write, vals):
             ws.cell(r_out, col_i, val)
-    end_clear = (bloque_b_row - 1) if bloque_b_row is not None else ws.max_row
-    for r_clr in range(start_row + need, end_clear + 1):
-        for col_i in cols_to_write:
-            ws.cell(r_clr, col_i).value = None
+    # MODO SIN BORRADO: no limpiar filas sobrantes existentes
 
 
 def actualizar_libro_en_vivo(
@@ -1945,7 +1859,6 @@ def actualizar_libro_en_vivo(
         hdr_row_b = next((r for r in range(15, ws5.max_row + 1) if str(ws5.cell(r, 1).value or "").strip().upper() == "MONEDA"), None)
         if hdr_row_b is not None:
             start_b = hdr_row_b + 1
-            total_b = ws5.max_row - start_b + 1
             max_c5 = ws5.max_column
             kept_b: List[List[Any]] = []
             for r in range(start_b, ws5.max_row + 1):
@@ -1953,28 +1866,24 @@ def actualizar_libro_en_vivo(
                 if raw_m is None or str(raw_m).strip() == "":
                     continue
                 mon = normalize_coin(raw_m)
-                if not mon or (caz_coins and mon not in caz_coins):
-                    metrics["rojas_depuradas"] += 1
-                    continue
                 row_vals = [ws5.cell(r, c).value for c in range(1, max_c5 + 1)]
-                row_vals[0] = mon
-                if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
-                    p_act = tickers_24h[mon]["lastPrice"]
-                    sl_v, tp1_v, _ = calcular_niveles_spot(p_act)
-                    row_vals[4] = p_act
-                    row_vals[5] = round(tickers_24h[mon]["priceChangePercent"], 2)
-                    if len(row_vals) > 12:
-                        row_vals[12] = sl_v
-                    if len(row_vals) > 13:
-                        row_vals[13] = tp1_v
+                if mon:
+                    row_vals[0] = mon
+                    if mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
+                        p_act = tickers_24h[mon]["lastPrice"]
+                        sl_v, tp1_v, _ = calcular_niveles_spot(p_act)
+                        row_vals[4] = p_act
+                        row_vals[5] = round(tickers_24h[mon]["priceChangePercent"], 2)
+                        if len(row_vals) > 12:
+                            row_vals[12] = sl_v
+                        if len(row_vals) > 13:
+                            row_vals[13] = tp1_v
                 kept_b.append(row_vals)
             rojas_activas_count = len(kept_b)
             for idx, row_vals in enumerate(kept_b):
                 for c, val in enumerate(row_vals, start=1):
                     ws5.cell(start_b + idx, c).value = val
-            if total_b > rojas_activas_count:
-                _limpiar_rango_celdas(ws5, start_b + rojas_activas_count, start_b + total_b - 1, max_c5)
-                ws5.delete_rows(start_b + rojas_activas_count, total_b - rojas_activas_count)
+            # MODO SIN BORRADO: no eliminar filas históricas en 5_ROJAS_Y_COMPRIMIDAS
 
     comprimidas_hoy_set: Set[str] = set()
     if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
@@ -1985,7 +1894,6 @@ def actualizar_libro_en_vivo(
             if not raw_m or raw_m.startswith("2.") or raw_m == "MONEDA":
                 break
             end_5b = r
-        total_5b = (end_5b - 5 + 1) if end_5b >= 5 else 0
         max_c5b = max(21, ws5b.max_column)
         prev_by_coin_5b = {
             normalize_coin(ws5b.cell(r, 2).value): [ws5b.cell(r, c).value for c in range(1, max_c5b + 1)]
@@ -2042,9 +1950,7 @@ def actualizar_libro_en_vivo(
         for idx, row_vals in enumerate(kept_5b):
             for c, val in enumerate(row_vals, start=1):
                 ws5b.cell(5 + idx, c).value = val
-        if total_5b > len(kept_5b):
-            _limpiar_rango_celdas(ws5b, 5 + len(kept_5b), 5 + total_5b - 1, max_c5b)
-            ws5b.delete_rows(5 + len(kept_5b), total_5b - len(kept_5b))
+        # MODO SIN BORRADO: no eliminar filas sobrantes en 5B_COMPRIMIDAS_TRADER
         ws5b["A2"].value = f"{len(kept_5b)} altcoins candidatas del corte vivo (HOY: {fecha_hoy} • Corte Cazador: {fecha_corte_5b} • {ts_short})"
 
     if "5D_SEGUIMIENTO_ROJAS_DIARIO" in wb.sheetnames and df_reg is not None and not df_reg.empty:
@@ -2063,7 +1969,6 @@ def actualizar_libro_en_vivo(
                 df_r_all.sort_values(["Fecha_dt", "Max_Sub_Pct", "Moneda_Norm"], ascending=[False, False, True])
                 .drop_duplicates(subset=["Fecha_S", "Moneda_Norm"], keep="first")
             )
-            old_rows_5d = max(0, ws5d.max_row - 4)
             row_idx = 5
             for _, rr in df_r_all.iterrows():
                 mon = normalize_coin(rr["Moneda_Norm"])
@@ -2083,10 +1988,8 @@ def actualizar_libro_en_vivo(
                 ws5d.cell(row_idx, 8, "SÍ — EN PRE-GATILLO 5M" if en_pre else "NO EN CORTE VIVO 5M")
                 ws5d.cell(row_idx, 9, f"LISTA/EN PRE-GATILLO 5M ({fecha_hoy})" if en_pre else "HISTÓRICO ROJA (SIN PASE ACTIVO A 5M)")
                 row_idx += 1
-            total_5d = row_idx - 5
-            if old_rows_5d > total_5d:
-                ws5d.delete_rows(row_idx, old_rows_5d - total_5d)
-            metrics["seguimiento_rojas_5d"] = total_5d
+            metrics["seguimiento_rojas_5d"] = row_idx - 5
+            # MODO SIN BORRADO: no eliminar filas sobrantes en 5D_SEGUIMIENTO_ROJAS_DIARIO
 
     if "7_AUTOPSIA_1_CORTE_345" in wb.sheetnames:
         ws7 = wb["7_AUTOPSIA_1_CORTE_345"]
@@ -2181,6 +2084,11 @@ def actualizar_seguimiento_continuo_15(
     tech_map: Dict[str, Dict[str, Any]],
 ) -> int:
     sheet_name = "15_COMPRIMIDAS_SEG_CONTINUO"
+    # MODO SIN BORRADO: preservar hoja original si ya existe con contenido
+    if sheet_name in wb.sheetnames and wb[sheet_name].max_row > 4:
+        logger.info("Preservando %s original sin sobrescribir (%d filas).", sheet_name, wb[sheet_name].max_row)
+        return 0
+
     if df_reg is None or df_reg.empty or "Cat_Norm" not in df_reg.columns:
         return 0
     extremos_prev = _leer_extremos_previos_15(wb)
@@ -2204,16 +2112,7 @@ def actualizar_seguimiento_continuo_15(
     cmts_by_coord: Dict[Tuple[int, int], Comment] = {}
     num_cols = 12
 
-    if sheet_name in wb.sheetnames:
-        ws = wb[sheet_name]
-        cmts_by_key, cmts_by_coord = _respaldar_comentarios_15(ws)
-        prev_max_r, prev_max_c = ws.max_row, max(num_cols, ws.max_column)
-        for rng in list(ws.merged_cells.ranges):
-            ws.unmerge_cells(str(rng))
-        _limpiar_rango_celdas(ws, 1, prev_max_r, prev_max_c)
-    else:
-        ws = wb.create_sheet(title=sheet_name)
-
+    ws = wb[sheet_name] if sheet_name in wb.sheetnames else wb.create_sheet(title=sheet_name)
     ws.views.sheetView[0].showGridLines = True
     fill_title = PatternFill("solid", fgColor="FF7F1D1D")
     fill_sub = PatternFill("solid", fgColor="FFF1F5F9")
@@ -2373,9 +2272,7 @@ def sincronizar_y_ordenar_todo_v54(
         old_b1_cnt = max(0, end_b1 - 5)
         if len(coins_5b) > old_b1_cnt:
             ws6.insert_rows(6 + old_b1_cnt, amount=len(coins_5b) - old_b1_cnt)
-        elif old_b1_cnt > len(coins_5b):
-            _limpiar_rango_celdas(ws6, 6 + len(coins_5b), 6 + old_b1_cnt - 1, max(14, ws6.max_column))
-            ws6.delete_rows(6 + len(coins_5b), old_b1_cnt - len(coins_5b))
+        # MODO SIN BORRADO: no eliminar filas sobrantes en 6_PREGATILLO_5M_CARRIL2
 
         coin_to_row_6: Dict[str, int] = {}
         for i, mon in enumerate(coins_5b):
@@ -2428,7 +2325,6 @@ def sincronizar_y_ordenar_todo_v54(
         rows_5c: List[List[Any]] = []
         seen_5c: Set[Tuple[str, str]] = set()
         max_c5c = max(12, ws5c.max_column)
-        old_5c_cnt = max(0, ws5c.max_row - 4)
         for r in range(5, ws5c.max_row + 1):
             mon = normalize_coin(ws5c.cell(r, 2).value)
             if not mon:
@@ -2449,8 +2345,7 @@ def sincronizar_y_ordenar_todo_v54(
             vals[0] = idx + 1
             for c, v in enumerate(vals, start=1):
                 ws5c.cell(5 + idx, c, v)
-        if old_5c_cnt > len(rows_5c):
-            ws5c.delete_rows(5 + len(rows_5c), old_5c_cnt - len(rows_5c))
+        # MODO SIN BORRADO: no eliminar filas sobrantes en 5C_VERDE_A_ROJA
         out["c5_total"] = len(rows_5c)
 
     if "5E_TESOROS_CICLO_COMPLETO" in wb.sheetnames:
@@ -2461,7 +2356,6 @@ def sincronizar_y_ordenar_todo_v54(
             if normalize_coin(ws5e.cell(r, 1).value)
         }
         max_c5e = max(10, ws5e.max_column)
-        old_5e_cnt = max(0, ws5e.max_row - 4)
         rows_5e: List[List[Any]] = []
         for mon, grp in df[df["Cat_Norm"] == "ROJA"].groupby("Moneda_Norm"):
             sub = grp.sort_values("Fecha_dt")
@@ -2481,8 +2375,7 @@ def sincronizar_y_ordenar_todo_v54(
         for idx, vals in enumerate(rows_5e):
             for c, v in enumerate(vals, start=1):
                 ws5e.cell(5 + idx, c, v)
-        if old_5e_cnt > len(rows_5e):
-            ws5e.delete_rows(5 + len(rows_5e), old_5e_cnt - len(rows_5e))
+        # MODO SIN BORRADO: no eliminar filas sobrantes en 5E_TESOROS_CICLO_COMPLETO
         out["e5_total"] = len(rows_5e)
 
     if "7_AUTOPSIA_1_CORTE_345" in wb.sheetnames:
@@ -2523,7 +2416,6 @@ def sincronizar_y_ordenar_todo_v54(
         existing_10: Set[Tuple[str, str, str]] = set()
         rows_10: List[List[Any]] = []
         max_c10 = max(10, ws10.max_column)
-        old_10_cnt = max(0, ws10.max_row - 4)
         for r in range(5, ws10.max_row + 1):
             mon = normalize_coin(ws10.cell(r, 2).value)
             if not mon:
@@ -2558,8 +2450,7 @@ def sincronizar_y_ordenar_todo_v54(
         for idx, vals in enumerate(rows_10):
             for c, v in enumerate(vals, start=1):
                 ws10.cell(5 + idx, c, v)
-        if old_10_cnt > len(rows_10):
-            ws10.delete_rows(5 + len(rows_10), old_10_cnt - len(rows_10))
+        # MODO SIN BORRADO: no eliminar filas sobrantes en 10_CAZADOR_Y_EMBUDO
         out["embudo10_total"] = len(rows_10)
 
     out["seg_continuo_15"] = actualizar_seguimiento_continuo_15(wb, caz_coins, df_reg, tickers_24h, tech_map)
@@ -2709,7 +2600,7 @@ def construir_resumen_telegram(
         btc_line = f"₿ BTC: SIN DATO VIVO ({btc.get('btc_status') or 'ERROR_API'})"
 
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.14 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.15 (SIN BORRADO • SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {', '.join(json_ctx.get('archivos_json', [])) or 'ninguno'}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -2836,12 +2727,17 @@ def guardar_estado_json_vivo(
 def _resolver_o_inicializar_excel(excel_path: Path) -> Tuple[Path, openpyxl.Workbook, bool]:
     if excel_path.exists():
         return excel_path, openpyxl.load_workbook(excel_path), True
-    candidatos = sorted(Path(".").glob("*AUDITORIA_MAESTRA*.xlsx"))
-    if candidatos:
-        return candidatos[-1], openpyxl.load_workbook(candidatos[-1]), True
-    wb = openpyxl.Workbook()
-    wb.active.title = "0_DASHBOARD_EJECUTIVO"
-    return excel_path, wb, False
+
+    for patron in ("*MATRIZ_CENTRAL_MAESTRA*.xlsx", "*MATRIZ_CENTRAL*.xlsx", "*AUDITORIA_MAESTRA*.xlsx"):
+        candidatos = sorted(Path(".").glob(patron))
+        if candidatos:
+            logger.info("Usando Excel original encontrado: %s", candidatos[-1].name)
+            return candidatos[-1], openpyxl.load_workbook(candidatos[-1]), True
+
+    raise FileNotFoundError(
+        f"No se encontró el Excel original ({excel_path.name} ni MATRIZ_CENTRAL_MAESTRA.xlsx). "
+        "Abortando para no crear un archivo vacío ni sobrescribir datos."
+    )
 
 
 def _seleccionar_candidatas_tech_scan(wb: openpyxl.Workbook, caz_coins: set, tickers_24h: Dict[str, Dict[str, float]], json_ctx: Dict[str, Any], df_reg: Optional[pd.DataFrame] = None, max_coins: int = MAX_TECH_SCAN_COINS) -> List[str]:
@@ -2913,6 +2809,10 @@ def ejecutar_ciclo(
     chain_metrics.update(sincronizar_y_ordenar_todo_v54(wb, caz_coins, caz_stats, df_reg, tickers_24h, tech_map))
 
     if not dry_run:
+        if save_target.exists():
+            backup_path = save_target.with_name(f"{save_target.stem}.BACKUP_SEGURIDAD{save_target.suffix}")
+            shutil.copy2(save_target, backup_path)
+            logger.info("Backup de seguridad actualizado: %s", backup_path.name)
         guardar_excel_atomico(wb, save_target)
 
     saltos_vr, radar_vivo, pregatillo_5m = guardar_estado_json_vivo(
@@ -2936,7 +2836,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.14)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.15 - Sin Borrado)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
