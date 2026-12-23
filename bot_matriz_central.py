@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.13 - Unificado SPOT PURO + Sync Integral v13 + Tech Scan Paralelo + Taker Real 5m + Deduplicado + Saneamiento JSON + Protección Bloques)
+bot_pre_explosion_v3_sincronizado.py (v5.14 - Unificado SPOT PURO + Sync Integral v13 + Tech Scan Paralelo + Taker Real 5m + Deduplicado + Saneamiento JSON + Protección Bloques)
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
   1) Eslabón 1 (JSONs -> Espejo v13 en modo solo lectura respecto a Cazador V6):
-- Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
-- Excluye estrictamente High-Caps, sintéticos *B (incluye SQQQB y TQQQB), congelados/delistados y tickers no-ASCII.
-- No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
-- Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y depura 10B_ESPEJO_CAZADOR_TACTICO.
+     - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json ni estado_matriz_central.json).
+     - Excluye estrictamente High-Caps, sintéticos *B (incluye SQQQB y TQQQB), congelados/delistados y tickers no-ASCII.
+     - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
+     - Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y depura 10B_ESPEJO_CAZADOR_TACTICO.
   2) Eslabón 2 (Reparación y Sincronización Hojas 1, 3, 4 y 5):
-- Corrige las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13) con _xlfn.AGGREGATE.
-- Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS, 4_AMARILLAS_ANALISIS y 5_ROJAS_Y_COMPRIMIDAS (Bloque A).
-- Depura en 3_VERDES_ANALISIS monedas viejas sin pase SÍ en Cazador Táctico.
+     - Corrige las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13) con _xlfn.AGGREGATE.
+     - Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS, 4_AMARILLAS_ANALISIS y 5_ROJAS_Y_COMPRIMIDAS (Bloque A).
+     - Depura en 3_VERDES_ANALISIS monedas viejas sin pase SÍ en Cazador Táctico.
   3) Eslabón 3 (Binance Spot Vivo + Sync Real 5B/5C/5D/5E/6/7/8/9/10/15 + Orden por Fecha Descendente):
-- Actualiza 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2 con campos 5m/15m unificados y exactos.
-- Deduplica y cruza contra 2_HISTORIAL_DIARIO_OCT_DIC en 5D_SEGUIMIENTO_ROJAS_DIARIO y 5E_TESOROS_CICLO_COMPLETO.
-- Deduplica, unifica rutas y borra filas sobrantes en 5C_VERDE_A_ROJA.
-- Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real protegiendo Bloque B.
-- Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO (columna D unificada en escala 0-100) y ordena por fecha desc.
-- Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO (preserva pestaña, comentarios y limpia estilos previos).
+     - Actualiza 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2 con campos 5m/15m unificados y exactos.
+     - Deduplica y cruza contra 2_HISTORIAL_DIARIO_OCT_DIC en 5D_SEGUIMIENTO_ROJAS_DIARIO y 5E_TESOROS_CICLO_COMPLETO.
+     - Deduplica, unifica rutas y borra filas sobrantes en 5C_VERDE_A_ROJA.
+     - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real protegiendo Bloque B.
+     - Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO (columna D unificada en escala 0-100) y ordena por fecha desc.
+     - Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO (preserva pestaña, comentarios y limpia estilos previos).
   4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m + Purga de Pares Muertos + Saneamiento JSON Atómico + Telegram Topic 2464).
 """
 
@@ -32,6 +32,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -53,7 +54,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.13-UNIFICADO-SANEADO-V13)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.14-UNIFICADO-SANEADO-V13)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
@@ -203,6 +204,41 @@ def normalizar_prob_ia_pct(val: Any, default: float = 75.0) -> float:
     if fval <= 10.0:
         return round(fval * 10.0, 1)
     return round(min(100.0, fval), 1)
+
+
+def _detectar_columna_ratio_pct(xlsx_path: Path, sheet_name: str, header_row: int, col_name: str) -> bool:
+    """Inspecciona con openpyxl si la columna tiene formato Excel porcentual ('%')."""
+    try:
+        wb_ro = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
+        if sheet_name not in wb_ro.sheetnames:
+            wb_ro.close()
+            return False
+        ws = wb_ro[sheet_name]
+        target_col: Optional[int] = None
+        for row in ws.iter_rows(min_row=header_row, max_row=header_row):
+            for cell in row:
+                if str(cell.value or "").strip() == col_name:
+                    target_col = cell.column
+                    break
+            if target_col is not None:
+                break
+        if target_col is None:
+            wb_ro.close()
+            return False
+        sample_total = 0
+        sample_pct = 0
+        for row in ws.iter_rows(min_row=header_row + 1, max_row=min(ws.max_row, header_row + 40), min_col=target_col, max_col=target_col):
+            cell = row[0]
+            if cell.value is None or str(cell.value).strip() in ("", "-", "N/A", "N/D"):
+                continue
+            if isinstance(cell.value, (int, float)):
+                sample_total += 1
+                if "%" in str(cell.number_format or ""):
+                    sample_pct += 1
+        wb_ro.close()
+        return sample_total > 0 and (sample_pct / sample_total) >= 0.5
+    except Exception:
+        return False
 
 
 def es_relleno_neutro_5m(bb_1h: Optional[float], vol_5m_mult: Optional[float], taker_buy_pct: Optional[float]) -> bool:
@@ -467,7 +503,7 @@ def detectar_salto_verde_a_rojo(
         and alineacion_pts >= 3
         and (-2.0 <= var_24h <= 18.0)
     )
-    return bool((viene_de_verde_directo or esta_comprimida) and ignicion_fuerte)
+    return bool(viene_de_verde_directo and esta_comprimida and ignicion_fuerte)
 
 
 def construir_radar_vivo_binance(
@@ -828,35 +864,37 @@ def calcular_alineacion_5m(
     return puntos, f"{puntos}/4"
 
 
+_GEMINI_LOCK = threading.Lock()
 _GEMINI_RESOLVED_ENDPOINT: Optional[str] = None
 _GEMINI_DISABLED_FOR_RUN: bool = False
 
 
 def _descubrir_endpoint_gemini() -> Optional[str]:
     global _GEMINI_RESOLVED_ENDPOINT, _GEMINI_DISABLED_FOR_RUN
-    if _GEMINI_DISABLED_FOR_RUN:
-        return None
-    if _GEMINI_RESOLVED_ENDPOINT:
-        return _GEMINI_RESOLVED_ENDPOINT
-    if not GEMINI_API_KEY:
+    with _GEMINI_LOCK:
+        if _GEMINI_DISABLED_FOR_RUN:
+            return None
+        if _GEMINI_RESOLVED_ENDPOINT:
+            return _GEMINI_RESOLVED_ENDPOINT
+        if not GEMINI_API_KEY:
+            _GEMINI_DISABLED_FOR_RUN = True
+            return None
+        preferidos = [GEMINI_MODEL.replace("models/", "").strip(), "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+        for api_ver in ("v1beta", "v1"):
+            list_url = f"https://generativelanguage.googleapis.com/{api_ver}/models?key={quote(GEMINI_API_KEY)}"
+            try:
+                with urllib.request.urlopen(urllib.request.Request(list_url), timeout=5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    avail = [f"{api_ver}/{m.get('name')}" for m in data.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
+                    for pref in preferidos:
+                        for ep in avail:
+                            if pref and ep.endswith(f"/{pref}"):
+                                _GEMINI_RESOLVED_ENDPOINT = f"https://generativelanguage.googleapis.com/{ep}:generateContent"
+                                return _GEMINI_RESOLVED_ENDPOINT
+            except Exception:
+                continue
         _GEMINI_DISABLED_FOR_RUN = True
         return None
-    preferidos = [GEMINI_MODEL.replace("models/", "").strip(), "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
-    for api_ver in ("v1beta", "v1"):
-        list_url = f"https://generativelanguage.googleapis.com/{api_ver}/models?key={quote(GEMINI_API_KEY)}"
-        try:
-            with urllib.request.urlopen(urllib.request.Request(list_url), timeout=5) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                avail = [f"{api_ver}/{m.get('name')}" for m in data.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
-                for pref in preferidos:
-                    for ep in avail:
-                        if pref and ep.endswith(f"/{pref}"):
-                            _GEMINI_RESOLVED_ENDPOINT = f"https://generativelanguage.googleapis.com/{ep}:generateContent"
-                            return _GEMINI_RESOLVED_ENDPOINT
-        except Exception:
-            continue
-    _GEMINI_DISABLED_FOR_RUN = True
-    return None
 
 
 def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
@@ -887,7 +925,11 @@ def generar_lectura_gemini(analisis: Dict[str, Any]) -> str:
 # ESLABON 1: CONEXION CON ARCHIVOS JSON (CAZADOR V6 SOLO LECTURA)
 # ==============================================================================
 def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons: Optional[List[Path]] = None) -> List[Path]:
-    exclude_self = {state_json.name.lower(), "estado_alertas_cripto.json"}
+    exclude_self = {
+        state_json.name.lower(),
+        "estado_alertas_cripto.json",
+        "estado_matriz_central.json",
+    }
     candidates: List[Path] = []
     for p in ([primary_signals, Path(DEFAULT_REPORTE_IA_FILE)] + (extra_jsons or [])) + [
         Path("senales_en_vivo.json"),
@@ -895,7 +937,6 @@ def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons
         Path("alertas_cripto.json"),
         Path("cazador_tactico.json"),
         Path("aprendizaje_trader_ia_beta.json"),
-        Path("estado_matriz_central.json"),
         Path("estado_pre_explosion.json"),
         Path("estado_trader_ia_autonomo.json"),
         Path("estado_trader_ia_autonomo_beta.json"),
@@ -1348,7 +1389,7 @@ def sincronizar_hojas_3_4_5_desde_cazador(
         ws4 = wb["4_AMARILLAS_ANALISIS"]
         b_hdr = next((r for r in range(14, ws4.max_row + 1) if str(ws4.cell(r, 1).value or "").upper().startswith("3. BLOQUE B")), None)
         if b_hdr:
-            existing_4 = {normalize_coin(ws4.cell(r, 1).value) for r in range(14, b_hdr - 1)}
+            existing_4 = {normalize_coin(ws4.cell(r, 1).value) for r in range(14, b_hdr)}
             existing_4.discard("")
             missing_4 = sorted([m for m in df[df["Cat_Norm"] == "AMARILLA"]["Moneda_Norm"].unique() if m and m not in existing_4])
             if missing_4:
@@ -1384,7 +1425,7 @@ def sincronizar_hojas_3_4_5_desde_cazador(
         ws5 = wb["5_ROJAS_Y_COMPRIMIDAS"]
         b5_hdr = next((r for r in range(15, ws5.max_row + 1) if str(ws5.cell(r, 1).value or "").upper().startswith("3. BLOQUE B")), None)
         if b5_hdr:
-            existing_5 = {normalize_coin(ws5.cell(r, 1).value) for r in range(15, b5_hdr - 1)}
+            existing_5 = {normalize_coin(ws5.cell(r, 1).value) for r in range(15, b5_hdr)}
             existing_5.discard("")
             missing_5 = sorted([m for m in df[df["Cat_Norm"] == "ROJA"]["Moneda_Norm"].unique() if m and m not in existing_5])
             if missing_5:
@@ -1480,7 +1521,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.13", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.14", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1773,12 +1814,15 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
 
     if candidate_cazador and candidate_cazador.exists():
         try:
+            es_ratio_sub = _detectar_columna_ratio_pct(candidate_cazador, "3_REGISTRO_MAESTRO", 4, "Máx. Subida (%)")
             df_reg = pd.read_excel(candidate_cazador, sheet_name="3_REGISTRO_MAESTRO", header=3)
             df_reg["Moneda_Norm"] = df_reg["Moneda"].apply(normalize_coin)
             df_reg["Cat_Norm"] = df_reg["Catalogación"].astype(str).str.strip().str.upper()
             df_reg["Fecha_dt"] = pd.to_datetime(df_reg["Fecha"], errors="coerce")
             if "Máx. Subida (%)" not in df_reg.columns:
                 df_reg["Máx. Subida (%)"] = 0.0
+            else:
+                df_reg["Máx. Subida (%)"] = df_reg["Máx. Subida (%)"].apply(lambda v: normalizar_max_subida_pct(v, es_ratio=es_ratio_sub))
             valid = df_reg[df_reg["Moneda_Norm"] != ""]
             cazador_coins = set(valid["Moneda_Norm"].unique())
             for m, grp in valid.groupby("Moneda_Norm"):
@@ -1797,6 +1841,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
         xls = pd.ExcelFile(master_xlsx)
         rows_synth: List[Dict[str, Any]] = []
         if "10B_ESPEJO_CAZADOR_TACTICO" in xls.sheet_names:
+            es_ratio_10b = _detectar_columna_ratio_pct(master_xlsx, "10B_ESPEJO_CAZADOR_TACTICO", 4, "Máx. Subida (%)")
             df_10b = pd.read_excel(xls, sheet_name="10B_ESPEJO_CAZADOR_TACTICO", header=3)
             for _, r in df_10b.iterrows():
                 m = normalize_coin(r.get("Moneda"))
@@ -1804,7 +1849,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
                     continue
                 v_cnt = int(safe_float(r.get("Veces_VERDE"), 0))
                 a_cnt = int(safe_float(r.get("Veces_AMARILLA"), 0))
-                r_cnt = int(safe_float(r.get("Veces_ROJA"), 0))
+                r_cnt = int(safe_float(r.get("Reps_Cazador_ROJA", r.get("Veces_ROJA")), 0))
                 reps = int(safe_float(r.get("Reps_Cazador"), v_cnt + a_cnt + r_cnt))
                 stats[m] = {"reps_cazador": reps, "veces_verde": v_cnt, "veces_amarilla": a_cnt, "veces_roja": r_cnt}
                 cat_dom = "ROJA" if r_cnt >= max(v_cnt, a_cnt) and r_cnt > 0 else ("AMARILLA" if a_cnt > v_cnt else "VERDE")
@@ -1813,7 +1858,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
                     "Moneda_Norm": m, "Cat_Norm": cat_dom,
                     "Fecha_dt": pd.to_datetime(r.get("Ultima_Fecha_Cazador"), errors="coerce"),
                     "Precio Inicial ($)": 0.0, "Var. 24h Detec. (%)": 0.0,
-                    "Máx. Subida (%)": normalizar_max_subida_pct(max_sub_raw),
+                    "Máx. Subida (%)": normalizar_max_subida_pct(max_sub_raw, es_ratio=es_ratio_10b),
                 })
         df_out = pd.DataFrame(rows_synth) if rows_synth else pd.DataFrame(columns=empty_cols)
         return set(stats.keys()), stats, df_out
@@ -2664,7 +2709,7 @@ def construir_resumen_telegram(
         btc_line = f"₿ BTC: SIN DATO VIVO ({btc.get('btc_status') or 'ERROR_API'})"
 
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.13 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.14 (SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {', '.join(json_ctx.get('archivos_json', [])) or 'ninguno'}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -2891,7 +2936,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.13)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.14)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
