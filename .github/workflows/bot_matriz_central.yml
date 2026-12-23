@@ -4,11 +4,14 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: etapa2-matriz-central-manual
+  group: cadena-pre-explosion-pipeline
   cancel-in-progress: false
 
 permissions:
   contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   run-matriz-central:
@@ -45,6 +48,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_TOPIC_ID: "33812"
+          TELEGRAM_THREAD_ID: "33812"
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           STATE_JSON_PATH: "estado_alertas_cripto.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
@@ -61,7 +65,7 @@ jobs:
         run: |
           if [ -f "bot_matriz_central.py" ]; then
             echo "Ejecutando bot_matriz_central.py (V7.8.4-SYNC-BLINDADO)..."
-            python bot_matriz_central.py --once --topic-id 33812
+            python bot_matriz_central.py --once --thread-id 33812
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz."
             exit 1
@@ -73,17 +77,20 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="MATRIZ_CENTRAL_MAESTRA.xlsx historial_pool_verde.json pase_trader_ia.json estado_matriz_central.json"
-          for f in $ARCHIVOS; do
+          ARCHIVOS=(
+            "MATRIZ_CENTRAL_MAESTRA.xlsx"
+            "historial_pool_verde.json"
+            "pase_trader_ia.json"
+            "estado_matriz_central.json"
+          )
+          for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
               git add -f "$f"
             fi
           done
 
-          # Limpiar residuales fuera de la lista para que no ensucien el rebase
-          git reset -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
-          git restore --staged --worktree -- .cache_matriz_live.json 2>/dev/null \
-            || git checkout -- .cache_matriz_live.json 2>/dev/null || true
+          # Limpiar residuales del staging sin pisar .cache_matriz_live.json en disco
+          git reset --quiet -- "*.tmp" "*.tmp.xlsx" ".cache_matriz_live.json" 2>/dev/null || true
 
           if git diff --cached --quiet; then
             echo "Sin cambios nuevos para subir."
@@ -93,7 +100,6 @@ jobs:
           git commit -m "chore(matriz-central-v7.8.4): actualizar matriz, pool verde y pase ia [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
-          # Respaldo solo de archivos trackeados modificados (sin -u para no borrar .cache_matriz_live.json)
           STASHED=0
           if ! git diff --quiet; then
             git stash push --keep-index -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
@@ -102,16 +108,19 @@ jobs:
           PUSH_OK=0
           for i in 1 2 3; do
             echo "Intento de push ($i/3)..."
-            git fetch origin "$CURRENT_BRANCH"
-            if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
-              if git push origin "HEAD:$CURRENT_BRANCH"; then
-                echo "Push exitoso en intento $i."
-                PUSH_OK=1
-                break
+            if timeout 60 git fetch origin "$CURRENT_BRANCH"; then
+              if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
+                if timeout 60 git push origin "HEAD:$CURRENT_BRANCH"; then
+                  echo "Push exitoso en intento $i."
+                  PUSH_OK=1
+                  break
+                fi
+              else
+                echo "Conflicto en rebase; abortando limpio para reintentar..."
+                git rebase --abort 2>/dev/null || true
               fi
             else
-              echo "Conflicto en rebase; abortando limpio para reintentar..."
-              git rebase --abort 2>/dev/null || true
+              echo "Fallo de conexión en fetch; reintentando..."
             fi
             sleep 4
           done
