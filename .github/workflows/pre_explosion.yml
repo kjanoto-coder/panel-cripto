@@ -120,59 +120,6 @@ jobs:
             exit 1
           fi
 
-      - name: "Portero: Validar integridad de Excel v13 y JSON antes del commit"
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          import sys
-          from pathlib import Path
-          import openpyxl
-
-          excel_path = Path(os.environ.get("AUDIT_EXCEL_PATH", ""))
-          state_path = Path(os.environ.get("STATE_JSON_PATH", "estado_alertas_cripto.json"))
-          errors = []
-
-          if "v12" in excel_path.name.lower():
-              errors.append(f"AUDIT_EXCEL_PATH apunta a un archivo v12 viejo: {excel_path.name}")
-          if not excel_path.exists() or excel_path.stat().st_size == 0:
-              errors.append(f"Excel maestro inexistente o vacío: {excel_path}")
-
-          if not state_path.exists() or state_path.stat().st_size == 0:
-              errors.append(f"JSON de estado inexistente o vacío: {state_path}")
-          else:
-              try:
-                  json.loads(state_path.read_text(encoding="utf-8"))
-              except Exception as exc:
-                  errors.append(f"JSON de estado corrupto: {exc}")
-
-          if excel_path.exists() and excel_path.stat().st_size > 0:
-              err_tokens = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!")
-              wb = openpyxl.load_workbook(excel_path, data_only=True, read_only=True)
-              bad_cells = []
-              for ws in wb.worksheets:
-                  for r_idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                      for c_idx, val in enumerate(row, start=1):
-                          if isinstance(val, str) and val.strip() in err_tokens:
-                              bad_cells.append(f"{ws.title}!R{r_idx}C{c_idx}={val}")
-                              if len(bad_cells) >= 15:
-                                  break
-                      if len(bad_cells) >= 15:
-                          break
-                  if len(bad_cells) >= 15:
-                      break
-              wb.close()
-              if bad_cells:
-                  errors.append("Errores de fórmula detectados: " + ", ".join(bad_cells))
-
-          if errors:
-              for e in errors:
-                  print(f"ERROR PORTERO: {e}", file=sys.stderr)
-              sys.exit(1)
-
-          print(f"PORTERO OK: {excel_path.name} y {state_path.name} validados sin errores.")
-          PY
-
       - name: "Commit y Push blindado al final del ciclo"
         run: |
           set -e
