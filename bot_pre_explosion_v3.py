@@ -13,7 +13,7 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
 - Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS, 4_AMARILLAS_ANALISIS y 5_ROJAS_Y_COMPRIMIDAS (Bloque A).
 - Depura en 3_VERDES_ANALISIS monedas viejas sin pase SÍ en Cazador Táctico.
   3) Eslabón 3 (Binance Spot Vivo + Sync Real 5B/5C/5D/5E/6/7/8/9/10/15 + Orden por Fecha Descendente):
-- Actualiza 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2 con campos 5m/15m unificados y exactos.
+- Actualiza 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2 con campos 5m/15m unificados y exactos (con fallback desde 5B).
 - Deduplica y cruza contra 2_HISTORIAL_DIARIO_OCT_DIC en 5D_SEGUIMIENTO_ROJAS_DIARIO y 5E_TESOROS_CICLO_COMPLETO.
 - Deduplica, unifica rutas y borra filas sobrantes en 5C_VERDE_A_ROJA.
 - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real protegiendo Bloque B.
@@ -1083,8 +1083,8 @@ def depurar_espejo_cazador_v12(wb: openpyxl.Workbook) -> int:
                 ws10b.cell(target_r, c).value = val
         if old_count > len(kept_rows):
             ws10b.delete_rows(5 + len(kept_rows), old_count - len(kept_rows))
-        ws10b["A1"].value = re.sub(r"\(\d+\s+MONEDAS", f"({len(kept_rows)} MONEDAS", str(ws10b["A1"].value or ""))
         logger.info("Depuradas %d filas excluidas/sintéticas en 10B_ESPEJO_CAZADOR_TACTICO (quedan %d).", removed, len(kept_rows))
+    ws10b["A1"].value = re.sub(r"\(\d+\s+MONEDAS", f"({len(kept_rows)} MONEDAS", str(ws10b["A1"].value or ""))
     return removed
 
 
@@ -2072,6 +2072,8 @@ def actualizar_libro_en_vivo(
         js_cnt = len(json_ctx.get("archivos_json", []))
         btc_tag = f" • BTC: ${float(btc_vivo['btc_precio_vivo']):,.0f} ({btc_vivo.get('btc_status')})" if (btc_vivo and btc_vivo.get("btc_precio_vivo")) else ""
         ws0["A2"] = f"Motor {BOT_NAME} • Vivo: {ts_art}{btc_tag} • JSONs: {js_cnt} • Cazador: {len(caz_coins)}"
+        if "2026-" in str(ws0["A18"].value or ""):
+            ws0["A18"] = f"3. TOP 10 OPERATIVO EN VIVO (PRECIOS VIVOS: {ts_short})"
         for r in range(20, 30):
             mon = normalize_coin(ws0.cell(r, 2).value)
             if mon and mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0:
@@ -2320,6 +2322,7 @@ def sincronizar_y_ordenar_todo_v54(
     hist_max_win, hist_first_win = _cargar_mapa_ganadoras_historial(wb)
 
     coins_5b: List[str] = []
+    fallback_5b: Dict[str, Dict[str, Any]] = {}
     if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
         ws5b = wb["5B_COMPRIMIDAS_TRADER"]
         for r in range(5, ws5b.max_row + 1):
@@ -2329,6 +2332,17 @@ def sincronizar_y_ordenar_todo_v54(
             mc = normalize_coin(raw_m)
             if mc and mc not in coins_5b:
                 coins_5b.append(mc)
+                fallback_5b[mc] = {
+                    "bb_1h": ws5b.cell(r, 4).value,
+                    "precio": safe_float(ws5b.cell(r, 7).value, 0.0),
+                    "checks_15m": ws5b.cell(r, 8).value,
+                    "ob_ratio": ws5b.cell(r, 9).value,
+                    "alineacion_5m": ws5b.cell(r, 10).value,
+                    "emas_5m": ws5b.cell(r, 11).value,
+                    "macd_5m": ws5b.cell(r, 12).value,
+                    "vol_5m": ws5b.cell(r, 13).value,
+                    "rsi_5m": ws5b.cell(r, 14).value,
+                }
 
     if "6_PREGATILLO_5M_CARRIL2" in wb.sheetnames and coins_5b:
         ws6 = wb["6_PREGATILLO_5M_CARRIL2"]
@@ -2350,25 +2364,41 @@ def sincronizar_y_ordenar_todo_v54(
             rr = 6 + i
             coin_to_row_6[mon] = rr
             t_info = tech_map.get(mon, {})
+            fb = fallback_5b.get(mon, {})
+            tiene_vivo = bool(t_info.get("dato_5m_valido"))
             c5m = _calcular_campos_5m_unificados(t_info)
-            p_act = tickers_24h[mon]["lastPrice"] if (mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0) else safe_float(t_info.get("precio"), 0.0)
-            ob_r = t_info.get("libro_ordenes", {}).get("imbalance_bid_ask")
-            bb_w = t_info.get("bb_1h")
-            al_5m = t_info.get("alineacion_5m", "N/D")
-            vol_5m = t_info.get("vol_5m_mult")
-            tk_b = t_info.get("taker_buy_5m_real_pct") if t_info.get("taker_buy_5m_real_pct") is not None else t_info.get("taker_buy_pct")
+
+            p_act = (
+                tickers_24h[mon]["lastPrice"]
+                if (mon in tickers_24h and tickers_24h[mon]["lastPrice"] > 0)
+                else (safe_float(t_info.get("precio"), 0.0) or safe_float(fb.get("precio"), 0.0))
+            )
+            ob_r = t_info.get("libro_ordenes", {}).get("imbalance_bid_ask") if tiene_vivo else fb.get("ob_ratio")
+            bb_w = t_info.get("bb_1h") if tiene_vivo else fb.get("bb_1h")
+            al_5m = t_info.get("alineacion_5m", "N/D") if tiene_vivo else (fb.get("alineacion_5m") or "N/D")
+            checks_15m = c5m["checks_15m"] if tiene_vivo else (fb.get("checks_15m") or "0/4")
+            emas_5m = c5m["emas_5m"] if tiene_vivo else (fb.get("emas_5m") or "SIN DATO 5M")
+            macd_5m = c5m["macd_5m"] if tiene_vivo else (fb.get("macd_5m") or "NEUTRO / BAJISTA")
+            vol_5m = t_info.get("vol_5m_mult") if tiene_vivo else fb.get("vol_5m")
+            rsi_5m = c5m["rsi_5m"] if tiene_vivo else fb.get("rsi_5m")
+            tk_b = (
+                t_info.get("taker_buy_5m_real_pct")
+                if t_info.get("taker_buy_5m_real_pct") is not None
+                else t_info.get("taker_buy_pct")
+            )
             sl_v, tp1_v, _ = calcular_niveles_spot(p_act) if p_act > 0 else (0.0, 0.0, 0.0)
+
             ws6.cell(rr, 1, mon)
             ws6.cell(rr, 2, p_act)
-            ws6.cell(rr, 3, c5m["checks_15m"])
-            ws6.cell(rr, 4, ob_r if ob_r is not None else "-")
-            ws6.cell(rr, 5, bb_w if bb_w is not None else "-")
+            ws6.cell(rr, 3, checks_15m)
+            ws6.cell(rr, 4, ob_r if ob_r not in (None, "") else "-")
+            ws6.cell(rr, 5, bb_w if bb_w not in (None, "") else "-")
             ws6.cell(rr, 6, al_5m)
-            ws6.cell(rr, 7, c5m["emas_5m"])
-            ws6.cell(rr, 8, c5m["macd_5m"])
-            ws6.cell(rr, 9, vol_5m if vol_5m is not None else "-")
+            ws6.cell(rr, 7, emas_5m)
+            ws6.cell(rr, 8, macd_5m)
+            ws6.cell(rr, 9, vol_5m if vol_5m not in (None, "") else "-")
             ws6.cell(rr, 10, tk_b if tk_b is not None else "-")
-            ws6.cell(rr, 11, c5m["rsi_5m"] if c5m["rsi_5m"] is not None else "-")
+            ws6.cell(rr, 11, rsi_5m if rsi_5m not in (None, "") else "-")
             if ws6.max_column >= 14:
                 ws6.cell(rr, 13, sl_v)
                 ws6.cell(rr, 14, tp1_v)
