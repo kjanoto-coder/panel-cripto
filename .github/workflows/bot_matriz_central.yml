@@ -110,7 +110,7 @@ jobs:
           for i in 1 2 3; do
             echo "Intento de push ($i/3)..."
             if timeout 60 git fetch origin "$CURRENT_BRANCH"; then
-              if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
+              if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
                 if timeout 60 git push origin "HEAD:$CURRENT_BRANCH"; then
                   echo "Push exitoso en intento $i."
                   PUSH_OK=1
