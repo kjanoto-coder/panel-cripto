@@ -1,23 +1,25 @@
 {
   "fecha": "2026-12-22",
-  "actualizado_art": "2026-12-22 22:15:55 ART",
+  "actualizado_art": "2026-12-22 22:23:26 ART",
   "version_motor": "V7.6.1-PISO-SILENCIOSO-Y-REINTENTO",
   "semana": "2026-W52",
   "capital_rapido_usd": 1800.0,
   "capital_lento_usd": 1700.0,
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": 24.84,
+  "ganancia_acumulada_usd": 23.64,
   "perdidas_cerradas_usd": 0.0,
   "perdidas_cerradas_detalle": [],
-  "en_retroceso_vivo": [],
-  "progreso_meta_pct": 4.1,
-  "faltante_meta_pct": 95.9,
-  "faltante_usd": 575.16,
+  "en_retroceso_vivo": [
+    "TRADER_ROJO_2 (KAITO: -1.20$)"
+  ],
+  "progreso_meta_pct": 3.9,
+  "faltante_meta_pct": 96.1,
+  "faltante_usd": 576.36,
   "pnl_cerrado_usd": 24.84,
-  "pnl_flotante_usd": 0.0,
+  "pnl_flotante_usd": -1.2,
   "ganancia_total_por_trader": {
     "TRADER_ROJO_1": 24.84,
-    "TRADER_ROJO_2": 0.0,
+    "TRADER_ROJO_2": -1.2,
     "TRADER_ROJO_3": 0.0
   },
   "posiciones_rojas": [
@@ -26,27 +28,34 @@
       "vacio": false,
       "en_guardia": true,
       "estado_txt": "EN_GUARDIA_3X3",
-      "ticker": "KGST",
+      "ticker": "ALLO",
       "pnl_vivo": 0.0,
-      "relevo": "KGST, SUN, JST"
+      "relevo": "ALLO, STRAX, IOTX"
     },
     {
-      "trader": "TRADER_ROJO_2",
       "vacio": false,
-      "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3",
-      "ticker": "ARK",
-      "pnl_vivo": 0.0,
-      "relevo": "ARK, THE, MMT"
+      "en_guardia": false,
+      "trader": "TRADER_ROJO_2",
+      "ticker": "KAITO",
+      "frac_pct": 100,
+      "p_ent": 0.1066,
+      "p_act": 0.1073,
+      "p_stop": 0.1066533,
+      "var_pct": 0.66,
+      "max_sub_pct": 0.66,
+      "ret_pico_pct": 0.0,
+      "pnl_vivo": -1.2,
+      "pnl_parcial": 0.0,
+      "relevo": "KAITO, STEEM, SOMI"
     },
     {
       "trader": "TRADER_ROJO_3",
       "vacio": false,
       "en_guardia": true,
       "estado_txt": "EN_GUARDIA_3X3",
-      "ticker": "ZK",
+      "ticker": "STEEM",
       "pnl_vivo": 0.0,
-      "relevo": "ZK, AERO, APT"
+      "relevo": "STEEM, SOMI, JST"
     }
   ]
 }
