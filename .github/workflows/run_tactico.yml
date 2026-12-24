@@ -90,19 +90,11 @@ jobs:
             "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
             "reporte_ia_tactico.json"
           )
-          HEREDADOS=(
-            "HISTORICO_CAZADOR_TACTICO_BACKUP.xlsx"
-            "CAZADOR_TACTICO_MAESTRO_UNIFICADO.xlsx"
-            "HISTORICO_CAZADOR_TACTICO .xlsx"
-          )
 
           for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
               git add -f "$f"
             fi
-          done
-          for old in "${HEREDADOS[@]}"; do
-            git rm -f --ignore-unmatch "$old" 2>/dev/null || true
           done
 
           if git diff --cached --quiet; then
