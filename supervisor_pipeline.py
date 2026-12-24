@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.6
+Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.7
 Audita cadenas Excel/JSON/manifest con parseo real de etapas sin modificar archivos.
 Incluye:
 - F-33: base de comparacion en autopsia_rojas_mensual
 - F-34 / F-36: duplicados entre carriles, listas espejo y coherencia de muestra
 - F-35: trazabilidad de HTTP 451 y taker_buy_pct == 0.0
-- F-37: filtro estricto de tickers en hojas Excel (sin fechas, ciclos ni numeros)
+- F-37 / F-39: filtro de tickers con soporte de prefijos numericos y sin vaciar hojas con datos
 - F-38: deteccion de solapamiento Verde/Rojo en pase_trader_ia.json
 """
 
@@ -79,7 +79,7 @@ LIST_KEYS = (
     "registros",
 )
 
-TICKER_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+TICKER_RE = re.compile(r"^[A-Z0-9]{2,12}$")
 BLOCKED_COIN_TOKENS = {
     "COIN",
     "SYMBOL",
@@ -94,6 +94,28 @@ BLOCKED_COIN_TOKENS = {
     "LIVE",
     "ACTIVO",
 }
+NOISE_SUBSTRINGS = (
+    "DICIEMBRE",
+    "NOVIEMBRE",
+    "OCTUBRE",
+    "ENERO",
+    "FEBRERO",
+    "MARZO",
+    "LUNES",
+    "MARTES",
+    "MIERCOLES",
+    "JUEVES",
+    "VIERNES",
+    "SABADO",
+    "DOMINGO",
+    "CICLOPE",
+    "CORTE",
+    "ACTUALIZADO",
+    "SPOT",
+    "LIVE",
+    "RESUMEN",
+    "AUTOPSIA",
+)
 
 
 def normalize_coin(ticker: Any) -> str:
@@ -154,6 +176,24 @@ def parse_timestamp_safe(value: Any) -> datetime | None:
     return None
 
 
+def is_valid_ticker_candidate(raw: Any) -> str:
+    if raw is None or isinstance(raw, (int, float)):
+        return ""
+    raw_upper = str(raw).strip().upper()
+    if not raw_upper or any(bad in raw_upper for bad in NOISE_SUBSTRINGS):
+        return ""
+    c = normalize_coin(raw_upper)
+    if (
+        not c
+        or c.isdigit()
+        or c.startswith("CICLO")
+        or c in BLOCKED_COIN_TOKENS
+        or not TICKER_RE.match(c)
+    ):
+        return ""
+    return c
+
+
 def extract_coins_from_json(data: Any, depth: int = 0) -> list[str]:
     coins: list[str] = []
     if depth > 4 or data is None:
@@ -165,8 +205,8 @@ def extract_coins_from_json(data: Any, depth: int = 0) -> list[str]:
     if isinstance(data, dict):
         for k in COIN_KEYS:
             if k in data and isinstance(data[k], str):
-                c = normalize_coin(data[k])
-                if c and TICKER_RE.match(c) and c not in BLOCKED_COIN_TOKENS:
+                c = is_valid_ticker_candidate(data[k])
+                if c:
                     coins.append(c)
         for k, v in data.items():
             if isinstance(v, (dict, list)) and (k.lower() in LIST_KEYS or depth < 2):
@@ -203,28 +243,19 @@ def read_sheet_rows(
 
 
 def extract_coins_from_rows(headers: list[str], body: list[list[Any]]) -> tuple[list[str], int]:
-    """F-37: extrae tickers validos excluyendo numeros, fechas, ciclos y encabezados."""
+    """F-37 / F-39: prioriza columnas de ticker y hace fallback seguro sin vaciar hojas con datos."""
     coin_cols = [
         i
         for i, h in enumerate(headers)
         if any(tok in h.lower() for tok in ("coin", "symbol", "ticker", "moneda", "par", "activo"))
     ]
-    if not coin_cols:
-        coin_cols = [0]
+    cols_to_check = coin_cols or list(range(min(len(headers), 6)))
     found: list[str] = []
     for row in body:
-        for ci in coin_cols:
+        for ci in cols_to_check:
             if ci < len(row):
-                raw = row[ci]
-                if raw is None or isinstance(raw, (int, float)):
-                    continue
-                c = normalize_coin(raw)
-                if (
-                    c
-                    and TICKER_RE.match(c)
-                    and c not in BLOCKED_COIN_TOKENS
-                    and not c.startswith("CICLO")
-                ):
+                c = is_valid_ticker_candidate(row[ci])
+                if c:
                     found.append(c)
                     break
     return found, len(body)
@@ -352,8 +383,10 @@ def split_trader_lanes(pase_data: Any) -> tuple[list[str], list[str], list[str]]
                     walk_lanes(item)
             elif isinstance(node, dict):
                 lane = str(node.get("carril") or node.get("lane") or node.get("trader") or "").lower()
-                coin = normalize_coin(node.get("coin") or node.get("symbol") or node.get("ticker"))
-                if coin and TICKER_RE.match(coin) and coin not in BLOCKED_COIN_TOKENS:
+                coin = is_valid_ticker_candidate(
+                    node.get("coin") or node.get("symbol") or node.get("ticker")
+                )
+                if coin:
                     if "lento" in lane or "rojo" in lane or "swing" in lane:
                         rojo.append(coin)
                     elif "rapido" in lane or "verde" in lane or "beta" in lane:
@@ -378,7 +411,6 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
     ea = json_payloads.get("estado_alertas")
     ea = ea if isinstance(ea, dict) else {}
 
-    # F-35: HTTP 451 y taker_buy_pct == 0.0
     live_cov = ea.get("live_coverage") or {}
     net_errs = live_cov.get("net_errors") or {}
     http_451_count = int(net_errs.get("http_451") or 0)
@@ -391,7 +423,9 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
             for item in node:
                 _scan_taker(item)
         elif isinstance(node, dict):
-            coin = normalize_coin(node.get("coin") or node.get("symbol") or node.get("ticker"))
+            coin = is_valid_ticker_candidate(
+                node.get("coin") or node.get("symbol") or node.get("ticker")
+            )
             if coin and "taker_buy_pct" in node:
                 try:
                     if float(node["taker_buy_pct"]) == 0.0:
@@ -408,7 +442,6 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
     taker_cero_set = sorted(set(taker_cero_coins))
     excluidos_set = sorted(set(datos_parciales_excluidos))
 
-    # F-34 / F-36: Duplicados entre carriles opuestos y listas espejo en estado_alertas
     def _lane_set(key: str) -> set[str]:
         return set(extract_coins_from_json(ea.get(key)))
 
@@ -421,11 +454,9 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
     opuestos = sorted((activas & (lento | verde_a_roja)) | (relevos & ordenes_verdes))
     espejo_duplicado = bool(ordenes_verdes and lento and ordenes_verdes == lento)
 
-    # F-38: Solapamiento Verde/Rojo en pase_trader_ia.json
     pase_verde, pase_rojo, _ = split_trader_lanes(json_payloads.get("pase_trader"))
     pase_overlap_coins = sorted(set(pase_verde) & set(pase_rojo))
 
-    # F-33: Base de comparacion en autopsia_rojas_mensual
     autopsia = ea.get("autopsia_rojas_mensual")
     autopsia_base_unificada = True
     if isinstance(autopsia, list) and autopsia:
@@ -435,7 +466,6 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
         )
         autopsia_base_unificada = tiene_corte
 
-    # F-36: Coherencia muestra_autopsia vs autopsia_rojas_mes_count
     stats = ea.get("autopsia_stats") or {}
     muestra_n = int(stats.get("muestra_autopsia") or 0)
     mes_count = int(
@@ -501,7 +531,7 @@ def build_manifest(
     }
 
     return {
-        "schema_version": "1.6",
+        "schema_version": "1.7",
         "version_contrato": "1.1",
         "id_ciclo": id_ciclo,
         "fecha_corte_art": now_art.strftime("%Y-%m-%d"),
@@ -548,18 +578,13 @@ def build_eleven_questions(
         uniq = sorted(set(coins))
         return uniq[:limit], rows_n, None
 
-    # P1: Rojas comprimidas y pre-gatillo
     q1_coins, q1_rows, q1_err = sheet_summary("4_ETAPA4_ROJAS_PREGATILLO")
     q15_coins, q15_rows, _ = sheet_summary("15_COMPRIMIDAS_SEG_CONTINUO")
     q1_all = sorted(set(q1_coins + q15_coins))
 
-    # P2: Pre-explosion previa hacia pre-gatillo
     q2_coins, q2_rows, q2_err = sheet_summary("6_PRE_EXPLOSION_PROCESO")
-
-    # P3: V -> R
     q3_coins, q3_rows, q3_err = sheet_summary("5_CARRIL_VERDE_A_ROJA")
 
-    # P4: Ruido Binance vs sistema
     ea = json_payloads.get("estado_alertas")
     if isinstance(ea, dict):
         btc = ea.get("btc_vivo") or {}
@@ -575,17 +600,14 @@ def build_eleven_questions(
         q4_state = "WARN_SIN_DATOS"
         q4_text = empty_note
 
-    # P5 & P8: Pase Trader IA y carriles
     pase_data = json_payloads.get("pase_trader")
     verde_coins, rojo_coins, general_coins = split_trader_lanes(pase_data)
     pase_all = sorted(set(verde_coins + rojo_coins + general_coins))
     q5_state = "OK" if pase_all else "WARN_SIN_PASE"
     q5_text = f"Pase total={len(pase_all)} ({pase_all[:12]})" if pase_all else empty_note
 
-    # P6: Amarillas / rebote
     q6_coins, q6_rows, q6_err = sheet_summary("2_ETAPA2_AMARILLAS_SEGUIMIENTO")
 
-    # P7: Integridad + sync + JSON salud (F-33..F-38) + FUENTE_USADA
     q7_fails = [
         k
         for k, v in excel_audits.items()
@@ -606,7 +628,6 @@ def build_eleven_questions(
         f"| http_451={json_salud['http_451_count']} | excel_fails={q7_fails} | json_errs={q7_json_errs}"
     )
 
-    # P8: Ranking por prioridad
     if verde_coins or rojo_coins or general_coins:
         q8_state = "OK"
         q8_text = (
@@ -617,7 +638,6 @@ def build_eleven_questions(
         q8_state = "WARN_SIN_PASE"
         q8_text = empty_note
 
-    # P9: Ganadoras
     g_headers, g_body, g_err = read_sheet_rows(ganadoras_path, "DICIEMBRE 2026")
     if g_err:
         g_headers, g_body, g_err = read_sheet_rows(ganadoras_path, "AUTOPSIA_VIVA_GANADORAS")
@@ -632,7 +652,6 @@ def build_eleven_questions(
         else empty_note
     )
 
-    # P10: Re-compresion de ganadoras recientes
     q10_coins, q10_rows, _ = sheet_summary("8_AUTOPSIA_ROJAS_MENSUAL")
     overlap_10 = sorted(set(q10_coins) & set(q1_all + q2_coins))
     q10_state = "OK" if overlap_10 else "WARN_SIN_DATOS"
@@ -642,7 +661,6 @@ def build_eleven_questions(
         else f"0 casos verificados (autopsia_filas={q10_rows} @ {now_iso})"
     )
 
-    # P11: Explosiones externas vs Cazador
     c_headers, c_body, c_err = read_sheet_rows(cazador_path, "2_RADAR_ACTIVO_IA")
     c_coins, c_rows = (extract_coins_from_rows(c_headers, c_body) if not c_err else ([], 0))
     c_set = set(c_coins)
@@ -736,7 +754,7 @@ def build_eleven_questions(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.6")
+    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.7")
     parser.add_argument("--repo-dir", default=".", help="Ruta raiz del repositorio")
     parser.add_argument("--out", default="reporte_auditoria.json", help="Archivo de salida JSON")
     parser.add_argument("--write-manifest", action="store_true", help="Actualiza manifest_ciclo.json")
@@ -812,7 +830,7 @@ def main() -> int:
         )
 
     report = {
-        "schema_version": "1.6",
+        "schema_version": "1.7",
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
@@ -830,7 +848,7 @@ def main() -> int:
     )
 
     print(
-        f"[SUPERVISOR v1.6] status={overall_status} | ciclo={manifest['id_ciclo']} "
+        f"[SUPERVISOR v1.7] status={overall_status} | ciclo={manifest['id_ciclo']} "
         f"| fuente={args.fuente_usada} | sync={sync_audit['status']} "
         f"| json_salud={json_salud['status']} | fails={fail_count} | warns={warn_count}"
     )
