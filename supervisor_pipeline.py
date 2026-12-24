@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.3
-Audita cadenas Excel/JSON/manifest sin modificar archivos de trabajo.
+Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.4
+Audita cadenas Excel/JSON/manifest con parseo real de etapas sin modificar archivos.
 """
 
 from __future__ import annotations
@@ -59,13 +59,27 @@ PRE_EXPLOSION_CORE_SHEETS = {
     "10B_ESPEJO_CAZADOR_TACTICO",
 }
 
+COIN_KEYS = ("coin", "symbol", "ticker", "par", "pair", "asset", "moneda")
+LIST_KEYS = (
+    "monedas",
+    "candidatas",
+    "senales",
+    "señales",
+    "items",
+    "activos",
+    "pool",
+    "data",
+    "entries",
+    "registros",
+)
+
 
 def normalize_coin(ticker: Any) -> str:
     """Ley 2: normalizacion universal de tickers."""
     if not ticker:
         return ""
     s = str(ticker).strip().upper()
-    s = re.sub(r"(USDT|BUSD|FDUSD)$", "", s)
+    s = re.sub(r"(USDT|BUSD|FDUSD|USDC)$", "", s)
     return re.sub(r"[^A-Z0-9]", "", s)
 
 
@@ -87,6 +101,100 @@ def load_json_safe(path: Path) -> tuple[dict[str, Any] | list[Any] | None, str |
         return data, None
     except Exception as exc:
         return None, f"json_error:{exc}"
+
+
+def parse_timestamp_safe(value: Any) -> datetime | None:
+    if not value:
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            ts = float(value)
+            if ts > 1e12:
+                ts /= 1000.0
+            return datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(ART_TZ)
+        except Exception:
+            return None
+    s = str(value).strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ART_TZ)
+        return dt.astimezone(ART_TZ)
+    except Exception:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=ART_TZ)
+        except Exception:
+            continue
+    return None
+
+
+def extract_coins_from_json(data: Any, depth: int = 0) -> list[str]:
+    coins: list[str] = []
+    if depth > 4 or data is None:
+        return coins
+    if isinstance(data, list):
+        for item in data:
+            coins.extend(extract_coins_from_json(item, depth + 1))
+        return coins
+    if isinstance(data, dict):
+        for k in COIN_KEYS:
+            if k in data and isinstance(data[k], str):
+                c = normalize_coin(data[k])
+                if c:
+                    coins.append(c)
+        for k, v in data.items():
+            if isinstance(v, (dict, list)) and (k.lower() in LIST_KEYS or depth < 2):
+                coins.extend(extract_coins_from_json(v, depth + 1))
+    return coins
+
+
+def read_sheet_rows(path: Path, sheet_name: str, max_rows: int = 2000) -> tuple[list[str], list[list[Any]], str | None]:
+    if openpyxl is None or not path.exists():
+        return [], [], "missing_or_no_openpyxl"
+    try:
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    except Exception as exc:
+        return [], [], f"open_error:{exc}"
+    try:
+        if sheet_name not in wb.sheetnames:
+            return [], [], "sheet_missing"
+        ws = wb[sheet_name]
+        rows: list[list[Any]] = []
+        for idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
+            if idx > max_rows:
+                break
+            if any(v is not None and str(v).strip() != "" for v in row):
+                rows.append(list(row))
+        if not rows:
+            return [], [], None
+        headers = [str(h).strip() if h is not None else f"col_{i}" for i, h in enumerate(rows[0])]
+        body = rows[1:] if len(rows) > 1 else []
+        return headers, body, None
+    finally:
+        wb.close()
+
+
+def extract_coins_from_rows(headers: list[str], body: list[list[Any]]) -> tuple[list[str], int]:
+    coin_cols = [
+        i
+        for i, h in enumerate(headers)
+        if any(tok in h.lower() for tok in ("coin", "symbol", "ticker", "moneda", "par", "activo"))
+    ]
+    if not coin_cols:
+        coin_cols = [0]
+    found: list[str] = []
+    for row in body:
+        for ci in coin_cols:
+            if ci < len(row):
+                c = normalize_coin(row[ci])
+                if c and len(c) >= 2 and c not in {"COIN", "SYMBOL", "TICKER", "MONEDA", "TOTAL", "PROMEDIO"}:
+                    found.append(c)
+                    break
+    return found, len(body)
 
 
 def audit_excel(path: Path, max_cells_per_sheet: int = 25000) -> dict[str, Any]:
@@ -127,32 +235,68 @@ def audit_excel(path: Path, max_cells_per_sheet: int = 25000) -> dict[str, Any]:
                         break
                     if isinstance(val, str):
                         upper = val.strip().upper()
-                        if upper in EXCEL_ERRORS:
-                            if len(info["error_cells"]) < 50:
-                                info["error_cells"].append(
-                                    {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "value": val}
-                                )
-                        if "_XLFN." in upper:
-                            if len(info["xlfn_formulas"]) < 50:
-                                info["xlfn_formulas"].append(
-                                    {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "formula": val[:120]}
-                                )
+                        if upper in EXCEL_ERRORS and len(info["error_cells"]) < 50:
+                            info["error_cells"].append(
+                                {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "value": val}
+                            )
+                        if "_XLFN." in upper and len(info["xlfn_formulas"]) < 50:
+                            info["xlfn_formulas"].append(
+                                {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "formula": val[:120]}
+                            )
                 if scanned > max_cells_per_sheet:
                     break
     finally:
         wb.close()
 
-    if info["error_cells"] or info["xlfn_formulas"]:
-        info["status"] = "FAIL_INTEGRITY"
-    else:
-        info["status"] = "OK"
+    info["status"] = "FAIL_INTEGRITY" if (info["error_cells"] or info["xlfn_formulas"]) else "OK"
     return info
 
 
-def build_manifest(repo_dir: Path, now_art: datetime, source_used: str) -> dict[str, Any]:
+def audit_cycle_sync(
+    now_art: datetime,
+    manifest: dict[str, Any],
+    json_payloads: dict[str, Any],
+) -> dict[str, Any]:
+    manifest_id = str(manifest.get("id_ciclo") or "")
+    mismatches: list[str] = []
+    stale_sources: list[str] = []
+    seen_ids: dict[str, str] = {}
+
+    for key in ("estado_alertas", "estado_matriz", "pase_trader"):
+        payload = json_payloads.get(key)
+        if not isinstance(payload, dict):
+            continue
+        cid = payload.get("id_ciclo") or payload.get("ciclo_id")
+        if cid:
+            seen_ids[key] = str(cid)
+            if manifest_id and str(cid) != manifest_id:
+                mismatches.append(f"{key}:{cid} != manifest:{manifest_id}")
+
+        ts_raw = (
+            payload.get("timestamp_art")
+            or payload.get("updated_at")
+            or payload.get("fecha_actualizacion")
+            or payload.get("timestamp")
+        )
+        dt = parse_timestamp_safe(ts_raw)
+        if dt is not None:
+            age_min = (now_art - dt).total_seconds() / 60.0
+            if age_min > 180:
+                stale_sources.append(f"{key}({int(age_min)}m)")
+
+    return {
+        "manifest_id_ciclo": manifest_id,
+        "json_id_ciclos": seen_ids,
+        "mismatches": mismatches,
+        "stale_sources": stale_sources,
+        "status": "FAIL" if mismatches else ("WARN" if stale_sources else "OK"),
+    }
+
+
+def build_manifest(repo_dir: Path, now_art: datetime, source_used: str, json_payloads: dict[str, Any]) -> dict[str, Any]:
     existing, _ = load_json_safe(repo_dir / CANONICAL_FILES["manifest"])
-    estado_alertas, _ = load_json_safe(repo_dir / CANONICAL_FILES["estado_alertas"])
-    estado_matriz, _ = load_json_safe(repo_dir / CANONICAL_FILES["estado_matriz"])
+    estado_alertas = json_payloads.get("estado_alertas")
+    estado_matriz = json_payloads.get("estado_matriz")
 
     id_ciclo = None
     if isinstance(estado_alertas, dict):
@@ -171,7 +315,7 @@ def build_manifest(repo_dir: Path, now_art: datetime, source_used: str) -> dict[
     }
 
     return {
-        "schema_version": "1.3",
+        "schema_version": "1.4",
         "id_ciclo": id_ciclo,
         "fecha_corte_art": now_art.strftime("%Y-%m-%d"),
         "timestamp_art": now_art.isoformat(),
@@ -181,117 +325,256 @@ def build_manifest(repo_dir: Path, now_art: datetime, source_used: str) -> dict[
     }
 
 
+def split_trader_lanes(pase_data: Any) -> tuple[list[str], list[str], list[str]]:
+    verde: list[str] = []
+    rojo: list[str] = []
+    general: list[str] = []
+
+    if isinstance(pase_data, dict):
+        for lane_key, target in (
+            ("trader_verde", verde),
+            ("carril_rapido", verde),
+            ("rapido", verde),
+        ):
+            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
+        for lane_key, target in (
+            ("trader_rojo", rojo),
+            ("carril_lento", rojo),
+            ("lento", rojo),
+            ("swing", rojo),
+        ):
+            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
+
+        def walk_lanes(node: Any) -> None:
+            if isinstance(node, list):
+                for item in node:
+                    walk_lanes(item)
+            elif isinstance(node, dict):
+                lane = str(node.get("carril") or node.get("lane") or node.get("trader") or "").lower()
+                coin = normalize_coin(node.get("coin") or node.get("symbol") or node.get("ticker"))
+                if coin:
+                    if "lento" in lane or "rojo" in lane or "swing" in lane:
+                        rojo.append(coin)
+                    elif "rapido" in lane or "verde" in lane or "beta" in lane:
+                        verde.append(coin)
+                    else:
+                        general.append(coin)
+                for v in node.values():
+                    if isinstance(v, (list, dict)):
+                        walk_lanes(v)
+
+        walk_lanes(pase_data)
+
+    return (
+        sorted(set(verde)),
+        sorted(set(rojo)),
+        sorted(set(general)),
+    )
+
+
 def build_eleven_questions(
     now_iso: str,
+    repo_dir: Path,
     excel_audits: dict[str, dict[str, Any]],
     json_statuses: dict[str, str | None],
+    json_payloads: dict[str, Any],
+    sync_audit: dict[str, Any],
     source_used: str,
-    pase_data: Any,
 ) -> list[dict[str, Any]]:
-    empty_note = f"0 casos verificados (sin fuente viva cargada @ {now_iso})"
+    empty_note = f"0 casos verificados (sin filas activas @ {now_iso})"
+    matriz_path = repo_dir / CANONICAL_FILES["matriz_excel"]
+    ganadoras_path = repo_dir / CANONICAL_FILES["ganadoras_excel"]
+    cazador_path = repo_dir / CANONICAL_FILES["cazador_excel"]
 
-    pase_coins: list[str] = []
-    if isinstance(pase_data, dict):
-        raw_list = pase_data.get("monedas") or pase_data.get("candidatas") or pase_data.get("senales") or []
-        if isinstance(raw_list, list):
-            for item in raw_list:
-                if isinstance(item, dict):
-                    c = normalize_coin(item.get("coin") or item.get("symbol") or item.get("ticker"))
-                    if c:
-                        pase_coins.append(c)
+    def sheet_summary(sheet_name: str, limit: int = 12) -> tuple[list[str], int, str | None]:
+        headers, body, err = read_sheet_rows(matriz_path, sheet_name)
+        if err:
+            return [], 0, err
+        coins, rows_n = extract_coins_from_rows(headers, body)
+        uniq = sorted(set(coins))
+        return uniq[:limit], rows_n, None
 
+    # P1: Rojas comprimidas y pre-gatillo
+    q1_coins, q1_rows, q1_err = sheet_summary("4_ETAPA4_ROJAS_PREGATILLO")
+    q15_coins, q15_rows, _ = sheet_summary("15_COMPRIMIDAS_SEG_CONTINUO")
+    q1_all = sorted(set(q1_coins + q15_coins))
+
+    # P2: Pre-explosion previa hacia pre-gatillo
+    q2_coins, q2_rows, q2_err = sheet_summary("6_PRE_EXPLOSION_PROCESO")
+
+    # P3: V -> R
+    q3_coins, q3_rows, q3_err = sheet_summary("5_CARRIL_VERDE_A_ROJA")
+
+    # P4: Ruido Binance vs sistema
+    ea = json_payloads.get("estado_alertas")
+    if isinstance(ea, dict):
+        btc = ea.get("btc_vivo") or {}
+        btc_px = btc.get("btc_precio_vivo") or ea.get("btc_precio")
+        radar_n = ea.get("total_radar_vivo_binance", ea.get("total_activos", 0))
+        vr_n = ea.get("total_saltos_verde_a_rojo", 0)
+        q4_state = "OK"
+        q4_text = f"BTC={btc_px} | radar_vivo={radar_n} | saltos_VR={vr_n}"
+    else:
+        q4_state = "WARN_SIN_DATOS"
+        q4_text = empty_note
+
+    # P5 & P8: Pase Trader IA y carriles
+    pase_data = json_payloads.get("pase_trader")
+    verde_coins, rojo_coins, general_coins = split_trader_lanes(pase_data)
+    pase_all = sorted(set(verde_coins + rojo_coins + general_coins))
+    q5_state = "OK" if pase_all else "WARN_SIN_PASE"
+    q5_text = f"Pase total={len(pase_all)} ({pase_all[:12]})" if pase_all else empty_note
+
+    # P6: Amarillas / rebote
+    q6_coins, q6_rows, q6_err = sheet_summary("2_ETAPA2_AMARILLAS_SEGUIMIENTO")
+
+    # P7: Integridad + sync + FUENTE_USADA
     q7_fails = [
         k
         for k, v in excel_audits.items()
         if v.get("status") not in ("OK", "MISSING", "WARN_NO_OPENPYXL")
     ]
     q7_json_errs = {k: err for k, err in json_statuses.items() if err and err != "missing"}
+    if q7_fails or q7_json_errs or sync_audit["status"] == "FAIL":
+        q7_state = "FAIL"
+    elif sync_audit["status"] == "WARN":
+        q7_state = "WARN_SYNC"
+    else:
+        q7_state = "OK"
+    q7_text = (
+        f"FUENTE_USADA={source_used} | sync={sync_audit['status']} "
+        f"| mismatches={sync_audit['mismatches']} | stale={sync_audit['stale_sources']} "
+        f"| excel_fails={q7_fails} | json_errs={q7_json_errs}"
+    )
+
+    # P8: Ranking por prioridad
+    if verde_coins or rojo_coins or general_coins:
+        q8_state = "OK"
+        q8_text = f"Verde={verde_coins[:8]} | Rojo={rojo_coins[:8]} | General={general_coins[:8]}"
+    else:
+        q8_state = "WARN_SIN_PASE"
+        q8_text = empty_note
+
+    # P9: Ganadoras
+    g_headers, g_body, g_err = read_sheet_rows(ganadoras_path, "DICIEMBRE 2026")
+    if g_err:
+        g_headers, g_body, g_err = read_sheet_rows(ganadoras_path, "AUTOPSIA_VIVA_GANADORAS")
+    g_coins, g_rows = (extract_coins_from_rows(g_headers, g_body) if not g_err else ([], 0))
+    hist_g = json_payloads.get("historial_ganadoras")
+    hist_g_coins = sorted(set(extract_coins_from_json(hist_g)))
+    q9_state = "OK" if (g_rows > 0 or hist_g_coins) else "WARN_SIN_DATOS"
+    q9_text = (
+        f"Excel_filas={g_rows} (muestra={sorted(set(g_coins))[:8]}) "
+        f"| hist_json_coins={len(hist_g_coins)}"
+        if (g_rows > 0 or hist_g_coins)
+        else empty_note
+    )
+
+    # P10: Re-compresion de ganadoras recientes
+    q10_coins, q10_rows, _ = sheet_summary("8_AUTOPSIA_ROJAS_MENSUAL")
+    overlap_10 = sorted(set(q10_coins) & set(q1_all + q2_coins))
+    q10_state = "OK" if overlap_10 else "WARN_SIN_DATOS"
+    q10_text = (
+        f"Re-compresion_cruce={overlap_10} (autopsia_filas={q10_rows})"
+        if overlap_10
+        else f"0 casos verificados (autopsia_filas={q10_rows} @ {now_iso})"
+    )
+
+    # P11: Explosiones externas vs Cazador
+    c_headers, c_body, c_err = read_sheet_rows(cazador_path, "2_RADAR_ACTIVO_IA")
+    c_coins, c_rows = (extract_coins_from_rows(c_headers, c_body) if not c_err else ([], 0))
+    c_set = set(c_coins)
+    ext_candidates = sorted(set(pase_all + q1_all) - c_set) if c_set else []
+    q11_state = "OK" if c_rows > 0 else "WARN_SIN_DATOS"
+    q11_text = (
+        f"Cazador_filas={c_rows} | fuera_radar_estimados={ext_candidates[:10]}"
+        if c_rows > 0
+        else empty_note
+    )
 
     return [
         {
             "id": 1,
             "pregunta": "Rojas comprimidas de hoy y cuales estan en PRE-GATILLO",
             "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (4_ETAPA4_ROJAS_PREGATILLO, 15_COMPRIMIDAS_SEG_CONTINUO)",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": "FAIL" if q1_err == "open_error" else ("OK" if q1_rows > 0 else "WARN_SIN_DATOS"),
+            "respuesta": f"filas_4={q1_rows}, filas_15={q15_rows}, coins={q1_all[:12]}" if (q1_rows or q15_rows) else empty_note,
         },
         {
             "id": 2,
             "pregunta": "Pre-Explosion de dias anteriores evolucionadas hacia Pre-Gatillo",
             "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (6_PRE_EXPLOSION_PROCESO)",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": "OK" if q2_rows > 0 else "WARN_SIN_DATOS",
+            "respuesta": f"filas={q2_rows}, coins={q2_coins}" if q2_rows > 0 else empty_note,
         },
         {
             "id": 3,
             "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
             "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": "OK" if q3_rows > 0 else "WARN_SIN_DATOS",
+            "respuesta": f"filas={q3_rows}, coins={q3_coins}" if q3_rows > 0 else empty_note,
         },
         {
             "id": 4,
             "pregunta": "Ruido actual de Binance en vivo vs. informacion del sistema",
             "fuente_primaria": "estado_alertas_cripto.json + snapshot Binance Spot",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": q4_state,
+            "respuesta": q4_text,
         },
         {
             "id": 5,
             "pregunta": "Pre-Gatillo con patron de ganadoras listas para entrar",
             "fuente_primaria": "pase_trader_ia.json + 7_AUTOPSIA_GANADORAS",
-            "estado": "OK" if pase_coins else "WARN_SIN_PASE",
-            "respuesta": f"Tickers en pase: {sorted(set(pase_coins))}" if pase_coins else empty_note,
+            "estado": q5_state,
+            "respuesta": q5_text,
         },
         {
             "id": 6,
             "pregunta": "Monedas caidas con rebote / re-compresion",
             "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (2_ETAPA2_AMARILLAS_SEGUIMIENTO)",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": "OK" if q6_rows > 0 else "WARN_SIN_DATOS",
+            "respuesta": f"filas={q6_rows}, coins={q6_coins}" if q6_rows > 0 else empty_note,
         },
         {
             "id": 7,
             "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA",
             "fuente_primaria": "Todos los .xlsx y .json canonicos",
-            "estado": "FAIL" if (q7_fails or q7_json_errs) else "OK",
-            "respuesta": (
-                f"FUENTE_USADA={source_used} | excel_fails={q7_fails} | json_errs={q7_json_errs}"
-            ),
+            "estado": q7_state,
+            "respuesta": q7_text,
         },
         {
             "id": 8,
             "pregunta": "Ranking por prioridad para Trader Verde / Trader Rojo y relevos",
             "fuente_primaria": "pase_trader_ia.json + MATRIZ_CENTRAL_MAESTRA.xlsx",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": q8_state,
+            "respuesta": q8_text,
         },
         {
             "id": 9,
             "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes",
             "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": q9_state,
+            "respuesta": q9_text,
         },
         {
             "id": 10,
             "pregunta": "Ganadoras recientes que vuelven a Pre-Explosion (re-compresion)",
             "fuente_primaria": "8_AUTOPSIA_ROJAS_MENSUAL + 5E_TESOROS_CICLO_COMPLETO",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": q10_state,
+            "respuesta": q10_text,
         },
         {
             "id": 11,
             "pregunta": "Explosiones externas fuera del radar y catalogacion",
             "fuente_primaria": "Top 24h Binance vs. HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
-            "estado": "WARN_PENDIENTE_PARSEO",
-            "respuesta": empty_note,
+            "estado": q11_state,
+            "respuesta": q11_text,
         },
     ]
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.3")
+    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.4")
     parser.add_argument("--repo-dir", default=".", help="Ruta raiz del repositorio")
     parser.add_argument("--out", default="reporte_auditoria.json", help="Archivo de salida JSON")
     parser.add_argument("--write-manifest", action="store_true", help="Actualiza manifest_ciclo.json")
@@ -306,8 +589,22 @@ def main() -> int:
 
     repo_dir = Path(args.repo_dir).resolve()
     now_art = datetime.now(ART_TZ)
-    manifest = build_manifest(repo_dir, now_art, args.fuente_usada)
 
+    json_keys = [
+        "estado_alertas",
+        "estado_matriz",
+        "pase_trader",
+        "historial_ganadoras",
+        "reporte_tactico",
+    ]
+    json_statuses: dict[str, str | None] = {}
+    json_payloads: dict[str, Any] = {}
+    for k in json_keys:
+        data, err = load_json_safe(repo_dir / CANONICAL_FILES[k])
+        json_statuses[k] = err
+        json_payloads[k] = data
+
+    manifest = build_manifest(repo_dir, now_art, args.fuente_usada, json_payloads)
     if args.write_manifest:
         (repo_dir / CANONICAL_FILES["manifest"]).write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
@@ -320,35 +617,21 @@ def main() -> int:
         "ganadoras_excel",
         "matriz_excel",
     ]
-    excel_audits = {
-        k: audit_excel(repo_dir / CANONICAL_FILES[k]) for k in excel_keys
-    }
-
+    excel_audits = {k: audit_excel(repo_dir / CANONICAL_FILES[k]) for k in excel_keys}
     pre_sheets = set(excel_audits["pre_explosion_excel"].get("sheets", []))
-    missing_core = sorted(PRE_EXPLOSION_CORE_SHEETS - pre_sheets) if pre_sheets else sorted(PRE_EXPLOSION_CORE_SHEETS)
-    excel_audits["pre_explosion_excel"]["missing_core_sheets"] = missing_core
+    excel_audits["pre_explosion_excel"]["missing_core_sheets"] = (
+        sorted(PRE_EXPLOSION_CORE_SHEETS - pre_sheets) if pre_sheets else sorted(PRE_EXPLOSION_CORE_SHEETS)
+    )
 
-    json_keys = [
-        "estado_alertas",
-        "estado_matriz",
-        "pase_trader",
-        "historial_ganadoras",
-        "reporte_tactico",
-    ]
-    json_statuses: dict[str, str | None] = {}
-    pase_data: Any = None
-    for k in json_keys:
-        data, err = load_json_safe(repo_dir / CANONICAL_FILES[k])
-        json_statuses[k] = err
-        if k == "pase_trader":
-            pase_data = data
-
+    sync_audit = audit_cycle_sync(now_art, manifest, json_payloads)
     preguntas = build_eleven_questions(
         now_art.isoformat(),
+        repo_dir,
         excel_audits,
         json_statuses,
+        json_payloads,
+        sync_audit,
         args.fuente_usada,
-        pase_data,
     )
 
     fail_count = sum(1 for q in preguntas if q["estado"] == "FAIL")
@@ -356,11 +639,12 @@ def main() -> int:
     overall_status = "FAIL" if fail_count > 0 else ("WARN" if warn_count > 0 else "OK")
 
     report = {
-        "schema_version": "1.3",
+        "schema_version": "1.4",
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
         "manifest": manifest,
+        "sync_audit": sync_audit,
         "excel_audits": excel_audits,
         "json_statuses": json_statuses,
         "preguntas_11": preguntas,
@@ -372,14 +656,17 @@ def main() -> int:
     )
 
     print(
-        f"[SUPERVISOR] status={overall_status} | ciclo={manifest['id_ciclo']} "
-        f"| fuente={args.fuente_usada} | fails={fail_count} | warns={warn_count}"
+        f"[SUPERVISOR v1.4] status={overall_status} | ciclo={manifest['id_ciclo']} "
+        f"| fuente={args.fuente_usada} | sync={sync_audit['status']} | fails={fail_count} | warns={warn_count}"
     )
     for k, info in excel_audits.items():
         print(
             f"  - {info['file']}: {info['status']} (hojas={info['sheets_count']}, "
             f"err={len(info['error_cells'])}, xlfn={len(info['xlfn_formulas'])})"
         )
+    for q in preguntas:
+        if q["estado"] != "OK":
+            print(f"  [Q{q['id']:02d} {q['estado']}] {q['respuesta']}")
 
     if args.strict and fail_count > 0:
         return 1
