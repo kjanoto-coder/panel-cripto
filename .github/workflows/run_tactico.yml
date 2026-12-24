@@ -15,13 +15,13 @@ permissions:
 jobs:
   run-tactico:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -35,6 +35,10 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           EXCEL_TACTICO_FILE: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+          TTL_GANADORAS_HORAS: "48"
+          TTL_REPORTE_MINUTOS: "60"
+          POSTA_MAX_DIAS: "5"
+          REQUIRE_SYNC_GANADORAS: "0"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: "-1003937091631"
@@ -44,35 +48,25 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_tactico.py
 
-      - name: Normalizar umbrales en Excel V6 (rápido, sin LibreOffice)
+      - name: Validar integridad de JSONs de salida
         run: |
-          EXCEL_OBJ="HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
-          if [ -f "$EXCEL_OBJ" ]; then
-            python3 - <<'EOF'
-          import openpyxl
-          f = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
-          wb = openpyxl.load_workbook(f)
-          changed = False
-          for ws in wb.worksheets:
-              for row in ws.iter_rows():
-                  for c in row:
-                      if isinstance(c.value, str) and c.value.startswith("="):
-                          new_v = (
-                              c.value
-                              .replace('">=0.08"', '">="&0.08')
-                              .replace('">=0.06"', '">="&0.06')
-                          )
-                          if new_v != c.value:
-                              c.value = new_v
-                              changed = True
-          if changed:
-              wb.save(f)
+          python3 - <<'EOF'
+          import json, os, time
+          for path in ("historial_perlas.json", "reporte_ia_tactico.json"):
+              assert os.path.exists(path), f"Falta {path}"
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              assert isinstance(data, dict), f"{path} no es objeto JSON"
+              ts = data.get("ts_epoch")
+              if isinstance(ts, (int, float)) and ts > 0:
+                  age_min = (time.time() - ts) / 60.0
+                  assert age_min <= 120, f"{path} vencido ({age_min:.1f} min)"
+          print("JSONs validados OK.")
           EOF
-          fi
 
       - name: Guardar historial, Excel táctico V6 y reporte IA sin conflictos
         run: |
-          set -e
+          set -euo pipefail
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -101,11 +95,11 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: actualizar historial, excel tactico V6 y reporte IA [skip ci]"
+          git commit -m "chore(tactico): actualizar historial, excel V6 y reporte IA [skip ci]"
           for i in 1 2 3; do
             echo "Intento de push ($i/3)..."
             git fetch origin main
-            if git rebase --autostash -X theirs origin/main; then
+            if git rebase -X theirs origin/main; then
               if git push origin HEAD:main; then
                 echo "Push exitoso en intento $i."
                 exit 0
