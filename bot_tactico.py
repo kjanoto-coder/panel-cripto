@@ -88,6 +88,8 @@ ROJO_MAX_DIAS = int(os.getenv("ROJO_MAX_DIAS", "2"))
 ROJO_TARGET_EXIT_PCT = float(os.getenv("ROJO_TARGET_EXIT_PCT", "15.0"))
 CUPO_FUERA_RADAR = int(os.getenv("CUPO_FUERA_RADAR", "15"))
 CUPO_REPESCA = int(os.getenv("CUPO_REPESCA", "10"))
+MAX_VERDES_DIA = int(os.getenv("MAX_VERDES_DIA", "15"))
+COOLDOWN_MENCION_CICLOS = int(os.getenv("COOLDOWN_MENCION_CICLOS", "12"))
 MAX_ANALISIS_LOTE = int(os.getenv("MAX_ANALISIS_LOTE", "80"))
 MAX_POSTA_VERDE = int(os.getenv("MAX_POSTA_VERDE", "20"))
 MAX_POSTA_AMARILLO = int(os.getenv("MAX_POSTA_AMARILLO", "15"))
@@ -120,12 +122,13 @@ LEYES_CONFIG = {
 }
 
 EXCLUDED_SYNTHETIC_B = {
-    "SOXLB", "SOXSB", "AXTIB", "BABAB", "BMNRB", "BNCB", "BOTB", "BRKBB",
-    "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB", "CYPHB",
-    "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB", "GLWB", "HOODB",
-    "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB", "LITEB", "LLYB",
-    "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB", "NBISB",
-    "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB",
+    "SOXLB", "SOXSB", "SQQQB", "TQQQB", "AXTIB", "BABAB", "BMNRB", "BNCB",
+    "BOTB", "BRKBB", "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB",
+    "CRWVB", "CYPHB", "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB",
+    "GLWB", "HOODB", "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB",
+    "LITEB", "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB",
+    "MVLLB", "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB",
+    "AVGOB", "BEB",
 }
 
 EXCL_RADAR = {
@@ -600,6 +603,7 @@ def cargar_historial():
         "fecha": hoy,
         "mencionadas": {},
         "resumen_dia": [],
+        "verdes_hoy": [],
         "ultimo_envio_excel": "",
         "ultimo_excel_sha256": "",
         "posta": {},
@@ -616,6 +620,7 @@ def cargar_historial():
         if data.get("fecha") == hoy:
             base["mencionadas"] = data.get("mencionadas", {})
             base["resumen_dia"] = data.get("resumen_dia", [])
+            base["verdes_hoy"] = data.get("verdes_hoy", []) if isinstance(data.get("verdes_hoy"), list) else []
     return base
 
 
@@ -645,6 +650,9 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         menc[sym] -= 1
         if menc[sym] <= 0:
             del menc[sym]
+
+    verdes_hoy = list(dict.fromkeys(historial.get("verdes_hoy") or []))
+    verdes_hoy_set = set(verdes_hoy)
 
     hist_comp = historial.get("historial_completo", {})
     rep_json = Counter(
@@ -695,7 +703,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
             mapa[sym] = it
             if es_token_accion_o_estancado(base, p, chg, vol, es_con):
                 continue
-            if sym not in menc and (
+            if sym not in menc and sym not in verdes_hoy_set and (
                 (0.0000001 <= p < 25.0 and 300_000 <= vol <= 120_000_000 and -6.5 <= chg <= 16.0)
                 or (es_con and 50_000 <= vol <= 300_000_000 and -10.0 <= chg <= 25.0)
             ):
@@ -707,7 +715,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     hoy_iso = hoy_date.strftime("%Y-%m-%d")
     hoy_corta = hoy_date.strftime("%d/%m")
 
-    # Limpieza y rotación real en posta (expiran ROJO viejas y se acota cada etapa)
+    # Limpieza y rotación real en posta usando precio en vivo de Binance
     posta = historial.get("posta", {})
     for sym_old in list(posta.keys()):
         info_old = posta[sym_old]
@@ -719,7 +727,12 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         f_grad_old = _parsear_fecha_excel(
             info_old.get("fecha_graduacion_rojo") or info_old.get("fecha_iso") or hoy_iso
         )
-        var_old = float(info_old.get("var_seq") or 0.0)
+        p_ini_old = float(info_old.get("precio_inicio") or 0.0)
+        mkt_old = mapa.get(sym_old)
+        if mkt_old and p_ini_old > 0:
+            var_old = ((float(mkt_old["precio_f"]) - p_ini_old) / p_ini_old) * 100.0
+        else:
+            var_old = float(info_old.get("var_seq") or 0.0)
 
         if etapa_old < 3 and (hoy_date - f_ini_old).days > POSTA_MAX_DIAS:
             del posta[sym_old]
@@ -753,6 +766,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     )[: (MAX_POSTA_VERDE + MAX_POSTA_AMARILLO + MAX_POSTA_ROJO)]
 
     # Dos colas separadas: Cupo A (Fuera del Radar / nuevas) + Cupo B (Repesca)
+    cupo_restante_hoy = max(0, MAX_VERDES_DIA - len(verdes_hoy_set))
     cand_nuevas = sorted(
         [x for x in cand if not x["es_repesca"] and rep_map.get(x["base"], 0) == 0],
         key=lambda x: x["presion"],
@@ -766,7 +780,9 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     )[:CUPO_REPESCA]
 
     cand_ord = cand_nuevas + cand_repesca
-    simbolos_a_analizar = posta_ordenadas + [it["symbol"] for it in cand_ord if it["symbol"] not in posta]
+    simbolos_a_analizar = posta_ordenadas + (
+        [it["symbol"] for it in cand_ord if it["symbol"] not in posta] if cupo_restante_hoy > 0 else []
+    )
     tec_cache = analizar_lote_paralelo(simbolos_a_analizar, max_workers=8)
 
     for sym in posta_ordenadas:
@@ -833,63 +849,67 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         posta[sym] = info
 
     verdes_fmt = []
-    for it in cand_ord:
-        sym, base = it["symbol"], it["base"]
-        if sym in posta:
-            continue
-        tec = tec_cache.get(sym) or {"ok": False}
-        if not tec["ok"] or tec.get("estructura_1d") == "Caída Libre 1d":
-            continue
-        rep_ef = rep_map.get(base, 0) + 1
-        en_conf = base in mapa_pre
-        conv_h = _conv_historica_estimada(rep_ef, 1, en_conf)
-        tag_origen = "FUERA DEL RADAR" if (not it["es_repesca"] and rep_map.get(base, 0) == 0) else "REPESCA"
-        posta[sym] = {
-            "symbol": sym,
-            "base": base,
-            "fecha_iso": hoy_iso,
-            "last_seen_iso": hoy_iso,
-            "fecha_corta": hoy_corta,
-            "precio_inicio": it["precio_f"],
-            "precio_actual": it["precio_f"],
-            "prob_inicio": tec["probabilidad_pct"],
-            "prob_actual": tec["probabilidad_pct"],
-            "conv_hist": conv_h,
-            "var_seq": 0.0,
-            "etapa": 1,
-            "estrellas": 1,
-            "vio_verde": True,
-            "vio_amarillo": False,
-            "rep_efectiva": rep_ef,
-            "en_confluencia": en_conf,
-            "motivo": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
-            "tec": tec,
-            "alerta_a2": False,
-            "alerta_a3": False,
-        }
-        menc[sym] = 2
-        verdes_fmt.append({
-            "symbol": sym,
-            "base": base,
-            "estrellas": 1,
-            "probabilidad_pct": tec["probabilidad_pct"],
-            "conv_hist": conv_h,
-            "rep_efectiva": rep_ef,
-            "en_confluencia": en_conf,
-            "precio_inicio": it["precio_f"],
-            "precio_f": it["precio_f"],
-            "cambio_f": it["cambio_f"],
-            "var_seq": 0.0,
-            "fecha_corta": hoy_corta,
-            "fecha_iso": hoy_iso,
-            "motivo_ia": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
-            "var_1h": tec["var_1h"],
-            "rsi_1h": tec["rsi_1h"],
-            "estructura_1d": tec["estructura_1d"],
-            "fib_tag": tec["fib_tag"],
-        })
-        if len(verdes_fmt) >= LEYES_CONFIG["TOP_FINAL_VERDE"]:
-            break
+    if cupo_restante_hoy > 0:
+        limite_esta_corrida = min(LEYES_CONFIG["TOP_FINAL_VERDE"], cupo_restante_hoy)
+        for it in cand_ord:
+            sym, base = it["symbol"], it["base"]
+            if sym in posta or sym in verdes_hoy_set:
+                continue
+            tec = tec_cache.get(sym) or {"ok": False}
+            if not tec["ok"] or tec.get("estructura_1d") == "Caída Libre 1d":
+                continue
+            rep_ef = rep_map.get(base, 0) + 1
+            en_conf = base in mapa_pre
+            conv_h = _conv_historica_estimada(rep_ef, 1, en_conf)
+            tag_origen = "FUERA DEL RADAR" if (not it["es_repesca"] and rep_map.get(base, 0) == 0) else "REPESCA"
+            posta[sym] = {
+                "symbol": sym,
+                "base": base,
+                "fecha_iso": hoy_iso,
+                "last_seen_iso": hoy_iso,
+                "fecha_corta": hoy_corta,
+                "precio_inicio": it["precio_f"],
+                "precio_actual": it["precio_f"],
+                "prob_inicio": tec["probabilidad_pct"],
+                "prob_actual": tec["probabilidad_pct"],
+                "conv_hist": conv_h,
+                "var_seq": 0.0,
+                "etapa": 1,
+                "estrellas": 1,
+                "vio_verde": True,
+                "vio_amarillo": False,
+                "rep_efectiva": rep_ef,
+                "en_confluencia": en_conf,
+                "motivo": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
+                "tec": tec,
+                "alerta_a2": False,
+                "alerta_a3": False,
+            }
+            menc[sym] = COOLDOWN_MENCION_CICLOS
+            verdes_hoy.append(sym)
+            verdes_hoy_set.add(sym)
+            verdes_fmt.append({
+                "symbol": sym,
+                "base": base,
+                "estrellas": 1,
+                "probabilidad_pct": tec["probabilidad_pct"],
+                "conv_hist": conv_h,
+                "rep_efectiva": rep_ef,
+                "en_confluencia": en_conf,
+                "precio_inicio": it["precio_f"],
+                "precio_f": it["precio_f"],
+                "cambio_f": it["cambio_f"],
+                "var_seq": 0.0,
+                "fecha_corta": hoy_corta,
+                "fecha_iso": hoy_iso,
+                "motivo_ia": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
+                "var_1h": tec["var_1h"],
+                "rsi_1h": tec["rsi_1h"],
+                "estructura_1d": tec["estructura_1d"],
+                "fib_tag": tec["fib_tag"],
+            })
+            if len(verdes_fmt) >= limite_esta_corrida:
+                break
 
     amarillas_fmt, rojas_fmt = [], []
     for sym, d in posta.items():
@@ -946,11 +966,12 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     )
 
     historial["mencionadas"] = menc
+    historial["verdes_hoy"] = verdes_hoy
     historial["posta"] = posta
     guardar_historial(historial)
     dictamen = (
-        "Ciclo Cazador Táctico unificado (SPOT PURO): filtro Fuera del Radar activo, "
-        "rotación ROJO corregida, radar vivo sin arrastre y Excel V6 preservado."
+        f"Ciclo Cazador Táctico unificado (SPOT PURO): cupo diario VERDE {len(verdes_hoy_set)}/{MAX_VERDES_DIA}, "
+        "rotación ROJO con precio vivo, sin sintéticos y Excel V6 ordenado."
     )
     return (
         {
@@ -1007,7 +1028,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
             et_lbl = "3⭐⭐⭐ ROJO CERTIFICADO" if et_max == 3 else ("2⭐⭐ AMARILLO" if et_max == 2 else "1⭐ VERDE")
             prev = hist_comp.get(key, {})
             p_ini_final = float(prev.get("precio_inicio") or 0.0) or p_ini
-            var_act = round(((p_act - p_ini_final) / p_ini_final) * 100, 2) if p_act > 0 else 0.0
+            var_act = round(((p_act - p_ini_final) / p_ini_final) * 100, 2) if p_ini_final > 0 else 0.0
             max_g = max(float(prev.get("max_gain_pct") or 0.0), max(0.0, var_act))
             max_dd = min(float(prev.get("max_dd_pct") or 0.0), min(0.0, var_act))
 
@@ -1396,12 +1417,17 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     for r in range(5, last_r3 + 1):
         f_val = ws3.cell(r, 2).value
         f_s = f_val.strftime("%Y-%m-%d") if isinstance(f_val, datetime) else str(f_val or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_s):
+            continue
         mon = str(ws3.cell(r, 6).value or "").strip().upper()
-        if not f_s or not mon or es_ticker_excluido_spot(mon):
+        if not mon or es_ticker_excluido_spot(mon):
             continue
         cat = str(ws3.cell(r, 7).value or "").strip().upper()
-        p_ini = float(ws3.cell(r, 9).value or 0.0)
-        p_max = float(ws3.cell(r, 14).value or p_ini)
+        try:
+            p_ini = float(ws3.cell(r, 9).value or 0.0)
+            p_max = float(ws3.cell(r, 14).value or p_ini)
+        except (TypeError, ValueError):
+            continue
         if p_ini <= 0:
             continue
         conf_txt = str(ws3.cell(r, 35).value or "").upper()
