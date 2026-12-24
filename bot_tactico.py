@@ -125,6 +125,7 @@ EXCL_RADAR = {
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "BUSD", "USD1",
     "AEUR", "EURI", "USDE", "RLUSD", "RWUSD", "XUSD", "BFUSD", "U", "USDG",
     "USDS", "PYUSD", "PAXG", "XAUT", "GBP", "TRY", "BRL", "ARS", "BTC", "ETH",
+    "WBETH", "WSTETH", "STETH", "RETH", "CBETH", "WBTC", "CBBTC", "BNSOL",
     "SOL", "ADA", "XRP", "DOGE", "TRX", "SHIB", "AVAX", "LINK", "BNB", "DOT",
     "NEAR", "SUI", "PEPE", "UNI", "HBAR", "FIL", "XLM", "ATOM", "ICP", "AAVE",
     "LTC", "BCH", "ETC", "APT", "ARB", "OP", "INJ", "RENDER", "TON", "SEI",
@@ -267,7 +268,7 @@ def es_ticker_excluido_spot(base):
 
 def es_token_accion_o_estancado(base, precio_f, cambio_f, vol_f, es_confluencia):
   b = (base or "").strip().upper()
-  if b in EXCLUDED_SYNTHETIC_B:
+  if b in EXCLUDED_SYNTHETIC_B or b in EXCL_RADAR:
     return True
   if re.match(r"^[A-Z]{2,6}[BX]$", b) and precio_f >= 20.0:
     return True
@@ -585,7 +586,7 @@ def cargar_mapa_pre_explosion(mapa_v6_conf=None):
       if not isinstance(info, dict):
         continue
       tk = str(info.get("ticker") or (sym[:-4] if sym.endswith("USDT") else sym)).strip().upper()
-      if tk and not re.match(r"^\d+(\.\d+)?$", tk) and tk not in EXCLUDED_SYNTHETIC_B:
+      if tk and not re.match(r"^\d+(\.\d+)?$", tk) and not es_ticker_excluido_spot(tk):
         mapa_pre[tk] = {
             "en_pre_explosion": True,
             "ganadora_30d": True,
@@ -650,7 +651,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
   rep_json = Counter(
       str(r.get("ticker") or "").strip().upper()
       for r in hist_comp.values()
-      if r.get("ticker") and str(r.get("ticker")).strip().upper() not in EXCLUDED_SYNTHETIC_B
+      if r.get("ticker") and not es_ticker_excluido_spot(str(r.get("ticker")))
   )
   rep_map = Counter(rep_excel or {})
   for tk, cnt in rep_json.items():
@@ -710,7 +711,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
   posta = historial.get("posta", {})
   for sym_old in list(posta.keys()):
     info_old = posta[sym_old]
-    if sym_old.endswith("USDT") and sym_old[:-4] in EXCLUDED_SYNTHETIC_B:
+    if sym_old.endswith("USDT") and es_ticker_excluido_spot(sym_old[:-4]):
       del posta[sym_old]
       continue
     f_ini_old = _parsear_fecha_excel(info_old.get("fecha_iso") or hoy_iso)
@@ -917,7 +918,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
     for it in grupos.get(grp, []):
       sym = it["symbol"]
       base = str(it.get("base", sym[:-4])).strip().upper()
-      if base in EXCLUDED_SYNTHETIC_B:
+      if es_ticker_excluido_spot(base):
         continue
       key = f"{sym}_{hoy_iso}"
       p_ini = float(it.get("precio_inicio") or it.get("precio_f") or 0.0)
@@ -991,7 +992,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
   last_r2 = _ultima_fila_real(ws2, col_idx=1, start_row=5)
   for r in range(5, last_r2 + 1):
     tk = str(ws2.cell(r, 1).value or "").strip().upper()
-    if not tk or not re.match(r"^[A-Z0-9]+$", tk) or tk in EXCLUDED_SYNTHETIC_B:
+    if not tk or not re.match(r"^[A-Z0-9]+$", tk) or es_ticker_excluido_spot(tk):
       continue
     et_base, et_lbl, est_num = _etapa_con_estrellas(ws2.cell(r, 2).value)
     b_raw = ws2.cell(r, 3).value
@@ -1021,7 +1022,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
 
   for idx_new, a in enumerate(reporte_ia.get("senales_activas_evaluadas") or []):
     tk = str(a.get("ticker") or "").strip().upper()
-    if not tk or tk in EXCLUDED_SYNTHETIC_B:
+    if not tk or es_ticker_excluido_spot(tk):
       continue
     et_base, et_lbl, est_num = _etapa_con_estrellas(a.get("etapa_actual"))
     b_dec = round(float(a.get("blindaje_pct", 50)) / 100.0, 4)
@@ -1054,6 +1055,10 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
       ),
   )
   rojas_lista = [x["ticker"] for x in lista_final if x["estrellas"] == 3]
+  ws2["A1"] = (
+      f"ASISTENTE IA • ETAPA 1 CAZADOR TÁCTICO "
+      f"(LAS {len(rojas_lista)} ROJAS EN RADAR PASAN A PRE-EXPLOSIÓN ETAPA VERDE)"
+  )
   ws2["A2"] = (
       f"Diagnóstico Global IA ({ahora_art().strftime('%d/%m/%Y %H:%M ART')}): "
       f"{len(lista_final)} monedas SPOT activas en Radar • {len(rojas_lista)} en ROJO ➔ PRE-EXPLOSIÓN ETAPA VERDE | "
@@ -1094,6 +1099,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
 def _cargar_mapa_ganadoras_top10(wb):
   registros = []
   max_fecha_gan = ""
+  registros_ext = []
   candidatos_bot = sorted(glob.glob("AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx"))
   if candidatos_bot:
     try:
@@ -1104,27 +1110,53 @@ def _cargar_mapa_ganadoras_top10(wb):
           f_s = str(row[1] or "").strip()[:10]
           mon = str(row[2] or "").strip().upper()
           sub = float(row[4]) if isinstance(row[4], (int, float)) else 0.0
-          if f_s and mon and mon not in EXCLUDED_SYNTHETIC_B:
+          if f_s and mon and not es_ticker_excluido_spot(mon):
             registros.append((f_s, mon, sub))
+            registros_ext.append((f_s, mon, sub))
             if f_s > max_fecha_gan:
               max_fecha_gan = f_s
       wb_g.close()
     except Exception as e:
       print(f"⚠️ Aviso leyendo Ganadoras: {e}")
 
-  if not registros and "11_BITACORA_GANADORAS_VIVO" in wb.sheetnames:
+  if "11_BITACORA_GANADORAS_VIVO" in wb.sheetnames:
     ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
-    for row in ws11.iter_rows(min_row=14, max_row=ws11.max_row, min_col=2, max_col=7, values_only=True):
+    existentes_11 = set()
+    last_r11 = _ultima_fila_real(ws11, col_idx=3, start_row=14)
+    for row in ws11.iter_rows(min_row=14, max_row=last_r11, min_col=2, max_col=7, values_only=True):
       f_val, mon_val, _, _, p_b, p_c = row
       if not mon_val:
         continue
       f_s = f_val.strftime("%Y-%m-%d") if hasattr(f_val, "strftime") else str(f_val or "")[:10]
       mon = str(mon_val).strip().upper()
-      sub = ((float(p_c) - float(p_b)) / float(p_b)) if (isinstance(p_b, (int, float)) and isinstance(p_c, (int, float)) and p_b > 0) else 0.0
-      if f_s and mon and mon not in EXCLUDED_SYNTHETIC_B:
-        registros.append((f_s, mon, sub))
-        if f_s > max_fecha_gan:
-          max_fecha_gan = f_s
+      existentes_11.add((f_s, mon))
+      if not registros_ext:
+        sub = ((float(p_c) - float(p_b)) / float(p_b)) if (isinstance(p_b, (int, float)) and isinstance(p_c, (int, float)) and p_b > 0) else 0.0
+        if f_s and mon and not es_ticker_excluido_spot(mon):
+          registros.append((f_s, mon, sub))
+          if f_s > max_fecha_gan:
+            max_fecha_gan = f_s
+
+    # Anexa automáticamente filas nuevas si el Excel externo trae fechas más recientes
+    agregadas_11 = 0
+    for f_s, mon, sub in sorted(registros_ext, key=lambda x: (x[0], x[1])):
+      if (f_s, mon) in existentes_11:
+        continue
+      last_r11 += 1
+      ws11.cell(last_r11, 2, datetime.combine(_parsear_fecha_excel(f_s), datetime.min.time())).number_format = "yyyy-mm-dd"
+      ws11.cell(last_r11, 3, mon)
+      ws11.cell(last_r11, 4, "SPOT_PURO")
+      ws11.cell(last_r11, 7, sub)
+      existentes_11.add((f_s, mon))
+      agregadas_11 += 1
+    if agregadas_11:
+      print(f"✅ 11_BITACORA_GANADORAS_VIVO sincronizada (+{agregadas_11} filas nuevas).")
+
+  hoy_iso = ahora_art().strftime("%Y-%m-%d")
+  if max_fecha_gan and max_fecha_gan < hoy_iso:
+    print(f"⚠️ Ganadoras desfasada: corte externo={max_fecha_gan} vs hoy={hoy_iso} (revisar AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx).")
+  elif not max_fecha_gan:
+    print(f"⚠️ No se encontró archivo AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx ni registros en hoja 11.")
 
   por_fecha, win_t10, win_all = {}, {}, {}
   for f_s, mon, sub in registros:
@@ -1264,7 +1296,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     f_str = str(r.get("fecha_deteccion") or hoy_iso)[:10]
     f_dt = _parsear_fecha_excel(f_str)
     moneda = str(r.get("ticker") or r.get("symbol", "")[:-4]).upper()
-    if not moneda or moneda in EXCLUDED_SYNTHETIC_B:
+    if not moneda or es_ticker_excluido_spot(moneda):
       continue
     et_max = int(r.get("etapa_max", 1))
     cat = "ROJA" if et_max == 3 else ("AMARILLA" if et_max == 2 else "VERDE")
@@ -1311,7 +1343,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     f_val = ws3.cell(r, 2).value
     f_s = f_val.strftime("%Y-%m-%d") if isinstance(f_val, datetime) else str(f_val or "")[:10]
     mon = str(ws3.cell(r, 6).value or "").strip().upper()
-    if not f_s or not mon or mon in EXCLUDED_SYNTHETIC_B:
+    if not f_s or not mon or es_ticker_excluido_spot(mon):
       continue
     cat = str(ws3.cell(r, 7).value or "").strip().upper()
     p_ini = float(ws3.cell(r, 9).value or 0.0)
@@ -1450,20 +1482,23 @@ def main():
         tickers, activos, historial, mapa_pre, rep_excel, t0=t0
     )
     hist_comp = actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
-    max_fecha_gan = actualizar_excel_tactico(hist_comp, grupos, {}, mapa_mkt, t0=t0)
 
-    sha_excel = _hash_archivo_sha256(EXCEL_TACTICO_FILE)
-    reporte_ia = construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, sha_excel, max_fecha_gan)
+    # Construye el reporte primero para actualizar y guardar el Excel V6 una sola vez
+    reporte_ia = construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, "", "")
+    max_fecha_gan = actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt, t0=t0)
+
+    hoy_iso = ahora_art().strftime("%Y-%m-%d")
+    reporte_ia["max_fecha_ganadoras"] = max_fecha_gan
+    reporte_ia["estado_cadena"] = "STRICT_OK" if (estado_ganadoras == "OK" and max_fecha_gan == hoy_iso) else "DESFASADO_GANADORAS"
+    reporte_ia["sha256_excel_v6"] = _hash_archivo_sha256(EXCEL_TACTICO_FILE)
+
     if REQUIRE_SYNC_GANADORAS and reporte_ia["estado_cadena"] != "STRICT_OK":
       print(f"❌ Abortado por REQUIRE_SYNC_GANADORAS: {reporte_ia['estado_cadena']} (max_fecha_gan={max_fecha_gan})")
       sys.exit(2)
 
-    actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt, t0=t0)
-    sha_excel = _hash_archivo_sha256(EXCEL_TACTICO_FILE)
-    reporte_ia["sha256_excel_v6"] = sha_excel
     _guardar_json_atomico(REPORTE_IA_TACTICO_FILE, reporte_ia)
     enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, historial)
-    print(f"✅ Unificado OK en {time.time() - t0:.1f}s | BTC={btc_ref} | cadena={reporte_ia['estado_cadena']}")
+    print(f"✅ Unificado OK en {time.time() - t0:.1f}s | BTC={btc_ref} | cadena={reporte_ia['estado_cadena']} | max_gan={max_fecha_gan}")
 
 
 if __name__ == "__main__":
