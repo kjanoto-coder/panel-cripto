@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 1
+          fetch-depth: 5
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -38,6 +38,10 @@ jobs:
           TTL_GANADORAS_HORAS: "48"
           TTL_REPORTE_MINUTOS: "60"
           POSTA_MAX_DIAS: "5"
+          ROJO_MAX_DIAS: "2"
+          ROJO_TARGET_EXIT_PCT: "15.0"
+          CUPO_FUERA_RADAR: "15"
+          CUPO_REPESCA: "10"
           REQUIRE_SYNC_GANADORAS: "0"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -48,7 +52,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_tactico.py
 
-      - name: Validar integridad de JSONs de salida
+      - name: Validar integridad de JSONs y Excel V6
         run: |
           python3 - <<'EOF'
           import json, os, time
@@ -61,11 +65,16 @@ jobs:
               if isinstance(ts, (int, float)) and ts > 0:
                   age_min = (time.time() - ts) / 60.0
                   assert age_min <= 120, f"{path} vencido ({age_min:.1f} min)"
+
+          excel_path = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+          assert os.path.exists(excel_path) and os.path.getsize(excel_path) > 10000, f"{excel_path} faltante o vacío"
+
           with open("reporte_ia_tactico.json", "r", encoding="utf-8") as f:
               rep = json.load(f)
           print(
-              f"JSONs OK | schema={rep.get('schema_version')} | "
+              f"OK | schema={rep.get('schema_version')} | "
               f"cadena={rep.get('estado_cadena')} | "
+              f"activas={len(rep.get('senales_activas_evaluadas') or [])} | "
               f"max_fecha_ganadoras={rep.get('max_fecha_ganadoras')}"
           )
           EOF
