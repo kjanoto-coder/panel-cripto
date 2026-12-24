@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.7
+Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.8
 Audita cadenas Excel/JSON/manifest con parseo real de etapas sin modificar archivos.
 Incluye:
 - F-33: base de comparacion en autopsia_rojas_mensual
@@ -8,6 +8,8 @@ Incluye:
 - F-35: trazabilidad de HTTP 451 y taker_buy_pct == 0.0
 - F-37 / F-39: filtro de tickers con soporte de prefijos numericos y sin vaciar hojas con datos
 - F-38: deteccion de solapamiento Verde/Rojo en pase_trader_ia.json
+- F-40: bloqueo de tokens descriptivos residuales (BLOQUEORIGEN, AHOY, BLOQUE, CARRILVR, PRECIO)
+- F-41: deteccion dinamica de encabezado (primeras 6 filas) y soporte de columna NOMBRE para Q09
 """
 
 from __future__ import annotations
@@ -65,7 +67,8 @@ PRE_EXPLOSION_CORE_SHEETS = {
     "10B_ESPEJO_CAZADOR_TACTICO",
 }
 
-COIN_KEYS = ("coin", "symbol", "ticker", "par", "pair", "asset", "moneda")
+COIN_KEYS = ("coin", "symbol", "ticker", "par", "pair", "asset", "moneda", "nombre")
+HEADER_COIN_TOKENS = ("coin", "symbol", "ticker", "moneda", "nombre", "par", "activo")
 LIST_KEYS = (
     "monedas",
     "candidatas",
@@ -85,6 +88,7 @@ BLOCKED_COIN_TOKENS = {
     "SYMBOL",
     "TICKER",
     "MONEDA",
+    "NOMBRE",
     "TOTAL",
     "PROMEDIO",
     "CICLO",
@@ -93,6 +97,11 @@ BLOCKED_COIN_TOKENS = {
     "SPOT",
     "LIVE",
     "ACTIVO",
+    "BLOQUEORIGEN",
+    "AHOY",
+    "BLOQUE",
+    "CARRILVR",
+    "PRECIO",
 }
 NOISE_SUBSTRINGS = (
     "DICIEMBRE",
@@ -115,6 +124,9 @@ NOISE_SUBSTRINGS = (
     "LIVE",
     "RESUMEN",
     "AUTOPSIA",
+    "BLOQUEORIGEN",
+    "CARRILVR",
+    "PRECIO",
 )
 
 
@@ -214,6 +226,16 @@ def extract_coins_from_json(data: Any, depth: int = 0) -> list[str]:
     return coins
 
 
+def _find_header_row_index(rows: list[list[Any]], max_probe: int = 6) -> int:
+    """F-41: detecta la fila de encabezado real si la fila 1 es un banner/titulo."""
+    probe_len = min(len(rows), max_probe)
+    for idx in range(probe_len):
+        normalized = [str(c).strip().lower() for c in rows[idx] if c is not None]
+        if any(any(tok in cell for tok in HEADER_COIN_TOKENS) for cell in normalized):
+            return idx
+    return 0
+
+
 def read_sheet_rows(
     path: Path, sheet_name: str, max_rows: int = 2000
 ) -> tuple[list[str], list[list[Any]], str | None]:
@@ -235,19 +257,23 @@ def read_sheet_rows(
                 rows.append(list(row))
         if not rows:
             return [], [], None
-        headers = [str(h).strip() if h is not None else f"col_{i}" for i, h in enumerate(rows[0])]
-        body = rows[1:] if len(rows) > 1 else []
+        header_idx = _find_header_row_index(rows)
+        headers = [
+            str(h).strip() if h is not None else f"col_{i}"
+            for i, h in enumerate(rows[header_idx])
+        ]
+        body = rows[header_idx + 1 :] if len(rows) > header_idx + 1 else []
         return headers, body, None
     finally:
         wb.close()
 
 
 def extract_coins_from_rows(headers: list[str], body: list[list[Any]]) -> tuple[list[str], int]:
-    """F-37 / F-39: prioriza columnas de ticker y hace fallback seguro sin vaciar hojas con datos."""
+    """F-37 / F-39 / F-41: prioriza columnas de ticker (incluyendo NOMBRE) con fallback seguro."""
     coin_cols = [
         i
         for i, h in enumerate(headers)
-        if any(tok in h.lower() for tok in ("coin", "symbol", "ticker", "moneda", "par", "activo"))
+        if any(tok in h.lower() for tok in HEADER_COIN_TOKENS)
     ]
     cols_to_check = coin_cols or list(range(min(len(headers), 6)))
     found: list[str] = []
@@ -531,7 +557,7 @@ def build_manifest(
     }
 
     return {
-        "schema_version": "1.7",
+        "schema_version": "1.8",
         "version_contrato": "1.1",
         "id_ciclo": id_ciclo,
         "fecha_corte_art": now_art.strftime("%Y-%m-%d"),
@@ -638,10 +664,21 @@ def build_eleven_questions(
         q8_state = "WARN_SIN_PASE"
         q8_text = empty_note
 
-    g_headers, g_body, g_err = read_sheet_rows(ganadoras_path, "DICIEMBRE 2026")
-    if g_err:
-        g_headers, g_body, g_err = read_sheet_rows(ganadoras_path, "AUTOPSIA_VIVA_GANADORAS")
-    g_coins, g_rows = (extract_coins_from_rows(g_headers, g_body) if not g_err else ([], 0))
+    # F-41: Q09 lee DICIEMBRE 2026 (columna NOMBRE en fila 4) y hace fallback a ASISTENTE_IA_GANADORAS y AUTOPSIA_VIVA_GANADORAS
+    g_coins: list[str] = []
+    g_rows = 0
+    for g_sheet in ("DICIEMBRE 2026", "ASISTENTE_IA_GANADORAS", "AUTOPSIA_VIVA_GANADORAS"):
+        g_headers, g_body, g_err = read_sheet_rows(ganadoras_path, g_sheet)
+        if g_err:
+            continue
+        coins_try, rows_try = extract_coins_from_rows(g_headers, g_body)
+        if rows_try > g_rows:
+            g_rows = rows_try
+        if coins_try:
+            g_coins = coins_try
+            g_rows = rows_try
+            break
+
     hist_g = json_payloads.get("historial_ganadoras")
     hist_g_coins = sorted(set(extract_coins_from_json(hist_g)))
     q9_state = "OK" if (g_rows > 0 or hist_g_coins) else "WARN_SIN_DATOS"
@@ -754,7 +791,7 @@ def build_eleven_questions(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.7")
+    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.8")
     parser.add_argument("--repo-dir", default=".", help="Ruta raiz del repositorio")
     parser.add_argument("--out", default="reporte_auditoria.json", help="Archivo de salida JSON")
     parser.add_argument("--write-manifest", action="store_true", help="Actualiza manifest_ciclo.json")
@@ -830,7 +867,7 @@ def main() -> int:
         )
 
     report = {
-        "schema_version": "1.7",
+        "schema_version": "1.8",
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
@@ -848,7 +885,7 @@ def main() -> int:
     )
 
     print(
-        f"[SUPERVISOR v1.7] status={overall_status} | ciclo={manifest['id_ciclo']} "
+        f"[SUPERVISOR v1.8] status={overall_status} | ciclo={manifest['id_ciclo']} "
         f"| fuente={args.fuente_usada} | sync={sync_audit['status']} "
         f"| json_salud={json_salud['status']} | fails={fail_count} | warns={warn_count}"
     )
