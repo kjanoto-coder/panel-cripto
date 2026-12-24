@@ -1,0 +1,210 @@
+{
+  "schema_version": "1.3",
+  "overall_status": "WARN",
+  "fail_count": 0,
+  "warn_count": 10,
+  "manifest": {
+    "schema_version": "1.3",
+    "id_ciclo": "PE-20261224-123741",
+    "fecha_corte_art": "2026-12-24",
+    "timestamp_art": "2026-12-24T12:42:06.171531-03:00",
+    "timestamp_utc": "2026-12-24T15:42:06.171531+00:00",
+    "fuente_usada": "MATRIZ_CENTRAL",
+    "hashes_16": {
+      "cazador_excel": "82bd02af29d85b38",
+      "pre_explosion_excel": "ad73e5e2879d9bdd",
+      "ganadoras_excel": "e72dd9012f6161be",
+      "matriz_excel": "d0f2a13d0bc7b6d7",
+      "estado_alertas": "076d63badbf7f098",
+      "estado_matriz": "6d162cf67fc32e90",
+      "pase_trader": "7fa3825d7c88ef94",
+      "historial_ganadoras": "a468da51dd6aff19",
+      "reporte_tactico": "31b3f30cf0538357"
+    }
+  },
+  "excel_audits": {
+    "cazador_excel": {
+      "file": "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
+      "exists": true,
+      "sha256_16": "82bd02af29d85b38",
+      "sheets_count": 14,
+      "sheets": [
+        "1_RESUMEN_MENSUAL_IA",
+        "2_RADAR_ACTIVO_IA",
+        "3_REGISTRO_MAESTRO",
+        "4_RANKING_MONEDAS",
+        "5_AUDITORIA_SETUPS",
+        "6_FILTRO_POTENCIAL_VERDE",
+        "7_SEGUIMIENTO_GRADUADAS_30D",
+        "8_AUDITORIA_ESCAPADAS",
+        "9_REGISTRO_DIARIO_HISTORICO",
+        "10_VERDES_TRANSITO_LENTO",
+        "11_BITACORA_GANADORAS_VIVO",
+        "12_PASE_PREEXPLOSION_DIA",
+        "13_AMARILLAS_POR_DIA",
+        "14_ROJAS_POR_DIA"
+      ],
+      "error_cells": [],
+      "xlfn_formulas": [],
+      "status": "OK"
+    },
+    "pre_explosion_excel": {
+      "file": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+      "exists": true,
+      "sha256_16": "ad73e5e2879d9bdd",
+      "sheets_count": 18,
+      "sheets": [
+        "0_DASHBOARD_EJECUTIVO",
+        "1_MOTOR_PATRONES_ACUMULATIVO",
+        "1_BASE_MAESTRA_480",
+        "2_HISTORIAL_DIARIO_OCT_DIC",
+        "3_VERDES_ANALISIS",
+        "4_AMARILLAS_ANALISIS",
+        "5_ROJAS_Y_COMPRIMIDAS",
+        "5B_COMPRIMIDAS_TRADER",
+        "5C_VERDE_A_ROJA",
+        "5D_SEGUIMIENTO_ROJAS_DIARIO",
+        "5E_TESOROS_CICLO_COMPLETO",
+        "6_PREGATILLO_5M_CARRIL2",
+        "7_AUTOPSIA_1_CORTE_345",
+        "8_AUTOPSIA_2_GANADORAS_HOY",
+        "9_AUTOPSIA_3_FORENSE_24H",
+        "10_CAZADOR_Y_EMBUDO",
+        "10B_ESPEJO_CAZADOR_TACTICO",
+        "15_COMPRIMIDAS_SEG_CONTINUO"
+      ],
+      "error_cells": [],
+      "xlfn_formulas": [],
+      "status": "OK",
+      "missing_core_sheets": []
+    },
+    "ganadoras_excel": {
+      "file": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
+      "exists": true,
+      "sha256_16": "e72dd9012f6161be",
+      "sheets_count": 10,
+      "sheets": [
+        "NOVIEMBRE 2026",
+        "DICIEMBRE 2026",
+        "COMPARATIVA_MENSUAL",
+        "ASISTENTE_IA_GANADORAS",
+        "PARAMETROS_RADAR",
+        "DETALLE_OPERACIONES",
+        "CRUCE_Y_PATRONES",
+        "VINETAS_HISTORIAL_GANADORAS",
+        "VINETAS_PERFIL_MONEDA",
+        "AUTOPSIA_VIVA_GANADORAS"
+      ],
+      "error_cells": [],
+      "xlfn_formulas": [],
+      "status": "OK"
+    },
+    "matriz_excel": {
+      "file": "MATRIZ_CENTRAL_MAESTRA.xlsx",
+      "exists": true,
+      "sha256_16": "d0f2a13d0bc7b6d7",
+      "sheets_count": 10,
+      "sheets": [
+        "0_RESUMEN_EJECUTIVO",
+        "1_POOL_VERDE_ACUMULATIVO",
+        "2_ETAPA2_AMARILLAS_SEGUIMIENTO",
+        "3_ETAPA3_ROJAS_EXPANSION",
+        "4_ETAPA4_ROJAS_PREGATILLO",
+        "5_CARRIL_VERDE_A_ROJA",
+        "6_PRE_EXPLOSION_PROCESO",
+        "7_AUTOPSIA_GANADORAS",
+        "8_AUTOPSIA_ROJAS_MENSUAL",
+        "15_COMPRIMIDAS_SEG_CONTINUO"
+      ],
+      "error_cells": [],
+      "xlfn_formulas": [],
+      "status": "OK"
+    }
+  },
+  "json_statuses": {
+    "estado_alertas": null,
+    "estado_matriz": null,
+    "pase_trader": null,
+    "historial_ganadoras": null,
+    "reporte_tactico": null
+  },
+  "preguntas_11": [
+    {
+      "id": 1,
+      "pregunta": "Rojas comprimidas de hoy y cuales estan en PRE-GATILLO",
+      "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (4_ETAPA4_ROJAS_PREGATILLO, 15_COMPRIMIDAS_SEG_CONTINUO)",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 2,
+      "pregunta": "Pre-Explosion de dias anteriores evolucionadas hacia Pre-Gatillo",
+      "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (6_PRE_EXPLOSION_PROCESO)",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 3,
+      "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
+      "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 4,
+      "pregunta": "Ruido actual de Binance en vivo vs. informacion del sistema",
+      "fuente_primaria": "estado_alertas_cripto.json + snapshot Binance Spot",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 5,
+      "pregunta": "Pre-Gatillo con patron de ganadoras listas para entrar",
+      "fuente_primaria": "pase_trader_ia.json + 7_AUTOPSIA_GANADORAS",
+      "estado": "WARN_SIN_PASE",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 6,
+      "pregunta": "Monedas caidas con rebote / re-compresion",
+      "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (2_ETAPA2_AMARILLAS_SEGUIMIENTO)",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 7,
+      "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA",
+      "fuente_primaria": "Todos los .xlsx y .json canonicos",
+      "estado": "OK",
+      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | excel_fails=[] | json_errs={}"
+    },
+    {
+      "id": 8,
+      "pregunta": "Ranking por prioridad para Trader Verde / Trader Rojo y relevos",
+      "fuente_primaria": "pase_trader_ia.json + MATRIZ_CENTRAL_MAESTRA.xlsx",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 9,
+      "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes",
+      "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 10,
+      "pregunta": "Ganadoras recientes que vuelven a Pre-Explosion (re-compresion)",
+      "fuente_primaria": "8_AUTOPSIA_ROJAS_MENSUAL + 5E_TESOROS_CICLO_COMPLETO",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    },
+    {
+      "id": 11,
+      "pregunta": "Explosiones externas fuera del radar y catalogacion",
+      "fuente_primaria": "Top 24h Binance vs. HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
+      "estado": "WARN_PENDIENTE_PARSEO",
+      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+    }
+  ]
+}
