@@ -84,6 +84,10 @@ LOCK_FILE = ".cazador_tactico.lock"
 TTL_GANADORAS_HORAS = int(os.getenv("TTL_GANADORAS_HORAS", "48"))
 TTL_REPORTE_MINUTOS = int(os.getenv("TTL_REPORTE_MINUTOS", "60"))
 POSTA_MAX_DIAS = int(os.getenv("POSTA_MAX_DIAS", "5"))
+ROJO_MAX_DIAS = int(os.getenv("ROJO_MAX_DIAS", "2"))
+ROJO_TARGET_EXIT_PCT = float(os.getenv("ROJO_TARGET_EXIT_PCT", "15.0"))
+CUPO_FUERA_RADAR = int(os.getenv("CUPO_FUERA_RADAR", "15"))
+CUPO_REPESCA = int(os.getenv("CUPO_REPESCA", "10"))
 MAX_ANALISIS_LOTE = int(os.getenv("MAX_ANALISIS_LOTE", "80"))
 REQUIRE_SYNC_GANADORAS = os.getenv("REQUIRE_SYNC_GANADORAS", "0").strip() == "1"
 
@@ -246,17 +250,6 @@ def _etapa_con_estrellas(etapa_raw):
   if "AMARILL" in s or "2" in s:
     return "AMARILLO", "AMARILLO (2⭐⭐)", 2
   return "VERDE", "VERDE (1⭐)", 1
-
-
-def _ventana_tiempo_similitud(etapa_num, estructura_1d=""):
-  est = str(estructura_1d or "")
-  if etapa_num >= 3:
-    return "2-4 días"
-  if etapa_num == 2:
-    return "3-7 días"
-  if "Suelo" in est:
-    return "5-15 días"
-  return "4-10 días"
 
 
 def es_ticker_excluido_spot(base):
@@ -640,6 +633,9 @@ def _conv_historica_estimada(rep_ef, etapa, en_confluencia):
   return BENCHMARK_CONVERSION["APARICION_SOLA_1"]
 
 
+# ==============================================================================
+# MOTOR PRINCIPAL: POSTA DE COLORES + FILTRO FUERA DEL RADAR + ROTACIÓN ROJO
+# ==============================================================================
 def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None, t0=0.0):
   menc = historial.get("mencionadas", {})
   for sym in list(menc.keys()):
@@ -708,15 +704,29 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
   hoy_iso = hoy_date.strftime("%Y-%m-%d")
   hoy_corta = hoy_date.strftime("%d/%m")
 
+  # Limpieza y rotación real en posta (también expiran las ROJO)
   posta = historial.get("posta", {})
   for sym_old in list(posta.keys()):
     info_old = posta[sym_old]
     if sym_old.endswith("USDT") and es_ticker_excluido_spot(sym_old[:-4]):
       del posta[sym_old]
       continue
+    etapa_old = int(info_old.get("etapa", 1))
     f_ini_old = _parsear_fecha_excel(info_old.get("fecha_iso") or hoy_iso)
-    if (hoy_date - f_ini_old).days > POSTA_MAX_DIAS and int(info_old.get("etapa", 1)) < 3:
+    f_grad_old = _parsear_fecha_excel(
+        info_old.get("fecha_graduacion_rojo") or info_old.get("fecha_iso") or hoy_iso
+    )
+    var_old = float(info_old.get("var_seq") or 0.0)
+
+    if etapa_old < 3 and (hoy_date - f_ini_old).days > POSTA_MAX_DIAS:
       del posta[sym_old]
+      continue
+    if etapa_old >= 3 and (
+        (hoy_date - f_grad_old).days >= ROJO_MAX_DIAS
+        or var_old >= ROJO_TARGET_EXIT_PCT
+    ):
+      del posta[sym_old]
+      continue
 
   alertas = []
   posta_ordenadas = sorted(
@@ -724,7 +734,21 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
       key=lambda s: (int(posta[s].get("etapa", 1)), float(posta[s].get("var_seq", 0.0))),
       reverse=True,
   )[:25]
-  cand_ord = sorted(cand, key=lambda x: (x["es_repesca"], x["presion"]), reverse=True)[:25]
+
+  # Dos colas separadas: Cupo A (Fuera del Radar / nuevas) + Cupo B (Repesca)
+  cand_nuevas = sorted(
+      [x for x in cand if not x["es_repesca"] and rep_map.get(x["base"], 0) == 0],
+      key=lambda x: x["presion"],
+      reverse=True,
+  )[:CUPO_FUERA_RADAR]
+
+  cand_repesca = sorted(
+      [x for x in cand if x["es_repesca"] or rep_map.get(x["base"], 0) > 0],
+      key=lambda x: x["presion"],
+      reverse=True,
+  )[:CUPO_REPESCA]
+
+  cand_ord = cand_nuevas + cand_repesca
   simbolos_a_analizar = posta_ordenadas + [it["symbol"] for it in cand_ord if it["symbol"] not in posta]
   tec_cache = analizar_lote_paralelo(simbolos_a_analizar, max_workers=8)
 
@@ -802,6 +826,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     rep_ef = rep_map.get(base, 0) + 1
     en_conf = base in mapa_pre
     conv_h = _conv_historica_estimada(rep_ef, 1, en_conf)
+    tag_origen = "FUERA DEL RADAR" if (not it["es_repesca"] and rep_map.get(base, 0) == 0) else "REPESCA"
     posta[sym] = {
         "symbol": sym,
         "base": base,
@@ -820,7 +845,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         "vio_amarillo": False,
         "rep_efectiva": rep_ef,
         "en_confluencia": en_conf,
-        "motivo": f"Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
+        "motivo": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
         "tec": tec,
         "alerta_a2": False,
         "alerta_a3": False,
@@ -840,7 +865,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         "var_seq": 0.0,
         "fecha_corta": hoy_corta,
         "fecha_iso": hoy_iso,
-        "motivo_ia": f"Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
+        "motivo_ia": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
         "var_1h": tec["var_1h"],
         "rsi_1h": tec["rsi_1h"],
         "estructura_1d": tec["estructura_1d"],
@@ -862,7 +887,8 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     p_act_it = float(mkt["precio_f"])
     var_seq_it = round(((p_act_it - p_ini_it) / p_ini_it) * 100, 2) if p_ini_it > 0 else 0.0
     prob_it = max(94, int(d.get("prob_actual", 94))) if et == 3 else int(d.get("prob_actual", 50))
-    graduada_hoy = et == 3 and str(d.get("fecha_graduacion_rojo") or d.get("fecha_iso") or hoy_iso)[:10] == hoy_iso
+    f_grad_iso = str(d.get("fecha_graduacion_rojo") or d.get("fecha_iso") or hoy_iso)[:10]
+    graduada_hoy = et == 3 and f_grad_iso == hoy_iso
 
     item_p = {
         "symbol": sym,
@@ -873,6 +899,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         "rep_efectiva": rep_ef,
         "en_confluencia": en_conf,
         "graduada_hoy": graduada_hoy,
+        "fecha_graduacion_rojo": f_grad_iso if et == 3 else "",
         "vio_verde": bool(d.get("vio_verde", True)),
         "vio_amarillo": bool(d.get("vio_amarillo", et >= 2)),
         "precio_inicio": p_ini_it,
@@ -892,10 +919,23 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     elif et == 3:
       rojas_fmt.append(item_p)
 
+  # Priorizar graduadas hoy y más recientes antes de cortar en CUPO_MAX_MODO2
+  rojas_fmt.sort(
+      key=lambda x: (
+          1 if x.get("graduada_hoy") else 0,
+          str(x.get("fecha_graduacion_rojo") or x.get("fecha_iso") or ""),
+          int(x.get("probabilidad_pct") or 0),
+      ),
+      reverse=True,
+  )
+
   historial["mencionadas"] = menc
   historial["posta"] = posta
   guardar_historial(historial)
-  dictamen = "Ciclo Cazador Táctico unificado (SPOT PURO): JSON, Excel V6 y contrato Pre-Explosión sincronizados."
+  dictamen = (
+      "Ciclo Cazador Táctico unificado (SPOT PURO): filtro Fuera del Radar activo, "
+      "rotación ROJO corregida y Excel V6 preservado."
+  )
   return (
       {
           "ROJO": rojas_fmt[: LEYES_CONFIG["CUPO_MAX_MODO2"]],
@@ -916,6 +956,9 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
   for grp in ("ROJO", "AMARILLO", "VERDE"):
     for it in grupos.get(grp, []):
+      # Evita clonar monedas ROJO viejas día tras día en 3_REGISTRO_MAESTRO y viñeta 12
+      if grp == "ROJO" and not it.get("graduada_hoy"):
+        continue
       sym = it["symbol"]
       base = str(it.get("base", sym[:-4])).strip().upper()
       if es_ticker_excluido_spot(base):
@@ -963,7 +1006,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
 
 # ==============================================================================
-# EXCEL MAESTRO V6 (GUARDIA DE HOJAS + SINCRONIZACIÓN COMPLETA)
+# EXCEL MAESTRO V6 (DISEÑO 100% INTACTO + DATOS RECTIFICADOS)
 # ==============================================================================
 def _ultima_fila_real(ws, col_idx=2, start_row=5):
   for r in range(ws.max_row, start_row - 1, -1):
@@ -1137,7 +1180,6 @@ def _cargar_mapa_ganadoras_top10(wb):
           if f_s > max_fecha_gan:
             max_fecha_gan = f_s
 
-    # Anexa automáticamente filas nuevas si el Excel externo trae fechas más recientes
     agregadas_11 = 0
     for f_s, mon, sub in sorted(registros_ext, key=lambda x: (x[0], x[1])):
       if (f_s, mon) in existentes_11:
@@ -1154,9 +1196,9 @@ def _cargar_mapa_ganadoras_top10(wb):
 
   hoy_iso = ahora_art().strftime("%Y-%m-%d")
   if max_fecha_gan and max_fecha_gan < hoy_iso:
-    print(f"⚠️ Ganadoras desfasada: corte externo={max_fecha_gan} vs hoy={hoy_iso} (revisar AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx).")
+    print(f"⚠️ Ganadoras desfasada: corte externo={max_fecha_gan} vs hoy={hoy_iso}.")
   elif not max_fecha_gan:
-    print(f"⚠️ No se encontró archivo AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx ni registros en hoja 11.")
+    print("⚠️ No se encontró archivo AUDITORIA_VERDE_GANADORAS_UNIFICADA*.xlsx ni registros en hoja 11.")
 
   por_fecha, win_t10, win_all = {}, {}, {}
   for f_s, mon, sub in registros:
@@ -1348,9 +1390,23 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     cat = str(ws3.cell(r, 7).value or "").strip().upper()
     p_ini = float(ws3.cell(r, 9).value or 0.0)
     p_max = float(ws3.cell(r, 14).value or p_ini)
-    sub_val = ((p_max - p_ini) / p_ini) if (p_ini > 0 and p_max >= p_ini) else 0.0
+    if p_ini <= 0:
+      continue
+    conf_txt = str(ws3.cell(r, 35).value or "").upper()
+    es_conf = "SÍ" in conf_txt or "SI" in conf_txt
+    if not es_conf and p_ini >= 25.0:
+      continue
+    sub_val = ((p_max - p_ini) / p_ini) if p_max >= p_ini else 0.0
     paso_txt = str(ws3.cell(r, 25).value or "").upper()
-    res = "TOP 10" if any(wd >= f_s for wd in win_t10.get(mon, [])) else ("GANADORA" if any(wd >= f_s for wd in win_all.get(mon, [])) else (">=+8%" if sub_val >= 0.08 else "NO"))
+    if any(wd >= f_s for wd in win_t10.get(mon, [])):
+      res = "TOP 10"
+    elif any(wd >= f_s for wd in win_all.get(mon, [])):
+      res = "GANADORA"
+    elif round(sub_val * 100.0, 1) >= 8.0:
+      res = ">=+8%"
+    else:
+      res = "NO"
+
     for b_key, cond in (("12", "SÍ" in paso_txt or "SI" in paso_txt), ("13", cat == "AMARILLA"), ("14", cat == "ROJA")):
       if cond:
         prev = buckets[b_key].get((f_s, mon))
@@ -1483,7 +1539,6 @@ def main():
     )
     hist_comp = actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
-    # Construye el reporte primero para actualizar y guardar el Excel V6 una sola vez
     reporte_ia = construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, "", "")
     max_fecha_gan = actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt, t0=t0)
 
