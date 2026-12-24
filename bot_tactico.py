@@ -1044,7 +1044,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
 
 # ==============================================================================
-# EXCEL MAESTRO V6 (DISEÑO 100% INTACTO + SIN ARRASTRE DE RADAR VIEJO)
+# EXCEL MAESTRO V6 (DISEÑO 100% INTACTO + SIN ARRASTRE NI BORRADO EN CADENA)
 # ==============================================================================
 def _ultima_fila_real(ws, col_idx=2, start_row=5):
     for r in range(ws.max_row, start_row - 1, -1):
@@ -1069,7 +1069,6 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
     FILL_PRE_EXP = PatternFill("solid", fgColor="BBF7D0")
     FONT_PRE_EXP = Font(name="Calibri", size=10, bold=True, color="14532D")
 
-    # Solo refleja el radar vivo actual (no arrastra monedas expiradas de corridas viejas)
     radar_vivo = {}
     for idx_new, a in enumerate(reporte_ia.get("senales_activas_evaluadas") or []):
         tk = str(a.get("ticker") or "").strip().upper()
@@ -1392,7 +1391,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
 
     win_t10, win_all, max_fecha_gan = _cargar_mapa_ganadoras_top10(wb)
     buckets = {"12": {}, "13": {}, "14": {}}
-    rojas_filas = []
+    rojas_por_dia_mon = {}
 
     for r in range(5, last_r3 + 1):
         f_val = ws3.cell(r, 2).value
@@ -1423,28 +1422,52 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
         if cat == "AMARILLA":
             prev = buckets["13"].get((f_s, mon))
             if prev is None or sub_val > prev["subida"]:
-                buckets["13"][(f_s, mon)] = {"fecha": f_s, "moneda": mon, "base": p_ini, "subida": sub_val, "res": res}
-        if cat == "ROJA" or ("SÍ" in paso_txt or "SI" in paso_txt):
-            rojas_filas.append((mon, f_s, cat, paso_txt, p_ini, sub_val, res))
+                buckets["13"][(f_s, mon)] = {
+                    "fecha": f_s, "moneda": mon, "base": p_ini, "subida": sub_val, "res": res
+                }
 
-    # Deduplicación consecutiva (<=2 días) para evitar clones en viñetas 12 y 14
-    rojas_filas.sort(key=lambda x: (x[0], x[1]))
+        es_roja = cat == "ROJA"
+        es_pase = ("SÍ" in paso_txt or "SI" in paso_txt)
+        if es_roja or es_pase:
+            k = (mon, f_s)
+            prev_r = rojas_por_dia_mon.get(k)
+            if prev_r is None or sub_val > prev_r["subida"]:
+                rojas_por_dia_mon[k] = {
+                    "moneda": mon,
+                    "fecha": f_s,
+                    "es_roja": es_roja or (prev_r["es_roja"] if prev_r else False),
+                    "es_pase": es_pase or (prev_r["es_pase"] if prev_r else False),
+                    "base": p_ini,
+                    "subida": sub_val,
+                    "res": res,
+                }
+
+    # Deduplicación consecutiva real (<=2 días) SIN borrado en cadena
+    rojas_ordenadas = sorted(
+        rojas_por_dia_mon.values(),
+        key=lambda x: (x["moneda"], x["fecha"]),
+    )
     ult_roja_por_mon = {}
-    for mon, f_s, cat, paso_txt, p_ini, sub_val, res in rojas_filas:
+    for row_r in rojas_ordenadas:
+        mon = row_r["moneda"]
+        f_s = row_r["fecha"]
         d_cur = _parsear_fecha_excel(f_s)
         prev_d = ult_roja_por_mon.get(mon)
-        ult_roja_por_mon[mon] = d_cur
         if prev_d is not None and (d_cur - prev_d).days <= 2:
             continue
-        item_b = {"fecha": f_s, "moneda": mon, "base": p_ini, "subida": sub_val, "res": res}
-        if "SÍ" in paso_txt or "SI" in paso_txt:
-            prev = buckets["12"].get((f_s, mon))
-            if prev is None or sub_val > prev["subida"]:
-                buckets["12"][(f_s, mon)] = item_b
-        if cat == "ROJA":
-            prev = buckets["14"].get((f_s, mon))
-            if prev is None or sub_val > prev["subida"]:
-                buckets["14"][(f_s, mon)] = item_b
+        ult_roja_por_mon[mon] = d_cur
+
+        item_b = {
+            "fecha": f_s,
+            "moneda": mon,
+            "base": row_r["base"],
+            "subida": row_r["subida"],
+            "res": row_r["res"],
+        }
+        if row_r["es_pase"]:
+            buckets["12"][(f_s, mon)] = item_b
+        if row_r["es_roja"]:
+            buckets["14"][(f_s, mon)] = item_b
 
     _escribir_grilla_semanal(wb, "12_PASE_PREEXPLOSION_DIA", "CAZADOR TÁCTICO • PASE DIARIO A PRE-EXPLOSIÓN", "1E293B", list(buckets["12"].values()))
     _escribir_grilla_semanal(wb, "13_AMARILLAS_POR_DIA", "CAZADOR TÁCTICO • AMARILLAS POR DÍA", "B45309", list(buckets["13"].values()))
