@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """
-Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.5
+Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.6
 Audita cadenas Excel/JSON/manifest con parseo real de etapas sin modificar archivos.
-Incluye validaciones F-33 (autopsia), F-34 (carriles), F-35 (HTTP 451 / taker 0) y F-36 (duplicados/muestra).
+Incluye:
+- F-33: base de comparacion en autopsia_rojas_mensual
+- F-34 / F-36: duplicados entre carriles, listas espejo y coherencia de muestra
+- F-35: trazabilidad de HTTP 451 y taker_buy_pct == 0.0
+- F-37: filtro estricto de tickers en hojas Excel (sin fechas, ciclos ni numeros)
+- F-38: deteccion de solapamiento Verde/Rojo en pase_trader_ia.json
 """
 
 from __future__ import annotations
@@ -73,6 +78,22 @@ LIST_KEYS = (
     "entries",
     "registros",
 )
+
+TICKER_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+BLOCKED_COIN_TOKENS = {
+    "COIN",
+    "SYMBOL",
+    "TICKER",
+    "MONEDA",
+    "TOTAL",
+    "PROMEDIO",
+    "CICLO",
+    "CORTE",
+    "FECHA",
+    "SPOT",
+    "LIVE",
+    "ACTIVO",
+}
 
 
 def normalize_coin(ticker: Any) -> str:
@@ -145,7 +166,7 @@ def extract_coins_from_json(data: Any, depth: int = 0) -> list[str]:
         for k in COIN_KEYS:
             if k in data and isinstance(data[k], str):
                 c = normalize_coin(data[k])
-                if c:
+                if c and TICKER_RE.match(c) and c not in BLOCKED_COIN_TOKENS:
                     coins.append(c)
         for k, v in data.items():
             if isinstance(v, (dict, list)) and (k.lower() in LIST_KEYS or depth < 2):
@@ -153,7 +174,9 @@ def extract_coins_from_json(data: Any, depth: int = 0) -> list[str]:
     return coins
 
 
-def read_sheet_rows(path: Path, sheet_name: str, max_rows: int = 2000) -> tuple[list[str], list[list[Any]], str | None]:
+def read_sheet_rows(
+    path: Path, sheet_name: str, max_rows: int = 2000
+) -> tuple[list[str], list[list[Any]], str | None]:
     if openpyxl is None or not path.exists():
         return [], [], "missing_or_no_openpyxl"
     try:
@@ -180,6 +203,7 @@ def read_sheet_rows(path: Path, sheet_name: str, max_rows: int = 2000) -> tuple[
 
 
 def extract_coins_from_rows(headers: list[str], body: list[list[Any]]) -> tuple[list[str], int]:
+    """F-37: extrae tickers validos excluyendo numeros, fechas, ciclos y encabezados."""
     coin_cols = [
         i
         for i, h in enumerate(headers)
@@ -191,8 +215,16 @@ def extract_coins_from_rows(headers: list[str], body: list[list[Any]]) -> tuple[
     for row in body:
         for ci in coin_cols:
             if ci < len(row):
-                c = normalize_coin(row[ci])
-                if c and len(c) >= 2 and c not in {"COIN", "SYMBOL", "TICKER", "MONEDA", "TOTAL", "PROMEDIO"}:
+                raw = row[ci]
+                if raw is None or isinstance(raw, (int, float)):
+                    continue
+                c = normalize_coin(raw)
+                if (
+                    c
+                    and TICKER_RE.match(c)
+                    and c not in BLOCKED_COIN_TOKENS
+                    and not c.startswith("CICLO")
+                ):
                     found.append(c)
                     break
     return found, len(body)
@@ -294,8 +326,55 @@ def audit_cycle_sync(
     }
 
 
+def split_trader_lanes(pase_data: Any) -> tuple[list[str], list[str], list[str]]:
+    verde: list[str] = []
+    rojo: list[str] = []
+    general: list[str] = []
+
+    if isinstance(pase_data, dict):
+        for lane_key, target in (
+            ("trader_verde", verde),
+            ("carril_rapido", verde),
+            ("rapido", verde),
+        ):
+            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
+        for lane_key, target in (
+            ("trader_rojo", rojo),
+            ("carril_lento", rojo),
+            ("lento", rojo),
+            ("swing", rojo),
+        ):
+            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
+
+        def walk_lanes(node: Any) -> None:
+            if isinstance(node, list):
+                for item in node:
+                    walk_lanes(item)
+            elif isinstance(node, dict):
+                lane = str(node.get("carril") or node.get("lane") or node.get("trader") or "").lower()
+                coin = normalize_coin(node.get("coin") or node.get("symbol") or node.get("ticker"))
+                if coin and TICKER_RE.match(coin) and coin not in BLOCKED_COIN_TOKENS:
+                    if "lento" in lane or "rojo" in lane or "swing" in lane:
+                        rojo.append(coin)
+                    elif "rapido" in lane or "verde" in lane or "beta" in lane:
+                        verde.append(coin)
+                    else:
+                        general.append(coin)
+                for v in node.values():
+                    if isinstance(v, (list, dict)):
+                        walk_lanes(v)
+
+        walk_lanes(pase_data)
+
+    return (
+        sorted(set(verde)),
+        sorted(set(rojo)),
+        sorted(set(general)),
+    )
+
+
 def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
-    """Audita F-33 (autopsia), F-34 (carriles), F-35 (HTTP 451 / taker 0) y F-36 (duplicados/muestra)."""
+    """Audita F-33 (autopsia), F-34/F-36 (carriles/espejo/muestra), F-35 (HTTP 451/taker 0) y F-38 (pase VR)."""
     ea = json_payloads.get("estado_alertas")
     ea = ea if isinstance(ea, dict) else {}
 
@@ -329,7 +408,7 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
     taker_cero_set = sorted(set(taker_cero_coins))
     excluidos_set = sorted(set(datos_parciales_excluidos))
 
-    # F-34 / F-36: Duplicados entre carriles opuestos y listas espejo
+    # F-34 / F-36: Duplicados entre carriles opuestos y listas espejo en estado_alertas
     def _lane_set(key: str) -> set[str]:
         return set(extract_coins_from_json(ea.get(key)))
 
@@ -341,6 +420,10 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
 
     opuestos = sorted((activas & (lento | verde_a_roja)) | (relevos & ordenes_verdes))
     espejo_duplicado = bool(ordenes_verdes and lento and ordenes_verdes == lento)
+
+    # F-38: Solapamiento Verde/Rojo en pase_trader_ia.json
+    pase_verde, pase_rojo, _ = split_trader_lanes(json_payloads.get("pase_trader"))
+    pase_overlap_coins = sorted(set(pase_verde) & set(pase_rojo))
 
     # F-33: Base de comparacion en autopsia_rojas_mensual
     autopsia = ea.get("autopsia_rojas_mensual")
@@ -366,7 +449,11 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
         or len(opuestos) > 0
         or espejo_duplicado
     )
-    has_warn = http_451_count > 0 or len(taker_cero_set) > 0
+    has_warn = (
+        http_451_count > 0
+        or len(taker_cero_set) > 0
+        or len(pase_overlap_coins) > 0
+    )
 
     return {
         "http_451_count": http_451_count,
@@ -375,6 +462,8 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
         "datos_parciales_excluidos": len(excluidos_set),
         "duplicados_carril": len(opuestos),
         "duplicados_carril_coins": opuestos[:15],
+        "pase_overlap_vr": len(pase_overlap_coins),
+        "pase_overlap_coins": pase_overlap_coins[:15],
         "espejo_ordenes_verdes_duplicado": espejo_duplicado,
         "autopsia_base_unificada": autopsia_base_unificada,
         "muestra_autopsia_ok": muestra_autopsia_ok,
@@ -412,7 +501,7 @@ def build_manifest(
     }
 
     return {
-        "schema_version": "1.5",
+        "schema_version": "1.6",
         "version_contrato": "1.1",
         "id_ciclo": id_ciclo,
         "fecha_corte_art": now_art.strftime("%Y-%m-%d"),
@@ -428,58 +517,12 @@ def build_manifest(
             "taker_cero_count": json_salud["taker_cero_count"],
             "datos_parciales_excluidos": json_salud["datos_parciales_excluidos"],
             "duplicados_carril": json_salud["duplicados_carril"],
+            "pase_overlap_vr": json_salud["pase_overlap_vr"],
             "autopsia_base_unificada": json_salud["autopsia_base_unificada"],
             "muestra_autopsia_ok": json_salud["muestra_autopsia_ok"],
             "veredicto_supervisor": "PENDIENTE",
         },
     }
-
-
-def split_trader_lanes(pase_data: Any) -> tuple[list[str], list[str], list[str]]:
-    verde: list[str] = []
-    rojo: list[str] = []
-    general: list[str] = []
-
-    if isinstance(pase_data, dict):
-        for lane_key, target in (
-            ("trader_verde", verde),
-            ("carril_rapido", verde),
-            ("rapido", verde),
-        ):
-            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
-        for lane_key, target in (
-            ("trader_rojo", rojo),
-            ("carril_lento", rojo),
-            ("lento", rojo),
-            ("swing", rojo),
-        ):
-            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
-
-        def walk_lanes(node: Any) -> None:
-            if isinstance(node, list):
-                for item in node:
-                    walk_lanes(item)
-            elif isinstance(node, dict):
-                lane = str(node.get("carril") or node.get("lane") or node.get("trader") or "").lower()
-                coin = normalize_coin(node.get("coin") or node.get("symbol") or node.get("ticker"))
-                if coin:
-                    if "lento" in lane or "rojo" in lane or "swing" in lane:
-                        rojo.append(coin)
-                    elif "rapido" in lane or "verde" in lane or "beta" in lane:
-                        verde.append(coin)
-                    else:
-                        general.append(coin)
-                for v in node.values():
-                    if isinstance(v, (list, dict)):
-                        walk_lanes(v)
-
-        walk_lanes(pase_data)
-
-    return (
-        sorted(set(verde)),
-        sorted(set(rojo)),
-        sorted(set(general)),
-    )
 
 
 def build_eleven_questions(
@@ -542,7 +585,7 @@ def build_eleven_questions(
     # P6: Amarillas / rebote
     q6_coins, q6_rows, q6_err = sheet_summary("2_ETAPA2_AMARILLAS_SEGUIMIENTO")
 
-    # P7: Integridad + sync + JSON salud (F-33..F-36) + FUENTE_USADA
+    # P7: Integridad + sync + JSON salud (F-33..F-38) + FUENTE_USADA
     q7_fails = [
         k
         for k, v in excel_audits.items()
@@ -558,15 +601,18 @@ def build_eleven_questions(
     q7_text = (
         f"FUENTE_USADA={source_used} | sync={sync_audit['status']} | json_salud={json_salud['status']} "
         f"| mismatches={sync_audit['mismatches']} | stale={sync_audit['stale_sources']} "
-        f"| dup_carril={json_salud['duplicados_carril']} | autopsia_ok={json_salud['autopsia_base_unificada']} "
-        f"| muestra_ok={json_salud['muestra_autopsia_ok']} | http_451={json_salud['http_451_count']} "
-        f"| excel_fails={q7_fails} | json_errs={q7_json_errs}"
+        f"| dup_carril={json_salud['duplicados_carril']} | pase_overlap_vr={json_salud['pase_overlap_vr']} "
+        f"| autopsia_ok={json_salud['autopsia_base_unificada']} | muestra_ok={json_salud['muestra_autopsia_ok']} "
+        f"| http_451={json_salud['http_451_count']} | excel_fails={q7_fails} | json_errs={q7_json_errs}"
     )
 
     # P8: Ranking por prioridad
     if verde_coins or rojo_coins or general_coins:
         q8_state = "OK"
-        q8_text = f"Verde={verde_coins[:8]} | Rojo={rojo_coins[:8]} | General={general_coins[:8]}"
+        q8_text = (
+            f"Verde={verde_coins[:8]} | Rojo={rojo_coins[:8]} | General={general_coins[:8]} "
+            f"| overlap_VR={json_salud['pase_overlap_coins']}"
+        )
     else:
         q8_state = "WARN_SIN_PASE"
         q8_text = empty_note
@@ -690,7 +736,7 @@ def build_eleven_questions(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.5")
+    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.6")
     parser.add_argument("--repo-dir", default=".", help="Ruta raiz del repositorio")
     parser.add_argument("--out", default="reporte_auditoria.json", help="Archivo de salida JSON")
     parser.add_argument("--write-manifest", action="store_true", help="Actualiza manifest_ciclo.json")
@@ -735,7 +781,6 @@ def main() -> int:
         sorted(PRE_EXPLOSION_CORE_SHEETS - pre_sheets) if pre_sheets else sorted(PRE_EXPLOSION_CORE_SHEETS)
     )
 
-    # Actualizar metricas de Excel en manifest.salud
     total_excel_errors = sum(len(v.get("error_cells", [])) for v in excel_audits.values())
     total_xlfn = sum(len(v.get("xlfn_formulas", [])) for v in excel_audits.values())
     manifest["salud"]["errores_excel"] = total_excel_errors
@@ -767,7 +812,7 @@ def main() -> int:
         )
 
     report = {
-        "schema_version": "1.5",
+        "schema_version": "1.6",
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
@@ -785,14 +830,15 @@ def main() -> int:
     )
 
     print(
-        f"[SUPERVISOR v1.5] status={overall_status} | ciclo={manifest['id_ciclo']} "
+        f"[SUPERVISOR v1.6] status={overall_status} | ciclo={manifest['id_ciclo']} "
         f"| fuente={args.fuente_usada} | sync={sync_audit['status']} "
         f"| json_salud={json_salud['status']} | fails={fail_count} | warns={warn_count}"
     )
     print(
         f"  - JSON salud: {json_salud['status']} | http_451={json_salud['http_451_count']} "
         f"| taker0={json_salud['taker_cero_count']} | dup_carril={json_salud['duplicados_carril']} "
-        f"| autopsia_ok={json_salud['autopsia_base_unificada']} | muestra_ok={json_salud['muestra_autopsia_ok']}"
+        f"| pase_overlap_vr={json_salud['pase_overlap_vr']} | autopsia_ok={json_salud['autopsia_base_unificada']} "
+        f"| muestra_ok={json_salud['muestra_autopsia_ok']}"
     )
     for k, info in excel_audits.items():
         print(
