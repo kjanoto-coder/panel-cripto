@@ -61,7 +61,13 @@ jobs:
               if isinstance(ts, (int, float)) and ts > 0:
                   age_min = (time.time() - ts) / 60.0
                   assert age_min <= 120, f"{path} vencido ({age_min:.1f} min)"
-          print("JSONs validados OK.")
+          with open("reporte_ia_tactico.json", "r", encoding="utf-8") as f:
+              rep = json.load(f)
+          print(
+              f"JSONs OK | schema={rep.get('schema_version')} | "
+              f"cadena={rep.get('estado_cadena')} | "
+              f"max_fecha_ganadoras={rep.get('max_fecha_ganadoras')}"
+          )
           EOF
 
       - name: Guardar historial, Excel táctico V6 y reporte IA sin conflictos
