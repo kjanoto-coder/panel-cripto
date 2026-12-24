@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.4
+Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.5
 Audita cadenas Excel/JSON/manifest con parseo real de etapas sin modificar archivos.
+Incluye validaciones F-33 (autopsia), F-34 (carriles), F-35 (HTTP 451 / taker 0) y F-36 (duplicados/muestra).
 """
 
 from __future__ import annotations
@@ -293,7 +294,103 @@ def audit_cycle_sync(
     }
 
 
-def build_manifest(repo_dir: Path, now_art: datetime, source_used: str, json_payloads: dict[str, Any]) -> dict[str, Any]:
+def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
+    """Audita F-33 (autopsia), F-34 (carriles), F-35 (HTTP 451 / taker 0) y F-36 (duplicados/muestra)."""
+    ea = json_payloads.get("estado_alertas")
+    ea = ea if isinstance(ea, dict) else {}
+
+    # F-35: HTTP 451 y taker_buy_pct == 0.0
+    live_cov = ea.get("live_coverage") or {}
+    net_errs = live_cov.get("net_errors") or {}
+    http_451_count = int(net_errs.get("http_451") or 0)
+
+    taker_cero_coins: list[str] = []
+    datos_parciales_excluidos: list[str] = []
+
+    def _scan_taker(node: Any) -> None:
+        if isinstance(node, list):
+            for item in node:
+                _scan_taker(item)
+        elif isinstance(node, dict):
+            coin = normalize_coin(node.get("coin") or node.get("symbol") or node.get("ticker"))
+            if coin and "taker_buy_pct" in node:
+                try:
+                    if float(node["taker_buy_pct"]) == 0.0:
+                        taker_cero_coins.append(coin)
+                        if str(node.get("estado_dato") or "").upper() == "DATO_PARCIAL":
+                            datos_parciales_excluidos.append(coin)
+                except (TypeError, ValueError):
+                    pass
+            for v in node.values():
+                if isinstance(v, (list, dict)):
+                    _scan_taker(v)
+
+    _scan_taker(ea)
+    taker_cero_set = sorted(set(taker_cero_coins))
+    excluidos_set = sorted(set(datos_parciales_excluidos))
+
+    # F-34 / F-36: Duplicados entre carriles opuestos y listas espejo
+    def _lane_set(key: str) -> set[str]:
+        return set(extract_coins_from_json(ea.get(key)))
+
+    activas = _lane_set("lista_trader_entrada_activa") | _lane_set("entrada_activa")
+    lento = _lane_set("pool_verde_carril_lento")
+    verde_a_roja = _lane_set("carril_verde_a_roja_pregatillo")
+    relevos = _lane_set("relevos_urgentes_explotar")
+    ordenes_verdes = _lane_set("ordenes_verdes")
+
+    opuestos = sorted((activas & (lento | verde_a_roja)) | (relevos & ordenes_verdes))
+    espejo_duplicado = bool(ordenes_verdes and lento and ordenes_verdes == lento)
+
+    # F-33: Base de comparacion en autopsia_rojas_mensual
+    autopsia = ea.get("autopsia_rojas_mensual")
+    autopsia_base_unificada = True
+    if isinstance(autopsia, list) and autopsia:
+        tiene_corte = all(
+            isinstance(x, dict) and ("pct_vs_corte_ciclo" in x or "id_ciclo" in x)
+            for x in autopsia[:20]
+        )
+        autopsia_base_unificada = tiene_corte
+
+    # F-36: Coherencia muestra_autopsia vs autopsia_rojas_mes_count
+    stats = ea.get("autopsia_stats") or {}
+    muestra_n = int(stats.get("muestra_autopsia") or 0)
+    mes_count = int(
+        ea.get("autopsia_rojas_mes_count") or (len(autopsia) if isinstance(autopsia, list) else 0)
+    )
+    muestra_autopsia_ok = not (mes_count > 0 and muestra_n == 0)
+
+    has_fail = (
+        (not autopsia_base_unificada)
+        or (not muestra_autopsia_ok)
+        or len(opuestos) > 0
+        or espejo_duplicado
+    )
+    has_warn = http_451_count > 0 or len(taker_cero_set) > 0
+
+    return {
+        "http_451_count": http_451_count,
+        "taker_cero_count": len(taker_cero_set),
+        "taker_cero_coins": taker_cero_set[:15],
+        "datos_parciales_excluidos": len(excluidos_set),
+        "duplicados_carril": len(opuestos),
+        "duplicados_carril_coins": opuestos[:15],
+        "espejo_ordenes_verdes_duplicado": espejo_duplicado,
+        "autopsia_base_unificada": autopsia_base_unificada,
+        "muestra_autopsia_ok": muestra_autopsia_ok,
+        "muestra_autopsia": muestra_n,
+        "autopsia_rojas_mes_count": mes_count,
+        "status": "FAIL" if has_fail else ("WARN" if has_warn else "OK"),
+    }
+
+
+def build_manifest(
+    repo_dir: Path,
+    now_art: datetime,
+    source_used: str,
+    json_payloads: dict[str, Any],
+    json_salud: dict[str, Any],
+) -> dict[str, Any]:
     existing, _ = load_json_safe(repo_dir / CANONICAL_FILES["manifest"])
     estado_alertas = json_payloads.get("estado_alertas")
     estado_matriz = json_payloads.get("estado_matriz")
@@ -315,13 +412,26 @@ def build_manifest(repo_dir: Path, now_art: datetime, source_used: str, json_pay
     }
 
     return {
-        "schema_version": "1.4",
+        "schema_version": "1.5",
+        "version_contrato": "1.1",
         "id_ciclo": id_ciclo,
         "fecha_corte_art": now_art.strftime("%Y-%m-%d"),
         "timestamp_art": now_art.isoformat(),
         "timestamp_utc": now_art.astimezone(timezone.utc).isoformat(),
         "fuente_usada": source_used,
         "hashes_16": hashes,
+        "salud": {
+            "errores_excel": 0,
+            "formulas_xlfn": 0,
+            "desfase_fechas": False,
+            "http_451_count": json_salud["http_451_count"],
+            "taker_cero_count": json_salud["taker_cero_count"],
+            "datos_parciales_excluidos": json_salud["datos_parciales_excluidos"],
+            "duplicados_carril": json_salud["duplicados_carril"],
+            "autopsia_base_unificada": json_salud["autopsia_base_unificada"],
+            "muestra_autopsia_ok": json_salud["muestra_autopsia_ok"],
+            "veredicto_supervisor": "PENDIENTE",
+        },
     }
 
 
@@ -379,6 +489,7 @@ def build_eleven_questions(
     json_statuses: dict[str, str | None],
     json_payloads: dict[str, Any],
     sync_audit: dict[str, Any],
+    json_salud: dict[str, Any],
     source_used: str,
 ) -> list[dict[str, Any]]:
     empty_note = f"0 casos verificados (sin filas activas @ {now_iso})"
@@ -413,7 +524,10 @@ def build_eleven_questions(
         radar_n = ea.get("total_radar_vivo_binance", ea.get("total_activos", 0))
         vr_n = ea.get("total_saltos_verde_a_rojo", 0)
         q4_state = "OK"
-        q4_text = f"BTC={btc_px} | radar_vivo={radar_n} | saltos_VR={vr_n}"
+        q4_text = (
+            f"BTC={btc_px} | radar_vivo={radar_n} | saltos_VR={vr_n} "
+            f"| http_451={json_salud['http_451_count']} | taker0={json_salud['taker_cero_count']}"
+        )
     else:
         q4_state = "WARN_SIN_DATOS"
         q4_text = empty_note
@@ -428,22 +542,24 @@ def build_eleven_questions(
     # P6: Amarillas / rebote
     q6_coins, q6_rows, q6_err = sheet_summary("2_ETAPA2_AMARILLAS_SEGUIMIENTO")
 
-    # P7: Integridad + sync + FUENTE_USADA
+    # P7: Integridad + sync + JSON salud (F-33..F-36) + FUENTE_USADA
     q7_fails = [
         k
         for k, v in excel_audits.items()
         if v.get("status") not in ("OK", "MISSING", "WARN_NO_OPENPYXL")
     ]
     q7_json_errs = {k: err for k, err in json_statuses.items() if err and err != "missing"}
-    if q7_fails or q7_json_errs or sync_audit["status"] == "FAIL":
+    if q7_fails or q7_json_errs or sync_audit["status"] == "FAIL" or json_salud["status"] == "FAIL":
         q7_state = "FAIL"
-    elif sync_audit["status"] == "WARN":
+    elif sync_audit["status"] == "WARN" or json_salud["status"] == "WARN":
         q7_state = "WARN_SYNC"
     else:
         q7_state = "OK"
     q7_text = (
-        f"FUENTE_USADA={source_used} | sync={sync_audit['status']} "
+        f"FUENTE_USADA={source_used} | sync={sync_audit['status']} | json_salud={json_salud['status']} "
         f"| mismatches={sync_audit['mismatches']} | stale={sync_audit['stale_sources']} "
+        f"| dup_carril={json_salud['duplicados_carril']} | autopsia_ok={json_salud['autopsia_base_unificada']} "
+        f"| muestra_ok={json_salud['muestra_autopsia_ok']} | http_451={json_salud['http_451_count']} "
         f"| excel_fails={q7_fails} | json_errs={q7_json_errs}"
     )
 
@@ -574,7 +690,7 @@ def build_eleven_questions(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.4")
+    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.5")
     parser.add_argument("--repo-dir", default=".", help="Ruta raiz del repositorio")
     parser.add_argument("--out", default="reporte_auditoria.json", help="Archivo de salida JSON")
     parser.add_argument("--write-manifest", action="store_true", help="Actualiza manifest_ciclo.json")
@@ -604,12 +720,8 @@ def main() -> int:
         json_statuses[k] = err
         json_payloads[k] = data
 
-    manifest = build_manifest(repo_dir, now_art, args.fuente_usada, json_payloads)
-    if args.write_manifest:
-        (repo_dir / CANONICAL_FILES["manifest"]).write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+    json_salud = audit_json_salud(json_payloads)
+    manifest = build_manifest(repo_dir, now_art, args.fuente_usada, json_payloads, json_salud)
 
     excel_keys = [
         "cazador_excel",
@@ -623,7 +735,15 @@ def main() -> int:
         sorted(PRE_EXPLOSION_CORE_SHEETS - pre_sheets) if pre_sheets else sorted(PRE_EXPLOSION_CORE_SHEETS)
     )
 
+    # Actualizar metricas de Excel en manifest.salud
+    total_excel_errors = sum(len(v.get("error_cells", [])) for v in excel_audits.values())
+    total_xlfn = sum(len(v.get("xlfn_formulas", [])) for v in excel_audits.values())
+    manifest["salud"]["errores_excel"] = total_excel_errors
+    manifest["salud"]["formulas_xlfn"] = total_xlfn
+
     sync_audit = audit_cycle_sync(now_art, manifest, json_payloads)
+    manifest["salud"]["desfase_fechas"] = bool(sync_audit["mismatches"] or sync_audit["stale_sources"])
+
     preguntas = build_eleven_questions(
         now_art.isoformat(),
         repo_dir,
@@ -631,20 +751,29 @@ def main() -> int:
         json_statuses,
         json_payloads,
         sync_audit,
+        json_salud,
         args.fuente_usada,
     )
 
     fail_count = sum(1 for q in preguntas if q["estado"] == "FAIL")
     warn_count = sum(1 for q in preguntas if str(q["estado"]).startswith("WARN"))
     overall_status = "FAIL" if fail_count > 0 else ("WARN" if warn_count > 0 else "OK")
+    manifest["salud"]["veredicto_supervisor"] = overall_status
+
+    if args.write_manifest:
+        (repo_dir / CANONICAL_FILES["manifest"]).write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
 
     report = {
-        "schema_version": "1.4",
+        "schema_version": "1.5",
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
         "manifest": manifest,
         "sync_audit": sync_audit,
+        "json_salud": json_salud,
         "excel_audits": excel_audits,
         "json_statuses": json_statuses,
         "preguntas_11": preguntas,
@@ -656,8 +785,14 @@ def main() -> int:
     )
 
     print(
-        f"[SUPERVISOR v1.4] status={overall_status} | ciclo={manifest['id_ciclo']} "
-        f"| fuente={args.fuente_usada} | sync={sync_audit['status']} | fails={fail_count} | warns={warn_count}"
+        f"[SUPERVISOR v1.5] status={overall_status} | ciclo={manifest['id_ciclo']} "
+        f"| fuente={args.fuente_usada} | sync={sync_audit['status']} "
+        f"| json_salud={json_salud['status']} | fails={fail_count} | warns={warn_count}"
+    )
+    print(
+        f"  - JSON salud: {json_salud['status']} | http_451={json_salud['http_451_count']} "
+        f"| taker0={json_salud['taker_cero_count']} | dup_carril={json_salud['duplicados_carril']} "
+        f"| autopsia_ok={json_salud['autopsia_base_unificada']} | muestra_ok={json_salud['muestra_autopsia_ok']}"
     )
     for k, info in excel_audits.items():
         print(
