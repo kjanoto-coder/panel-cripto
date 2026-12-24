@@ -1,32 +1,46 @@
 {
-  "schema_version": "1.3",
-  "overall_status": "WARN",
-  "fail_count": 0,
-  "warn_count": 10,
+  "schema_version": "1.4",
+  "overall_status": "FAIL",
+  "fail_count": 1,
+  "warn_count": 0,
   "manifest": {
-    "schema_version": "1.3",
-    "id_ciclo": "PE-20261224-123741",
+    "schema_version": "1.4",
+    "id_ciclo": "PE-20261224-125137",
     "fecha_corte_art": "2026-12-24",
-    "timestamp_art": "2026-12-24T12:42:06.171531-03:00",
-    "timestamp_utc": "2026-12-24T15:42:06.171531+00:00",
+    "timestamp_art": "2026-12-24T12:58:55.550153-03:00",
+    "timestamp_utc": "2026-12-24T15:58:55.550153+00:00",
     "fuente_usada": "MATRIZ_CENTRAL",
     "hashes_16": {
-      "cazador_excel": "82bd02af29d85b38",
-      "pre_explosion_excel": "ad73e5e2879d9bdd",
-      "ganadoras_excel": "e72dd9012f6161be",
+      "cazador_excel": "742a8629d1274de8",
+      "pre_explosion_excel": "842f3c43aea2ccb2",
+      "ganadoras_excel": "e83f517aa79c161f",
       "matriz_excel": "d0f2a13d0bc7b6d7",
-      "estado_alertas": "076d63badbf7f098",
+      "estado_alertas": "65f0a18bb5575264",
       "estado_matriz": "6d162cf67fc32e90",
-      "pase_trader": "7fa3825d7c88ef94",
-      "historial_ganadoras": "a468da51dd6aff19",
-      "reporte_tactico": "31b3f30cf0538357"
+      "pase_trader": "a5acbed106c0e2fa",
+      "historial_ganadoras": "0b3b47f945b74f49",
+      "reporte_tactico": "83f4590bfc8f88b9"
     }
+  },
+  "sync_audit": {
+    "manifest_id_ciclo": "PE-20261224-125137",
+    "json_id_ciclos": {
+      "estado_alertas": "PE-20261224-125137",
+      "estado_matriz": "PE-20261222-232337",
+      "pase_trader": "PE-20261222-232337"
+    },
+    "mismatches": [
+      "estado_matriz:PE-20261222-232337 != manifest:PE-20261224-125137",
+      "pase_trader:PE-20261222-232337 != manifest:PE-20261224-125137"
+    ],
+    "stale_sources": [],
+    "status": "FAIL"
   },
   "excel_audits": {
     "cazador_excel": {
       "file": "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
       "exists": true,
-      "sha256_16": "82bd02af29d85b38",
+      "sha256_16": "742a8629d1274de8",
       "sheets_count": 14,
       "sheets": [
         "1_RESUMEN_MENSUAL_IA",
@@ -51,7 +65,7 @@
     "pre_explosion_excel": {
       "file": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
       "exists": true,
-      "sha256_16": "ad73e5e2879d9bdd",
+      "sha256_16": "842f3c43aea2ccb2",
       "sheets_count": 18,
       "sheets": [
         "0_DASHBOARD_EJECUTIVO",
@@ -81,7 +95,7 @@
     "ganadoras_excel": {
       "file": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
       "exists": true,
-      "sha256_16": "e72dd9012f6161be",
+      "sha256_16": "e83f517aa79c161f",
       "sheets_count": 10,
       "sheets": [
         "NOVIEMBRE 2026",
@@ -133,78 +147,78 @@
       "id": 1,
       "pregunta": "Rojas comprimidas de hoy y cuales estan en PRE-GATILLO",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (4_ETAPA4_ROJAS_PREGATILLO, 15_COMPRIMIDAS_SEG_CONTINUO)",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "filas_4=35, filas_15=1639, coins=['01DICIEMBREMARTES3320261201', '01NOVIEMBREDOMINGO920261101', '02DICIEMBREMIRCOLES5420261202', '02NOVIEMBRELUNES720261102', '03NOVIEMBREMARTES620261103', '04DICIEMBREVIERNES3620261204', '04NOVIEMBREMIRCOLES1120261104', '05DICIEMBRESBADO2520261205', '05NOVIEMBREJUEVES920261105', '06DICIEMBREDOMINGO4820261206', '06NOVIEMBREVIERNES520261106', '07DICIEMBRELUNES520261207']"
     },
     {
       "id": 2,
       "pregunta": "Pre-Explosion de dias anteriores evolucionadas hacia Pre-Gatillo",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (6_PRE_EXPLOSION_PROCESO)",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "filas=10, coins=['CICLOPE20261222232337CORTEROJAS20261222ACTUALIZADO20261222232613ARTSPOTSINAPALANCAMIENTOFULLLIVE']"
     },
     {
       "id": 3,
       "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "filas=42, coins=['10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21']"
     },
     {
       "id": 4,
       "pregunta": "Ruido actual de Binance en vivo vs. informacion del sistema",
       "fuente_primaria": "estado_alertas_cripto.json + snapshot Binance Spot",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "BTC=49356.44 | radar_vivo=15 | saltos_VR=0"
     },
     {
       "id": 5,
       "pregunta": "Pre-Gatillo con patron de ganadoras listas para entrar",
       "fuente_primaria": "pase_trader_ia.json + 7_AUTOPSIA_GANADORAS",
-      "estado": "WARN_SIN_PASE",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "Pase total=58 (['0G', 'ALGO', 'ALLO', 'ALPINE', 'APE', 'ARK', 'ATM', 'AUDIO', 'AWE', 'BANANAS31', 'BARD', 'BEL'])"
     },
     {
       "id": 6,
       "pregunta": "Monedas caidas con rebote / re-compresion",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (2_ETAPA2_AMARILLAS_SEGUIMIENTO)",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "filas=4, coins=['CICLOPE20261222232337CORTEROJAS20261222ACTUALIZADO20261222232613ARTSPOTSINAPALANCAMIENTOFULLLIVE']"
     },
     {
       "id": 7,
       "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA",
       "fuente_primaria": "Todos los .xlsx y .json canonicos",
-      "estado": "OK",
-      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | excel_fails=[] | json_errs={}"
+      "estado": "FAIL",
+      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | mismatches=['estado_matriz:PE-20261222-232337 != manifest:PE-20261224-125137', 'pase_trader:PE-20261222-232337 != manifest:PE-20261224-125137'] | stale=[] | excel_fails=[] | json_errs={}"
     },
     {
       "id": 8,
       "pregunta": "Ranking por prioridad para Trader Verde / Trader Rojo y relevos",
       "fuente_primaria": "pase_trader_ia.json + MATRIZ_CENTRAL_MAESTRA.xlsx",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "Verde=['ALPINE', 'AUDIO', 'AWE', 'BICO', 'BLUR', 'DYM', 'HYPER', 'KSM'] | Rojo=['0G', 'ALPINE', 'ATM', 'AUDIO', 'AWE', 'BANANAS31', 'BEL', 'BICO'] | General=['ALGO', 'ALLO', 'APE', 'ARK', 'BARD', 'BIO', 'BREV', 'CRV']"
     },
     {
       "id": 9,
       "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes",
       "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "Excel_filas=85 (muestra=['10', '11', '12', '13', '14', '15', '16', '17']) | hist_json_coins=0"
     },
     {
       "id": 10,
       "pregunta": "Ganadoras recientes que vuelven a Pre-Explosion (re-compresion)",
       "fuente_primaria": "8_AUTOPSIA_ROJAS_MENSUAL + 5E_TESOROS_CICLO_COMPLETO",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "Re-compresion_cruce=['10', '11'] (autopsia_filas=175)"
     },
     {
       "id": 11,
       "pregunta": "Explosiones externas fuera del radar y catalogacion",
       "fuente_primaria": "Top 24h Binance vs. HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
-      "estado": "WARN_PENDIENTE_PARSEO",
-      "respuesta": "0 casos verificados (sin fuente viva cargada @ 2026-12-24T12:42:06.171531-03:00)"
+      "estado": "OK",
+      "respuesta": "Cazador_filas=316 | fuera_radar_estimados=['01DICIEMBREMARTES3320261201', '01NOVIEMBREDOMINGO920261101', '02DICIEMBREMIRCOLES5420261202', '02NOVIEMBRELUNES720261102', '03NOVIEMBREMARTES620261103', '04DICIEMBREVIERNES3620261204', '04NOVIEMBREMIRCOLES1120261104', '05DICIEMBRESBADO2520261205', '05NOVIEMBREJUEVES920261105', '06DICIEMBREDOMINGO4820261206']"
     }
   ]
 }
