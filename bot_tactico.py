@@ -715,7 +715,6 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     hoy_iso = hoy_date.strftime("%Y-%m-%d")
     hoy_corta = hoy_date.strftime("%d/%m")
 
-    # Limpieza y rotación real en posta usando precio en vivo de Binance
     posta = historial.get("posta", {})
     for sym_old in list(posta.keys()):
         info_old = posta[sym_old]
@@ -744,7 +743,6 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
             del posta[sym_old]
             continue
 
-    # Podar colas para evitar saturación en corridas cada 30 min
     for et_cap, max_cap in ((1, MAX_POSTA_VERDE), (2, MAX_POSTA_AMARILLO), (3, MAX_POSTA_ROJO)):
         syms_et = [s for s, d in posta.items() if int(d.get("etapa", 1)) == et_cap]
         if len(syms_et) > max_cap:
@@ -765,7 +763,6 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         reverse=True,
     )[: (MAX_POSTA_VERDE + MAX_POSTA_AMARILLO + MAX_POSTA_ROJO)]
 
-    # Dos colas separadas: Cupo A (Fuera del Radar / nuevas) + Cupo B (Repesca)
     cupo_restante_hoy = max(0, MAX_VERDES_DIA - len(verdes_hoy_set))
     cand_nuevas = sorted(
         [x for x in cand if not x["es_repesca"] and rep_map.get(x["base"], 0) == 0],
@@ -971,7 +968,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     guardar_historial(historial)
     dictamen = (
         f"Ciclo Cazador Táctico unificado (SPOT PURO): cupo diario VERDE {len(verdes_hoy_set)}/{MAX_VERDES_DIA}, "
-        "rotación ROJO con precio vivo, sin sintéticos y Excel V6 ordenado."
+        "rotación ROJO con precio vivo, sin sintéticos y Excel V6 sincronizado al último corte."
     )
     return (
         {
@@ -1002,7 +999,6 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
             if p_ini <= 0:
                 continue
 
-            # Si es ROJO ya graduada en un día previo, actualizar su fila original en vez de clonar
             if grp == "ROJO" and not it.get("graduada_hoy"):
                 f_ref = str(it.get("fecha_graduacion_rojo") or it.get("fecha_iso") or hoy_iso)[:10]
                 key_orig = f"{sym}_{f_ref}"
@@ -1065,7 +1061,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
 
 # ==============================================================================
-# EXCEL MAESTRO V6 (DISEÑO 100% INTACTO + SIN ARRASTRE NI BORRADO EN CADENA)
+# FUNCIONES DE SINCRONIZACIÓN TOTAL (HOJAS 1, 4, 6, 7, 8, 9)
 # ==============================================================================
 def _ultima_fila_real(ws, col_idx=2, start_row=5):
     for r in range(ws.max_row, start_row - 1, -1):
@@ -1074,6 +1070,314 @@ def _ultima_fila_real(ws, col_idx=2, start_row=5):
     return start_row - 1
 
 
+def _actualizar_rangos_formulas_maestro(wb, last_r3):
+    """Amplía dinámicamente cualquier rango fijo de '3_REGISTRO_MAESTRO' (ej. $25513 -> last_r3)."""
+    patron = re.compile(r"('3_REGISTRO_MAESTRO'!\$[A-Z]+\$5:\$[A-Z]+\$)\d+")
+    for nombre_hoja in ("1_RESUMEN_MENSUAL_IA", "6_FILTRO_POTENCIAL_VERDE"):
+        if nombre_hoja not in wb.sheetnames:
+            continue
+        ws = wb[nombre_hoja]
+        for row in ws.iter_rows(min_row=1, max_row=ws.max_row, min_col=1, max_col=ws.max_column):
+            for cell in row:
+                val = cell.value
+                if isinstance(val, str) and val.startswith("=") and "3_REGISTRO_MAESTRO" in val:
+                    nuevo = patron.sub(lambda m: f"{m.group(1)}{last_r3}", val)
+                    if nuevo != val:
+                        cell.value = nuevo
+
+
+def _actualizar_hoja_4_ranking_monedas(wb, ws3, last_r3):
+    """Regenera 4_RANKING_MONEDAS completo hasta la última fila real de 3_REGISTRO_MAESTRO."""
+    if "4_RANKING_MONEDAS" not in wb.sheetnames:
+        return
+    ws4 = wb["4_RANKING_MONEDAS"]
+    periodo_b4 = ""
+    if "1_RESUMEN_MENSUAL_IA" in wb.sheetnames:
+        periodo_b4 = str(wb["1_RESUMEN_MENSUAL_IA"]["B4"].value or "").strip()[:7]
+    if not periodo_b4:
+        periodo_b4 = ahora_art().strftime("%Y-%m")
+
+    stats = {}
+    for row in ws3.iter_rows(min_row=5, max_row=last_r3, min_col=2, max_col=7, values_only=True):
+        f_val, per_val, _, _, mon_val, cat_val = row
+        if not mon_val:
+            continue
+        mon = str(mon_val).strip().upper()
+        if not mon or es_ticker_excluido_spot(mon):
+            continue
+        f_dt = _parsear_fecha_excel(f_val)
+        f_s = f_dt.strftime("%Y-%m-%d")
+        per_s = str(per_val or f_s[:7]).strip()[:7]
+        cat = str(cat_val or "").strip().upper()
+
+        st = stats.setdefault(mon, {
+            "tot": 0, "per": 0, "v": 0, "a": 0, "r": 0, "min_f": f_dt, "max_f": f_dt
+        })
+        st["tot"] += 1
+        if per_s == periodo_b4:
+            st["per"] += 1
+        if "VERDE" in cat:
+            st["v"] += 1
+        elif "AMARILL" in cat:
+            st["a"] += 1
+        elif "ROJ" in cat:
+            st["r"] += 1
+        if f_dt < st["min_f"]:
+            st["min_f"] = f_dt
+        if f_dt > st["max_f"]:
+            st["max_f"] = f_dt
+
+    orden = sorted(stats.items(), key=lambda kv: (-kv[1]["tot"], kv[0]))
+    for idx, (mon, st) in enumerate(orden, 1):
+        rr = 4 + idx
+        pct_v = (st["v"] / st["tot"]) if st["tot"] > 0 else 0.0
+        ws4.cell(rr, 1, idx)
+        ws4.cell(rr, 2, mon)
+        ws4.cell(rr, 3, st["tot"])
+        ws4.cell(rr, 4, st["per"])
+        ws4.cell(rr, 5, st["v"])
+        ws4.cell(rr, 6, st["a"])
+        ws4.cell(rr, 7, st["r"])
+        ws4.cell(rr, 8, pct_v).number_format = "0.00%"
+        ws4.cell(rr, 9, datetime.combine(st["min_f"], datetime.min.time())).number_format = "yyyy-mm-dd"
+        ws4.cell(rr, 10, datetime.combine(st["max_f"], datetime.min.time())).number_format = "yyyy-mm-dd"
+
+    for rr in range(5 + len(orden), ws4.max_row + 1):
+        for cc in range(1, 11):
+            ws4.cell(rr, cc).value = None
+
+
+def _actualizar_hoja_7_graduadas(wb, ws3, last_r3):
+    """Sincroniza 7_SEGUIMIENTO_GRADUADAS_30D hasta la última fila real de 3_REGISTRO_MAESTRO."""
+    if "7_SEGUIMIENTO_GRADUADAS_30D" not in wb.sheetnames:
+        return
+    ws7 = wb["7_SEGUIMIENTO_GRADUADAS_30D"]
+    existentes = {}
+    last_r7 = _ultima_fila_real(ws7, col_idx=2, start_row=5)
+    for r in range(5, last_r7 + 1):
+        mon = str(ws7.cell(r, 2).value or "").strip().upper()
+        if mon:
+            existentes[mon] = r
+
+    # Recorrer 3_REGISTRO_MAESTRO para detectar 1ª fecha, colores vistos, graduación ROJA y precio máx
+    por_mon = {}
+    for row in ws3.iter_rows(min_row=5, max_row=last_r3, min_col=2, max_col=14, values_only=True):
+        f_val = row[0]
+        mon_val = row[4]
+        cat_val = row[5]
+        p_ini_v = row[7]
+        p_max_v = row[12]
+        if not mon_val or f_val is None:
+            continue
+        mon = str(mon_val).strip().upper()
+        if not mon or es_ticker_excluido_spot(mon):
+            continue
+        f_dt = _parsear_fecha_excel(f_val)
+        f_s = f_dt.strftime("%Y-%m-%d")
+        cat = str(cat_val or "").strip().upper()
+        try:
+            p_ini = float(p_ini_v or 0.0)
+            p_max = float(p_max_v or p_ini)
+        except (TypeError, ValueError):
+            p_ini, p_max = 0.0, 0.0
+        if p_ini <= 0:
+            continue
+
+        d = por_mon.setdefault(mon, {
+            "f_ini": f_s, "p_ini": p_ini, "f_grad": "", "p_grad": 0.0,
+            "p_max": max(p_ini, p_max), "f_max": f_s,
+            "v": False, "a": False, "r": False,
+        })
+        if f_s < d["f_ini"]:
+            d["f_ini"] = f_s
+            d["p_ini"] = p_ini
+        if "VERDE" in cat:
+            d["v"] = True
+        elif "AMARILL" in cat:
+            d["a"] = True
+        elif "ROJ" in cat:
+            if not d["r"] or f_s < d["f_grad"]:
+                d["f_grad"] = f_s
+                d["p_grad"] = p_ini
+            d["r"] = True
+        if p_max > d["p_max"]:
+            d["p_max"] = p_max
+            d["f_max"] = f_s
+
+    for mon, d in sorted(por_mon.items(), key=lambda kv: (kv[1]["f_grad"] or "9999-99-99", kv[0])):
+        if not d["r"]:
+            continue
+        tres_col = "SI (🟢->🟡->🔴)" if (d["v"] and d["a"] and d["r"]) else ("PARCIAL (🟡->🔴)" if d["a"] else "PARCIAL (🔴)")
+        sub_pct = ((d["p_max"] - d["p_ini"]) / d["p_ini"]) * 100.0 if d["p_ini"] > 0 else 0.0
+        if sub_pct >= 10.0:
+            estado_txt = f"🏆 OBJETIVO LOGRADO ({sub_pct:+.1f}% >= +10%)"
+        elif sub_pct >= 8.0:
+            estado_txt = f"✅ REBOTE EXITOSO ({sub_pct:+.1f}% >= +8%)"
+        else:
+            estado_txt = f"⏳ EN SEGUIMIENTO ({sub_pct:+.1f}%)"
+
+        if mon in existentes:
+            rr = existentes[mon]
+            p_max_prev = float(ws7.cell(rr, 10).value or 0.0) if isinstance(ws7.cell(rr, 10).value, (int, float)) else 0.0
+            if d["p_max"] > p_max_prev:
+                ws7.cell(rr, 10, d["p_max"])
+                p_det = float(ws7.cell(rr, 4).value or d["p_ini"])
+                sub_upd = ((d["p_max"] - p_det) / p_det) * 100.0 if p_det > 0 else sub_pct
+                if sub_upd >= 10.0:
+                    ws7.cell(rr, 14, f"🏆 OBJETIVO LOGRADO ({sub_upd:+.1f}% >= +10%)")
+                elif sub_upd >= 8.0:
+                    ws7.cell(rr, 14, f"✅ REBOTE EXITOSO ({sub_upd:+.1f}% >= +8%)")
+            ws7.cell(rr, 8, tres_col)
+            ws7.cell(rr, 11, f"=IF(D{rr}>0,(J{rr}-D{rr})/D{rr},0)").number_format = "0.0%"
+            ws7.cell(rr, 13, f"=ROUND(L{rr}/24,1)")
+        else:
+            last_r7 += 1
+            rr = last_r7
+            d_ini = _parsear_fecha_excel(d["f_ini"])
+            d_max = _parsear_fecha_excel(d["f_max"])
+            horas = max(0, (d_max - d_ini).days * 24)
+            ws7.cell(rr, 1, rr - 4)
+            ws7.cell(rr, 2, mon)
+            ws7.cell(rr, 3, d["f_ini"])
+            ws7.cell(rr, 4, d["p_ini"])
+            ws7.cell(rr, 5, d["f_grad"])
+            ws7.cell(rr, 6, d["p_grad"] or d["p_ini"])
+            ws7.cell(rr, 7, 0.94).number_format = "0.0%"
+            ws7.cell(rr, 8, tres_col)
+            ws7.cell(rr, 9, "✅ SÍ ➔ PRE-EXPLOSIÓN (ETAPA VERDE)")
+            ws7.cell(rr, 10, d["p_max"])
+            ws7.cell(rr, 11, f"=IF(D{rr}>0,(J{rr}-D{rr})/D{rr},0)").number_format = "0.0%"
+            ws7.cell(rr, 12, horas)
+            ws7.cell(rr, 13, f"=ROUND(L{rr}/24,1)")
+            ws7.cell(rr, 14, estado_txt)
+            existentes[mon] = rr
+
+
+def _actualizar_hoja_8_escapadas(wb, ws3, last_r3):
+    """Regenera 8_AUDITORIA_ESCAPADAS con señales SPOT_PURO >= +8% hasta last_r3."""
+    if "8_AUDITORIA_ESCAPADAS" not in wb.sheetnames:
+        return
+    ws8 = wb["8_AUDITORIA_ESCAPADAS"]
+    filas_esc = []
+    vistas = set()
+
+    for row in ws3.iter_rows(min_row=5, max_row=last_r3, min_col=2, max_col=35, values_only=True):
+        f_val = row[0]
+        mon_val = row[4]
+        p_ini_v = row[7]
+        p_max_v = row[12]
+        conf_val = row[33] if len(row) > 33 else ""
+        if not mon_val or f_val is None:
+            continue
+        mon = str(mon_val).strip().upper()
+        if not mon or es_ticker_excluido_spot(mon):
+            continue
+        f_s = _parsear_fecha_excel(f_val).strftime("%Y-%m-%d")
+        try:
+            p_ini = float(p_ini_v or 0.0)
+            p_max = float(p_max_v or p_ini)
+        except (TypeError, ValueError):
+            continue
+        if p_ini <= 0 or p_max < p_ini:
+            continue
+        gan_dec = (p_max - p_ini) / p_ini
+        if gan_dec < 0.08:
+            continue
+        clave = (f_s, mon)
+        if clave in vistas:
+            continue
+        vistas.add(clave)
+        conf_txt = str(conf_val or "").upper()
+        es_conf = "SÍ" if ("SÍ" in conf_txt or "SI" in conf_txt) else "NO"
+        res_txt = "GANADORA_OBJETIVO (>=+10%)" if gan_dec >= 0.10 else "REBOTE_EXITOSO (>=+8%)"
+        filas_esc.append((f_s, gan_dec, mon, p_ini, p_max, es_conf, res_txt))
+
+    filas_esc.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    for idx, (f_s, gan_dec, mon, p_ini, p_max, es_conf, res_txt) in enumerate(filas_esc, 5):
+        ws8.cell(idx, 1, mon)
+        ws8.cell(idx, 2, f_s)
+        ws8.cell(idx, 3, p_ini)
+        ws8.cell(idx, 4, p_max)
+        ws8.cell(idx, 5, gan_dec).number_format = "0.00%"
+        ws8.cell(idx, 6, es_conf)
+        ws8.cell(idx, 7, res_txt)
+
+    for rr in range(5 + len(filas_esc), ws8.max_row + 1):
+        for cc in range(1, 8):
+            ws8.cell(rr, cc).value = None
+
+
+def _actualizar_hoja_9_registro_diario(wb, ws3, last_r3):
+    """Regenera 9_REGISTRO_DIARIO_HISTORICO ordenado de hoy hacia atrás hasta last_r3."""
+    if "9_REGISTRO_DIARIO_HISTORICO" not in wb.sheetnames:
+        return
+    ws9 = wb["9_REGISTRO_DIARIO_HISTORICO"]
+    dias = {}
+    for row in ws3.iter_rows(min_row=5, max_row=last_r3, min_col=2, max_col=14, values_only=True):
+        f_val = row[0]
+        mon_val = row[4]
+        cat_val = row[5]
+        p_ini_v = row[7]
+        p_max_v = row[12]
+        if not mon_val or f_val is None:
+            continue
+        mon = str(mon_val).strip().upper()
+        if not mon or es_ticker_excluido_spot(mon):
+            continue
+        f_dt = _parsear_fecha_excel(f_val)
+        f_s = f_dt.strftime("%Y-%m-%d")
+        cat = str(cat_val or "").strip().upper()
+        try:
+            p_ini = float(p_ini_v or 0.0)
+            p_max = float(p_max_v or p_ini)
+        except (TypeError, ValueError):
+            p_ini, p_max = 0.0, 0.0
+        sub_pct = ((p_max - p_ini) / p_ini) * 100.0 if p_ini > 0 and p_max >= p_ini else 0.0
+
+        d = dias.setdefault(f_s, {
+            "f_dt": f_dt, "tot": 0, "v": 0, "a": 0, "r": 0,
+            "reb8": 0, "gan10": 0, "rojas": [], "top": {}
+        })
+        d["tot"] += 1
+        if "VERDE" in cat:
+            d["v"] += 1
+        elif "AMARILL" in cat:
+            d["a"] += 1
+        elif "ROJ" in cat:
+            d["r"] += 1
+            if mon not in d["rojas"]:
+                d["rojas"].append(mon)
+        if sub_pct >= 8.0:
+            d["reb8"] += 1
+        if sub_pct >= 10.0:
+            d["gan10"] += 1
+        if sub_pct > d["top"].get(mon, -999.0):
+            d["top"][mon] = sub_pct
+
+    fechas_desc = sorted(dias.keys(), reverse=True)
+    for idx, f_s in enumerate(fechas_desc):
+        rr = 5 + idx
+        d = dias[f_s]
+        ws9.cell(rr, 1, datetime.combine(d["f_dt"], datetime.min.time())).number_format = "yyyy-mm-dd"
+        ws9.cell(rr, 2, DIAS_SEMANA_ES.get(d["f_dt"].weekday(), ""))
+        ws9.cell(rr, 3, d["tot"])
+        ws9.cell(rr, 4, d["v"])
+        ws9.cell(rr, 5, d["a"])
+        ws9.cell(rr, 6, d["r"])
+        ws9.cell(rr, 7, d["reb8"])
+        ws9.cell(rr, 8, d["gan10"])
+        ws9.cell(rr, 9, ", ".join(d["rojas"][:20]))
+        top_ord = sorted(d["top"].items(), key=lambda kv: kv[1], reverse=True)[:5]
+        ws9.cell(rr, 10, ", ".join(f"{m} ({p:+.1f}%)" for m, p in top_ord))
+
+    for rr in range(5 + len(fechas_desc), ws9.max_row + 1):
+        for cc in range(1, 11):
+            ws9.cell(rr, cc).value = None
+
+
+# ==============================================================================
+# EXCEL MAESTRO V6 (DISEÑO 100% INTACTO + SINCRONIZACIÓN TOTAL)
+# ==============================================================================
 def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
     THIN = Side(style="thin", color="CBD5E1")
     BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
@@ -1468,7 +1772,6 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
                     "res": res,
                 }
 
-    # Deduplicación consecutiva real (<=2 días) SIN borrado en cadena
     rojas_ordenadas = sorted(
         rojas_por_dia_mon.values(),
         key=lambda x: (x["moneda"], x["fecha"]),
@@ -1498,6 +1801,13 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     _escribir_grilla_semanal(wb, "12_PASE_PREEXPLOSION_DIA", "CAZADOR TÁCTICO • PASE DIARIO A PRE-EXPLOSIÓN", "1E293B", list(buckets["12"].values()))
     _escribir_grilla_semanal(wb, "13_AMARILLAS_POR_DIA", "CAZADOR TÁCTICO • AMARILLAS POR DÍA", "B45309", list(buckets["13"].values()))
     _escribir_grilla_semanal(wb, "14_ROJAS_POR_DIA", "CAZADOR TÁCTICO • ROJAS POR DÍA", "991B1B", list(buckets["14"].values()))
+
+    # SINCRONIZACIÓN TOTAL DE HOJAS 1, 4, 6, 7, 8 Y 9
+    _actualizar_rangos_formulas_maestro(wb, last_r3)
+    _actualizar_hoja_4_ranking_monedas(wb, ws3, last_r3)
+    _actualizar_hoja_7_graduadas(wb, ws3, last_r3)
+    _actualizar_hoja_8_escapadas(wb, ws3, last_r3)
+    _actualizar_hoja_9_registro_diario(wb, ws3, last_r3)
 
     wb.calculation.calcMode = "auto"
     wb.calculation.fullCalcOnLoad = True
