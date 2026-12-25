@@ -1159,7 +1159,6 @@ def _actualizar_hoja_7_graduadas(wb, ws3, last_r3):
         if mon:
             existentes[mon] = r
 
-    # Recorrer 3_REGISTRO_MAESTRO para detectar 1ª fecha, colores vistos, graduación ROJA y precio máx
     por_mon = {}
     for row in ws3.iter_rows(min_row=5, max_row=last_r3, min_col=2, max_col=14, values_only=True):
         f_val = row[0]
@@ -1544,95 +1543,159 @@ def _cargar_mapa_ganadoras_top10(wb):
 
 
 def _escribir_grilla_semanal(wb, sheet_name, titulo_banner, banner_color, items_dedup):
+    """Dibuja 8 bloques fijos por semana en una sola fila: LUNES a DOMINGO + RESUMEN SEMANAL (Top 20)."""
     if sheet_name in wb.sheetnames:
         del wb[sheet_name]
     ws = wb.create_sheet(title=sheet_name)
-    NAVY, SLATE, CARD_HDR = "1E293B", "334155", "E2E8F0"
-    TOP10_BG, GAN_BG, AMBER_BG, ZEBRA = "BBF7D0", "DCFCE7", "FEF3C7", "F8FAFC"
+
+    NAVY = "0F172A"
+    DAY_HDR = "F1F5F9"
+    SUB_HDR = "1E293B"
+    RES_HDR = "7C5800"
+    RES_SUB = "854D0E"
+    TOP10_BG = "BBF7D0"
+    GAN_BG = "DCFCE7"
+    AMBER_BG = "FEF3C7"
+    ZEBRA = "F8FAFC"
+
     thin = Side(style="thin", color="CBD5E1")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     MESES_UP = {k: v.upper() for k, v in MESES_ES.items()}
     DIAS_UP = {k + 1: v.upper() for k, v in DIAS_SEMANA_ES.items()}
-    fechas = sorted({it["fecha"] for it in items_dedup})
 
-    ws.merge_cells("A1:AD1")
-    ws["A1"] = titulo_banner
-    ws["A1"].font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+    fechas = sorted({it["fecha"] for it in items_dedup})
+    # 8 bloques x 5 columnas + 7 separadores = 47 columnas (A..AU)
+    ws.merge_cells("A1:AU1")
+    rango_txt = f"{fechas[0]} a {fechas[-1]}" if fechas else "sin datos"
+    ws["A1"] = f"{titulo_banner} ({rango_txt} • {len(items_dedup)} registros • LUNES A DOMINGO + RESUMEN SEMANAL)"
+    ws["A1"].font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
     ws["A1"].fill = PatternFill("solid", fgColor=banner_color)
     ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-
-    rango_txt = f"{fechas[0]} a {fechas[-1]}" if fechas else "sin datos"
-    ws.merge_cells("A2:AD2")
-    ws["A2"] = f"Únicas: {len(items_dedup)} | Días: {len(fechas)} ({rango_txt})"
-    ws["A2"].font = Font(name="Arial", size=9, italic=True, color="334155")
-    ws["A2"].fill = PatternFill("solid", fgColor=CARD_HDR)
+    ws.row_dimensions[1].height = 24
 
     semanas = {}
     for it in items_dedup:
         d_obj = _parsear_fecha_excel(it["fecha"])
-        iy, iw, iwd = d_obj.isocalendar()
+        iy, iw, iwd = d_obj.isocalendar()  # iwd: 1=Lunes ... 7=Domingo
         it["d_obj"] = d_obj
         semanas.setdefault((iy, iw), {}).setdefault(iwd, []).append(it)
 
-    cur_row = 4
-    for iy, iw in sorted(semanas.keys()):
+    cur_row = 3
+    for iy, iw in sorted(semanas.keys()):  # Usá reverse=True si querés la semana actual arriba
         dias_sem = semanas[(iy, iw)]
-        wds = sorted(dias_sem.keys())
-        slots = wds[:5]
-        grupos_fila = [(slots, cur_row)]
-        if wds[5:]:
-            max_h = max(len(dias_sem[wd]) for wd in slots) if slots else 0
-            grupos_fila.append((wds[5:], cur_row + 3 + max_h + 1))
-        max_block_end = cur_row
-        for grp_wds, start_r in grupos_fila:
-            ws.cell(start_r, 1, f"SEMANA {iy}-W{iw:02d}").font = Font(name="Arial", size=9, bold=True, color=NAVY)
-            hdr_r, sub_r = start_r + 1, start_r + 2
-            max_len = 0
-            for slot_idx, wd in enumerate(grp_wds):
-                sub = sorted(dias_sem[wd], key=lambda x: (-x["subida"], x["moneda"]))
-                d_obj = sub[0]["d_obj"]
-                c0 = slot_idx * 6 + 1
-                ws.merge_cells(start_row=hdr_r, start_column=c0, end_row=hdr_r, end_column=c0 + 4)
-                ct = ws.cell(hdr_r, c0, f"{d_obj.day} {MESES_UP.get(d_obj.month, '')} - {DIAS_UP.get(wd, '')} ({len(sub)})")
-                ct.font = Font(name="Arial", size=9, bold=True, color="0F172A")
-                ct.fill = PatternFill("solid", fgColor=CARD_HDR)
-                for k, lbl in enumerate(["N°", "NOMBRE", "Base 0%", "% Subida", "Result."]):
-                    ch = ws.cell(sub_r, c0 + k, lbl)
-                    ch.font = Font(name="Arial", size=8, bold=True, color="FFFFFF")
-                    ch.fill = PatternFill("solid", fgColor=SLATE)
-                    ch.border = border
-                for i_r, r in enumerate(sub):
-                    rr = sub_r + 1 + i_r
-                    vals = [i_r + 1, r["moneda"], round(r["base"], 6), r["subida"], r["res"]]
-                    for k, v in enumerate(vals):
-                        cell = ws.cell(rr, c0 + k, v)
-                        cell.border = border
-                        if k in (1, 4) and r["res"] == "TOP 10":
-                            cell.fill = PatternFill("solid", fgColor=TOP10_BG)
-                        elif k in (1, 4) and r["res"] == "GANADORA":
-                            cell.fill = PatternFill("solid", fgColor=GAN_BG)
-                        elif k in (1, 4) and r["res"] == ">=+8%":
-                            cell.fill = PatternFill("solid", fgColor=AMBER_BG)
-                        elif i_r % 2 == 1:
-                            cell.fill = PatternFill("solid", fgColor=ZEBRA)
-                        if k == 3:
-                            cell.number_format = "0.0%"
-                        elif k == 2:
-                            cell.number_format = "0.000000"
-                max_len = max(max_len, len(sub))
-            max_block_end = max(max_block_end, sub_r + max_len)
-        cur_row = max_block_end + 3
+        lunes_sem = date.fromisocalendar(iy, iw, 1)
+        hdr_r, sub_r = cur_row, cur_row + 1
+        max_len = 0
 
-    for slot_idx in range(5):
+        # Bloques 1..7: LUNES a DOMINGO en columnas fijas
+        resumen_map = {}
+        for wd in range(1, 8):
+            c0 = (wd - 1) * 6 + 1
+            d_obj = lunes_sem + timedelta(days=wd - 1)
+            sub = sorted(dias_sem.get(wd, []), key=lambda x: (-x["subida"], x["moneda"]))
+
+            # Acumula el mejor resultado único de cada moneda para RESUMEN SEMANAL
+            for item in sub:
+                mon = item["moneda"]
+                prev = resumen_map.get(mon)
+                if prev is None or item["subida"] > prev["subida"]:
+                    resumen_map[mon] = item
+
+            ws.merge_cells(start_row=hdr_r, start_column=c0, end_row=hdr_r, end_column=c0 + 4)
+            ct = ws.cell(hdr_r, c0, f"{d_obj.day} {MESES_UP.get(d_obj.month, '')} - {DIAS_UP.get(wd, '')}")
+            ct.font = Font(name="Arial", size=9, bold=True, color=NAVY)
+            ct.fill = PatternFill("solid", fgColor=DAY_HDR)
+            ct.alignment = Alignment(horizontal="left", vertical="center")
+
+            for k, lbl in enumerate(["N°", "NOMBRE", "Base 0%", "$ Actual", "% subida"]):
+                ch = ws.cell(sub_r, c0 + k, lbl)
+                ch.font = Font(name="Arial", size=8, bold=True, color="FFFFFF")
+                ch.fill = PatternFill("solid", fgColor=SUB_HDR)
+                ch.alignment = Alignment(horizontal="center" if k != 1 else "left", vertical="center")
+                ch.border = border
+
+            for i_r, r in enumerate(sub):
+                rr = sub_r + 1 + i_r
+                p_actual = round(r["base"] * (1.0 + r["subida"]), 6)
+                vals = [i_r + 1, r["moneda"], round(r["base"], 6), p_actual, r["subida"]]
+                for k, v in enumerate(vals):
+                    cell = ws.cell(rr, c0 + k, v)
+                    cell.border = border
+                    cell.font = Font(name="Arial", size=8, bold=(k == 1 and r["res"] in ("TOP 10", "GANADORA")))
+                    if k in (1, 4) and r["res"] == "TOP 10":
+                        cell.fill = PatternFill("solid", fgColor=TOP10_BG)
+                    elif k in (1, 4) and r["res"] == "GANADORA":
+                        cell.fill = PatternFill("solid", fgColor=GAN_BG)
+                    elif k in (1, 4) and r["res"] == ">=+8%":
+                        cell.fill = PatternFill("solid", fgColor=AMBER_BG)
+                    elif i_r % 2 == 1:
+                        cell.fill = PatternFill("solid", fgColor=ZEBRA)
+
+                    if k == 0:
+                        cell.alignment = Alignment(horizontal="center")
+                    elif k == 1:
+                        cell.alignment = Alignment(horizontal="left")
+                    elif k in (2, 3):
+                        cell.number_format = "0.000000"
+                        cell.alignment = Alignment(horizontal="right")
+                    elif k == 4:
+                        cell.number_format = "0.00%"
+                        cell.alignment = Alignment(horizontal="right")
+
+            max_len = max(max_len, len(sub))
+
+        # Bloque 8: RESUMEN SEMANAL (Top 20 únicas de la semana)
+        c_res = 7 * 6 + 1
+        top_sem = sorted(resumen_map.values(), key=lambda x: (-x["subida"], x["moneda"]))[:20]
+
+        ws.merge_cells(start_row=hdr_r, start_column=c_res, end_row=hdr_r, end_column=c_res + 4)
+        ct_r = ws.cell(hdr_r, c_res, "RESUMEN SEMANAL")
+        ct_r.font = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+        ct_r.fill = PatternFill("solid", fgColor=RES_HDR)
+        ct_r.alignment = Alignment(horizontal="center", vertical="center")
+
+        for k, lbl in enumerate(["N°", "NOMBRE", "Base 0%", "$ Actual", "% subida"]):
+            ch = ws.cell(sub_r, c_res + k, lbl)
+            ch.font = Font(name="Arial", size=8, bold=True, color="FFFFFF")
+            ch.fill = PatternFill("solid", fgColor=RES_SUB)
+            ch.alignment = Alignment(horizontal="center" if k != 1 else "left", vertical="center")
+            ch.border = border
+
+        for i_r, r in enumerate(top_sem):
+            rr = sub_r + 1 + i_r
+            p_actual = round(r["base"] * (1.0 + r["subida"]), 6)
+            vals = [i_r + 1, r["moneda"], round(r["base"], 6), p_actual, r["subida"]]
+            for k, v in enumerate(vals):
+                cell = ws.cell(rr, c_res + k, v)
+                cell.border = border
+                cell.font = Font(name="Arial", size=8, bold=(k in (1, 4)))
+                if i_r % 2 == 1:
+                    cell.fill = PatternFill("solid", fgColor=ZEBRA)
+                if k == 0:
+                    cell.alignment = Alignment(horizontal="center")
+                elif k == 1:
+                    cell.alignment = Alignment(horizontal="left")
+                elif k in (2, 3):
+                    cell.number_format = "0.000000"
+                    cell.alignment = Alignment(horizontal="right")
+                elif k == 4:
+                    cell.number_format = "0.0%"
+                    cell.alignment = Alignment(horizontal="right")
+
+        max_len = max(max_len, len(top_sem))
+        cur_row = sub_r + max_len + 3
+
+    for slot_idx in range(8):
         c0 = slot_idx * 6 + 1
-        ws.column_dimensions[get_column_letter(c0)].width = 5
-        ws.column_dimensions[get_column_letter(c0 + 1)].width = 13
-        ws.column_dimensions[get_column_letter(c0 + 2)].width = 12
-        ws.column_dimensions[get_column_letter(c0 + 3)].width = 10
-        ws.column_dimensions[get_column_letter(c0 + 4)].width = 10
-        if slot_idx < 4:
-            ws.column_dimensions[get_column_letter(c0 + 5)].width = 3
-    ws.freeze_panes = "A4"
+        ws.column_dimensions[get_column_letter(c0)].width = 4.5
+        ws.column_dimensions[get_column_letter(c0 + 1)].width = 12
+        ws.column_dimensions[get_column_letter(c0 + 2)].width = 10.5
+        ws.column_dimensions[get_column_letter(c0 + 3)].width = 10.5
+        ws.column_dimensions[get_column_letter(c0 + 4)].width = 9.5
+        if slot_idx < 7:
+            ws.column_dimensions[get_column_letter(c0 + 5)].width = 2.2
+
+    ws.freeze_panes = "A3"
 
 
 def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.0):
