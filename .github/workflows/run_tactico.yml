@@ -15,7 +15,7 @@ permissions:
 jobs:
   run-tactico:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
@@ -57,7 +57,8 @@ jobs:
       - name: Validar integridad de JSONs y Excel V6
         run: |
           python3 - <<'EOF'
-          import json, os, time
+          import json, os, time, openpyxl
+
           for path in ("historial_perlas.json", "reporte_ia_tactico.json"):
               assert os.path.exists(path), f"Falta {path}"
               with open(path, "r", encoding="utf-8") as f:
@@ -71,12 +72,20 @@ jobs:
           excel_path = "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           assert os.path.exists(excel_path) and os.path.getsize(excel_path) > 10000, f"{excel_path} faltante o vacío"
 
+          wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
+          ws3 = wb["3_REGISTRO_MAESTRO"]
+          f3 = str(ws3.cell(ws3.max_row, 2).value or "")[:10]
+          f9 = str(wb["9_REGISTRO_DIARIO_HISTORICO"]["A5"].value or "")[:10]
+          wb.close()
+
           with open("reporte_ia_tactico.json", "r", encoding="utf-8") as f:
               rep = json.load(f)
+
           print(
               f"OK | schema={rep.get('schema_version')} | "
               f"cadena={rep.get('estado_cadena')} | "
               f"activas={len(rep.get('senales_activas_evaluadas') or [])} | "
+              f"ult_hoja3={f3} | ult_hoja9={f9} | "
               f"max_fecha_ganadoras={rep.get('max_fecha_ganadoras')}"
           )
           EOF
