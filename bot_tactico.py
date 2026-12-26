@@ -138,6 +138,7 @@ EXCLUDED_SYNTHETIC_B = {
 
 WHITELIST_BX_REALES = {
     "ARB", "BNB", "TRB", "CKB", "STX", "IMX", "FLUX", "GMX", "ZRX", "DYDX",
+    "CFX", "STRAX", "BEAMX", "CVX", "POLYX",
 }
 
 EXCL_RADAR = {
