@@ -27,8 +27,6 @@ jobs:
       PYTHONUNBUFFERED: "1"
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GEMINI_MODEL: "gemini-2.5-flash"
       DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
       DEPURAR_VERDES_SIN_PASE: "1"
 
@@ -42,19 +40,16 @@ jobs:
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
 
-      # Parámetros operativos v5.19 (Pre-Explosión v3)
-      RSI_OVERSOLD: "32.0"
-      SURGE_24H_THRESHOLD: "20.0"
-      VOLUME_SPIKE_RATIO: "2.2"
+      # Parámetros operativos v5.21 (Pre-Explosión v3)
       ORDERBOOK_WALL_MULTIPLIER: "4.0"
       WIN_THRESHOLD_PCT: "8.0"
       MAX_BB_1H_COMPRESION_PCT: "6.5"
       MAX_BB_WIDTH_OUTLIER_PCT: "50.0"
-      MIN_VOL_SALTO_VR: "1.65"
-      MIN_TAKER_SALTO_VR: "55.0"
       MIN_VOL_24H_RADAR_VIVO: "1500000.0"
-      MAX_TECH_SCAN_COINS: "18"
+      MAX_TECH_SCAN_COINS: "24"
       TECH_SCAN_WORKERS: "4"
+      PREGATILLO_URG_MIN: "65.0"
+      VIGILANCIA_URG_MIN: "50.0"
 
       # Archivos y caché de Matriz Central
       MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
@@ -85,11 +80,11 @@ jobs:
           fi
           pip install --quiet numpy openpyxl pandas pytz tzdata requests
 
-      - name: Restaurar caché live de Matriz Central
+      - name: Restaurar y guardar caché live de Matriz Central
         uses: actions/cache@v4
         with:
           path: .cache_matriz_live.json
-          key: matriz-live-cache-${{ github.ref_name }}-${{ github.run_id }}
+          key: matriz-live-cache-${{ github.ref_name }}-${{ github.run_number }}
           restore-keys: |
             matriz-live-cache-${{ github.ref_name }}-
             matriz-live-cache-
@@ -103,7 +98,7 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.19) -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.21) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
@@ -158,7 +153,6 @@ jobs:
               wb.close()
               sys.exit(1)
 
-          # Check de paridad 2_HISTORIAL_DIARIO_OCT_DIC <-> 8_AUTOPSIA_2_GANADORAS_HOY <-> 9_AUTOPSIA_3_FORENSE_24H
           ws8 = wb["8_AUTOPSIA_2_GANADORAS_HOY"]
           ws9 = wb["9_AUTOPSIA_3_FORENSE_24H"]
           ws2 = wb["2_HISTORIAL_DIARIO_OCT_DIC"]
@@ -169,7 +163,9 @@ jobs:
               f_val = str(ws8.cell(r, 1).value or "").strip()[:10]
               m_val = str(ws8.cell(r, 2).value or "").strip().upper()
               if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_val):
-                  break
+                  if fecha_8:
+                      break
+                  continue
               if not fecha_8:
                   fecha_8 = f_val
               if f_val == fecha_8 and m_val:
@@ -180,7 +176,9 @@ jobs:
               f_val = str(ws9.cell(r, 1).value or "").strip()[:10]
               m_val = str(ws9.cell(r, 2).value or "").strip().upper()
               if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_val):
-                  break
+                  if fecha_8 and coins_9:
+                      break
+                  continue
               if fecha_8 and f_val == fecha_8 and m_val:
                   coins_9.add(m_val)
 
@@ -205,7 +203,6 @@ jobs:
               )
               sys.exit(1)
 
-          # Etiquetas Bloque_Corte en 8 y 9
           wb_f = openpyxl.load_workbook(excel_path, read_only=True, data_only=False)
           hdr_8_15 = str(wb_f["8_AUTOPSIA_2_GANADORAS_HOY"].cell(5, 15).value or "").strip()
           hdr_9_40 = str(wb_f["9_AUTOPSIA_3_FORENSE_24H"].cell(5, 40).value or "").strip()
@@ -231,13 +228,13 @@ jobs:
           print(f"EstadoCadena={diag.get('estado_cadena')} | Cazador={diag.get('cazador_monedas')} | Ganadoras_8_9={len(gan)}")
           PY
 
-      - name: "Paso 2: Matriz Central V7.8.4 FULL LIVE -> Telegram Topic 33812"
+      - name: "Paso 2: Matriz Central FULL LIVE -> Telegram Topic 33812"
         env:
           TELEGRAM_TOPIC_ID: "33812"
           TELEGRAM_THREAD_ID: "33812"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.8.4-SYNC-BLINDADO)..."
+            echo "Ejecutando bot_matriz_central.py..."
             python bot_matriz_central.py --once --thread-id 33812
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz del repo."
@@ -260,6 +257,8 @@ jobs:
             git checkout -- "$r" 2>/dev/null || true
           done
 
+          rm -f ./*.tmp ./*.tmp.xlsx 2>/dev/null || true
+
           ARCHIVOS=(
             "$BOVEDA_JSON_PATH"
             "$HISTORICO_ALERTAS_CSV"
@@ -276,14 +275,13 @@ jobs:
               git add -f "$f"
             fi
           done
-          git reset --quiet -- "*.tmp" "*.tmp.xlsx" 2>/dev/null || true
 
           if git diff --staged --quiet; then
             echo "Sin cambios en archivos del repositorio."
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.19 + matriz central v7.8.4 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.21 + matriz central [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
