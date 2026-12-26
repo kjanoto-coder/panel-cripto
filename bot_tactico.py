@@ -89,6 +89,7 @@ ROJO_TARGET_EXIT_PCT = float(os.getenv("ROJO_TARGET_EXIT_PCT", "15.0"))
 CUPO_FUERA_RADAR = int(os.getenv("CUPO_FUERA_RADAR", "15"))
 CUPO_REPESCA = int(os.getenv("CUPO_REPESCA", "10"))
 MAX_VERDES_DIA = int(os.getenv("MAX_VERDES_DIA", "20"))
+MAX_PRECIO_SPOT = float(os.getenv("MAX_PRECIO_SPOT", "25.0"))
 COOLDOWN_MENCION_CICLOS = int(os.getenv("COOLDOWN_MENCION_CICLOS", "12"))
 COOLDOWN_HOJAS_DIAS = int(os.getenv("COOLDOWN_HOJAS_DIAS", "0"))
 TOP_PASE_DIA = int(os.getenv("TOP_PASE_DIA", "12"))
@@ -130,9 +131,9 @@ EXCLUDED_SYNTHETIC_B = {
     "CRWVB", "CYPHB", "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB",
     "GLWB", "HOODB", "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB",
     "LITEB", "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB",
-    "MVLLB", "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB",
-    "AVGOB", "BEB", "SECZB", "AGPUB", "USDEB", "SKUUB", "BBB", "ZHIPUB",
-    "SHAZB", "ASTSB", "UVXYB", "STXB",
+    "MVLLB", "NBISB", "NVDAB", "POPMARTB", "QNTB", "SKDDB", "SKHYB", "SNDKB",
+    "SNXXB", "AVGOB", "BEB", "SECZB", "AGPUB", "USDEB", "SKUUB", "BBB",
+    "ZHIPUB", "SHAZB", "ASTSB", "UVXYB", "STXB",
 }
 
 WHITELIST_BX_REALES = {
@@ -279,7 +280,8 @@ def es_token_accion_o_estancado(base, precio_f, cambio_f, vol_f, es_confluencia)
         return True
     if re.match(r"^[A-Z]{2,7}[BX]$", b) and b not in WHITELIST_BX_REALES and precio_f >= 2.0:
         return True
-    if not es_confluencia and precio_f >= 25.0:
+    # Cierre total del bypass de precio >= MAX_PRECIO_SPOT (incluso con confluencia)
+    if precio_f >= MAX_PRECIO_SPOT:
         return True
     if not es_confluencia and abs(cambio_f) < 0.05 and vol_f < 2_500_000:
         return True
@@ -721,8 +723,8 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
             if es_token_accion_o_estancado(base, p, chg, vol, es_con):
                 continue
             if sym not in menc and sym not in verdes_hoy_set and (
-                (0.0000001 <= p < 25.0 and 300_000 <= vol <= 120_000_000 and -6.5 <= chg <= 16.0)
-                or (es_con and 50_000 <= vol <= 300_000_000 and -10.0 <= chg <= 25.0)
+                (0.0000001 <= p < MAX_PRECIO_SPOT and 300_000 <= vol <= 120_000_000 and -6.5 <= chg <= 16.0)
+                or (es_con and p < MAX_PRECIO_SPOT and 50_000 <= vol <= 300_000_000 and -10.0 <= chg <= 25.0)
             ):
                 cand.append(it)
         except Exception:
@@ -735,9 +737,12 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     posta = historial.get("posta", {})
     for sym_old in list(posta.keys()):
         info_old = posta[sym_old]
-        if sym_old.endswith("USDT") and es_ticker_excluido_spot(sym_old[:-4]):
-            del posta[sym_old]
-            continue
+        if sym_old.endswith("USDT"):
+            base_old = sym_old[:-4]
+            p_chk = float(info_old.get("precio_actual") or info_old.get("precio_inicio") or 0.0)
+            if es_ticker_excluido_spot(base_old) or p_chk >= MAX_PRECIO_SPOT:
+                del posta[sym_old]
+                continue
         etapa_old = int(info_old.get("etapa", 1))
         f_ini_old = _parsear_fecha_excel(info_old.get("fecha_iso") or hoy_iso)
         f_grad_old = _parsear_fecha_excel(
@@ -1004,7 +1009,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     historial["posta"] = posta
     guardar_historial(historial)
     dictamen = (
-        f"Ciclo Cazador Táctico blindado (SPOT PURO): cupo VERDE {len(verdes_hoy_set)}/{MAX_VERDES_DIA}, "
+        f"Ciclo Cazador Táctico blindado (SPOT PURO <${MAX_PRECIO_SPOT:g}): cupo VERDE {len(verdes_hoy_set)}/{MAX_VERDES_DIA}, "
         "prioridad nuevas fuera del radar, etiqueta ROJA COMPRIMIDA y pase limpio a Pre-Explosión."
     )
     return (
@@ -1033,7 +1038,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
                 continue
             p_ini = float(it.get("precio_inicio") or it.get("precio_f") or 0.0)
             p_act = float(it.get("precio_f") or p_ini)
-            if p_ini <= 0:
+            if p_ini <= 0 or p_ini >= MAX_PRECIO_SPOT:
                 continue
 
             if grp == "ROJO" and not it.get("graduada_hoy"):
@@ -1104,13 +1109,149 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
 
 # ==============================================================================
-# FUNCIONES DE SINCRONIZACIÓN TOTAL (HOJAS 1, 4, 6, 7, 8, 9)
+# SANEAMIENTO, DEDUPLICACIÓN Y SINCRONIZACIÓN TOTAL (HOJAS 1, 4, 5, 6, 7, 8, 9, 10)
 # ==============================================================================
 def _ultima_fila_real(ws, col_idx=2, start_row=5):
     for r in range(ws.max_row, start_row - 1, -1):
         if ws.cell(r, col_idx).value not in (None, ""):
             return r
     return start_row - 1
+
+
+def _sanear_y_deduplicar_maestro(ws3):
+    """Deduplica por (fecha, moneda, categoría) conservando mayor p_max y borra sintéticos/*B y >= MAX_PRECIO_SPOT."""
+    last_r3 = _ultima_fila_real(ws3, col_idx=6, start_row=5)
+    mejores = {}
+
+    for row in ws3.iter_rows(min_row=5, max_row=last_r3, min_col=1, max_col=37, values_only=True):
+        fv, mon_v, cat_v, p_ini_v, p_max_v = row[1], row[5], row[6], row[8], row[13]
+        if not mon_v or fv is None:
+            continue
+        mon = str(mon_v).strip().upper()
+        if es_ticker_excluido_spot(mon):
+            continue
+        if re.match(r"^[A-Z]{2,7}[BX]$", mon) and mon not in WHITELIST_BX_REALES:
+            try:
+                if float(p_ini_v or 0.0) >= 2.0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        try:
+            p_ini = float(p_ini_v or 0.0)
+            p_max = float(p_max_v or p_ini)
+        except (TypeError, ValueError):
+            continue
+        if p_ini <= 0 or p_ini >= MAX_PRECIO_SPOT:
+            continue
+
+        f_s = fv.strftime("%Y-%m-%d") if hasattr(fv, "strftime") else str(fv)[:10]
+        cat = str(cat_v or "").strip().upper()
+        clave = (f_s, mon, cat)
+        prev = mejores.get(clave)
+        if prev is None or p_max > prev[0]:
+            fila_limpia = list(row)
+            if not fila_limpia[23]:
+                sub_pct = ((p_max - p_ini) / p_ini) * 100.0 if p_ini > 0 else 0.0
+                fila_limpia[23] = (
+                    "GANADORA_OBJETIVO (>=+10%)" if sub_pct >= 10.0
+                    else ("REBOTE_EXITOSO (>=+8%)" if sub_pct >= 8.0 else "EN_MADURACION (<=3d)")
+                )
+            mejores[clave] = (p_max, fila_limpia)
+
+    ordenadas = sorted(mejores.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2]))
+    for idx, (_, (_, vals)) in enumerate(ordenadas, start=1):
+        rr = 4 + idx
+        vals[0] = idx
+        for ci, v in enumerate(vals, start=1):
+            ws3.cell(rr, ci, v)
+        ws3.cell(rr, 15, f"=IF(I{rr}>0,(N{rr}-I{rr})/I{rr},0)")
+
+    nuevo_last_r3 = 4 + len(ordenadas)
+    for rr in range(nuevo_last_r3 + 1, last_r3 + 1):
+        for ci in range(1, 38):
+            ws3.cell(rr, ci).value = None
+    print(f"🧹 3_REGISTRO_MAESTRO saneado: {max(0, last_r3 - 4)} -> {len(ordenadas)} filas únicas.")
+    return nuevo_last_r3
+
+
+def _actualizar_textos_y_hoja_10(wb, ws3, last_r3):
+    total_unicas = max(0, last_r3 - 4)
+    if "1_RESUMEN_MENSUAL_IA" in wb.sheetnames:
+        wb["1_RESUMEN_MENSUAL_IA"]["A2"] = (
+            f"Consolidación automática de '3_REGISTRO_MAESTRO' ({total_unicas:,} señales únicas SPOT puras). "
+            "Cambiá el período en B4 para inspeccionar cualquier mes en tiempo real."
+        )
+    if "5_AUDITORIA_SETUPS" in wb.sheetnames:
+        wb["5_AUDITORIA_SETUPS"]["A2"] = (
+            f"Combina la calibración oficial del bot (Tabla 1) con el conteo dinámico en vivo "
+            f"sobre las {total_unicas:,} señales limpias del Registro Maestro (Tabla 2)."
+        )
+
+    # Purgar sintéticos *B históricos en 7_SEGUIMIENTO_GRADUADAS_30D
+    if "7_SEGUIMIENTO_GRADUADAS_30D" in wb.sheetnames:
+        ws7 = wb["7_SEGUIMIENTO_GRADUADAS_30D"]
+        last_r7 = _ultima_fila_real(ws7, col_idx=2, start_row=5)
+        filas_ok = []
+        for row in ws7.iter_rows(min_row=5, max_row=last_r7, min_col=1, max_col=14, values_only=True):
+            mon = str(row[1] or "").strip().upper()
+            if not mon or es_ticker_excluido_spot(mon):
+                continue
+            if re.match(r"^[A-Z]{2,7}[BX]$", mon) and mon not in WHITELIST_BX_REALES:
+                continue
+            filas_ok.append(list(row))
+        for idx, vals in enumerate(filas_ok, start=1):
+            rr = 4 + idx
+            vals[0] = idx
+            for ci, v in enumerate(vals, start=1):
+                ws7.cell(rr, ci, v)
+        for rr in range(5 + len(filas_ok), last_r7 + 1):
+            for ci in range(1, 15):
+                ws7.cell(rr, ci).value = None
+
+    # Recalcular fila 6 (TIER 1) en 10_VERDES_TRANSITO_LENTO
+    if "10_VERDES_TRANSITO_LENTO" in wb.sheetnames:
+        ws10 = wb["10_VERDES_TRANSITO_LENTO"]
+        hoy_d = ahora_art().date()
+        tot_t1 = gan_t1 = trans_t1 = venc_t1 = 0
+        vistos_m = {}
+        for row in ws3.iter_rows(min_row=5, max_row=last_r3, min_col=2, max_col=14, values_only=True):
+            fv, mon_v, cat_v, p_ini_v, p_max_v = row[0], row[4], row[5], row[7], row[12]
+            if not mon_v or fv is None:
+                continue
+            mon = str(mon_v).strip().upper()
+            f_dt = _parsear_fecha_excel(fv)
+            cat = str(cat_v or "").strip().upper()
+            p_ini = float(p_ini_v or 0.0) if isinstance(p_ini_v, (int, float)) else 0.0
+            p_max = float(p_max_v or p_ini) if isinstance(p_max_v, (int, float)) else p_ini
+            d = vistos_m.setdefault(mon, {"v": False, "a": False, "r": False, "f_ini": f_dt, "sub": 0.0})
+            if "VERDE" in cat:
+                d["v"] = True
+            elif "AMARILL" in cat:
+                d["a"] = True
+            elif "ROJ" in cat:
+                d["r"] = True
+            if f_dt < d["f_ini"]:
+                d["f_ini"] = f_dt
+            if p_ini > 0:
+                d["sub"] = max(d["sub"], (p_max - p_ini) / p_ini)
+
+        for d in vistos_m.values():
+            if d["v"] and d["a"] and d["r"]:
+                tot_t1 += 1
+                if d["sub"] >= 0.08:
+                    gan_t1 += 1
+                elif (hoy_d - d["f_ini"]).days > 45:
+                    venc_t1 += 1
+                else:
+                    trans_t1 += 1
+
+        cerradas = gan_t1 + venc_t1
+        ws10.cell(6, 2, tot_t1)
+        ws10.cell(6, 3, gan_t1)
+        ws10.cell(6, 4, trans_t1)
+        ws10.cell(6, 5, venc_t1)
+        ws10.cell(6, 7, (gan_t1 / cerradas) if cerradas > 0 else 0.0).number_format = "0.0%"
+        ws10.cell(6, 8, (gan_t1 / tot_t1) if tot_t1 > 0 else 0.0).number_format = "0.0%"
 
 
 def _actualizar_rangos_formulas_maestro(wb, last_r3):
@@ -1219,7 +1360,7 @@ def _actualizar_hoja_7_graduadas(wb, ws3, last_r3):
             p_max = float(p_max_v or p_ini)
         except (TypeError, ValueError):
             p_ini, p_max = 0.0, 0.0
-        if p_ini <= 0:
+        if p_ini <= 0 or p_ini >= MAX_PRECIO_SPOT:
             continue
 
         d = por_mon.setdefault(mon, {
@@ -1447,6 +1588,8 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
             p_act = float(mkt["precio_f"])
         if p_ini <= 0:
             p_ini = p_act
+        if p_ini >= MAX_PRECIO_SPOT:
+            continue
         radar_vivo[tk] = {
             "ticker": tk, "etapa_base": et_base, "etapa_actual": et_lbl, "estrellas": est_num,
             "graduada_hoy": bool(a.get("graduada_hoy", False)),
@@ -1474,7 +1617,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
     )
     ws2["A2"] = (
         f"Diagnóstico Global IA ({ahora_art().strftime('%d/%m/%Y %H:%M ART')}): "
-        f"{len(lista_final)} monedas SPOT activas • {len(pase_lista)} en pase limpio (ROJA hoy + AMARILLA impulso) | "
+        f"{len(lista_final)} monedas SPOT (<${MAX_PRECIO_SPOT:g}) activas • {len(pase_lista)} en pase limpio (ROJA hoy + AMARILLA impulso) | "
         f"Stop óptimo: {LEYES_CONFIG['STOP_OPTIMO_PCT']:.1f}%."
     )
     for idx, item in enumerate(lista_final, 5):
@@ -1774,7 +1917,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
         p_ini = float(r.get("precio_inicio") or 0.0)
         p_act = float(r.get("precio_actual") or p_ini)
         p_max = max(p_ini, p_act, float(r.get("precio_max") or 0.0))
-        if p_ini <= 0:
+        if p_ini <= 0 or p_ini >= MAX_PRECIO_SPOT:
             continue
         clave = (f_str, moneda, cat)
         if clave in existentes:
@@ -1810,6 +1953,10 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
             ws3.cell(last_r3, 35, "SÍ (65.5%)" if r.get("en_confluencia") else "NO")
             existentes[clave] = last_r3
 
+    # Saneamiento + deduplicación de 3_REGISTRO_MAESTRO + textos fijos + hoja 10 + purga hoja 7
+    last_r3 = _sanear_y_deduplicar_maestro(ws3)
+    _actualizar_textos_y_hoja_10(wb, ws3, last_r3)
+
     # Contar filas de hoy en 3_REGISTRO_MAESTRO para Gap Safeguard
     filas_hoy_maestro = 0
     for r in range(5, last_r3 + 1):
@@ -1836,11 +1983,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
             p_max = float(ws3.cell(r, 14).value or p_ini)
         except (TypeError, ValueError):
             continue
-        if p_ini <= 0:
-            continue
-        conf_txt = str(ws3.cell(r, 35).value or "").upper()
-        es_conf = "SÍ" in conf_txt or "SI" in conf_txt
-        if not es_conf and p_ini >= 25.0:
+        if p_ini <= 0 or p_ini >= MAX_PRECIO_SPOT:
             continue
         sub_val = ((p_max - p_ini) / p_ini) if p_max >= p_ini else 0.0
         paso_txt = str(ws3.cell(r, 25).value or "").upper()
@@ -1984,6 +2127,7 @@ def construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, s
         "max_fecha_ganadoras": max_fecha_gan,
         "sha256_excel_v6": sha_excel,
         "spot_puro_only": True,
+        "max_precio_spot": MAX_PRECIO_SPOT,
         "excluidos_sinteticos_count": len(EXCLUDED_SYNTHETIC_B),
         "ventana_memoria_dias": VENTANA_MEMORIA_DIAS,
         "top_pase_dia": TOP_PASE_DIA,
