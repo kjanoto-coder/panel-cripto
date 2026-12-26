@@ -42,7 +42,7 @@ jobs:
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
 
-      # Parámetros operativos v5.17 (Pre-Explosión v3)
+      # Parámetros operativos v5.19 (Pre-Explosión v3)
       RSI_OVERSOLD: "32.0"
       SURGE_24H_THRESHOLD: "20.0"
       VOLUME_SPIKE_RATIO: "2.2"
@@ -71,7 +71,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -89,8 +89,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache_matriz_live.json
-          key: matriz-live-cache-${{ github.run_id }}
+          key: matriz-live-cache-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
+            matriz-live-cache-${{ github.ref_name }}-
             matriz-live-cache-
 
       - name: "Paso 0: Sellar y Sincronizar Bóveda Histórica Blindada"
@@ -102,7 +103,7 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.17) -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.19) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
@@ -127,11 +128,10 @@ jobs:
           fi
 
           python - <<'PY'
-          import json, os, sys
+          import json, os, re, sys
           from pathlib import Path
           import openpyxl
 
-          # 1) Validar Excel v13 (mínimo 12 hojas y 8 hojas core)
           excel_path = Path(os.environ["AUDIT_EXCEL_PATH"])
           if not excel_path.exists():
               print(f"ERROR: No se generó {excel_path}", file=sys.stderr)
@@ -139,7 +139,6 @@ jobs:
 
           wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
           sheets = set(wb.sheetnames)
-          wb.close()
 
           core = {
               "0_DASHBOARD_EJECUTIVO",
@@ -156,9 +155,68 @@ jobs:
           print(f"Excel v13 OK: {len(sheets)} hojas | Core={len(core & sheets)}/{len(core)}")
           if len(sheets) < 12 or len(core & sheets) < 8:
               print(f"ERROR: Excel {excel_path} incompleto. Hojas: {sorted(sheets)}", file=sys.stderr)
+              wb.close()
               sys.exit(1)
 
-          # 2) Validar y resumir estado_alertas_cripto.json
+          # Check de paridad 2_HISTORIAL_DIARIO_OCT_DIC <-> 8_AUTOPSIA_2_GANADORAS_HOY <-> 9_AUTOPSIA_3_FORENSE_24H
+          ws8 = wb["8_AUTOPSIA_2_GANADORAS_HOY"]
+          ws9 = wb["9_AUTOPSIA_3_FORENSE_24H"]
+          ws2 = wb["2_HISTORIAL_DIARIO_OCT_DIC"]
+
+          fecha_8 = ""
+          coins_8 = set()
+          for r in range(6, ws8.max_row + 1):
+              f_val = str(ws8.cell(r, 1).value or "").strip()[:10]
+              m_val = str(ws8.cell(r, 2).value or "").strip().upper()
+              if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_val):
+                  break
+              if not fecha_8:
+                  fecha_8 = f_val
+              if f_val == fecha_8 and m_val:
+                  coins_8.add(m_val)
+
+          coins_9 = set()
+          for r in range(6, ws9.max_row + 1):
+              f_val = str(ws9.cell(r, 1).value or "").strip()[:10]
+              m_val = str(ws9.cell(r, 2).value or "").strip().upper()
+              if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_val):
+                  break
+              if fecha_8 and f_val == fecha_8 and m_val:
+                  coins_9.add(m_val)
+
+          coins_2 = set()
+          if fecha_8:
+              for r in range(5, ws2.max_row + 1):
+                  f_val = str(ws2.cell(r, 1).value or "").strip()[:10]
+                  m_val = str(ws2.cell(r, 3).value or "").strip().upper()
+                  if f_val == fecha_8 and m_val:
+                      coins_2.add(m_val)
+          wb.close()
+
+          print(f"Paridad corte {fecha_8 or 'N/A'}: 2={len(coins_2)} | 8={len(coins_8)} | 9={len(coins_9)}")
+          if not fecha_8 or not (coins_2 == coins_8 == coins_9):
+              solo_2 = sorted(coins_2 - coins_8)
+              solo_8 = sorted(coins_8 - coins_2)
+              solo_9 = sorted(coins_9 - coins_8)
+              print(
+                  f"ERROR: Descalce de paridad 2==8==9 en corte {fecha_8}. "
+                  f"solo_2={solo_2} | solo_8={solo_8} | solo_9={solo_9}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          # Etiquetas Bloque_Corte en 8 y 9
+          wb_f = openpyxl.load_workbook(excel_path, read_only=True, data_only=False)
+          hdr_8_15 = str(wb_f["8_AUTOPSIA_2_GANADORAS_HOY"].cell(5, 15).value or "").strip()
+          hdr_9_40 = str(wb_f["9_AUTOPSIA_3_FORENSE_24H"].cell(5, 40).value or "").strip()
+          wb_f.close()
+          if hdr_8_15 != "Bloque_Corte" or hdr_9_40 != "Bloque_Corte":
+              print(
+                  f"ERROR: Falta etiqueta Bloque_Corte (8!O5={hdr_8_15!r}, 9!AN5={hdr_9_40!r})",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
           p = Path(os.environ["STATE_JSON_PATH"])
           if not p.exists():
               print(f"ERROR: No se generó {p}", file=sys.stderr)
@@ -166,15 +224,11 @@ jobs:
 
           d = json.loads(p.read_text(encoding="utf-8"))
           btc = d.get("btc_vivo") or {}
-          m = d.get("metricas_cadena_excel") or {}
+          diag = d.get("diagnostico_cadena") or {}
+          gan = (d.get("cadena_v12") or {}).get("ganadoras_hoy") or []
           print(f"Motor={d.get('motor')} | Ciclo={d.get('id_ciclo')}")
-          print(f"BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
-          print(f"Radar={d.get('total_radar_vivo_binance',0)} | Saltos_VR={d.get('total_saltos_verde_a_rojo',0)} | Purgadas={d.get('purgadas_inactivas_count',0)}")
-          print(f"Sync2 -> 2_HISTORIAL(+{m.get('ganadoras_2_add',0)}) | Formulas_1={m.get('formulas_reparadas',0)}")
-          print(f"Sync345 -> 3_VERDES(+{m.get('agregadas_3',0)}/-{m.get('depuradas_3',0)}) | 4_AMARILLAS(+{m.get('agregadas_4a',0)}) | 5_ROJAS(+{m.get('agregadas_5a',0)})")
-          print(f"Sync5B5D -> 5B={m.get('comprimidas_act',0)} | 5C={m.get('c5_total',0)} | 5D={m.get('seguimiento_rojas_5d',0)} | 5E={m.get('e5_total',0)} | 6_pregatillo={m.get('pregatillo_sync_5b', m.get('pregatillo_act',0))} | Descalce_5B_6={m.get('descalce_5b_6', m.get('DESCALCE_5B_6', 'N/A'))}")
-          print(f"Sync89 -> 8_AUTOPSIA_HOY={m.get('autopsia2_hoy',0)} | 9_FORENSE_24H={m.get('autopsia3_hoy',0)}")
-          print(f"Sync10 -> 10_EMBUDO={m.get('embudo10_total',0)} | 10B_ESPEJO={m.get('espejo10b_total',0)} | 15_SEG={m.get('seg_continuo_15',0)}")
+          print(f"BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')}")
+          print(f"EstadoCadena={diag.get('estado_cadena')} | Cazador={diag.get('cazador_monedas')} | Ganadoras_8_9={len(gan)}")
           PY
 
       - name: "Paso 2: Matriz Central V7.8.4 FULL LIVE -> Telegram Topic 33812"
@@ -197,7 +251,6 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Revertir individualmente archivos de Etapa 1 o temporales sin afectar caché
           for r in \
             "$CAZADOR_EXCEL_PATH" \
             "$GANADORAS_EXCEL_PATH" \
@@ -230,7 +283,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.17 + matriz central v7.8.4 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.19 + matriz central v7.8.4 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
