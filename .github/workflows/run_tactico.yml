@@ -42,8 +42,11 @@ jobs:
           ROJO_TARGET_EXIT_PCT: "15.0"
           CUPO_FUERA_RADAR: "15"
           CUPO_REPESCA: "10"
-          MAX_VERDES_DIA: "15"
+          MAX_VERDES_DIA: "20"
           COOLDOWN_MENCION_CICLOS: "12"
+          COOLDOWN_HOJAS_DIAS: "0"
+          TOP_PASE_DIA: "12"
+          VENTANA_MEMORIA_DIAS: "45"
           REQUIRE_SYNC_GANADORAS: "0"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -74,7 +77,11 @@ jobs:
 
           wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
           ws3 = wb["3_REGISTRO_MAESTRO"]
-          f3 = str(ws3.cell(ws3.max_row, 2).value or "")[:10]
+          f3 = ""
+          for row in reversed(list(ws3.iter_rows(min_row=5, min_col=2, max_col=2, values_only=True))):
+              if row[0] not in (None, ""):
+                  f3 = str(row[0])[:10]
+                  break
           f9 = str(wb["9_REGISTRO_DIARIO_HISTORICO"]["A5"].value or "")[:10]
           wb.close()
 
@@ -85,6 +92,7 @@ jobs:
               f"OK | schema={rep.get('schema_version')} | "
               f"cadena={rep.get('estado_cadena')} | "
               f"activas={len(rep.get('senales_activas_evaluadas') or [])} | "
+              f"pase={len(rep.get('rojas_pase_preexplosion') or [])} | "
               f"ult_hoja3={f3} | ult_hoja9={f9} | "
               f"max_fecha_ganadoras={rep.get('max_fecha_ganadoras')}"
           )
