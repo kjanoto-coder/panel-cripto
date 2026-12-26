@@ -88,8 +88,11 @@ ROJO_MAX_DIAS = int(os.getenv("ROJO_MAX_DIAS", "2"))
 ROJO_TARGET_EXIT_PCT = float(os.getenv("ROJO_TARGET_EXIT_PCT", "15.0"))
 CUPO_FUERA_RADAR = int(os.getenv("CUPO_FUERA_RADAR", "15"))
 CUPO_REPESCA = int(os.getenv("CUPO_REPESCA", "10"))
-MAX_VERDES_DIA = int(os.getenv("MAX_VERDES_DIA", "15"))
+MAX_VERDES_DIA = int(os.getenv("MAX_VERDES_DIA", "20"))
 COOLDOWN_MENCION_CICLOS = int(os.getenv("COOLDOWN_MENCION_CICLOS", "12"))
+COOLDOWN_HOJAS_DIAS = int(os.getenv("COOLDOWN_HOJAS_DIAS", "0"))
+TOP_PASE_DIA = int(os.getenv("TOP_PASE_DIA", "12"))
+VENTANA_MEMORIA_DIAS = int(os.getenv("VENTANA_MEMORIA_DIAS", "45"))
 MAX_ANALISIS_LOTE = int(os.getenv("MAX_ANALISIS_LOTE", "80"))
 MAX_POSTA_VERDE = int(os.getenv("MAX_POSTA_VERDE", "20"))
 MAX_POSTA_AMARILLO = int(os.getenv("MAX_POSTA_AMARILLO", "15"))
@@ -117,7 +120,7 @@ LEYES_CONFIG = {
     "POS_RANGO_MIN_ROJO": 30.0,
     "POS_RANGO_MAX_ROJO": 92.0,
     "TOP_FINAL_VERDE": 5,
-    "CUPO_MAX_MODO2": 9,
+    "CUPO_MAX_MODO2": 12,
     "STOP_OPTIMO_PCT": -7.5,
 }
 
@@ -128,7 +131,12 @@ EXCLUDED_SYNTHETIC_B = {
     "GLWB", "HOODB", "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB",
     "LITEB", "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB",
     "MVLLB", "NBISB", "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB",
-    "AVGOB", "BEB",
+    "AVGOB", "BEB", "SECZB", "AGPUB", "USDEB", "SKUUB", "BBB", "ZHIPUB",
+    "SHAZB", "ASTSB", "UVXYB", "STXB",
+}
+
+WHITELIST_BX_REALES = {
+    "ARB", "BNB", "TRB", "CKB", "STX", "IMX", "FLUX", "GMX", "ZRX", "DYDX",
 }
 
 EXCL_RADAR = {
@@ -260,7 +268,7 @@ def _etapa_con_estrellas(etapa_raw):
 
 def es_ticker_excluido_spot(base):
     b = (base or "").strip().upper()
-    if not b or not re.match(r"^[A-Z0-9]+$", b):
+    if not b or not re.match(r"^[A-Z0-9]+$", b) or re.match(r"^\d+(\.\d+)?$", b):
         return True
     return b in EXCLUDED_SYNTHETIC_B or b in EXCL_RADAR
 
@@ -269,11 +277,20 @@ def es_token_accion_o_estancado(base, precio_f, cambio_f, vol_f, es_confluencia)
     b = (base or "").strip().upper()
     if b in EXCLUDED_SYNTHETIC_B or b in EXCL_RADAR:
         return True
-    if re.match(r"^[A-Z]{2,6}[BX]$", b) and precio_f >= 20.0:
+    if re.match(r"^[A-Z]{2,7}[BX]$", b) and b not in WHITELIST_BX_REALES and precio_f >= 2.0:
         return True
     if not es_confluencia and precio_f >= 25.0:
         return True
     if not es_confluencia and abs(cambio_f) < 0.05 and vol_f < 2_500_000:
+        return True
+    return False
+
+
+def _es_pase_preexplosion(item):
+    est = int(item.get("estrellas", 1))
+    if est == 3 and bool(item.get("graduada_hoy", False)):
+        return True
+    if est == 2 and float(item.get("vol_surge", 0.0)) >= 1.5 and float(item.get("var_seq_pct", 0.0)) >= 3.0:
         return True
     return False
 
@@ -764,6 +781,8 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     )[: (MAX_POSTA_VERDE + MAX_POSTA_AMARILLO + MAX_POSTA_ROJO)]
 
     cupo_restante_hoy = max(0, MAX_VERDES_DIA - len(verdes_hoy_set))
+
+    # Prioridad protegida para monedas 100% nuevas fuera del radar
     cand_nuevas = sorted(
         [x for x in cand if not x["es_repesca"] and rep_map.get(x["base"], 0) == 0],
         key=lambda x: x["presion"],
@@ -797,6 +816,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         if var_seq <= LEYES_CONFIG["DD_INVALIDACION_PCT"] or tec.get("estructura_1d") == "Caída Libre 1d":
             del posta[sym]
             continue
+
         if etapa == 1 and var_seq >= -4.5 and tec["rsi_1h"] <= 75.0:
             etapa = 2
             info["vio_amarillo"] = True
@@ -815,6 +835,12 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         elif etapa == 2 and var_seq >= -2.5 and not tec.get("vela_agotada") and tec["rsi_1h"] <= 77.0:
             etapa = 3
             info["fecha_graduacion_rojo"] = hoy_iso
+            f_ini_d = _parsear_fecha_excel(info.get("fecha_iso") or hoy_iso)
+            dias_a_roja = max(0, (hoy_date - f_ini_d).days)
+            es_comp = dias_a_roja <= 1
+            info["es_roja_comprimida"] = es_comp
+            etiqueta_roja = f"ROJA COMPRIMIDA ({dias_a_roja}d desde VERDE)" if es_comp else f"ROJA GRADUADA ({dias_a_roja}d desde VERDE)"
+            info["motivo_pase"] = etiqueta_roja
             if not info.get("alerta_a3"):
                 info["alerta_a3"] = True
                 alertas.append({
@@ -825,7 +851,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
                     "p_ini": p_ini,
                     "p_act": p_act,
                     "var_seq": var_seq,
-                    "motivo": f"Escalada a 3⭐⭐⭐ ROJO ({var_seq:+.1f}% vs base) ➔ Pre-Explosión Verde",
+                    "motivo": f"{etiqueta_roja} ({var_seq:+.1f}% vs base) ➔ Pre-Explosión Verde",
                 })
 
         rep_ef = max(int(info.get("rep_efectiva", 1)), rep_map.get(sym[:-4], 0) + 1)
@@ -875,6 +901,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
                 "estrellas": 1,
                 "vio_verde": True,
                 "vio_amarillo": False,
+                "es_roja_comprimida": False,
                 "rep_efectiva": rep_ef,
                 "en_confluencia": en_conf,
                 "motivo": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
@@ -893,10 +920,12 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
                 "conv_hist": conv_h,
                 "rep_efectiva": rep_ef,
                 "en_confluencia": en_conf,
+                "es_roja_comprimida": False,
                 "precio_inicio": it["precio_f"],
                 "precio_f": it["precio_f"],
                 "cambio_f": it["cambio_f"],
                 "var_seq": 0.0,
+                "vol_surge": tec.get("vol_surge", 1.0),
                 "fecha_corta": hoy_corta,
                 "fecha_iso": hoy_iso,
                 "motivo_ia": f"[{tag_origen}] Setup limpio en {tec['estructura_1d']} ({tec['fib_tag']})",
@@ -923,6 +952,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
         prob_it = max(94, int(d.get("prob_actual", 94))) if et == 3 else int(d.get("prob_actual", 50))
         f_grad_iso = str(d.get("fecha_graduacion_rojo") or d.get("fecha_iso") or hoy_iso)[:10]
         graduada_hoy = et == 3 and f_grad_iso == hoy_iso
+        es_comp = bool(d.get("es_roja_comprimida", False))
 
         item_p = {
             "symbol": sym,
@@ -933,6 +963,7 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
             "rep_efectiva": rep_ef,
             "en_confluencia": en_conf,
             "graduada_hoy": graduada_hoy,
+            "es_roja_comprimida": es_comp,
             "fecha_graduacion_rojo": f_grad_iso if et == 3 else "",
             "vio_verde": bool(d.get("vio_verde", True)),
             "vio_amarillo": bool(d.get("vio_amarillo", et >= 2)),
@@ -940,9 +971,10 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
             "precio_f": p_act_it,
             "cambio_f": float(mkt["cambio_f"]),
             "var_seq": var_seq_it,
+            "vol_surge": float(tec.get("vol_surge", 1.0)),
             "fecha_corta": d.get("fecha_corta", hoy_corta),
             "fecha_iso": d.get("fecha_iso", hoy_iso),
-            "motivo_ia": d.get("motivo") or f"Setup en {tec.get('estructura_1d', '1d')}",
+            "motivo_ia": d.get("motivo_pase") or d.get("motivo") or f"Setup en {tec.get('estructura_1d', '1d')}",
             "var_1h": tec.get("var_1h", 0.0),
             "rsi_1h": tec.get("rsi_1h", 50.0),
             "estructura_1d": tec.get("estructura_1d", "1d"),
@@ -956,9 +988,14 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     rojas_fmt.sort(
         key=lambda x: (
             1 if x.get("graduada_hoy") else 0,
+            1 if x.get("es_roja_comprimida") else 0,
             str(x.get("fecha_graduacion_rojo") or x.get("fecha_iso") or ""),
             int(x.get("probabilidad_pct") or 0),
         ),
+        reverse=True,
+    )
+    amarillas_fmt.sort(
+        key=lambda x: (float(x.get("vol_surge", 0.0)), float(x.get("var_seq", 0.0))),
         reverse=True,
     )
 
@@ -967,13 +1004,13 @@ def ejecutar_posta_colores(tickers, activos, historial, mapa_pre, rep_excel=None
     historial["posta"] = posta
     guardar_historial(historial)
     dictamen = (
-        f"Ciclo Cazador Táctico unificado (SPOT PURO): cupo diario VERDE {len(verdes_hoy_set)}/{MAX_VERDES_DIA}, "
-        "rotación ROJO con precio vivo, sin sintéticos y Excel V6 sincronizado al último corte."
+        f"Ciclo Cazador Táctico blindado (SPOT PURO): cupo VERDE {len(verdes_hoy_set)}/{MAX_VERDES_DIA}, "
+        "prioridad nuevas fuera del radar, etiqueta ROJA COMPRIMIDA y pase limpio a Pre-Explosión."
     )
     return (
         {
-            "ROJO": rojas_fmt[: LEYES_CONFIG["CUPO_MAX_MODO2"]],
-            "AMARILLO": amarillas_fmt[:8],
+            "ROJO": rojas_fmt[:MAX_POSTA_ROJO],
+            "AMARILLO": amarillas_fmt[:MAX_POSTA_AMARILLO],
             "VERDE": verdes_fmt,
         },
         historial,
@@ -1021,7 +1058,12 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
             key = f"{sym}_{hoy_iso}"
             et_max = 3 if grp == "ROJO" else (2 if grp == "AMARILLO" else 1)
-            et_lbl = "3⭐⭐⭐ ROJO CERTIFICADO" if et_max == 3 else ("2⭐⭐ AMARILLO" if et_max == 2 else "1⭐ VERDE")
+            if et_max == 3 and it.get("es_roja_comprimida"):
+                et_lbl = "3⭐⭐⭐ ROJA COMPRIMIDA"
+            elif et_max == 3:
+                et_lbl = "3⭐⭐⭐ ROJO CERTIFICADO"
+            else:
+                et_lbl = "2⭐⭐ AMARILLO" if et_max == 2 else "1⭐ VERDE"
             prev = hist_comp.get(key, {})
             p_ini_final = float(prev.get("precio_inicio") or 0.0) or p_ini
             var_act = round(((p_act - p_ini_final) / p_ini_final) * 100, 2) if p_ini_final > 0 else 0.0
@@ -1038,6 +1080,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
                 "etiqueta_etapa": et_lbl,
                 "vio_verde": bool(it.get("vio_verde", True)),
                 "vio_amarillo": bool(it.get("vio_amarillo", et_max >= 2)),
+                "es_roja_comprimida": bool(it.get("es_roja_comprimida", False)),
                 "rep_efectiva": int(it.get("rep_efectiva", 1)),
                 "precio_inicio": p_ini_final,
                 "precio_actual": p_act,
@@ -1071,7 +1114,6 @@ def _ultima_fila_real(ws, col_idx=2, start_row=5):
 
 
 def _actualizar_rangos_formulas_maestro(wb, last_r3):
-    """Amplía dinámicamente cualquier rango fijo de '3_REGISTRO_MAESTRO' (ej. $25513 -> last_r3)."""
     patron = re.compile(r"('3_REGISTRO_MAESTRO'!\$[A-Z]+\$5:\$[A-Z]+\$)\d+")
     for nombre_hoja in ("1_RESUMEN_MENSUAL_IA", "6_FILTRO_POTENCIAL_VERDE"):
         if nombre_hoja not in wb.sheetnames:
@@ -1087,7 +1129,6 @@ def _actualizar_rangos_formulas_maestro(wb, last_r3):
 
 
 def _actualizar_hoja_4_ranking_monedas(wb, ws3, last_r3):
-    """Regenera 4_RANKING_MONEDAS completo hasta la última fila real de 3_REGISTRO_MAESTRO."""
     if "4_RANKING_MONEDAS" not in wb.sheetnames:
         return
     ws4 = wb["4_RANKING_MONEDAS"]
@@ -1148,7 +1189,6 @@ def _actualizar_hoja_4_ranking_monedas(wb, ws3, last_r3):
 
 
 def _actualizar_hoja_7_graduadas(wb, ws3, last_r3):
-    """Sincroniza 7_SEGUIMIENTO_GRADUADAS_30D hasta la última fila real de 3_REGISTRO_MAESTRO."""
     if "7_SEGUIMIENTO_GRADUADAS_30D" not in wb.sheetnames:
         return
     ws7 = wb["7_SEGUIMIENTO_GRADUADAS_30D"]
@@ -1253,7 +1293,6 @@ def _actualizar_hoja_7_graduadas(wb, ws3, last_r3):
 
 
 def _actualizar_hoja_8_escapadas(wb, ws3, last_r3):
-    """Regenera 8_AUDITORIA_ESCAPADAS con señales SPOT_PURO >= +8% hasta last_r3."""
     if "8_AUDITORIA_ESCAPADAS" not in wb.sheetnames:
         return
     ws8 = wb["8_AUDITORIA_ESCAPADAS"]
@@ -1307,7 +1346,6 @@ def _actualizar_hoja_8_escapadas(wb, ws3, last_r3):
 
 
 def _actualizar_hoja_9_registro_diario(wb, ws3, last_r3):
-    """Regenera 9_REGISTRO_DIARIO_HISTORICO ordenado de hoy hacia atrás hasta last_r3."""
     if "9_REGISTRO_DIARIO_HISTORICO" not in wb.sheetnames:
         return
     ws9 = wb["9_REGISTRO_DIARIO_HISTORICO"]
@@ -1417,7 +1455,7 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
             "estructura_1d": a.get("estructura_1d") or "Suelo / Base 1d",
             "fib_tag": a.get("fib_tag") or "Fib N/D",
             "stop_dec": round(LEYES_CONFIG["STOP_OPTIMO_PCT"] / 100.0, 4),
-            "accion_matriz": "✅ PASA A PRE-EXPLOSIÓN (ETAPA VERDE)" if est_num == 3 else (a.get("accion_matriz") or et_base),
+            "accion_matriz": a.get("accion_matriz") or et_base,
             "dictamen_ia": a.get("dictamen_ia") or "",
             "orden_previo": idx_new,
         }
@@ -1429,14 +1467,14 @@ def _actualizar_hoja_2_radar_activo(ws2, reporte_ia, mapa_mkt, hoy_dt):
             -x["blindaje_dec"], x["orden_previo"],
         ),
     )
-    rojas_lista = [x["ticker"] for x in lista_final if x["estrellas"] == 3]
+    pase_lista = reporte_ia.get("rojas_pase_preexplosion") or []
     ws2["A1"] = (
         f"ASISTENTE IA • ETAPA 1 CAZADOR TÁCTICO "
-        f"(LAS {len(rojas_lista)} ROJAS ACTIVAS PASAN A PRE-EXPLOSIÓN ETAPA VERDE)"
+        f"({len(pase_lista)} PASAN HOY A PRE-EXPLOSIÓN ETAPA VERDE)"
     )
     ws2["A2"] = (
         f"Diagnóstico Global IA ({ahora_art().strftime('%d/%m/%Y %H:%M ART')}): "
-        f"{len(lista_final)} monedas SPOT activas en Radar • {len(rojas_lista)} en ROJO ➔ PRE-EXPLOSIÓN ETAPA VERDE | "
+        f"{len(lista_final)} monedas SPOT activas • {len(pase_lista)} en pase limpio (ROJA hoy + AMARILLA impulso) | "
         f"Stop óptimo: {LEYES_CONFIG['STOP_OPTIMO_PCT']:.1f}%."
     )
     for idx, item in enumerate(lista_final, 5):
@@ -1543,7 +1581,6 @@ def _cargar_mapa_ganadoras_top10(wb):
 
 
 def _escribir_grilla_semanal(wb, sheet_name, titulo_banner, banner_color, items_dedup):
-    """Dibuja 8 bloques fijos por semana en una sola fila: LUNES a DOMINGO + RESUMEN SEMANAL (Top 20)."""
     if sheet_name in wb.sheetnames:
         del wb[sheet_name]
     ws = wb.create_sheet(title=sheet_name)
@@ -1564,7 +1601,6 @@ def _escribir_grilla_semanal(wb, sheet_name, titulo_banner, banner_color, items_
     DIAS_UP = {k + 1: v.upper() for k, v in DIAS_SEMANA_ES.items()}
 
     fechas = sorted({it["fecha"] for it in items_dedup})
-    # 8 bloques x 5 columnas + 7 separadores = 47 columnas (A..AU)
     ws.merge_cells("A1:AU1")
     rango_txt = f"{fechas[0]} a {fechas[-1]}" if fechas else "sin datos"
     ws["A1"] = f"{titulo_banner} ({rango_txt} • {len(items_dedup)} registros • LUNES A DOMINGO + RESUMEN SEMANAL)"
@@ -1576,25 +1612,23 @@ def _escribir_grilla_semanal(wb, sheet_name, titulo_banner, banner_color, items_
     semanas = {}
     for it in items_dedup:
         d_obj = _parsear_fecha_excel(it["fecha"])
-        iy, iw, iwd = d_obj.isocalendar()  # iwd: 1=Lunes ... 7=Domingo
+        iy, iw, iwd = d_obj.isocalendar()
         it["d_obj"] = d_obj
         semanas.setdefault((iy, iw), {}).setdefault(iwd, []).append(it)
 
     cur_row = 3
-    for iy, iw in sorted(semanas.keys()):  # Usá reverse=True si querés la semana actual arriba
+    for iy, iw in sorted(semanas.keys()):
         dias_sem = semanas[(iy, iw)]
         lunes_sem = date.fromisocalendar(iy, iw, 1)
         hdr_r, sub_r = cur_row, cur_row + 1
         max_len = 0
 
-        # Bloques 1..7: LUNES a DOMINGO en columnas fijas
         resumen_map = {}
         for wd in range(1, 8):
             c0 = (wd - 1) * 6 + 1
             d_obj = lunes_sem + timedelta(days=wd - 1)
             sub = sorted(dias_sem.get(wd, []), key=lambda x: (-x["subida"], x["moneda"]))
 
-            # Acumula el mejor resultado único de cada moneda para RESUMEN SEMANAL
             for item in sub:
                 mon = item["moneda"]
                 prev = resumen_map.get(mon)
@@ -1644,7 +1678,6 @@ def _escribir_grilla_semanal(wb, sheet_name, titulo_banner, banner_color, items_
 
             max_len = max(max_len, len(sub))
 
-        # Bloque 8: RESUMEN SEMANAL (Top 20 únicas de la semana)
         c_res = 7 * 6 + 1
         top_sem = sorted(resumen_map.values(), key=lambda x: (-x["subida"], x["moneda"]))[:20]
 
@@ -1777,6 +1810,14 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
             ws3.cell(last_r3, 35, "SÍ (65.5%)" if r.get("en_confluencia") else "NO")
             existentes[clave] = last_r3
 
+    # Contar filas de hoy en 3_REGISTRO_MAESTRO para Gap Safeguard
+    filas_hoy_maestro = 0
+    for r in range(5, last_r3 + 1):
+        fv = ws3.cell(r, 2).value
+        fs = fv.strftime("%Y-%m-%d") if isinstance(fv, datetime) else str(fv or "")[:10]
+        if fs == hoy_iso:
+            filas_hoy_maestro += 1
+
     win_t10, win_all, max_fecha_gan = _cargar_mapa_ganadoras_top10(wb)
     buckets = {"12": {}, "13": {}, "14": {}}
     rojas_por_dia_mon = {}
@@ -1835,17 +1876,19 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
                     "res": res,
                 }
 
+    # Cooldown configurable (0 = solo dedup diario) + tope diario parejo (TOP_PASE_DIA = 12)
     rojas_ordenadas = sorted(
         rojas_por_dia_mon.values(),
-        key=lambda x: (x["moneda"], x["fecha"]),
+        key=lambda x: (x["fecha"], -x["subida"], x["moneda"]),
     )
     ult_roja_por_mon = {}
+    conteo_dia_12, conteo_dia_14 = Counter(), Counter()
     for row_r in rojas_ordenadas:
         mon = row_r["moneda"]
         f_s = row_r["fecha"]
         d_cur = _parsear_fecha_excel(f_s)
         prev_d = ult_roja_por_mon.get(mon)
-        if prev_d is not None and (d_cur - prev_d).days <= 2:
+        if COOLDOWN_HOJAS_DIAS > 0 and prev_d is not None and (d_cur - prev_d).days <= COOLDOWN_HOJAS_DIAS:
             continue
         ult_roja_por_mon[mon] = d_cur
 
@@ -1856,16 +1899,17 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
             "subida": row_r["subida"],
             "res": row_r["res"],
         }
-        if row_r["es_pase"]:
+        if row_r["es_pase"] and conteo_dia_12[f_s] < TOP_PASE_DIA:
             buckets["12"][(f_s, mon)] = item_b
-        if row_r["es_roja"]:
+            conteo_dia_12[f_s] += 1
+        if row_r["es_roja"] and conteo_dia_14[f_s] < TOP_PASE_DIA:
             buckets["14"][(f_s, mon)] = item_b
+            conteo_dia_14[f_s] += 1
 
     _escribir_grilla_semanal(wb, "12_PASE_PREEXPLOSION_DIA", "CAZADOR TÁCTICO • PASE DIARIO A PRE-EXPLOSIÓN", "1E293B", list(buckets["12"].values()))
     _escribir_grilla_semanal(wb, "13_AMARILLAS_POR_DIA", "CAZADOR TÁCTICO • AMARILLAS POR DÍA", "B45309", list(buckets["13"].values()))
     _escribir_grilla_semanal(wb, "14_ROJAS_POR_DIA", "CAZADOR TÁCTICO • ROJAS POR DÍA", "991B1B", list(buckets["14"].values()))
 
-    # SINCRONIZACIÓN TOTAL DE HOJAS 1, 4, 6, 7, 8 Y 9
     _actualizar_rangos_formulas_maestro(wb, last_r3)
     _actualizar_hoja_4_ranking_monedas(wb, ws3, last_r3)
     _actualizar_hoja_7_graduadas(wb, ws3, last_r3)
@@ -1880,7 +1924,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
     del wb
     gc.collect()
     os.replace(tmp_xls, EXCEL_TACTICO_FILE)
-    return max_fecha_gan
+    return max_fecha_gan, filas_hoy_maestro
 
 
 def construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, sha_excel, max_fecha_gan):
@@ -1897,24 +1941,36 @@ def construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, s
     for grp in ("ROJO", "AMARILLO", "VERDE"):
         for it in grupos.get(grp, []):
             _, etapa_lbl, est_num = _etapa_con_estrellas(grp)
+            if est_num == 3 and it.get("es_roja_comprimida"):
+                etapa_lbl = "ROJA COMPRIMIDA (3⭐⭐⭐)"
             blindaje = max(94, int(it.get("probabilidad_pct", 94))) if est_num == 3 else int(it.get("probabilidad_pct", 50))
-            activas.append({
+            rec = {
                 "symbol": it.get("symbol", f"{it.get('base', '')}USDT"),
                 "ticker": it.get("base", ""),
                 "etapa_base": grp,
                 "etapa_actual": etapa_lbl,
                 "estrellas": est_num,
                 "graduada_hoy": bool(it.get("graduada_hoy", False)),
+                "es_roja_comprimida": bool(it.get("es_roja_comprimida", False)),
                 "blindaje_pct": blindaje,
                 "precio_inicio": float(it.get("precio_inicio") or 0.0),
                 "precio_actual": float(it.get("precio_f") or 0.0),
                 "var_seq_pct": float(it.get("var_seq") or 0.0),
+                "vol_surge": float(it.get("vol_surge") or 1.0),
                 "estructura_1d": it.get("estructura_1d", "Suelo / Base 1d"),
                 "fib_tag": it.get("fib_tag", "Fib N/D"),
                 "stop_sugerido_pct": LEYES_CONFIG["STOP_OPTIMO_PCT"],
-                "accion_matriz": "✅ PASA A PRE-EXPLOSIÓN (ETAPA VERDE)" if est_num == 3 else grp,
                 "dictamen_ia": it.get("motivo_ia", ""),
-            })
+            }
+            rec["accion_matriz"] = (
+                "✅ PASA A PRE-EXPLOSIÓN (ETAPA VERDE)"
+                if _es_pase_preexplosion(rec)
+                else grp
+            )
+            activas.append(rec)
+
+    rojas_pase = [a for a in activas if _es_pase_preexplosion(a)]
+
     return {
         "schema_version": SCHEMA_VERSION_CONTRATO,
         "estado_json": "OK",
@@ -1929,10 +1985,14 @@ def construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, s
         "sha256_excel_v6": sha_excel,
         "spot_puro_only": True,
         "excluidos_sinteticos_count": len(EXCLUDED_SYNTHETIC_B),
+        "ventana_memoria_dias": VENTANA_MEMORIA_DIAS,
+        "top_pase_dia": TOP_PASE_DIA,
+        "cooldown_hojas_dias": COOLDOWN_HOJAS_DIAS,
         "excel_maestro": EXCEL_TACTICO_FILE,
         "total_senales_historicas": total,
         "tasa_exito_6pct": tasa_exito,
         "stop_optimo_sugerido_pct": LEYES_CONFIG["STOP_OPTIMO_PCT"],
+        "rojas_pase_preexplosion": rojas_pase,
         "senales_activas_evaluadas": activas,
     }
 
@@ -1956,11 +2016,13 @@ def _tg_post(endpoint, data=None, files=None):
 
 def enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, historial):
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M ART")
+    n_pase = len(reporte_ia.get("rojas_pase_preexplosion") or [])
     cabecera = (
         f"🔥 <b>CAZADOR TÁCTICO • {SCHEMA_VERSION_CONTRATO}</b>\n"
         f"🗓 <code>{ts_art}</code> | BTC: <b>{formatear_precio(reporte_ia.get('btc_ref_usdt'))}</b> | "
         f"Cadena: <code>{reporte_ia.get('estado_cadena')}</code>\n"
-        f"📊 🔴 <b>{len(grupos['ROJO'])}</b> | 🟡 <b>{len(grupos['AMARILLO'])}</b> | 🟢 <b>{len(grupos['VERDE'])}</b>\n"
+        f"📊 🔴 <b>{len(grupos['ROJO'])}</b> | 🟡 <b>{len(grupos['AMARILLO'])}</b> | 🟢 <b>{len(grupos['VERDE'])}</b> | "
+        f"🚀 Pase hoy: <b>{n_pase}</b>\n"
         f"🧠 <i>{html.escape(dictamen)}</i>"
     )
     _tg_post("sendMessage", {"text": cabecera, "parse_mode": "HTML", "disable_web_page_preview": True})
@@ -1995,12 +2057,27 @@ def main():
         hist_comp = actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
 
         reporte_ia = construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, "", "")
-        max_fecha_gan = actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt, t0=t0)
+        max_fecha_gan, filas_hoy_maestro = actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt, t0=t0)
 
-        hoy_iso = ahora_art().strftime("%Y-%m-%d")
+        ahora = ahora_art()
+        hoy_iso = ahora.strftime("%Y-%m-%d")
         reporte_ia["max_fecha_ganadoras"] = max_fecha_gan
         reporte_ia["estado_cadena"] = "STRICT_OK" if (estado_ganadoras == "OK" and max_fecha_gan == hoy_iso) else "DESFASADO_GANADORAS"
         reporte_ia["sha256_excel_v6"] = _hash_archivo_sha256(EXCEL_TACTICO_FILE)
+
+        # Gap Safeguard: alerta si 3_REGISTRO_MAESTRO sigue en 0 filas hoy después de las 12:00 ART
+        if filas_hoy_maestro == 0 and ahora.hour >= 12:
+            _tg_post(
+                "sendMessage",
+                {
+                    "text": (
+                        f"⚠️ <b>ALERTA GAP SAFEGUARD</b>\n"
+                        f"<code>3_REGISTRO_MAESTRO</code> tiene <b>0 filas</b> para <code>{hoy_iso}</code> "
+                        f"a las <code>{ahora.strftime('%H:%M ART')}</code>. Revisar workflow de GitHub Actions."
+                    ),
+                    "parse_mode": "HTML",
+                },
+            )
 
         if REQUIRE_SYNC_GANADORAS and reporte_ia["estado_cadena"] != "STRICT_OK":
             print(f"❌ Abortado por REQUIRE_SYNC_GANADORAS: {reporte_ia['estado_cadena']} (max_fecha_gan={max_fecha_gan})")
@@ -2008,7 +2085,11 @@ def main():
 
         _guardar_json_atomico(REPORTE_IA_TACTICO_FILE, reporte_ia)
         enviar_reporte_telegram_tactico(grupos, dictamen, alertas, reporte_ia, historial)
-        print(f"✅ Unificado OK en {time.time() - t0:.1f}s | BTC={btc_ref} | cadena={reporte_ia['estado_cadena']} | max_gan={max_fecha_gan}")
+        print(
+            f"✅ Unificado OK en {time.time() - t0:.1f}s | BTC={btc_ref} | "
+            f"filas_hoy={filas_hoy_maestro} | pase={len(reporte_ia['rojas_pase_preexplosion'])} | "
+            f"cadena={reporte_ia['estado_cadena']} | max_gan={max_fecha_gan}"
+        )
 
 
 if __name__ == "__main__":
