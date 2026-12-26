@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.21 - Cadena Trazable SPOT PURO + Sync Integral v13 + Carriles 5B/6/15)
+bot_pre_explosion_v3_sincronizado.py (v5.22 - Cadena Trazable SPOT PURO + Sync Integral v13 + Carriles 5B/6/15)
 ------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico y Monedas Ganadoras:
   1) Eslabón 1 (JSONs -> Contexto en vivo; Cazador V6 en modo solo lectura como fuente única):
-     - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
-     - Excluye estrictamente High-Caps, sintéticos *B (incluye SQQQB y TQQQB), congelados/delistados y tickers no-ASCII.
-     - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx.
+- Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
+- Excluye estrictamente High-Caps, sintéticos *B (incluye SQQQB y TQQQB), congelados/delistados y tickers no-ASCII.
+- No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx.
   2) Eslabón 2 (Reparación y Sincronización Hojas 1, 2, 3, 4, 5, 5C y 5D):
-     - Corrige las 7 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H13) con _xlfn.AGGREGATE.
-     - Purga monedas excluidas/congeladas históricas en 2_HISTORIAL_DIARIO_OCT_DIC y hace UPSERT/ESPEJO del corte vivo
+- Corrige las 7 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H13) con _xlfn.AGGREGATE.
+- Purga monedas excluidas/congeladas históricas en 2_HISTORIAL_DIARIO_OCT_DIC y hace UPSERT/ESPEJO del corte vivo
        desde AUTOPSIA_VIVA_GANADORAS (sin dejar faltantes ni extras frente a 8 y 9).
-     - Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS y actualiza el encabezado/corte de 5_ROJAS_Y_COMPRIMIDAS.
-     - Refresca 5D_SEGUIMIENTO_ROJAS_DIARIO para evitar Max_Subida_Pct en 0 cuando ya hay pico o subida en 5C/2/8.
+- Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS y actualiza el encabezado/corte de 5, 5C y 5D.
+- Refresca 5D_SEGUIMIENTO_ROJAS_DIARIO para evitar Max_Subida_Pct en 0 cuando ya hay pico o subida en 5C/2/8.
   3) Eslabón 3 (Binance Spot Vivo + Carriles 5B/6/15 + Etiquetado Bloque_Corte + Dashboard Dinámico):
-     - Espejo triple 2_HISTORIAL_DIARIO_OCT_DIC <-> 8_AUTOPSIA_2_GANADORAS_HOY <-> 9_AUTOPSIA_3_FORENSE_24H (Bloque A).
-     - Reconstruye y ordena 5B_COMPRIMIDAS_TRADER por Urg_Efectiva (Carril 1 V->R vs Carril 2 V->A->R, Ciclo_Registro,
+- Espejo triple 2_HISTORIAL_DIARIO_OCT_DIC <-> 8_AUTOPSIA_2_GANADORAS_HOY <-> 9_AUTOPSIA_3_FORENSE_24H (Bloque A).
+- Reconstruye y ordena 5B_COMPRIMIDAS_TRADER por Urg_Efectiva (Carril 1 V->R vs Carril 2 V->A->R, Ciclo_Registro,
        Flags de liquidez/BB>10/SL_TOCADO y Estado_Pase_PreGatillo) y sincroniza 1:1 con 6_PREGATILLO_5M_CARRIL2
        (limpiando filas residuales debajo de las monedas activas).
-     - Mantiene el registro continuo en 15_COMPRIMIDAS_SEG_CONTINUO (incrementando ciclos sin borrar historial).
-     - Refresca 7_AUTOPSIA_1_CORTE_345 al timestamp vivo (ART) y actualiza 0_DASHBOARD_EJECUTIVO dinámicamente.
+- Mantiene el registro continuo en 15_COMPRIMIDAS_SEG_CONTINUO (incrementando ciclos sin borrar historial).
+- Refresca 7_AUTOPSIA_1_CORTE_345 al timestamp vivo (ART) y actualiza 0_DASHBOARD_EJECUTIVO dinámicamente.
   4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Diagnóstico de Cadena + Transiciones V->A->R en Telegram Topic 2464).
 """
 
@@ -52,7 +52,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.21-CADENA-CARRILES-5B6-V13)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.22-CADENA-CARRILES-5B6-V13)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
@@ -557,10 +557,11 @@ def sincronizar_autopsia_viva_8_y_9(
 
 def sincronizar_5_y_5d_corte_vivo(wb: openpyxl.Workbook, tickers_24h: Dict[str, Dict[str, float]]) -> int:
     """
-    Sincroniza encabezados de 5_ROJAS_Y_COMPRIMIDAS al corte vivo y completa Max_Subida_Pct en 5D_SEGUIMIENTO_ROJAS_DIARIO
+    Sincroniza encabezados de 5/5C/5D al corte vivo y completa Max_Subida_Pct en 5D_SEGUIMIENTO_ROJAS_DIARIO
     cuando figura en 0 y existe pico/retorno en 5C_VERDE_A_ROJA o en tickers_24h.
     """
     ts_short = ahora_art().strftime("%Y-%m-%d %H:%M ART")
+    ts_full = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     fecha_hoy = ahora_art().strftime("%Y-%m-%d")
 
     max_5c: Dict[Tuple[str, str], float] = {}
@@ -573,6 +574,9 @@ def sincronizar_5_y_5d_corte_vivo(wb: openpyxl.Workbook, tickers_24h: Dict[str, 
                 val = safe_float(ws5c.cell(r, 6).value, 0.0)
                 if val > max_5c.get((f_s, mon), 0.0):
                     max_5c[(f_s, mon)] = round(val, 2)
+        txt_5c_a2 = str(ws5c["A2"].value or "")
+        if "Actualizado:" in txt_5c_a2:
+            ws5c["A2"] = re.sub(r"Actualizado:\s*.*", f"Actualizado: {ts_full}", txt_5c_a2)
 
     actualizadas_5d = 0
     if "5D_SEGUIMIENTO_ROJAS_DIARIO" in wb.sheetnames:
@@ -741,27 +745,12 @@ def sincronizar_carriles_5b_6_y_15(
         proc_txt = proc_raw or f"SÍ • CAZADOR ({v_c}V/{a_c}A/{r_c}R)"
 
         candidatas.append({
-            "mon": mon,
-            "carril": carril,
-            "ciclo_txt": ciclo_txt,
-            "pase_estado": pase_estado,
-            "urg_ef": urg_ef,
-            "urg_base": urg_base,
-            "bb_1h": round(bb_1h, 2) if bb_1h is not None else None,
-            "ind_comp": ind_comp,
-            "precio": precio_vivo,
-            "checks_15m": checks_15m,
-            "ob_ratio": round(safe_float(ob_ratio, 0.0), 2),
-            "al_5m": al_5m,
-            "emas_5m": emas_5m,
-            "macd_5m": macd_5m,
-            "vol_5m": round(safe_float(vol_5m, 0.0), 2),
-            "rsi_5m": rsi_5m,
-            "estado_15": est_15,
-            "flags": ",".join(flags) or "OK",
-            "sl": sl_v,
-            "tp1": tp1_v,
-            "tp2": tp2_v,
+            "mon": mon, "carril": carril, "ciclo_txt": ciclo_txt, "pase_estado": pase_estado,
+            "urg_ef": urg_ef, "urg_base": urg_base, "bb_1h": round(bb_1h, 2) if bb_1h is not None else None,
+            "ind_comp": ind_comp, "precio": precio_vivo, "checks_15m": checks_15m,
+            "ob_ratio": round(safe_float(ob_ratio, 0.0), 2), "al_5m": al_5m, "emas_5m": emas_5m,
+            "macd_5m": macd_5m, "vol_5m": round(safe_float(vol_5m, 0.0), 2), "rsi_5m": rsi_5m,
+            "estado_15": est_15, "flags": ",".join(flags) or "OK", "sl": sl_v, "tp1": tp1_v, "tp2": tp2_v,
             "proc": proc_txt,
         })
 
@@ -815,7 +804,6 @@ def sincronizar_carriles_5b_6_y_15(
             ]
             for c, v in enumerate(vals6, 1):
                 ws6.cell(5 + idx, c, v)
-        # Limpiar filas residuales de Sección 1 hasta la siguiente sección o fin de bloque
         sec2_row = next(
             (r for r in range(6 + len(candidatas), ws6.max_row + 1) if str(ws6.cell(r, 1).value or "").strip().startswith(("2.", "3.", "CALIBRACIÓN"))),
             None,
@@ -823,6 +811,8 @@ def sincronizar_carriles_5b_6_y_15(
         end_clear_6 = (sec2_row - 1) if sec2_row is not None else ws6.max_row
         if end_clear_6 >= 6 + len(candidatas):
             _limpiar_rango_celdas(ws6, 6 + len(candidatas), end_clear_6, max(18, ws6.max_column))
+            if sec2_row is None and ws6.max_row >= 6 + len(candidatas):
+                ws6.delete_rows(6 + len(candidatas), ws6.max_row - (6 + len(candidatas)) + 1)
 
     if "15_COMPRIMIDAS_SEG_CONTINUO" in wb.sheetnames:
         ws15 = wb["15_COMPRIMIDAS_SEG_CONTINUO"]
@@ -1280,7 +1270,7 @@ class BinanceSpotClient:
         for ep in self.endpoints:
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.21", "Accept": "application/json"})
+                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.22", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1676,7 +1666,7 @@ def construir_resumen_telegram(
                 blk_cnt += 1
     carriles_line = f"🛤️ Carriles 5B: C1(V->R)={c1_cnt} | C2(V->A->R)={c2_cnt} | Bloqueadas={blk_cnt}"
     return "\n".join([
-        f"⚡ REPORTE BLINDADO EN VIVO v5.21 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.22 (SPOT PURO) • {ts}",
         btc_line,
         carriles_line,
         f"🎯 Pre-Gatillo 5m ({len(pre_list)}): {pre_txt}",
@@ -1771,7 +1761,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.21)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.22)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
