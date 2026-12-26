@@ -42,7 +42,7 @@ jobs:
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
 
-      # Parámetros operativos v5.16 (Pre-Explosión v3)
+      # Parámetros operativos v5.17 (Pre-Explosión v3)
       RSI_OVERSOLD: "32.0"
       SURGE_24H_THRESHOLD: "20.0"
       VOLUME_SPIKE_RATIO: "2.2"
@@ -102,7 +102,7 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.16) -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.17) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
@@ -230,7 +230,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.16 + matriz central v7.8.4 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.17 + matriz central v7.8.4 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
