@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.14 - Unificado SPOT PURO + Sync Integral v13 + Tech Scan Paralelo + Taker Real 5m Blindado + Deduplicado + Saneamiento JSON + Protección Bloques)
+bot_pre_explosion_v3_sincronizado.py (v5.15 - Unificado SPOT PURO + Sync Integral v13 + Fuente Única Cazador V6 + 5B Compresión/Urgencia + Dashboard/Títulos Dinámicos)
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico:
-  1) Eslabón 1 (JSONs -> Espejo v13 en modo solo lectura respecto a Cazador V6):
+  1) Eslabón 1 (JSONs -> Contexto en vivo; Cazador V6 en modo solo lectura como fuente única):
 - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
 - Excluye estrictamente High-Caps, sintéticos *B (incluye SQQQB y TQQQB), congelados/delistados y tickers no-ASCII.
 - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx (evita colisiones en GitHub Actions).
-- Sincroniza novedades sin duplicar en 10_CAZADOR_Y_EMBUDO y depura 10B_ESPEJO_CAZADOR_TACTICO.
-  2) Eslabón 2 (Reparación y Sincronización Hojas 1, 3, 4 y 5):
+- Cuando Cazador V6 (3_REGISTRO_MAESTRO) está presente, 10_CAZADOR_Y_EMBUDO y 10B_ESPEJO_CAZADOR_TACTICO se reconstruyen 1:1 desde Cazador V6.
+  2) Eslabón 2 (Reparación y Sincronización Hojas 1, 2, 3, 4 y 5):
 - Corrige las 6 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H11, H13) con _xlfn.AGGREGATE.
+- Sincroniza filas nuevas de AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx hacia 2_HISTORIAL_DIARIO_OCT_DIC (si existe).
 - Sincroniza Spot puro desde 3_REGISTRO_MAESTRO hacia 3_VERDES_ANALISIS, 4_AMARILLAS_ANALISIS y 5_ROJAS_Y_COMPRIMIDAS (Bloque A).
 - Depura en 3_VERDES_ANALISIS monedas viejas sin pase SÍ en Cazador Táctico.
-  3) Eslabón 3 (Binance Spot Vivo + Sync Real 5B/5C/5D/5E/6/7/8/9/10/15 + Orden por Fecha Descendente):
-- Actualiza 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2 con campos 5m/15m unificados y exactos (con fallback desde 5B).
-- Deduplica y cruza contra 2_HISTORIAL_DIARIO_OCT_DIC en 5D_SEGUIMIENTO_ROJAS_DIARIO y 5E_TESOROS_CICLO_COMPLETO.
-- Deduplica, unifica rutas y borra filas sobrantes en 5C_VERDE_A_ROJA.
+  3) Eslabón 3 (Binance Spot Vivo + Sync Real 5B/5C/5D/5E/6/7/8/9/10/10B/15 + Dashboard Dinámico):
+- Calcula Indice_Compresion y Urgencia_Pct en 5B_COMPRIMIDAS_TRADER y reordena por urgencia desc / BB1H asc.
+- Actualiza 6_PREGATILLO_5M_CARRIL2 con campos 5m/15m unificados y exactos (con fallback desde 5B).
+- Reconstruye 5C_VERDE_A_ROJA directamente desde la secuencia limpia de Cazador V6 y actualiza A1/A2.
+- Deduplica y cruza contra 2_HISTORIAL_DIARIO_OCT_DIC en 5D_SEGUIMIENTO_ROJAS_DIARIO y 5E_TESOROS_CICLO_COMPLETO con A1/A2 dinámicos.
 - Actualiza Bloque A de 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H al último corte real protegiendo Bloque B.
-- Sincroniza faltantes reales de Cazador V6 en 10_CAZADOR_Y_EMBUDO (columna D unificada en escala 0-100) y ordena por fecha desc.
-- Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO con Únicas = tickers deduplicados (preserva pestaña, comentarios y limpia estilos previos).
-  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m con fallback en velas cerradas + Purga de Pares Muertos + Saneamiento JSON Atómico + Telegram Topic 2464).
+- Reconstruye 10_CAZADOR_Y_EMBUDO (1:1 con Cazador V6 cuando existe) y 10B_ESPEJO_CAZADOR_TACTICO con títulos dinámicos.
+- Actualiza dinámicamente rangos COUNTA y textos descriptivos en 0_DASHBOARD_EJECUTIVO (B6:C15).
+- Actualiza in-place 15_COMPRIMIDAS_SEG_CONTINUO con Únicas = tickers deduplicados.
+  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Taker Real 5m + Purga de Pares Muertos + Saneamiento JSON Atómico + Telegram Topic 2464).
 """
 
 from __future__ import annotations
@@ -53,12 +56,13 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.14-UNIFICADO-SANEADO-V13)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.15-UNIFICADO-SANEADO-V13)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
 ).strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
+DEFAULT_GANADORAS_FILE = os.getenv("GANADORAS_EXCEL_PATH", "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx").strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
 DEFAULT_STATE_JSON_FILE = os.getenv("STATE_JSON_PATH", "estado_alertas_cripto.json").strip()
@@ -247,6 +251,47 @@ def calcular_niveles_spot(precio_actual: float, sl_pct: float = 0.035, tp1_pct: 
     )
 
 
+def calcular_compresion_y_urgencia_5b(
+    bb_1h: Optional[float],
+    checks_15m: Any,
+    vol_5m: Optional[float],
+    alineacion_5m: Any,
+) -> Tuple[float, float]:
+    """Calcula Indice_Compresion (0-100) y Urgencia_Pct (0-100) para 5B_COMPRIMIDAS_TRADER."""
+    bb = safe_float(bb_1h, None)
+    if bb is not None and bb > 0:
+        # Más estrecha la banda BB 1H -> mayor compresión (100 cuando BB <= 1.5%, 0 cuando BB >= 12%)
+        ind_comp = round(max(5.0, min(100.0, ((12.0 - bb) / 10.5) * 100.0)), 1)
+    else:
+        ind_comp = 0.0
+
+    # Checks 15m (0..4) -> hasta 25 pts
+    c15 = 0.0
+    s_c15 = str(checks_15m or "").strip()
+    if "/" in s_c15:
+        c15 = safe_float(s_c15.split("/")[0], 0.0)
+    else:
+        c15 = safe_float(s_c15, 0.0)
+    pts_c15 = max(0.0, min(4.0, c15)) * 6.25
+
+    # Alineación 5m (0..4) -> hasta 25 pts
+    al5 = 0.0
+    s_al5 = str(alineacion_5m or "").strip()
+    if "/" in s_al5:
+        al5 = safe_float(s_al5.split("/")[0], 0.0)
+    else:
+        al5 = safe_float(s_al5, 0.0)
+    pts_al5 = max(0.0, min(4.0, al5)) * 6.25
+
+    # Volumen 5m relativo -> hasta 15 pts
+    vm = safe_float(vol_5m, 0.0)
+    pts_vol = max(0.0, min(15.0, (vm / 2.0) * 15.0)) if vm > 0 else 0.0
+
+    # Urgencia combinada: 35% compresión BB + 25% checks 15m + 25% alineación 5m + 15% vol 5m
+    urg = round(max(0.0, min(100.0, (ind_comp * 0.35) + pts_c15 + pts_al5 + pts_vol)), 1)
+    return ind_comp, urg
+
+
 def _calcular_campos_5m_unificados(t_info: Dict[str, Any]) -> Dict[str, Any]:
     tf5 = (t_info.get("timeframes") or {}).get("5m", {})
     tf15 = (t_info.get("timeframes") or {}).get("15m", {})
@@ -302,6 +347,64 @@ def _cargar_mapa_ganadoras_historial(wb: openpyxl.Workbook) -> Tuple[Dict[str, f
             if not prev_f or f_ev < prev_f:
                 first_win_date[mon] = f_ev
     return max_sub_coin, first_win_date
+
+
+def sincronizar_historial_ganadoras_2(wb: openpyxl.Workbook, ganadoras_xlsx: Optional[Path] = None) -> int:
+    """Agrega eventos nuevos desde AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx hacia 2_HISTORIAL_DIARIO_OCT_DIC."""
+    if "2_HISTORIAL_DIARIO_OCT_DIC" not in wb.sheetnames:
+        return 0
+    cand: Optional[Path] = None
+    for p in [ganadoras_xlsx, Path(DEFAULT_GANADORAS_FILE)]:
+        if p and p.exists():
+            cand = p
+            break
+    if cand is None:
+        return 0
+
+    ws2 = wb["2_HISTORIAL_DIARIO_OCT_DIC"]
+    existing: Set[Tuple[str, str]] = set()
+    for r in range(5, ws2.max_row + 1):
+        f_s = _fmt_fecha_10(ws2.cell(r, 1).value)
+        m_s = normalize_coin(ws2.cell(r, 3).value)
+        if f_s and m_s:
+            existing.add((f_s, m_s))
+
+    added = 0
+    try:
+        wb_g = openpyxl.load_workbook(cand, read_only=True, data_only=True)
+        if "VINETAS_HISTORIAL_GANADORAS" not in wb_g.sheetnames:
+            wb_g.close()
+            return 0
+        ws_g = wb_g["VINETAS_HISTORIAL_GANADORAS"]
+        next_r = max(5, ws2.max_row + 1)
+        for row in ws_g.iter_rows(min_row=4, max_col=8, values_only=True):
+            if not row[1] or not row[2]:
+                continue
+            f_ev = _fmt_fecha_10(row[1])
+            mon = normalize_coin(row[2])
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_ev) or not mon:
+                continue
+            if (f_ev, mon) in existing:
+                continue
+            sub_val = safe_float(row[4], 0.0)
+            sub_pct = round(sub_val * 100.0 if abs(sub_val) <= 3.0 else sub_val, 2)
+            ws2.cell(next_r, 1, f_ev)
+            ws2.cell(next_r, 2, str(row[3] or "SPOT_PURO"))
+            ws2.cell(next_r, 3, mon)
+            ws2.cell(next_r, 7, sub_pct)
+            ws2.cell(next_r, 8, "SI" if sub_pct >= WIN_THRESHOLD_PCT else "NO")
+            ws2.cell(next_r, 9, "SI" if sub_pct >= 15.5 else "NO")
+            existing.add((f_ev, mon))
+            next_r += 1
+            added += 1
+        wb_g.close()
+        if added > 0:
+            total_ev = max(0, next_r - 5)
+            ws2["A1"] = f"HISTORIAL DIARIO UNIFICADO DE GANADORAS ({total_ev:,} EVENTOS VERIFICADOS • OCT – DIC 2026)"
+            logger.info("Sincronizados %d eventos nuevos desde %s hacia 2_HISTORIAL_DIARIO_OCT_DIC.", added, cand.name)
+    except Exception as exc:
+        logger.warning("No se pudo sincronizar %s hacia hoja 2: %s", cand.name, exc)
+    return added
 
 
 def ahora_art() -> datetime:
@@ -1055,7 +1158,7 @@ def cargar_y_sincronizar_jsons(
     }
 
 
-def depurar_espejo_cazador_v12(wb: openpyxl.Workbook) -> int:
+def depurar_espejo_cazador_v12(wb: openpyxl.Workbook, caz_coins: Optional[set] = None) -> int:
     if "10B_ESPEJO_CAZADOR_TACTICO" not in wb.sheetnames:
         return 0
     ws10b = wb["10B_ESPEJO_CAZADOR_TACTICO"]
@@ -1067,7 +1170,7 @@ def depurar_espejo_cazador_v12(wb: openpyxl.Workbook) -> int:
         if raw_m is None or str(raw_m).strip() == "":
             continue
         mon = normalize_coin(raw_m)
-        if not mon:
+        if not mon or (caz_coins and mon not in caz_coins):
             removed += 1
             continue
         row_vals = [ws10b.cell(r, c).value for c in range(1, max_c + 1)]
@@ -1083,117 +1186,92 @@ def depurar_espejo_cazador_v12(wb: openpyxl.Workbook) -> int:
                 ws10b.cell(target_r, c).value = val
         if old_count > len(kept_rows):
             ws10b.delete_rows(5 + len(kept_rows), old_count - len(kept_rows))
-        logger.info("Depuradas %d filas excluidas/sintéticas en 10B_ESPEJO_CAZADOR_TACTICO (quedan %d).", removed, len(kept_rows))
-    ws10b["A1"].value = re.sub(r"\(\d+\s+MONEDAS", f"({len(kept_rows)} MONEDAS", str(ws10b["A1"].value or ""))
+        logger.info("Depuradas %d filas excluidas/no-Cazador en 10B_ESPEJO_CAZADOR_TACTICO (quedan %d).", removed, len(kept_rows))
+    ws10b["A1"].value = f"ESPEJO Y LEY DEL BOT CAZADOR TÁCTICO ({len(kept_rows)} MONEDAS OFICIALES — SIN INVENTAR)"
     return removed
 
 
-def sincronizar_cazador_en_libro_v12(
-    wb: openpyxl.Workbook,
-    json_ctx: Dict[str, Any],
-    tickers_24h: Dict[str, Dict[str, float]],
-) -> int:
-    depurar_espejo_cazador_v12(wb)
-    items = json_ctx.get("items_lista", [])
-    agregados_10 = 0
-    if "10_CAZADOR_Y_EMBUDO" in wb.sheetnames and items:
+def reconstruir_10_y_10b_desde_cazador(wb: openpyxl.Workbook, df_reg: pd.DataFrame) -> Tuple[int, int]:
+    """Reconstruye 10_CAZADOR_Y_EMBUDO y 10B_ESPEJO_CAZADOR_TACTICO 1:1 desde df_reg de Cazador V6."""
+    if df_reg is None or df_reg.empty:
+        return 0, 0
+    df = df_reg.copy()
+    if "Moneda_Norm" not in df.columns:
+        df["Moneda_Norm"] = df["Moneda"].apply(normalize_coin)
+    df = df[df["Moneda_Norm"] != ""].copy()
+    if df.empty:
+        return 0, 0
+
+    df["Cat_Norm"] = df["Cat_Norm"].astype(str).str.strip().str.upper()
+    df["Fecha_dt"] = pd.to_datetime(df["Fecha_dt"], errors="coerce")
+    df["Fecha_S"] = df["Fecha_dt"].dt.strftime("%Y-%m-%d").fillna("")
+    df = df[df["Fecha_S"].str.match(r"^\d{4}-\d{2}-\d{2}$", na=False)].copy()
+    df["Precio_Ini"] = pd.to_numeric(df["Precio Inicial ($)"], errors="coerce").fillna(0.0) if "Precio Inicial ($)" in df.columns else 0.0
+    df["Max_Sub_Pct"] = df["Máx. Subida (%)"].apply(normalizar_max_subida_pct).fillna(0.0) if "Máx. Subida (%)" in df.columns else 0.0
+    prob_col = next((c for c in df.columns if "prob" in str(c).lower() and "ia" in str(c).lower()), None)
+
+    df = df.sort_values(["Fecha_dt", "Max_Sub_Pct", "Moneda_Norm"], ascending=[False, False, True]).drop_duplicates(
+        subset=["Fecha_S", "Moneda_Norm", "Cat_Norm"], keep="first"
+    )
+    fecha_max = df["Fecha_S"].max()
+    total_10 = 0
+    total_10b = 0
+
+    if "10_CAZADOR_Y_EMBUDO" in wb.sheetnames:
         ws10 = wb["10_CAZADOR_Y_EMBUDO"]
-        existing_10: Set[Tuple[str, str, str]] = set()
-        for r in range(5, ws10.max_row + 1):
-            f_s = _fmt_fecha_10(ws10.cell(r, 1).value)
-            m_s = normalize_coin(ws10.cell(r, 2).value)
-            c_s = str(ws10.cell(r, 3).value or "").strip().upper()
-            if m_s:
-                existing_10.add((f_s, m_s, c_s))
+        old_10_cnt = max(0, ws10.max_row - 4)
+        rows_10: List[List[Any]] = []
+        for _, rr in df.iterrows():
+            f_s = str(rr["Fecha_S"])[:10]
+            mon = str(rr["Moneda_Norm"])
+            cat = str(rr["Cat_Norm"])
+            sub_pct = round(safe_float(rr["Max_Sub_Pct"], 0.0), 2)
+            rows_10.append([
+                f_s, mon, cat,
+                normalizar_prob_ia_pct(rr.get(prob_col) if prob_col else None, 75.0),
+                safe_float(rr["Precio_Ini"], 0.0),
+                "1d",
+                "ENVIADA_PRE_EXPLOSION" if cat == "ROJA" else "NO_APLICA_ETAPA",
+                "REBOTE_EXITOSO (>=+8%)" if sub_pct >= WIN_THRESHOLD_PCT else "EN_SEGUIMIENTO",
+                f"Sync 1:1 Cazador V6 ({fecha_max})",
+                1 if sub_pct >= WIN_THRESHOLD_PCT else 0,
+            ])
+        for idx, vals in enumerate(rows_10):
+            for c, v in enumerate(vals, start=1):
+                ws10.cell(5 + idx, c, v)
+        if old_10_cnt > len(rows_10):
+            ws10.delete_rows(5 + len(rows_10), old_10_cnt - len(rows_10))
+        total_10 = len(rows_10)
+        ws10["A1"] = f"PUENTE CAZADOR TÁCTICO (ETAPA 1) -> PRE-EXPLOSIÓN ({total_10:,} REGISTROS • HASTA {fecha_max})"
 
-        for it in items:
-            m = normalize_coin(it["moneda"])
-            cat = it["catalogacion"]
-            f_str = _fmt_fecha_10(it["fecha"])
-            if not m or cat not in ("VERDE", "AMARILLA", "ROJA"):
-                continue
-            if tickers_24h and m not in tickers_24h:
-                continue
-            key10 = (f_str, m, cat)
-            if key10 in existing_10:
-                continue
-            p_val = it["precio_inicial"]
-            if p_val <= 0 and m in tickers_24h:
-                p_val = tickers_24h[m]["lastPrice"]
-
-            es_salto_vr = bool(it.get("salto_verde_rojo")) or detectar_salto_verde_a_rojo(
-                catalogacion=cat,
-                bb_1h=safe_float(it.get("bb_1h"), 0.0),
-                vol_mult=safe_float(it.get("vol_5m_mult"), safe_float(it.get("vol_1h"), 0.0)),
-                taker_buy_pct=safe_float(it.get("taker_buy_pct"), 0.0),
-                var_24h=safe_float(it.get("var_24h"), 0.0),
-                alineacion_pts=int(safe_float(it.get("alineacion_5m"), 0)),
-                texto_senales=str(it.get("etapa") or ""),
-            )
-            accion_embudo = "ENVIADA_PRE_EXPLOSION" if (cat == "ROJA" or es_salto_vr) else "RETENER_EN_CAZADOR"
-            estado_madurez = "SALTO_DIRECTO_VERDE_ROJO" if es_salto_vr else "EN_MADURACION (<=3d)"
-
-            nr = max(5, ws10.max_row + 1)
-            ws10.cell(nr, 1, f_str)
-            ws10.cell(nr, 2, m)
-            ws10.cell(nr, 3, cat)
-            ws10.cell(nr, 4, normalizar_prob_ia_pct(it.get("prob_ia"), 75.0))
-            ws10.cell(nr, 5, p_val)
-            ws10.cell(nr, 6, "1d")
-            ws10.cell(nr, 7, accion_embudo)
-            ws10.cell(nr, 8, estado_madurez)
-            ws10.cell(nr, 9, f"Sincronizado en cadena desde {it['origen_json']}" + (" [SALTO VERDE->ROJO]" if es_salto_vr else ""))
-            ws10.cell(nr, 10, 0)
-            existing_10.add(key10)
-            agregados_10 += 1
-
-    if agregados_10 > 0 and "10_CAZADOR_Y_EMBUDO" in wb.sheetnames and "10B_ESPEJO_CAZADOR_TACTICO" in wb.sheetnames:
-        ws10 = wb["10_CAZADOR_Y_EMBUDO"]
+    if "10B_ESPEJO_CAZADOR_TACTICO" in wb.sheetnames:
         ws10b = wb["10B_ESPEJO_CAZADOR_TACTICO"]
-        agg: Dict[str, Dict[str, Any]] = {}
-        for r in range(5, ws10.max_row + 1):
-            m = normalize_coin(ws10.cell(r, 2).value)
-            if not m:
-                continue
-            cat = str(ws10.cell(r, 3).value or "").strip().upper()
-            f_s = _fmt_fecha_10(ws10.cell(r, 1).value)
-            rec = agg.setdefault(m, {"v": 0, "a": 0, "r": 0, "f1": f_s, "f2": f_s})
-            if cat == "VERDE":
-                rec["v"] += 1
-            elif cat == "AMARILLA":
-                rec["a"] += 1
-            elif cat == "ROJA":
-                rec["r"] += 1
-            if f_s and (not rec["f1"] or f_s < rec["f1"]):
-                rec["f1"] = f_s
-            if f_s and (not rec["f2"] or f_s > rec["f2"]):
-                rec["f2"] = f_s
+        old_10b_cnt = max(0, ws10b.max_row - 4)
+        rows_10b: List[List[Any]] = []
+        for mon, grp in df.groupby("Moneda_Norm"):
+            sub = grp.sort_values("Fecha_dt")
+            v_c = int((sub["Cat_Norm"] == "VERDE").sum())
+            a_c = int((sub["Cat_Norm"] == "AMARILLA").sum())
+            r_c = int((sub["Cat_Norm"] == "ROJA").sum())
+            f1 = str(sub["Fecha_S"].iloc[0])[:10]
+            f2 = str(sub["Fecha_S"].iloc[-1])[:10]
+            try:
+                dias = max(0, (datetime.strptime(f2, "%Y-%m-%d") - datetime.strptime(f1, "%Y-%m-%d")).days)
+            except Exception:
+                dias = 0
+            max_sub = round(safe_float(sub["Max_Sub_Pct"].max(), 0.0), 2)
+            rows_10b.append([0, mon, v_c + a_c + r_c, v_c, a_c, r_c, f1, f2, dias, max_sub, "CAZADOR_V6_OFICIAL"])
+        rows_10b.sort(key=lambda x: (-x[5], -x[2], x[1]))
+        for idx, vals in enumerate(rows_10b):
+            vals[0] = idx + 1
+            for c, v in enumerate(vals, start=1):
+                ws10b.cell(5 + idx, c, v)
+        if old_10b_cnt > len(rows_10b):
+            ws10b.delete_rows(5 + len(rows_10b), old_10b_cnt - len(rows_10b))
+        total_10b = len(rows_10b)
+        ws10b["A1"] = f"ESPEJO Y LEY DEL BOT CAZADOR TÁCTICO ({total_10b} MONEDAS OFICIALES — SIN INVENTAR)"
 
-        for r in range(5, ws10b.max_row + 1):
-            m = normalize_coin(ws10b.cell(r, 2).value)
-            if not m:
-                continue
-            if m in agg:
-                v_c = max(int(safe_float(ws10b.cell(r, 4).value, 0)), agg[m]["v"])
-                a_c = max(int(safe_float(ws10b.cell(r, 5).value, 0)), agg[m]["a"])
-                r_c = max(int(safe_float(ws10b.cell(r, 6).value, 0)), agg[m]["r"])
-                ws10b.cell(r, 3, v_c + a_c + r_c)
-                ws10b.cell(r, 4, v_c)
-                ws10b.cell(r, 5, a_c)
-                ws10b.cell(r, 6, r_c)
-                if agg[m]["f2"]:
-                    ws10b.cell(r, 8, agg[m]["f2"])
-                    f1_val = _fmt_fecha_10(ws10b.cell(r, 7).value or agg[m]["f1"])
-                    try:
-                        d1 = datetime.strptime(f1_val, "%Y-%m-%d")
-                        d2 = datetime.strptime(agg[m]["f2"][:10], "%Y-%m-%d")
-                        ws10b.cell(r, 9, max(0, (d2 - d1).days))
-                    except Exception:
-                        pass
-
-    if agregados_10 > 0:
-        logger.info("Encadenados %d registros nuevos desde JSONs hacia 10_CAZADOR_Y_EMBUDO y 10B_ESPEJO.", agregados_10)
-    return agregados_10
+    return total_10, total_10b
 
 
 # ==============================================================================
@@ -1482,7 +1560,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.14", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "bot_pre_explosion_v3_sync/5.15", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1767,7 +1845,7 @@ class TelegramNotifier:
         return ok_all
 
 
-def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Path] = None) -> Tuple[set, Dict[str, Dict[str, Any]], pd.DataFrame]:
+def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Path] = None) -> Tuple[set, Dict[str, Dict[str, Any]], pd.DataFrame, bool]:
     stats: Dict[str, Dict[str, Any]] = {}
     empty_cols = ["Moneda_Norm", "Cat_Norm", "Fecha_dt", "Precio Inicial ($)", "Var. 24h Detec. (%)", "Máx. Subida (%)"]
     candidate_cazador: Optional[Path] = None
@@ -1789,7 +1867,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
             df_reg["Fecha_dt"] = pd.to_datetime(df_reg["Fecha"], errors="coerce")
             if "Máx. Subida (%)" not in df_reg.columns:
                 df_reg["Máx. Subida (%)"] = 0.0
-            valid = df_reg[df_reg["Moneda_Norm"] != ""]
+            valid = df_reg[df_reg["Moneda_Norm"] != ""].copy()
             cazador_coins = set(valid["Moneda_Norm"].unique())
             for m, grp in valid.groupby("Moneda_Norm"):
                 grp_s = grp.sort_values("Fecha_dt")
@@ -1799,7 +1877,7 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
                     "veces_amarilla": int((grp_s["Cat_Norm"] == "AMARILLA").sum()),
                     "veces_roja": int((grp_s["Cat_Norm"] == "ROJA").sum()),
                 }
-            return cazador_coins, stats, valid
+            return cazador_coins, stats, valid, True
         except Exception as exc:
             logger.warning("No se pudo leer Cazador externo (%s); se usa espejo interno del libro maestro.", exc)
 
@@ -1826,9 +1904,9 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
                     "Máx. Subida (%)": normalizar_max_subida_pct(max_sub_raw),
                 })
         df_out = pd.DataFrame(rows_synth) if rows_synth else pd.DataFrame(columns=empty_cols)
-        return set(stats.keys()), stats, df_out
+        return set(stats.keys()), stats, df_out, False
 
-    return set(), {}, pd.DataFrame(columns=empty_cols)
+    return set(), {}, pd.DataFrame(columns=empty_cols), False
 
 
 # ==============================================================================
@@ -1871,6 +1949,91 @@ def _escribir_bloque_a_protegido(
             ws.cell(r_clr, col_i).value = None
 
 
+def actualizar_dashboard_dinamico(wb: openpyxl.Workbook, fecha_corte: str, coins_5b_count: int) -> None:
+    """Reescribe fórmulas COUNTA de B6:B15 y textos de C6:C15 con rangos reales (sin hardcodes viejos)."""
+    if "0_DASHBOARD_EJECUTIVO" not in wb.sheetnames:
+        return
+    ws0 = wb["0_DASHBOARD_EJECUTIVO"]
+
+    def _last_non_empty_row(sheet_name: str, col_idx: int, start_r: int, stop_prefix: str = "") -> int:
+        if sheet_name not in wb.sheetnames:
+            return start_r - 1
+        ws = wb[sheet_name]
+        last = start_r - 1
+        for r in range(start_r, ws.max_row + 1):
+            v = ws.cell(r, col_idx).value
+            s = str(v or "").strip().upper()
+            if stop_prefix and s.startswith(stop_prefix):
+                break
+            if v is not None and s != "":
+                last = r
+        return last
+
+    # R6: 1_BASE_MAESTRA_480
+    if "1_BASE_MAESTRA_480" in wb.sheetnames:
+        l_bm = _last_non_empty_row("1_BASE_MAESTRA_480", 1, 5)
+        ws0["B6"] = f"=COUNTA('1_BASE_MAESTRA_480'!A5:A{max(5, l_bm)})"
+        ws0["C6"] = f"Pestaña 1_BASE_MAESTRA_480 ({max(0, l_bm - 4)} monedas auditadas)"
+
+    # R7: 2_HISTORIAL_DIARIO_OCT_DIC
+    if "2_HISTORIAL_DIARIO_OCT_DIC" in wb.sheetnames:
+        l_h2 = _last_non_empty_row("2_HISTORIAL_DIARIO_OCT_DIC", 1, 5)
+        ws0["B7"] = f"=COUNTA('2_HISTORIAL_DIARIO_OCT_DIC'!A5:A{max(5, l_h2)})"
+        ws0["C7"] = f"Pestaña 2_HISTORIAL_DIARIO_OCT_DIC ({max(0, l_h2 - 4):,} eventos verificados)"
+
+    # R8: 3_VERDES_ANALISIS (datos desde fila 14, no 13)
+    if "3_VERDES_ANALISIS" in wb.sheetnames:
+        l_v3 = _last_non_empty_row("3_VERDES_ANALISIS", 1, 14)
+        ws0["B8"] = f"=COUNTA('3_VERDES_ANALISIS'!A14:A{max(14, l_v3)})"
+        ws0["C8"] = f"Pestaña 3_VERDES_ANALISIS ({max(0, l_v3 - 13)} SPOT puras depuradas)"
+
+    # R9: 4_AMARILLAS_ANALISIS (datos desde fila 14)
+    if "4_AMARILLAS_ANALISIS" in wb.sheetnames:
+        l_a4 = _last_non_empty_row("4_AMARILLAS_ANALISIS", 1, 14, stop_prefix="3. BLOQUE B")
+        ws0["B9"] = f"=COUNTA('4_AMARILLAS_ANALISIS'!A14:A{max(14, l_a4)})"
+        ws0["C9"] = f"Pestaña 4_AMARILLAS_ANALISIS ({max(0, l_a4 - 13)} históricas)"
+
+    # R10: 5_ROJAS_Y_COMPRIMIDAS (datos desde fila 15)
+    if "5_ROJAS_Y_COMPRIMIDAS" in wb.sheetnames:
+        l_r5 = _last_non_empty_row("5_ROJAS_Y_COMPRIMIDAS", 1, 15, stop_prefix="3. BLOQUE B")
+        ws0["B10"] = f"=COUNTA('5_ROJAS_Y_COMPRIMIDAS'!A15:A{max(15, l_r5)})"
+        ws0["C10"] = f"Pestaña 5_ROJAS_Y_COMPRIMIDAS ({max(0, l_r5 - 14)} históricas)"
+
+    # R11: 6_PREGATILLO_5M_CARRIL2
+    if coins_5b_count > 0:
+        last_r6 = 6 + coins_5b_count - 1
+        ws0["B11"] = f"=COUNTA('6_PREGATILLO_5M_CARRIL2'!A6:A{last_r6})"
+        ws0["C11"] = f"Pestaña 6_PREGATILLO_5M_CARRIL2 ({coins_5b_count} sincronizadas con 5B)"
+    else:
+        ws0["B11"] = 0
+        ws0["C11"] = "Pestaña 6_PREGATILLO_5M_CARRIL2 (0 activas)"
+
+    # R12: 7_AUTOPSIA_1_CORTE_345
+    if "7_AUTOPSIA_1_CORTE_345" in wb.sheetnames:
+        l_a7 = _last_non_empty_row("7_AUTOPSIA_1_CORTE_345", 1, 6, stop_prefix="BLOQUE")
+        ws0["B12"] = f"=COUNTA('7_AUTOPSIA_1_CORTE_345'!A6:A{max(6, l_a7)})"
+        ws0["C12"] = f"Pestaña 7_AUTOPSIA_1_CORTE_345 ({max(0, l_a7 - 5)} monedas en corte)"
+
+    # R13: 8_AUTOPSIA_2_GANADORAS_HOY
+    if "8_AUTOPSIA_2_GANADORAS_HOY" in wb.sheetnames:
+        l_a8 = _last_non_empty_row("8_AUTOPSIA_2_GANADORAS_HOY", 1, 6, stop_prefix="BLOQUE")
+        ws0["B13"] = f"=COUNTA('8_AUTOPSIA_2_GANADORAS_HOY'!A6:A{max(6, l_a8)})"
+        ws0["C13"] = f"Pestaña 8_AUTOPSIA_2_GANADORAS_HOY ({max(0, l_a8 - 5)} corte {fecha_corte})"
+
+    # R14: 9_AUTOPSIA_3_FORENSE_24H
+    if "9_AUTOPSIA_3_FORENSE_24H" in wb.sheetnames:
+        l_a9 = _last_non_empty_row("9_AUTOPSIA_3_FORENSE_24H", 1, 6, stop_prefix="BLOQUE")
+        ws0["B14"] = f"=COUNTA('9_AUTOPSIA_3_FORENSE_24H'!A6:A{max(6, l_a9)})"
+        ws0["C14"] = f"Pestaña 9_AUTOPSIA_3_FORENSE_24H ({max(0, l_a9 - 5)} eventos forenses)"
+
+    # R15: 10_CAZADOR_Y_EMBUDO (rango dinámico real, no A5:A1827)
+    if "10_CAZADOR_Y_EMBUDO" in wb.sheetnames:
+        l_10 = _last_non_empty_row("10_CAZADOR_Y_EMBUDO", 1, 5)
+        cnt_10 = max(0, l_10 - 4)
+        ws0["B15"] = f"=COUNTA('10_CAZADOR_Y_EMBUDO'!A5:A{max(5, l_10)})"
+        ws0["C15"] = f"Pestaña 10_CAZADOR_Y_EMBUDO ({cnt_10:,} registros hasta {fecha_corte})"
+
+
 def actualizar_libro_en_vivo(
     wb: openpyxl.Workbook,
     caz_coins: set,
@@ -1880,12 +2043,14 @@ def actualizar_libro_en_vivo(
     json_ctx: Dict[str, Any],
     tech_map: Dict[str, Dict[str, Any]],
     btc_vivo: Optional[Dict[str, Any]] = None,
+    ganadoras_path: Optional[Path] = None,
 ) -> Dict[str, int]:
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     ts_short = ahora_art().strftime("%Y-%m-%d %H:%M ART")
     fecha_hoy = ahora_art().strftime("%Y-%m-%d")
     metrics = {
-        "formulas_reparadas": 0, "agregadas_3": 0, "depuradas_3": 0,
+        "formulas_reparadas": 0, "ganadoras_2_add": 0,
+        "agregadas_3": 0, "depuradas_3": 0,
         "agregadas_4a": 0, "agregadas_5a": 0, "rojas_depuradas": 0,
         "comprimidas_act": 0, "sl_tp_recalculados_5b": 0,
         "pregatillo_depuradas": 0, "pregatillo_act": 0,
@@ -1893,6 +2058,7 @@ def actualizar_libro_en_vivo(
     }
 
     metrics["formulas_reparadas"] = reparar_formulas_motor_patrones(wb)
+    metrics["ganadoras_2_add"] = sincronizar_historial_ganadoras_2(wb, ganadoras_path)
     sync_345 = sincronizar_hojas_3_4_5_desde_cazador(wb, df_reg, depurar_verdes_sin_pase=DEPURAR_VERDES_SIN_PASE)
     metrics.update(sync_345)
 
@@ -1955,7 +2121,7 @@ def actualizar_libro_en_vivo(
         target_coins_5b = rojas_hoy if rojas_hoy else list(prev_by_coin_5b.keys())
         kept_5b: List[List[Any]] = []
         reg_coins_set = set(df_reg["Moneda_Norm"].unique()) if (df_reg is not None and not df_reg.empty and "Moneda_Norm" in df_reg.columns) else set()
-        for idx, mon in enumerate(target_coins_5b, start=1):
+        for mon in target_coins_5b:
             if not mon or (caz_coins and mon not in caz_coins):
                 continue
             comprimidas_hoy_set.add(mon)
@@ -1963,7 +2129,6 @@ def actualizar_libro_en_vivo(
             if len(row_vals) < max_c5b:
                 row_vals.extend([None] * (max_c5b - len(row_vals)))
             st = caz_stats.get(mon, {})
-            row_vals[0] = idx
             row_vals[1] = mon
             row_vals[2] = f"SÍ • CAZADOR ({st.get('veces_verde', 0)}V/{st.get('veces_amarilla', 0)}A/{st.get('veces_roja', 0)}R)"
             p_act = safe_float(row_vals[6], 0.0)
@@ -1989,6 +2154,17 @@ def actualizar_libro_en_vivo(
                 row_vals[14] = f"ACTIVO ({fecha_corte_5b})"
             else:
                 row_vals[14] = f"SIN DATO 5M ({fecha_corte_5b})"
+
+            # Cálculo de Indice_Compresion (col E / idx 4) y Urgencia_Pct (col F / idx 5)
+            ind_comp, urg_pct = calcular_compresion_y_urgencia_5b(
+                bb_1h=safe_float(row_vals[3], None),
+                checks_15m=row_vals[7],
+                vol_5m=safe_float(row_vals[12], None),
+                alineacion_5m=row_vals[9],
+            )
+            row_vals[4] = ind_comp
+            row_vals[5] = urg_pct
+
             if p_act > 0 and len(row_vals) >= 18:
                 sl_v, tp1_v, tp2_v = calcular_niveles_spot(p_act)
                 row_vals[15], row_vals[16], row_vals[17] = sl_v, tp1_v, tp2_v
@@ -2002,9 +2178,12 @@ def actualizar_libro_en_vivo(
                 row_vals[20] = f"CORTE VIVO {fecha_corte_5b} • ROJA CAZADOR"
             kept_5b.append(row_vals)
 
-        for idx, row_vals in enumerate(kept_5b):
+        # Ordenar de mayor a menor urgencia / menor BB Width 1H (mayor compresión)
+        kept_5b.sort(key=lambda rv: (-safe_float(rv[5], 0.0), safe_float(rv[3], 999.0), str(rv[1] or "")))
+        for idx, row_vals in enumerate(kept_5b, start=1):
+            row_vals[0] = idx
             for c, val in enumerate(row_vals, start=1):
-                ws5b.cell(5 + idx, c).value = val
+                ws5b.cell(4 + idx, c).value = val
         if total_5b > len(kept_5b):
             _limpiar_rango_celdas(ws5b, 5 + len(kept_5b), 5 + total_5b - 1, max_c5b)
             ws5b.delete_rows(5 + len(kept_5b), total_5b - len(kept_5b))
@@ -2049,6 +2228,9 @@ def actualizar_libro_en_vivo(
             total_5d = row_idx - 5
             if old_rows_5d > total_5d:
                 ws5d.delete_rows(row_idx, old_rows_5d - total_5d)
+            max_f5d = str(df_r_all["Fecha_S"].max())[:10]
+            ws5d["A1"] = f"SEGUIMIENTO DIARIO COMPLETO DE MONEDAS ROJAS ({total_5d} EVENTOS • CORTE HOY {max_f5d} • CONVERSIÓN A GANADORA Y FALSO ROJO)"
+            ws5d["A2"] = f"Actualizado: {ts_art} • Responde qué pasó cada día con cada moneda Roja (100% depurado contra Cazador V6)."
             metrics["seguimiento_rojas_5d"] = total_5d
 
     if "7_AUTOPSIA_1_CORTE_345" in wb.sheetnames:
@@ -2291,13 +2473,15 @@ def sincronizar_y_ordenar_todo_v54(
     df_reg: pd.DataFrame,
     tickers_24h: Dict[str, Dict[str, float]],
     tech_map: Dict[str, Dict[str, Any]],
+    has_external_cazador: bool = False,
 ) -> Dict[str, int]:
+    ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     ts_short = ahora_art().strftime("%Y-%m-%d %H:%M ART")
     fecha_hoy = ahora_art().strftime("%Y-%m-%d")
     out = {
         "pregatillo_sync_5b": 0, "c5_total": 0, "e5_total": 0,
         "autopsia1_ordenadas": 0, "autopsia2_hoy": 0, "autopsia3_hoy": 0,
-        "embudo10_total": 0, "seg_continuo_15": 0,
+        "embudo10_total": 0, "espejo10b_total": 0, "seg_continuo_15": 0,
     }
     if df_reg is None or df_reg.empty:
         return out
@@ -2316,11 +2500,11 @@ def sincronizar_y_ordenar_todo_v54(
     df["Fecha_S"] = df["Fecha_dt"].dt.strftime("%Y-%m-%d").fillna(fecha_hoy)
     df["Precio_Ini"] = pd.to_numeric(df["Precio Inicial ($)"], errors="coerce").fillna(0.0) if "Precio Inicial ($)" in df.columns else 0.0
     df["Max_Sub_Pct"] = df["Máx. Subida (%)"].apply(normalizar_max_subida_pct).fillna(0.0) if "Máx. Subida (%)" in df.columns else 0.0
-    prob_col = next((c for c in df.columns if "prob" in str(c).lower() and "ia" in str(c).lower()), None)
     df_valid_dt = df[df["Fecha_dt"].notna()]
     fecha_corte = df_valid_dt["Fecha_dt"].max().strftime("%Y-%m-%d") if not df_valid_dt.empty else fecha_hoy
     hist_max_win, hist_first_win = _cargar_mapa_ganadoras_historial(wb)
 
+    # 1) 6_PREGATILLO_5M_CARRIL2 sincronizado 1:1 con 5B_COMPRIMIDAS_TRADER
     coins_5b: List[str] = []
     fallback_5b: Dict[str, Dict[str, Any]] = {}
     if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
@@ -2415,46 +2599,51 @@ def sincronizar_y_ordenar_todo_v54(
                 if mc in coin_to_row_6:
                     ws5b.cell(r, 21, f"6_PREGATILLO_5M_CARRIL2 (Fila {coin_to_row_6[mc]})")
 
-    if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames:
-        ws0 = wb["0_DASHBOARD_EJECUTIVO"]
-        if coins_5b:
-            last_r6 = 6 + len(coins_5b) - 1
-            ws0["B11"] = f"=COUNTA('6_PREGATILLO_5M_CARRIL2'!A6:A{last_r6})"
-            ws0["C11"] = f"Pestaña 6_PREGATILLO_5M_CARRIL2 ({len(coins_5b)} sincronizadas con 5B)"
-        else:
-            ws0["B11"] = 0
-            ws0["C11"] = "Pestaña 6_PREGATILLO_5M_CARRIL2 (0 activas)"
-
+    # 2) 5C_VERDE_A_ROJA reconstruida directamente desde la secuencia limpia de df_reg
     if "5C_VERDE_A_ROJA" in wb.sheetnames:
         ws5c = wb["5C_VERDE_A_ROJA"]
-        rows_5c: List[List[Any]] = []
-        seen_5c: Set[Tuple[str, str]] = set()
-        max_c5c = max(12, ws5c.max_column)
         old_5c_cnt = max(0, ws5c.max_row - 4)
-        for r in range(5, ws5c.max_row + 1):
-            mon = normalize_coin(ws5c.cell(r, 2).value)
-            if not mon:
+        rows_5c: List[List[Any]] = []
+        for mon, grp in df.groupby("Moneda_Norm"):
+            sub = grp.sort_values("Fecha_dt")
+            cats = set(sub["Cat_Norm"].tolist())
+            if "ROJA" not in cats:
                 continue
-            f_ref = _fmt_fecha_10(ws5c.cell(r, 3).value)
-            key_5c = (mon, f_ref)
-            if key_5c in seen_5c:
+            f_v = sub[sub["Cat_Norm"] == "VERDE"]["Fecha_S"].min() if "VERDE" in cats else ""
+            f_a = sub[sub["Cat_Norm"] == "AMARILLA"]["Fecha_S"].min() if "AMARILLA" in cats else ""
+            roja_rows = sub[sub["Cat_Norm"] == "ROJA"].drop_duplicates(subset=["Fecha_S"], keep="first")
+            if not f_v and "AMARILLA" not in cats:
                 continue
-            seen_5c.add(key_5c)
-            vals = [ws5c.cell(r, c).value for c in range(1, max_c5c + 1)]
-            vals[1] = mon
-            paso_ama = str(vals[4] or "").strip().upper() in ("SI", "SÍ")
-            ruta_u = str(vals[3] or "").upper()
-            vals[3] = "VERDE -> AMARILLA -> ROJA" if (paso_ama or "AMARILLA" in ruta_u) else "VERDE -> ROJA DIRECTA"
-            rows_5c.append(vals)
-        rows_5c.sort(key=lambda x: (_fmt_fecha_10(x[2]), safe_float(x[5], 0.0)), reverse=True)
+            for _, rr in roja_rows.iterrows():
+                f_r = str(rr["Fecha_S"])[:10]
+                if f_v and f_v > f_r:
+                    continue
+                paso_ama = bool(f_a and (not f_v or f_v <= f_a) and f_a <= f_r)
+                ruta = "VERDE -> AMARILLA -> ROJA" if paso_ama else "VERDE -> ROJA DIRECTA"
+                try:
+                    f_ref_ini = f_v if f_v else f_a
+                    dias_trans = max(0, (datetime.strptime(f_r, "%Y-%m-%d") - datetime.strptime(f_ref_ini, "%Y-%m-%d")).days) if f_ref_ini else 0
+                except Exception:
+                    dias_trans = 0
+                sub_pct = round(safe_float(rr["Max_Sub_Pct"], 0.0), 2)
+                rows_5c.append([
+                    0, mon, f_r, ruta, "SI" if paso_ama else "NO",
+                    dias_trans, f_v or "-", f_a or "-", safe_float(rr["Precio_Ini"], 0.0),
+                    sub_pct, "GANADORA (>=+8%)" if sub_pct >= WIN_THRESHOLD_PCT else "EN_SEGUIMIENTO",
+                    f"SYNC CAZADOR V6 ({fecha_corte})",
+                ])
+        rows_5c.sort(key=lambda x: (_fmt_fecha_10(x[2]), -safe_float(x[9], 0.0), str(x[1] or "")), reverse=True)
         for idx, vals in enumerate(rows_5c):
             vals[0] = idx + 1
             for c, v in enumerate(vals, start=1):
                 ws5c.cell(5 + idx, c, v)
         if old_5c_cnt > len(rows_5c):
             ws5c.delete_rows(5 + len(rows_5c), old_5c_cnt - len(rows_5c))
+        ws5c["A1"] = f"TRANSICIÓN VERDE -> ROJA (DIRECTA Y CON ROTACIÓN • {len(rows_5c)} REGISTROS • CORTE {fecha_corte})"
+        ws5c["A2"] = f"Ordenada por fecha descendente. Actualizado: {ts_art}"
         out["c5_total"] = len(rows_5c)
 
+    # 3) 5E_TESOROS_CICLO_COMPLETO con A1 dinámico
     if "5E_TESOROS_CICLO_COMPLETO" in wb.sheetnames:
         ws5e = wb["5E_TESOROS_CICLO_COMPLETO"]
         prev_5e = {
@@ -2485,8 +2674,10 @@ def sincronizar_y_ordenar_todo_v54(
                 ws5e.cell(5 + idx, c, v)
         if old_5e_cnt > len(rows_5e):
             ws5e.delete_rows(5 + len(rows_5e), old_5e_cnt - len(rows_5e))
+        ws5e["A1"] = f"TESOROS ROJOS • SEGUIMIENTO CONTINUO HASTA GANADORA Y POST-WIN ({len(rows_5e)} MONEDAS • CORTE {fecha_corte})"
         out["e5_total"] = len(rows_5e)
 
+    # 4) 7_AUTOPSIA_1_CORTE_345 ordenada por fecha desc
     if "7_AUTOPSIA_1_CORTE_345" in wb.sheetnames:
         ws7 = wb["7_AUTOPSIA_1_CORTE_345"]
         end_7a = next((r - 1 for r in range(6, ws7.max_row + 1) if not str(ws7.cell(r, 1).value or "").strip() or str(ws7.cell(r, 1).value or "").strip().upper().startswith("BLOQUE")), ws7.max_row)
@@ -2498,6 +2689,7 @@ def sincronizar_y_ordenar_todo_v54(
                     ws7.cell(6 + idx, c, v)
             out["autopsia1_ordenadas"] = len(rows_7a)
 
+    # 5) 8_AUTOPSIA_2_GANADORAS_HOY y 9_AUTOPSIA_3_FORENSE_24H
     df_win_corte = df[(df["Fecha_S"] == fecha_corte) & (df["Max_Sub_Pct"] >= 8.0)].sort_values("Max_Sub_Pct", ascending=False).drop_duplicates(subset=["Moneda_Norm"], keep="first")
     if "8_AUTOPSIA_2_GANADORAS_HOY" in wb.sheetnames and not df_win_corte.empty:
         ws8 = wb["8_AUTOPSIA_2_GANADORAS_HOY"]
@@ -2509,6 +2701,7 @@ def sincronizar_y_ordenar_todo_v54(
             pct_vivo = round(((p_act - p_ini) / p_ini) * 100.0, 2) if p_ini > 0 else 0.0
             rows_8.append([fecha_corte, mon, p_ini, p_act, pct_vivo, round(safe_float(rr["Max_Sub_Pct"], 0.0), 2)])
         _escribir_bloque_a_protegido(ws8, start_row=6, rows_data=rows_8, cols_to_write=[1, 2, 3, 4, 5, 7])
+        ws8["A1"] = f"AUTOPSIA 2 • GANADORAS DEL DÍA {fecha_corte} ({len(rows_8)} MONEDAS >= +8%)"
         out["autopsia2_hoy"] = len(rows_8)
 
     if "9_AUTOPSIA_3_FORENSE_24H" in wb.sheetnames and not df_win_corte.empty:
@@ -2520,51 +2713,19 @@ def sincronizar_y_ordenar_todo_v54(
         _escribir_bloque_a_protegido(ws9, start_row=6, rows_data=rows_9, cols_to_write=[1, 2, 6])
         out["autopsia3_hoy"] = len(rows_9)
 
-    if "10_CAZADOR_Y_EMBUDO" in wb.sheetnames:
-        ws10 = wb["10_CAZADOR_Y_EMBUDO"]
-        existing_10: Set[Tuple[str, str, str]] = set()
-        rows_10: List[List[Any]] = []
-        max_c10 = max(10, ws10.max_column)
-        old_10_cnt = max(0, ws10.max_row - 4)
-        for r in range(5, ws10.max_row + 1):
-            mon = normalize_coin(ws10.cell(r, 2).value)
-            if not mon:
-                continue
-            f_s = _fmt_fecha_10(ws10.cell(r, 1).value)
-            cat_s = str(ws10.cell(r, 3).value or "").strip().upper()
-            key_10 = (f_s, mon, cat_s)
-            if key_10 in existing_10:
-                continue
-            existing_10.add(key_10)
-            vals = [ws10.cell(r, c).value for c in range(1, max_c10 + 1)]
-            vals[0] = f_s
-            vals[1] = mon
-            vals[3] = normalizar_prob_ia_pct(vals[3], 75.0)
-            rows_10.append(vals)
-        for _, rr in df.iterrows():
-            key = (str(rr["Fecha_S"])[:10], rr["Moneda_Norm"], rr["Cat_Norm"])
-            if key in existing_10:
-                continue
-            sub_pct = round(safe_float(rr["Max_Sub_Pct"], 0.0), 2)
-            nr = [None] * max_c10
-            nr[0], nr[1], nr[2] = key
-            nr[3] = normalizar_prob_ia_pct(rr.get(prob_col) if prob_col else None, 75.0)
-            nr[4], nr[5] = safe_float(rr["Precio_Ini"], 0.0), "1d"
-            nr[6] = "ENVIADA_PRE_EXPLOSION" if key[2] == "ROJA" else "NO_APLICA_ETAPA"
-            nr[7] = "REBOTE_EXITOSO (>=+8%)" if sub_pct >= 8.0 else "EN_SEGUIMIENTO"
-            nr[8] = f"Sync directo Cazador V6 ({fecha_corte})"
-            nr[9] = 1 if sub_pct >= 8.0 else 0
-            rows_10.append(nr)
-            existing_10.add(key)
-        rows_10.sort(key=lambda x: (_fmt_fecha_10(x[0]), str(x[1] or "")), reverse=True)
-        for idx, vals in enumerate(rows_10):
-            for c, v in enumerate(vals, start=1):
-                ws10.cell(5 + idx, c, v)
-        if old_10_cnt > len(rows_10):
-            ws10.delete_rows(5 + len(rows_10), old_10_cnt - len(rows_10))
-        out["embudo10_total"] = len(rows_10)
+    # 6) 10_CAZADOR_Y_EMBUDO y 10B_ESPEJO_CAZADOR_TACTICO (1:1 con Cazador V6 si existe)
+    if has_external_cazador:
+        t10, t10b = reconstruir_10_y_10b_desde_cazador(wb, df_reg)
+        out["embudo10_total"] = t10
+        out["espejo10b_total"] = t10b
+    else:
+        depurar_espejo_cazador_v12(wb, caz_coins=caz_coins)
 
+    # 7) 15_COMPRIMIDAS_SEG_CONTINUO
     out["seg_continuo_15"] = actualizar_seguimiento_continuo_15(wb, caz_coins, df_reg, tickers_24h, tech_map)
+
+    # 8) Dashboard ejecutivo dinámico (al final, con todos los conteos reales)
+    actualizar_dashboard_dinamico(wb, fecha_corte=fecha_corte, coins_5b_count=len(coins_5b))
     return out
 
 
@@ -2669,7 +2830,11 @@ def _extraer_cadena_v12_desde_libro(
                 vol_base=safe_float(ws5b.cell(r, 13).value, None),
                 taker_base=taker_est,
                 alineacion_base=str(ws5b.cell(r, 10).value or "").strip() or None,
-                extra_meta={"estado_cazador": str(ws5b.cell(r, 3).value or "").strip()},
+                extra_meta={
+                    "estado_cazador": str(ws5b.cell(r, 3).value or "").strip(),
+                    "indice_compresion": safe_float(ws5b.cell(r, 5).value, 0.0),
+                    "urgencia_pct": safe_float(ws5b.cell(r, 6).value, 0.0),
+                },
             ))
 
     ganadoras_hoy: List[Dict[str, Any]] = []
@@ -2711,7 +2876,7 @@ def construir_resumen_telegram(
         btc_line = f"₿ BTC: SIN DATO VIVO ({btc.get('btc_status') or 'ERROR_API'})"
 
     lines = [
-        f"⚡ REPORTE BLINDADO EN VIVO v5.14 (SPOT PURO) • {ts}",
+        f"⚡ REPORTE BLINDADO EN VIVO v5.15 (SPOT PURO) • {ts}",
         btc_line,
         f"📘 Excel: {excel_filename} | JSONs: {', '.join(json_ctx.get('archivos_json', [])) or 'ninguno'}",
         f"🎯 Espejo Cazador: {len(caz_coins)} monedas | Radar Vivo: {len(radar_vivo or [])} | Saltos V→R: {len(saltos_vr or [])}",
@@ -2923,15 +3088,16 @@ def _seleccionar_candidatas_tech_scan(wb: openpyxl.Workbook, caz_coins: set, tic
 
 def ejecutar_ciclo(
     excel_path: Path, cazador_path: Path, signals_json: Path,
-    state_json: Path = Path(DEFAULT_STATE_JSON_FILE), extra_jsons: Optional[List[Path]] = None,
-    output_path: Optional[Path] = None, use_binance: bool = True, use_telegram: bool = True,
-    use_tech_scan: bool = False, chat_id: str = DEFAULT_CHAT_ID, thread_id: Optional[int] = DEFAULT_THREAD_ID,
+    state_json: Path = Path(DEFAULT_STATE_JSON_FILE), ganadoras_path: Optional[Path] = None,
+    extra_jsons: Optional[List[Path]] = None, output_path: Optional[Path] = None,
+    use_binance: bool = True, use_telegram: bool = True, use_tech_scan: bool = False,
+    chat_id: str = DEFAULT_CHAT_ID, thread_id: Optional[int] = DEFAULT_THREAD_ID,
     dry_run: bool = False,
 ) -> Path:
     target_excel, wb, existed_excel = _resolver_o_inicializar_excel(excel_path)
     save_target = output_path or target_excel
     json_ctx = cargar_y_sincronizar_jsons(signals_json, state_json, cazador_path, extra_jsons, dry_run)
-    caz_coins, caz_stats, df_reg = cargar_espejo_cazador(cazador_path, master_xlsx=target_excel if existed_excel else None)
+    caz_coins, caz_stats, df_reg, has_ext_caz = cargar_espejo_cazador(cazador_path, master_xlsx=target_excel if existed_excel else None)
 
     tickers_24h: Dict[str, Dict[str, float]] = {}
     tech_map: Dict[str, Dict[str, Any]] = {}
@@ -2955,9 +3121,14 @@ def ejecutar_ciclo(
             logger.info("Tech scan paralelo completado: %d/%d símbolos analizados.", len(tech_map), len(candidatas))
 
     btc_vivo = obtener_estado_btc_vivo(tickers_24h, client=client if use_binance else None)
-    sincronizar_cazador_en_libro_v12(wb, json_ctx, tickers_24h)
-    chain_metrics = actualizar_libro_en_vivo(wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map, btc_vivo=btc_vivo)
-    chain_metrics.update(sincronizar_y_ordenar_todo_v54(wb, caz_coins, caz_stats, df_reg, tickers_24h, tech_map))
+    chain_metrics = actualizar_libro_en_vivo(
+        wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map,
+        btc_vivo=btc_vivo, ganadoras_path=ganadoras_path,
+    )
+    chain_metrics.update(sincronizar_y_ordenar_todo_v54(
+        wb, caz_coins, caz_stats, df_reg, tickers_24h, tech_map,
+        has_external_cazador=has_ext_caz,
+    ))
 
     if not dry_run:
         guardar_excel_atomico(wb, save_target)
@@ -2983,13 +3154,14 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.14)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.15)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
     parser.add_argument("--excel", type=str, default=DEFAULT_EXCEL_FILE)
     parser.add_argument("--cazador", type=str, default=DEFAULT_CAZADOR_FILE)
+    parser.add_argument("--ganadoras", type=str, default=DEFAULT_GANADORAS_FILE)
     parser.add_argument("--signals", type=str, default=DEFAULT_SIGNALS_FILE)
     parser.add_argument("--state-json", type=str, default=DEFAULT_STATE_JSON_FILE)
     parser.add_argument("--extra-json", action="append", default=[])
@@ -3001,8 +3173,10 @@ def main() -> None:
     args = parser.parse_args()
 
     common = dict(
-        excel_path=Path(args.excel), cazador_path=Path(args.cazador), signals_json=Path(args.signals),
-        state_json=Path(args.state_json), extra_jsons=[Path(x) for x in args.extra_json if x],
+        excel_path=Path(args.excel), cazador_path=Path(args.cazador),
+        ganadoras_path=Path(args.ganadoras) if args.ganadoras.strip() else None,
+        signals_json=Path(args.signals), state_json=Path(args.state_json),
+        extra_jsons=[Path(x) for x in args.extra_json if x],
         output_path=Path(args.output) if args.output.strip() else None,
         use_binance=not args.no_binance, use_telegram=not args.no_telegram,
         use_tech_scan=args.tech_scan, chat_id=args.chat_id, thread_id=args.thread_id, dry_run=args.dry_run,
