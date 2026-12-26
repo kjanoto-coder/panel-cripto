@@ -172,7 +172,7 @@ jobs:
           print(f"Radar={d.get('total_radar_vivo_binance',0)} | Saltos_VR={d.get('total_saltos_verde_a_rojo',0)} | Purgadas={d.get('purgadas_inactivas_count',0)}")
           print(f"Sync2 -> 2_HISTORIAL(+{m.get('ganadoras_2_add',0)}) | Formulas_1={m.get('formulas_reparadas',0)}")
           print(f"Sync345 -> 3_VERDES(+{m.get('agregadas_3',0)}/-{m.get('depuradas_3',0)}) | 4_AMARILLAS(+{m.get('agregadas_4a',0)}) | 5_ROJAS(+{m.get('agregadas_5a',0)})")
-          print(f"Sync5B5D -> 5B={m.get('comprimidas_act',0)} | 5C={m.get('c5_total',0)} | 5D={m.get('seguimiento_rojas_5d',0)} | 5E={m.get('e5_total',0)} | 6_pregatillo={m.get('pregatillo_sync_5b', m.get('pregatillo_act',0))}")
+          print(f"Sync5B5D -> 5B={m.get('comprimidas_act',0)} | 5C={m.get('c5_total',0)} | 5D={m.get('seguimiento_rojas_5d',0)} | 5E={m.get('e5_total',0)} | 6_pregatillo={m.get('pregatillo_sync_5b', m.get('pregatillo_act',0))} | Descalce_5B_6={m.get('descalce_5b_6', m.get('DESCALCE_5B_6', 'N/A'))}")
           print(f"Sync89 -> 8_AUTOPSIA_HOY={m.get('autopsia2_hoy',0)} | 9_FORENSE_24H={m.get('autopsia3_hoy',0)}")
           print(f"Sync10 -> 10_EMBUDO={m.get('embudo10_total',0)} | 10B_ESPEJO={m.get('espejo10b_total',0)} | 15_SEG={m.get('seg_continuo_15',0)}")
           PY
