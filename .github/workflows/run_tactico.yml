@@ -43,6 +43,7 @@ jobs:
           CUPO_FUERA_RADAR: "15"
           CUPO_REPESCA: "10"
           MAX_VERDES_DIA: "20"
+          MAX_PRECIO_SPOT: "25.0"
           COOLDOWN_MENCION_CICLOS: "12"
           COOLDOWN_HOJAS_DIAS: "0"
           TOP_PASE_DIA: "12"
@@ -61,6 +62,7 @@ jobs:
         run: |
           python3 - <<'EOF'
           import json, os, time, openpyxl
+          from collections import Counter
 
           for path in ("historial_perlas.json", "reporte_ia_tactico.json"):
               assert os.path.exists(path), f"Falta {path}"
@@ -77,12 +79,33 @@ jobs:
 
           wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
           ws3 = wb["3_REGISTRO_MAESTRO"]
+          claves = Counter()
           f3 = ""
-          for row in reversed(list(ws3.iter_rows(min_row=5, min_col=2, max_col=2, values_only=True))):
-              if row[0] not in (None, ""):
-                  f3 = str(row[0])[:10]
-                  break
+          altas_25 = set()
+          for row in ws3.iter_rows(min_row=5, min_col=2, max_col=9, values_only=True):
+              fv, _, _, _, mon, cat, _, p_ini = row
+              if not mon or fv is None:
+                  continue
+              fs = fv.strftime("%Y-%m-%d") if hasattr(fv, "strftime") else str(fv)[:10]
+              f3 = max(f3, fs)
+              claves[(fs, str(mon).strip().upper(), str(cat or "").strip().upper())] += 1
+              try:
+                  if float(p_ini or 0) >= 25.0:
+                      altas_25.add(str(mon).strip().upper())
+              except (TypeError, ValueError):
+                  pass
+
+          dupes = sum(v - 1 for v in claves.values() if v > 1)
           f9 = str(wb["9_REGISTRO_DIARIO_HISTORICO"]["A5"].value or "")[:10]
+          t10_tot = wb["10_VERDES_TRANSITO_LENTO"]["B6"].value or 0
+
+          f11_max = ""
+          if "11_BITACORA_GANADORAS_VIVO" in wb.sheetnames:
+              ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
+              for row in ws11.iter_rows(min_row=14, min_col=2, max_col=2, values_only=True):
+                  if row[0]:
+                      fs = row[0].strftime("%Y-%m-%d") if hasattr(row[0], "strftime") else str(row[0])[:10]
+                      f11_max = max(f11_max, fs)
           wb.close()
 
           with open("reporte_ia_tactico.json", "r", encoding="utf-8") as f:
@@ -93,7 +116,8 @@ jobs:
               f"cadena={rep.get('estado_cadena')} | "
               f"activas={len(rep.get('senales_activas_evaluadas') or [])} | "
               f"pase={len(rep.get('rojas_pase_preexplosion') or [])} | "
-              f"ult_hoja3={f3} | ult_hoja9={f9} | "
+              f"unicas_h3={len(claves)} | dupes_h3={dupes} | >=25={len(altas_25)} | "
+              f"ult_h3={f3} | ult_h9={f9} | h10_tot={t10_tot} | ult_h11={f11_max} | "
               f"max_fecha_ganadoras={rep.get('max_fecha_ganadoras')}"
           )
           EOF
