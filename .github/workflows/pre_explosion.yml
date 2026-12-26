@@ -42,7 +42,7 @@ jobs:
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
 
-      # Parámetros operativos v5.15 (Pre-Explosión v3)
+      # Parámetros operativos v5.16 (Pre-Explosión v3)
       RSI_OVERSOLD: "32.0"
       SURGE_24H_THRESHOLD: "20.0"
       VOLUME_SPIKE_RATIO: "2.2"
@@ -102,7 +102,7 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.15) -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.16) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
@@ -167,11 +167,13 @@ jobs:
           d = json.loads(p.read_text(encoding="utf-8"))
           btc = d.get("btc_vivo") or {}
           m = d.get("metricas_cadena_excel") or {}
-          print(f"Ciclo={d.get('id_ciclo')} | BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
+          print(f"Motor={d.get('motor')} | Ciclo={d.get('id_ciclo')}")
+          print(f"BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')} | Activos={d.get('total_activos')}")
           print(f"Radar={d.get('total_radar_vivo_binance',0)} | Saltos_VR={d.get('total_saltos_verde_a_rojo',0)} | Purgadas={d.get('purgadas_inactivas_count',0)}")
           print(f"Sync2 -> 2_HISTORIAL(+{m.get('ganadoras_2_add',0)}) | Formulas_1={m.get('formulas_reparadas',0)}")
           print(f"Sync345 -> 3_VERDES(+{m.get('agregadas_3',0)}/-{m.get('depuradas_3',0)}) | 4_AMARILLAS(+{m.get('agregadas_4a',0)}) | 5_ROJAS(+{m.get('agregadas_5a',0)})")
           print(f"Sync5B5D -> 5B={m.get('comprimidas_act',0)} | 5C={m.get('c5_total',0)} | 5D={m.get('seguimiento_rojas_5d',0)} | 5E={m.get('e5_total',0)} | 6_pregatillo={m.get('pregatillo_sync_5b', m.get('pregatillo_act',0))}")
+          print(f"Sync89 -> 8_AUTOPSIA_HOY={m.get('autopsia2_hoy',0)} | 9_FORENSE_24H={m.get('autopsia3_hoy',0)}")
           print(f"Sync10 -> 10_EMBUDO={m.get('embudo10_total',0)} | 10B_ESPEJO={m.get('espejo10b_total',0)} | 15_SEG={m.get('seg_continuo_15',0)}")
           PY
 
@@ -228,7 +230,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.15 + matriz central v7.8.4 [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.16 + matriz central v7.8.4 [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
