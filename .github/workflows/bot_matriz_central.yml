@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cadena-pre-explosion-pipeline
+  group: etapa2-matriz-central
   cancel-in-progress: false
 
 permissions:
@@ -29,17 +29,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: |
-          pip install --quiet openpyxl pandas tzdata
+          pip install --disable-pip-version-check --quiet openpyxl pandas tzdata
 
       - name: Restaurar caché live de Matriz Central
         uses: actions/cache@v4
         with:
           path: .cache_matriz_live.json
-          key: matriz-live-cache-${{ github.run_id }}
+          key: matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py') }}
           restore-keys: |
+            matriz-live-cache-${{ github.ref_name }}-
             matriz-live-cache-
 
       - name: Ejecutar Matriz Central V7.8.4 -> Topic 33812
