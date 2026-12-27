@@ -1,57 +1,73 @@
 {
   "version": "V1.0-TOP10-HORARIO",
-  "actualizado_art": "2026-12-27 11:25:46 ART",
+  "actualizado_art": "2026-12-27 16:33:04 ART",
   "metricas": {
     "top_n": 10,
-    "detectadas_top10": 2,
+    "detectadas_top10": 1,
     "operadas_top10": 0,
     "saltos_vr_top10": 1,
-    "no_detectadas_top10": 8,
-    "cobertura_pct": 20.0,
+    "no_detectadas_top10": 9,
+    "cobertura_pct": 10.0,
     "futuro_operadas": 1
   },
   "pasado_top10": [
     {
-      "ticker": "SAHARA",
-      "symbol": "SAHARAUSDT",
-      "precio": 0.005,
-      "cambio_24h_pct": 26.58,
-      "vol_usdt_24h": 9009724.38,
-      "high_24h": 0.00517,
-      "low_24h": 0.00386,
+      "ticker": "BIGTIME",
+      "symbol": "BIGTIMEUSDT",
+      "precio": 0.00504,
+      "cambio_24h_pct": 24.75,
+      "vol_usdt_24h": 9230216.96,
+      "high_24h": 0.009,
+      "low_24h": 0.00399,
       "rank_binance": 1,
       "clasificacion": "NO_DETECTADA_INVESTIGACION",
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 1.4x)",
-      "apto_reingreso": true
+      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (0.3x)",
+      "apto_reingreso": false
     },
     {
-      "ticker": "BIGTIME",
-      "symbol": "BIGTIMEUSDT",
-      "precio": 0.00505,
-      "cambio_24h_pct": 24.38,
-      "vol_usdt_24h": 8571125.21,
-      "high_24h": 0.009,
-      "low_24h": 0.00399,
+      "ticker": "THE",
+      "symbol": "THEUSDT",
+      "precio": 0.0242,
+      "cambio_24h_pct": 18.05,
+      "vol_usdt_24h": 3842008.19,
+      "high_24h": 0.0286,
+      "low_24h": 0.0201,
       "rank_binance": 2,
       "clasificacion": "NO_DETECTADA_INVESTIGACION",
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (0.5x)",
+      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 133.6x)",
       "apto_reingreso": false
     },
     {
-      "ticker": "DYM",
-      "symbol": "DYMUSDT",
-      "precio": 0.00918,
-      "cambio_24h_pct": 16.35,
-      "vol_usdt_24h": 8319710.57,
-      "high_24h": 0.01087,
-      "low_24h": 0.00789,
+      "ticker": "HOME",
+      "symbol": "HOMEUSDT",
+      "precio": 0.00917,
+      "cambio_24h_pct": 18.02,
+      "vol_usdt_24h": 8146001.11,
+      "high_24h": 0.0094,
+      "low_24h": 0.00728,
       "rank_binance": 3,
+      "clasificacion": "NO_DETECTADA_INVESTIGACION",
+      "operada_trader": false,
+      "pnl_usd": 0.0,
+      "max_subida_trader_pct": 0.0,
+      "motivo_escape": "PUMP_SUBITO_3H (+14.0% | Vol 6.3x)",
+      "apto_reingreso": true
+    },
+    {
+      "ticker": "PROM",
+      "symbol": "PROMUSDT",
+      "precio": 4.393,
+      "cambio_24h_pct": 11.75,
+      "vol_usdt_24h": 5741820.15,
+      "high_24h": 4.507,
+      "low_24h": 3.905,
+      "rank_binance": 4,
       "clasificacion": "SALTO_VERDE_ROJO",
       "operada_trader": false,
       "pnl_usd": 0.0,
@@ -61,98 +77,81 @@
         "pase:relevos_urgentes_explotar",
         "pase:relevos",
         "pase:carril_verde_a_roja_pregatillo",
-        "SALTO_VERDE_ROJO"
+        "SALTO_VERDE_ROJO",
+        "colchon_rojas",
+        "RELEVO:TRADER_ROJO_1"
       ]
     },
     {
-      "ticker": "HOLO",
-      "symbol": "HOLOUSDT",
-      "precio": 0.0375,
-      "cambio_24h_pct": 12.28,
-      "vol_usdt_24h": 1356603.74,
-      "high_24h": 0.0411,
-      "low_24h": 0.0329,
-      "rank_binance": 4,
-      "clasificacion": "NO_DETECTADA_INVESTIGACION",
-      "operada_trader": false,
-      "pnl_usd": 0.0,
-      "max_subida_trader_pct": 0.0,
-      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 8.1x)",
-      "apto_reingreso": true
-    },
-    {
-      "ticker": "PIXEL",
-      "symbol": "PIXELUSDT",
-      "precio": 0.00267,
-      "cambio_24h_pct": 9.43,
-      "vol_usdt_24h": 4436247.91,
-      "high_24h": 0.00308,
-      "low_24h": 0.0024,
+      "ticker": "SAHARA",
+      "symbol": "SAHARAUSDT",
+      "precio": 0.00444,
+      "cambio_24h_pct": 11.0,
+      "vol_usdt_24h": 9708692.98,
+      "high_24h": 0.00517,
+      "low_24h": 0.00389,
       "rank_binance": 5,
       "clasificacion": "NO_DETECTADA_INVESTIGACION",
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 2.3x)",
+      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (0.9x)",
       "apto_reingreso": false
     },
     {
-      "ticker": "MIRA",
-      "symbol": "MIRAUSDT",
-      "precio": 0.02714,
-      "cambio_24h_pct": 7.66,
-      "vol_usdt_24h": 2462398.89,
-      "high_24h": 0.029,
-      "low_24h": 0.0249,
+      "ticker": "PUMP",
+      "symbol": "PUMPUSDT",
+      "precio": 0.003405,
+      "cambio_24h_pct": 10.19,
+      "vol_usdt_24h": 10272926.61,
+      "high_24h": 0.003501,
+      "low_24h": 0.003076,
       "rank_binance": 6,
       "clasificacion": "NO_DETECTADA_INVESTIGACION",
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 1.5x)",
+      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 8.8x)",
       "apto_reingreso": true
     },
     {
-      "ticker": "PSG",
-      "symbol": "PSGUSDT",
-      "precio": 0.258,
-      "cambio_24h_pct": 7.05,
-      "vol_usdt_24h": 3405765.63,
-      "high_24h": 0.331,
-      "low_24h": 0.24,
+      "ticker": "NIGHT",
+      "symbol": "NIGHTUSDT",
+      "precio": 0.04066,
+      "cambio_24h_pct": 7.11,
+      "vol_usdt_24h": 1354093.51,
+      "high_24h": 0.04082,
+      "low_24h": 0.03762,
       "rank_binance": 7,
       "clasificacion": "NO_DETECTADA_INVESTIGACION",
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (0.3x)",
+      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (1.2x)",
       "apto_reingreso": false
     },
     {
-      "ticker": "SYN",
-      "symbol": "SYNUSDT",
-      "precio": 0.07928,
-      "cambio_24h_pct": 6.5,
-      "vol_usdt_24h": 1341497.54,
-      "high_24h": 0.08776,
-      "low_24h": 0.0743,
+      "ticker": "PIXEL",
+      "symbol": "PIXELUSDT",
+      "precio": 0.00263,
+      "cambio_24h_pct": 6.48,
+      "vol_usdt_24h": 3863962.55,
+      "high_24h": 0.00308,
+      "low_24h": 0.0024,
       "rank_binance": 8,
-      "clasificacion": "DETECTADA_SIN_ENTRADA",
+      "clasificacion": "NO_DETECTADA_INVESTIGACION",
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos"
-      ]
+      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (0.6x)",
+      "apto_reingreso": false
     },
     {
       "ticker": "BEL",
       "symbol": "BELUSDT",
-      "precio": 0.0817,
-      "cambio_24h_pct": 6.38,
-      "vol_usdt_24h": 2222479.37,
+      "precio": 0.0807,
+      "cambio_24h_pct": 5.91,
+      "vol_usdt_24h": 2217992.54,
       "high_24h": 0.0933,
       "low_24h": 0.0755,
       "rank_binance": 9,
@@ -160,34 +159,34 @@
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (1.1x)",
+      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (0.5x)",
       "apto_reingreso": false
     },
     {
-      "ticker": "SENT",
-      "symbol": "SENTUSDT",
-      "precio": 0.02837,
-      "cambio_24h_pct": 6.13,
-      "vol_usdt_24h": 1047385.41,
-      "high_24h": 0.02885,
-      "low_24h": 0.02657,
+      "ticker": "ZIL",
+      "symbol": "ZILUSDT",
+      "precio": 0.001109,
+      "cambio_24h_pct": 5.72,
+      "vol_usdt_24h": 1354386.09,
+      "high_24h": 0.001164,
+      "low_24h": 0.00097,
       "rank_binance": 10,
       "clasificacion": "NO_DETECTADA_INVESTIGACION",
       "operada_trader": false,
       "pnl_usd": 0.0,
       "max_subida_trader_pct": 0.0,
-      "motivo_escape": "SUBIDA_LENTA_SIN_VOL (1.0x)",
+      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 2.3x)",
       "apto_reingreso": false
     }
   ],
   "futuro_pregatillo": [
     {
       "ticker": "ALPINE",
-      "cambio_24h_pct": 1.0,
-      "precio": 0.213,
+      "cambio_24h_pct": 0.38,
+      "precio": 0.2117,
       "operada_trader": true,
       "en_salto_vr": true,
-      "pnl_usd": 0.17,
+      "pnl_usd": -0.22,
       "notas": [
         "pase:listas_trader_activas",
         "pase:relevos_urgentes_explotar",
@@ -200,37 +199,9 @@
       ]
     },
     {
-      "ticker": "DYM",
-      "cambio_24h_pct": 16.35,
-      "precio": 0.00918,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos",
-        "pase:carril_verde_a_roja_pregatillo",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "SYN",
-      "cambio_24h_pct": 6.5,
-      "precio": 0.07928,
-      "operada_trader": false,
-      "en_salto_vr": false,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos"
-      ]
-    },
-    {
       "ticker": "PROM",
-      "cambio_24h_pct": 5.53,
-      "precio": 4.254,
+      "cambio_24h_pct": 11.75,
+      "precio": 4.393,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
@@ -245,9 +216,21 @@
       ]
     },
     {
+      "ticker": "AIGENSYN",
+      "cambio_24h_pct": 3.83,
+      "precio": 0.01248,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "colchon_rojas",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
       "ticker": "ALICE",
-      "cambio_24h_pct": 5.46,
-      "precio": 0.0869,
+      "cambio_24h_pct": 3.29,
+      "precio": 0.0848,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
@@ -258,8 +241,8 @@
     },
     {
       "ticker": "HYPER",
-      "cambio_24h_pct": 3.12,
-      "precio": 0.0331,
+      "cambio_24h_pct": 2.51,
+      "precio": 0.0327,
       "operada_trader": false,
       "en_salto_vr": false,
       "pnl_usd": 0.0,
@@ -267,138 +250,12 @@
         "pase:listas_trader_activas",
         "pase:relevos_urgentes_explotar",
         "pase:relevos"
-      ]
-    },
-    {
-      "ticker": "AEVO",
-      "cambio_24h_pct": 3.02,
-      "precio": 0.01502,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "AIGENSYN",
-      "cambio_24h_pct": 2.4,
-      "precio": 0.0124,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "CITY",
-      "cambio_24h_pct": 2.15,
-      "precio": 0.19,
-      "operada_trader": false,
-      "en_salto_vr": false,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos"
-      ]
-    },
-    {
-      "ticker": "ACM",
-      "cambio_24h_pct": 1.79,
-      "precio": 0.171,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "SHELL",
-      "cambio_24h_pct": 1.53,
-      "precio": 0.02716,
-      "operada_trader": false,
-      "en_salto_vr": false,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos"
-      ]
-    },
-    {
-      "ticker": "WOO",
-      "cambio_24h_pct": 1.51,
-      "precio": 0.00943,
-      "operada_trader": false,
-      "en_salto_vr": false,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos"
-      ]
-    },
-    {
-      "ticker": "1000SATS",
-      "cambio_24h_pct": 1.34,
-      "precio": 6.07e-06,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO",
-        "RELEVO:TRADER_ROJO_3"
-      ]
-    },
-    {
-      "ticker": "ATM",
-      "cambio_24h_pct": 1.18,
-      "precio": 0.688,
-      "operada_trader": false,
-      "en_salto_vr": false,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos"
-      ]
-    },
-    {
-      "ticker": "AGLD",
-      "cambio_24h_pct": 1.14,
-      "precio": 0.1069,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO"
       ]
     },
     {
       "ticker": "SNX",
-      "cambio_24h_pct": 0.95,
-      "precio": 0.1163,
-      "operada_trader": false,
-      "en_salto_vr": false,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos"
-      ]
-    },
-    {
-      "ticker": "PORTAL",
-      "cambio_24h_pct": 0.8,
-      "precio": 0.0152,
+      "cambio_24h_pct": 2.35,
+      "precio": 0.1176,
       "operada_trader": false,
       "en_salto_vr": false,
       "pnl_usd": 0.0,
@@ -410,8 +267,8 @@
     },
     {
       "ticker": "AERO",
-      "cambio_24h_pct": 0.73,
-      "precio": 0.4144,
+      "cambio_24h_pct": 2.3,
+      "precio": 0.4188,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
@@ -421,54 +278,9 @@
       ]
     },
     {
-      "ticker": "BICO",
-      "cambio_24h_pct": 0.41,
-      "precio": 0.00727,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos",
-        "pase:carril_verde_a_roja_pregatillo",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "WIN",
-      "cambio_24h_pct": 0.37,
-      "precio": 7.008e-05,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos",
-        "pase:carril_verde_a_roja_pregatillo",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "BLUR",
-      "cambio_24h_pct": 0.35,
-      "precio": 0.00284,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos",
-        "pase:carril_verde_a_roja_pregatillo",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "AUDIO",
-      "cambio_24h_pct": 0.25,
-      "precio": 0.00814,
+      "ticker": "SHELL",
+      "cambio_24h_pct": 2.11,
+      "precio": 0.02712,
       "operada_trader": false,
       "en_salto_vr": false,
       "pnl_usd": 0.0,
@@ -479,9 +291,154 @@
       ]
     },
     {
+      "ticker": "CITY",
+      "cambio_24h_pct": 1.6,
+      "precio": 0.191,
+      "operada_trader": false,
+      "en_salto_vr": false,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos"
+      ]
+    },
+    {
+      "ticker": "1000SATS",
+      "cambio_24h_pct": 1.51,
+      "precio": 6.04e-06,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "colchon_rojas",
+        "SALTO_VERDE_ROJO",
+        "RELEVO:TRADER_ROJO_3"
+      ]
+    },
+    {
+      "ticker": "ACM",
+      "cambio_24h_pct": 1.19,
+      "precio": 0.17,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "colchon_rojas",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
+      "ticker": "ATM",
+      "cambio_24h_pct": 0.88,
+      "precio": 0.688,
+      "operada_trader": false,
+      "en_salto_vr": false,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos"
+      ]
+    },
+    {
+      "ticker": "AUDIO",
+      "cambio_24h_pct": 0.74,
+      "precio": 0.00815,
+      "operada_trader": false,
+      "en_salto_vr": false,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos"
+      ]
+    },
+    {
+      "ticker": "1INCH",
+      "cambio_24h_pct": 0.59,
+      "precio": 0.051,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "colchon_rojas",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
+      "ticker": "WIN",
+      "cambio_24h_pct": 0.4,
+      "precio": 7.028e-05,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos",
+        "pase:carril_verde_a_roja_pregatillo",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
+      "ticker": "AGLD",
+      "cambio_24h_pct": 0.38,
+      "precio": 0.1065,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "colchon_rojas",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
+      "ticker": "SUN",
+      "cambio_24h_pct": 0.23,
+      "precio": 0.0131,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos",
+        "pase:carril_verde_a_roja_pregatillo",
+        "SALTO_VERDE_ROJO",
+        "colchon_rojas",
+        "RELEVO:TRADER_ROJO_2"
+      ]
+    },
+    {
+      "ticker": "EDU",
+      "cambio_24h_pct": 0.0,
+      "precio": 0.0338,
+      "operada_trader": false,
+      "en_salto_vr": false,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos"
+      ]
+    },
+    {
+      "ticker": "ACH",
+      "cambio_24h_pct": 0.0,
+      "precio": 0.00296,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "colchon_rojas",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
       "ticker": "NXPC",
-      "cambio_24h_pct": 0.19,
-      "precio": 0.1041,
+      "cambio_24h_pct": -0.1,
+      "precio": 0.1037,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
@@ -495,43 +452,21 @@
       ]
     },
     {
-      "ticker": "SUN",
-      "cambio_24h_pct": 0.15,
-      "precio": 0.01312,
+      "ticker": "AIXBT",
+      "cambio_24h_pct": -0.19,
+      "precio": 0.01074,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
       "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos",
-        "pase:carril_verde_a_roja_pregatillo",
-        "SALTO_VERDE_ROJO",
         "colchon_rojas",
-        "RELEVO:TRADER_ROJO_2"
-      ]
-    },
-    {
-      "ticker": "PORTO",
-      "cambio_24h_pct": 0.0,
-      "precio": 0.3,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos",
-        "pase:carril_verde_a_roja_pregatillo",
-        "SALTO_VERDE_ROJO",
-        "colchon_rojas",
-        "RELEVO:TRADER_ROJO_2"
+        "SALTO_VERDE_ROJO"
       ]
     },
     {
       "ticker": "1000CAT",
-      "cambio_24h_pct": -0.09,
-      "precio": 0.001173,
+      "cambio_24h_pct": -0.26,
+      "precio": 0.001172,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
@@ -542,9 +477,9 @@
       ]
     },
     {
-      "ticker": "1INCH",
-      "cambio_24h_pct": -0.2,
-      "precio": 0.0506,
+      "ticker": "AEVO",
+      "cambio_24h_pct": -0.27,
+      "precio": 0.01498,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
@@ -554,9 +489,9 @@
       ]
     },
     {
-      "ticker": "SAGA",
-      "cambio_24h_pct": -0.28,
-      "precio": 0.01049,
+      "ticker": "BLUR",
+      "cambio_24h_pct": -0.35,
+      "precio": 0.00283,
       "operada_trader": false,
       "en_salto_vr": true,
       "pnl_usd": 0.0,
@@ -569,21 +504,24 @@
       ]
     },
     {
-      "ticker": "EDU",
-      "cambio_24h_pct": -0.29,
-      "precio": 0.0342,
+      "ticker": "0G",
+      "cambio_24h_pct": -0.57,
+      "precio": 0.0696,
       "operada_trader": false,
       "en_salto_vr": false,
       "pnl_usd": 0.0,
       "notas": [
         "pase:listas_trader_activas",
         "pase:relevos_urgentes_explotar",
-        "pase:relevos"
+        "pase:relevos",
+        "colchon_rojas",
+        "APUNTANDO:TRADER_ROJO_3",
+        "RELEVO:TRADER_ROJO_3"
       ]
     },
     {
       "ticker": "ACE",
-      "cambio_24h_pct": -0.33,
+      "cambio_24h_pct": -0.98,
       "precio": 0.0609,
       "operada_trader": false,
       "en_salto_vr": true,
@@ -606,61 +544,9 @@
       ]
     },
     {
-      "ticker": "AIXBT",
-      "cambio_24h_pct": -1.2,
-      "precio": 0.0107,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "0G",
-      "cambio_24h_pct": -2.26,
-      "precio": 0.0692,
-      "operada_trader": false,
-      "en_salto_vr": false,
-      "pnl_usd": 0.0,
-      "notas": [
-        "pase:listas_trader_activas",
-        "pase:relevos_urgentes_explotar",
-        "pase:relevos",
-        "colchon_rojas",
-        "APUNTANDO:TRADER_ROJO_3",
-        "RELEVO:TRADER_ROJO_3"
-      ]
-    },
-    {
-      "ticker": "ACH",
-      "cambio_24h_pct": -2.28,
-      "precio": 0.003,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "2Z",
-      "cambio_24h_pct": -4.9,
-      "precio": 0.01301,
-      "operada_trader": false,
-      "en_salto_vr": true,
-      "pnl_usd": 0.0,
-      "notas": [
-        "colchon_rojas",
-        "SALTO_VERDE_ROJO"
-      ]
-    },
-    {
-      "ticker": "OPG",
-      "cambio_24h_pct": -5.43,
-      "precio": 0.1462,
+      "ticker": "WOO",
+      "cambio_24h_pct": -1.07,
+      "precio": 0.00926,
       "operada_trader": false,
       "en_salto_vr": false,
       "pnl_usd": 0.0,
@@ -669,34 +555,138 @@
         "pase:relevos_urgentes_explotar",
         "pase:relevos"
       ]
+    },
+    {
+      "ticker": "BICO",
+      "cambio_24h_pct": -1.25,
+      "precio": 0.00714,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos",
+        "pase:carril_verde_a_roja_pregatillo",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
+      "ticker": "PORTAL",
+      "cambio_24h_pct": -1.26,
+      "precio": 0.01493,
+      "operada_trader": false,
+      "en_salto_vr": false,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos"
+      ]
+    },
+    {
+      "ticker": "PORTO",
+      "cambio_24h_pct": -2.6,
+      "precio": 0.3,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos",
+        "pase:carril_verde_a_roja_pregatillo",
+        "SALTO_VERDE_ROJO",
+        "colchon_rojas",
+        "RELEVO:TRADER_ROJO_2"
+      ]
+    },
+    {
+      "ticker": "SAGA",
+      "cambio_24h_pct": -3.35,
+      "precio": 0.01037,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos",
+        "pase:carril_verde_a_roja_pregatillo",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
+      "ticker": "SYN",
+      "cambio_24h_pct": -3.4,
+      "precio": 0.07754,
+      "operada_trader": false,
+      "en_salto_vr": false,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos"
+      ]
+    },
+    {
+      "ticker": "OPG",
+      "cambio_24h_pct": -3.88,
+      "precio": 0.1438,
+      "operada_trader": false,
+      "en_salto_vr": false,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos"
+      ]
+    },
+    {
+      "ticker": "2Z",
+      "cambio_24h_pct": -4.37,
+      "precio": 0.01291,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "colchon_rojas",
+        "SALTO_VERDE_ROJO"
+      ]
+    },
+    {
+      "ticker": "DYM",
+      "cambio_24h_pct": -10.74,
+      "precio": 0.00889,
+      "operada_trader": false,
+      "en_salto_vr": true,
+      "pnl_usd": 0.0,
+      "notas": [
+        "pase:listas_trader_activas",
+        "pase:relevos_urgentes_explotar",
+        "pase:relevos",
+        "pase:carril_verde_a_roja_pregatillo",
+        "SALTO_VERDE_ROJO"
+      ]
     }
   ],
   "reingreso_pre_explosion": [
     {
-      "ticker": "SAHARA",
-      "rank_binance": 1,
-      "cambio_24h_pct": 26.58,
-      "precio": 0.005,
-      "retroceso_desde_pico_pct": 3.29,
-      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 1.4x)",
+      "ticker": "HOME",
+      "rank_binance": 3,
+      "cambio_24h_pct": 18.02,
+      "precio": 0.00917,
+      "retroceso_desde_pico_pct": 2.45,
+      "motivo_escape": "PUMP_SUBITO_3H (+14.0% | Vol 6.3x)",
       "apto_reingreso_pre_explosion": true
     },
     {
-      "ticker": "HOLO",
-      "rank_binance": 4,
-      "cambio_24h_pct": 12.28,
-      "precio": 0.0375,
-      "retroceso_desde_pico_pct": 8.76,
-      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 8.1x)",
-      "apto_reingreso_pre_explosion": true
-    },
-    {
-      "ticker": "MIRA",
+      "ticker": "PUMP",
       "rank_binance": 6,
-      "cambio_24h_pct": 7.66,
-      "precio": 0.02714,
-      "retroceso_desde_pico_pct": 6.41,
-      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 1.5x)",
+      "cambio_24h_pct": 10.19,
+      "precio": 0.003405,
+      "retroceso_desde_pico_pct": 2.74,
+      "motivo_escape": "FILTRO_COMPRESION_O_TIMING (Vol 8.8x)",
       "apto_reingreso_pre_explosion": true
     }
   ]
