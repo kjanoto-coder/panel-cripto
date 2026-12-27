@@ -9,7 +9,7 @@ import statistics
 from datetime import datetime, timedelta, timezone
 import requests
 import openpyxl
-from openpyxl.styles import Font, Alignment, Border, Side
+from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -177,6 +177,9 @@ def normalizar_simbolo(raw: str) -> str:
 def es_spot_puro(simbolo: str) -> bool:
     s = normalizar_simbolo(simbolo)
     if not s:
+        return False
+    # FIX: bloquear tickers no ASCII (p. ej. símbolos chinos) o con caracteres raros
+    if not s.isascii() or not re.match(r"^[A-Z0-9]+$", s):
         return False
     if s in EXCLUDED_SYNTHETIC_B or s in EXCLUDED_HIGH_CAP:
         return False
@@ -466,7 +469,7 @@ def cargar_semilla_backup_excel() -> list:
 
 
 # ==============================================================================
-# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.8 BLINDADA)
+# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.9 BLINDADA)
 # ==============================================================================
 def _binance_klines(par: str, interval: str = "5m", limit: int = 288) -> list:
     """Obtiene klines con fallback ante HTTP 451."""
@@ -572,7 +575,7 @@ def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
     return limpios
 
 
-def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list) -> dict:
+def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list, btc_map_5m: dict = None) -> dict:
     """Reconstruye hora exacta (ART) de explosión y foto técnica previa al salto."""
     par = f"{normalizar_simbolo(simbolo)}USDT"
     kl5 = _binance_klines(par, "5m", limit=288)
@@ -620,8 +623,16 @@ def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list) -> dict:
         bb_1h_pre = _bb_width_pct(closes1h, 20)
         rsi_1h_pre = _rsi_simple(closes1h, 14)
 
+    # FIX: alinear BTC 1H por timestamp exacto de la vela T0 (evita nulos y desfasajes)
     btc_1h_pct = None
-    if btc_klines_5m and idx_ign < len(btc_klines_5m) and idx_ign >= 12:
+    if btc_map_5m and idx_ign < len(kl5):
+        ts_t0 = int(kl5[idx_ign][0])
+        ts_1h_antes = ts_t0 - (3600 * 1000)
+        b_now = btc_map_5m.get(ts_t0)
+        b_prev = btc_map_5m.get(ts_1h_antes)
+        if b_now is not None and b_prev is not None and b_prev > 0:
+            btc_1h_pct = round(((b_now - b_prev) / b_prev) * 100.0, 2)
+    if btc_1h_pct is None and btc_klines_5m and idx_ign < len(btc_klines_5m) and idx_ign >= 12:
         b_now = float(btc_klines_5m[idx_ign][4])
         b_prev = float(btc_klines_5m[idx_ign - 12][4])
         if b_prev > 0:
@@ -672,6 +683,7 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
     cache = dict(cache_previo)
 
     btc_kl5 = _binance_klines("BTCUSDT", "5m", limit=288) if datos_hoy else []
+    btc_map_5m = {int(k[0]): float(k[4]) for k in btc_kl5} if btc_kl5 else {}
 
     for item in (datos_hoy or [])[:20]:
         mon = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
@@ -679,7 +691,7 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
             continue
         key = f"{fecha_hoy_str}|{mon}"
         if key not in cache:
-            info = analizar_autopsia_5m(mon, btc_kl5)
+            info = analizar_autopsia_5m(mon, btc_kl5, btc_map_5m=btc_map_5m)
             if info:
                 cache[key] = info
                 time.sleep(0.12)
@@ -893,6 +905,93 @@ def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetim
         c5.number_format = "0.00%"
 
 
+def escribir_resumen_semanal(ws, start_row: int, start_col: int, items_semana: list):
+    """
+    Escribe el bloque RESUMEN SEMANAL (Top 20 monedas únicas de la semana Lunes–Domingo)
+    en las columnas AQ:AU (43..47) respetando el estilo visual del libro unificado.
+    """
+    # Descombinar rango previo si existe para evitar errores en re-ejecuciones
+    for rng in list(ws.merged_cells.ranges):
+        if rng.min_row == start_row and rng.max_row == start_row and rng.min_col == start_col:
+            ws.unmerge_cells(str(rng))
+
+    fill_titulo = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    font_titulo = Font(name="Arial", size=9.5, bold=True, color="78350F")
+    header_font = Font(name="Arial", size=9, bold=True)
+    data_font = Font(name="Arial", size=9, bold=False)
+    thin_side = Side(style="thin", color="D0D7DE")
+    borde = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    c_tit = ws.cell(start_row, start_col, "RESUMEN SEMANAL")
+    c_tit.font = font_titulo
+    c_tit.fill = fill_titulo
+    c_tit.alignment = Alignment(horizontal="center", vertical="center")
+    for cc_off in range(5):
+        ct = ws.cell(start_row, start_col + cc_off)
+        ct.fill = fill_titulo
+        ct.border = borde
+    ws.merge_cells(
+        start_row=start_row, start_column=start_col,
+        end_row=start_row, end_column=start_col + 4
+    )
+
+    headers = ["N°", "NOMBRE", "Base 0%", "$ Actual", "% subida"]
+    for idx, h_txt in enumerate(headers):
+        cell = ws.cell(start_row + 1, start_col + idx, h_txt)
+        cell.font = header_font
+        cell.border = borde
+        cell.alignment = Alignment(horizontal="center" if idx in (0, 4) else "left")
+
+    # Limpiar los 20 renglones previos del bloque
+    for offset in range(20):
+        rr_clr = start_row + 2 + offset
+        for cc_off in range(5):
+            c_clr = ws.cell(rr_clr, start_col + cc_off)
+            c_clr.value = None
+            c_clr.border = Border()
+
+    # Consolidar por moneda única: conservar la mejor aparición (% subida más alta) de la semana
+    mejores_por_moneda = {}
+    for it in items_semana:
+        nom = normalizar_simbolo(it.get("nombre", ""))
+        if not nom or not es_spot_puro(nom):
+            continue
+        pct_v = float(it.get("pct", 0) or 0)
+        if nom not in mejores_por_moneda or pct_v > float(mejores_por_moneda[nom].get("pct", -9999)):
+            mejores_por_moneda[nom] = {
+                "nombre": nom,
+                "base": float(it.get("base", 0) or 0),
+                "actual": float(it.get("actual", 0) or 0),
+                "pct": pct_v,
+            }
+
+    top_semana = sorted(
+        mejores_por_moneda.values(),
+        key=lambda x: x["pct"],
+        reverse=True
+    )[:20]
+
+    for i, item in enumerate(top_semana, start=1):
+        rr = start_row + 1 + i
+        base = item["base"]
+        actual = item["actual"]
+        pct_dec = item["pct"] / 100.0
+
+        c1 = ws.cell(rr, start_col, i)
+        c2 = ws.cell(rr, start_col + 1, item["nombre"])
+        c3 = ws.cell(rr, start_col + 2, base)
+        c4 = ws.cell(rr, start_col + 3, actual)
+        c5 = ws.cell(rr, start_col + 4, pct_dec)
+
+        for cc in (c1, c2, c3, c4, c5):
+            cc.font = data_font
+            cc.border = borde
+        c1.alignment = Alignment(horizontal="center")
+        c3.number_format = "0.000000" if base < 0.01 else "0.0000"
+        c4.number_format = "0.000000" if actual < 0.01 else "0.0000"
+        c5.number_format = "0.0%"
+
+
 def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
     if not ws.cell(1, 1).value:
         ws.cell(
@@ -908,18 +1007,25 @@ def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
     cur_lunes = lunes_inicio
     while cur_lunes <= fin_grilla:
         start_row = 3 + (semana_idx * 24)
+        items_semana = []
         for d_off in range(7):
             f_dt = cur_lunes + timedelta(days=d_off)
             f_str = f_dt.strftime("%Y-%m-%d")
             start_col = 1 + (d_off * 6)
             if f_str in dias_dict and dias_dict[f_str]:
                 escribir_bloque_diario(ws, start_row, start_col, f_dt, dias_dict[f_str])
+                items_semana.extend(dias_dict[f_str])
             elif f_dt <= ultimo_dia:
                 ws.cell(start_row, start_col, f_dt.day).font = Font(name="Arial", size=10, bold=True)
                 ws.cell(
                     start_row, start_col + 1,
                     f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}"
                 ).font = Font(name="Arial", size=10, bold=True)
+
+        # FIX PRINCIPAL: escribir siempre el RESUMEN SEMANAL en col 43 (AQ:AU)
+        if items_semana:
+            escribir_resumen_semanal(ws, start_row, 43, items_semana)
+
         semana_idx += 1
         cur_lunes += timedelta(days=7)
 
@@ -1160,7 +1266,14 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
 
         total_det = aciertos + aciertos_mismo_dia + pendientes + expiradas
         cerradas = aciertos + expiradas
-        efectividad = f"{(aciertos / cerradas * 100):.1f}%" if cerradas > 0 else "0.0%"
+        # FIX: no mostrar un 100.0% engañoso si aún no hay señales expiradas (>10d)
+        if cerradas > 0 and expiradas > 0:
+            efectividad = f"{(aciertos / cerradas * 100):.1f}%"
+        elif cerradas > 0 and expiradas == 0:
+            efectividad = "En maduración (0 exp)"
+        else:
+            efectividad = "0.0%"
+
         conversion = f"{(aciertos / total_det * 100):.1f}%" if total_det > 0 else "0.0%"
         prom_dem = f"{statistics.mean(demoras_acierto):.1f} días" if demoras_acierto else "0.0 días"
         med_dem = f"{statistics.median(demoras_acierto):.1f} días" if demoras_acierto else "0.0 días"
