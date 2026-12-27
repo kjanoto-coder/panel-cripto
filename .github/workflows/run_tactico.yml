@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: etapa1-cazador-tactico
+  group: cadena-pre-explosion-pipeline
   cancel-in-progress: false
 
 permissions:
@@ -48,7 +48,7 @@ jobs:
           COOLDOWN_HOJAS_DIAS: "0"
           TOP_PASE_DIA: "12"
           VENTANA_MEMORIA_DIAS: "45"
-          REQUIRE_SYNC_GANADORAS: "0"
+          REQUIRE_SYNC_GANADORAS: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: "-1003937091631"
