@@ -32,6 +32,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import tempfile
 import time
 import urllib.parse
@@ -92,6 +93,12 @@ EXCLUDED_SYNTHETIC_B: Set[str] = {
 
 EXCLUDED_FROZEN_DELISTED: Set[str] = {
     "CLV", "CREAM", "ELF", "ERN", "FLM", "HIFI", "HOOK", "KDA", "REN",
+}
+
+EXCLUDED_ANOMALIA_OB: Set[str] = {
+    m.strip().upper()
+    for m in os.getenv("EXCLUDED_ANOMALIA_OB", "KGST").split(",")
+    if m.strip()
 }
 
 EXCLUDED_ALL: Set[str] = EXCLUDED_HIGH_CAP | EXCLUDED_SYNTHETIC_B | EXCLUDED_FROZEN_DELISTED
@@ -473,17 +480,18 @@ def sincronizar_historial_ganadoras_2(
             if "VINETAS_HISTORIAL_GANADORAS" in wb_g.sheetnames:
                 ws_g = wb_g["VINETAS_HISTORIAL_GANADORAS"]
                 next_r = max(5, ws2.max_row + 1)
-                for row in ws_g.iter_rows(min_row=4, max_col=8, values_only=True):
-                    if not row or len(row) < 5 or not row[1] or not row[2]:
+                for row in ws_g.iter_rows(min_row=4, max_col=8):
+                    if not row or len(row) < 5 or not row[1].value or not row[2].value:
                         continue
-                    f_ev = _fmt_fecha_10(row[1])
-                    mon = normalize_coin(row[2])
+                    f_ev = _fmt_fecha_10(row[1].value)
+                    mon = normalize_coin(row[2].value)
                     if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_ev) or not mon:
                         continue
                     if (f_ev, mon) in existing:
                         continue
-                    sub_val = safe_float(row[4], 0.0)
-                    sub_pct = round(sub_val * 100.0 if abs(sub_val) <= 3.0 else sub_val, 2)
+                    cell_sub = row[4]
+                    es_ratio = "%" in str(getattr(cell_sub, "number_format", "") or "")
+                    sub_pct = round(normalizar_max_subida_pct(cell_sub.value, es_ratio=es_ratio), 2)
                     ws2.cell(next_r, 1, f_ev)
                     ws2.cell(next_r, 2, f_ev[:7])
                     ws2.cell(next_r, 3, mon)
@@ -662,9 +670,9 @@ def sincronizar_carriles_5b_6_y_15(
         mon = normalize_coin(ws5b.cell(r, 2).value)
         if not mon:
             break
-        proc_raw = str(ws5b.cell(r, 3).value or "")
-        if "CAZADOR" not in proc_raw and ws5b.max_column >= 23:
-            proc_raw = str(ws5b.cell(r, 23).value or proc_raw)
+        proc_raw = str(ws5b.cell(r, 23).value or "") if ws5b.max_column >= 23 else ""
+        if "CAZADOR" not in proc_raw:
+            proc_raw = str(ws5b.cell(r, 3).value or proc_raw)
 
         m_cnt = re.search(r"(\d+)V/(\d+)A/(\d+)R", proc_raw)
         v_c, a_c, r_c = (int(m_cnt.group(1)), int(m_cnt.group(2)), int(m_cnt.group(3))) if m_cnt else (
@@ -678,31 +686,33 @@ def sincronizar_carriles_5b_6_y_15(
         tk = tickers_24h.get(mon) or {}
         j_it = json_por_mon.get(mon) or {}
 
+        # Esquema headers_5b: 8=BB_Width_1H_Pct, 10=Precio_Actual, 11=Checks_15m,
+        # 12=OB_Ratio, 13=Alineacion_5m, 14=EMAs_5m, 15=MACD_5m, 16=Vol_5m_x, 17=RSI_5m
         precio_vivo = safe_float(tk.get("lastPrice"), 0.0)
         if precio_vivo <= 0:
             precio_vivo = safe_float(t_info.get("precio"), 0.0)
         if precio_vivo <= 0:
-            precio_vivo = safe_float(ws5b.cell(r, 7).value, safe_float(ws5b.cell(r, 10).value, 0.0))
+            precio_vivo = safe_float(ws5b.cell(r, 10).value, 0.0)
 
         bb_1h = safe_float(t_info.get("bb_1h"), None)
         if bb_1h is None:
-            bb_1h = safe_float(j_it.get("bb_1h"), safe_float(ws5b.cell(r, 4).value, safe_float(ws5b.cell(r, 8).value, None)))
+            bb_1h = safe_float(j_it.get("bb_1h"), safe_float(ws5b.cell(r, 8).value, None))
 
         vol_5m = safe_float(t_info.get("vol_5m_mult"), None)
         if vol_5m is None:
-            vol_5m = safe_float(j_it.get("vol_5m_mult"), safe_float(ws5b.cell(r, 13).value, safe_float(ws5b.cell(r, 16).value, 0.0)))
+            vol_5m = safe_float(j_it.get("vol_5m_mult"), safe_float(ws5b.cell(r, 16).value, 0.0))
 
         ob_ratio = safe_float((t_info.get("libro_ordenes") or {}).get("imbalance_bid_ask"), None)
         if ob_ratio is None:
-            ob_ratio = safe_float(ws5b.cell(r, 9).value, safe_float(ws5b.cell(r, 12).value, 1.0))
+            ob_ratio = safe_float(ws5b.cell(r, 12).value, 1.0)
 
-        checks_15m = tf5.get("checks_15m") or str(ws5b.cell(r, 8).value or ws5b.cell(r, 11).value or "0/4")
-        al_5m = str(t_info.get("alineacion_5m") or ws5b.cell(r, 10).value or ws5b.cell(r, 13).value or "N/D")
-        emas_5m = tf5.get("emas_5m") or str(ws5b.cell(r, 11).value or ws5b.cell(r, 14).value or "SIN DATO 5M")
-        macd_5m = tf5.get("macd_5m") or str(ws5b.cell(r, 12).value or ws5b.cell(r, 15).value or "NEUTRO / BAJISTA")
+        checks_15m = tf5.get("checks_15m") or str(ws5b.cell(r, 11).value or "0/4")
+        al_5m = str(t_info.get("alineacion_5m") or ws5b.cell(r, 13).value or "N/D")
+        emas_5m = tf5.get("emas_5m") or str(ws5b.cell(r, 14).value or "SIN DATO 5M")
+        macd_5m = tf5.get("macd_5m") or str(ws5b.cell(r, 15).value or "NEUTRO / BAJISTA")
         rsi_5m = tf5.get("rsi_5m")
         if rsi_5m is None:
-            rsi_5m = safe_float(ws5b.cell(r, 14).value, safe_float(ws5b.cell(r, 17).value, 0.0))
+            rsi_5m = safe_float(ws5b.cell(r, 17).value, 0.0)
 
         ind_comp, urg_base = calcular_compresion_y_urgencia_5b(bb_1h, checks_15m, vol_5m, al_5m)
 
@@ -714,7 +724,7 @@ def sincronizar_carriles_5b_6_y_15(
 
         est_15 = estado_15.get(mon, "EN SEGUIMIENTO")
         flags: List[str] = []
-        if mon == "KGST" or (safe_float(ob_ratio, 0.0) >= 20.0 and safe_float(vol_5m, 0.0) == 0.0):
+        if mon in EXCLUDED_ANOMALIA_OB or (safe_float(ob_ratio, 0.0) >= 20.0 and safe_float(vol_5m, 0.0) == 0.0):
             flags.append("ANOMALIA_OB_VOL0")
         if bb_1h is not None and bb_1h > 10.0:
             flags.append("FUERA_CAJA_BB>10")
@@ -1723,11 +1733,15 @@ def _workbook_esta_completo(path: Path) -> bool:
 
 
 def _resolver_o_inicializar_excel(excel_path: Path) -> Tuple[Path, openpyxl.Workbook, bool]:
-    if _workbook_esta_completo(excel_path):
-        return excel_path, openpyxl.load_workbook(excel_path), True
-    wb = openpyxl.Workbook()
-    wb.active.title = "0_DASHBOARD_EJECUTIVO"
-    return excel_path, wb, False
+    if not excel_path.exists():
+        raise FileNotFoundError(
+            f"No se encontró el Excel maestro '{excel_path.name}'. Abortando para evitar sobrescribirlo con un archivo vacío."
+        )
+    if not _workbook_esta_completo(excel_path):
+        raise RuntimeError(
+            f"El Excel maestro '{excel_path.name}' está incompleto o dañado. Abortando para proteger los datos históricos."
+        )
+    return excel_path, openpyxl.load_workbook(excel_path), True
 
 
 def ejecutar_ciclo(
@@ -1758,6 +1772,10 @@ def ejecutar_ciclo(
     chain_metrics = actualizar_libro_en_vivo(wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map, btc_vivo=btc_vivo, ganadoras_path=ganadoras_path)
     chain_metrics.update(sincronizar_y_ordenar_todo_v54(wb, caz_coins, caz_stats, df_reg, tickers_24h, tech_map, has_external_cazador=has_ext_caz, ganadoras_path=ganadoras_path, json_ctx=json_ctx))
     if not dry_run:
+        if save_target.exists():
+            backup_path = Path(tempfile.gettempdir()) / f"{save_target.stem}.BACKUP_SEGURIDAD{save_target.suffix}"
+            shutil.copy2(save_target, backup_path)
+            logger.info("Backup creado en temp: %s", backup_path)
         guardar_excel_atomico(wb, save_target)
     _, _, pregatillo_5m, _ = guardar_estado_json_vivo(state_json, wb, caz_coins, tickers_24h, tech_map, btc_vivo, dry_run)
     if use_telegram and not dry_run:
