@@ -50,7 +50,7 @@ jobs:
           TELEGRAM_TOPIC_ID: "33812"
           TELEGRAM_THREAD_ID: "33812"
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
-          STATE_JSON_PATH: "estado_alertas_cripto.json"
+          STATE_JSON_PATH: "estado_matriz_central.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
           AUDIT_EXCEL_PATH: ${{ vars.AUDIT_EXCEL_PATH || 'MATRIZ_CENTRAL_MAESTRA.xlsx' }}
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
@@ -90,7 +90,6 @@ jobs:
             fi
           done
 
-          # Limpiar residuales del staging sin pisar .cache_matriz_live.json en disco
           git reset --quiet -- "*.tmp" "*.tmp.xlsx" ".cache_matriz_live.json" 2>/dev/null || true
 
           if git diff --cached --quiet; then
