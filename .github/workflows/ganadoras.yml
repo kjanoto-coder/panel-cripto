@@ -16,7 +16,7 @@ on:
         default: "1"
 
 concurrency:
-  group: bot-monedas-ganadoras-main
+  group: cadena-pre-explosion-pipeline
   cancel-in-progress: false
 
 permissions:
@@ -95,7 +95,6 @@ jobs:
             exit 0
           fi
 
-          # Respaldo local de los archivos generados por este bot
           TMP_OUT=$(mktemp -d)
           for f in $ARCHIVOS; do
             if [ -f "$f" ]; then
