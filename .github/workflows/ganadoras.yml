@@ -16,7 +16,7 @@ on:
         default: "1"
 
 concurrency:
-  group: cadena-pre-explosion-pipeline
+  group: bot-monedas-ganadoras
   cancel-in-progress: false
 
 permissions:
@@ -38,11 +38,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: |
-          python -m pip install --upgrade pip
-          pip install requests matplotlib openpyxl
+          python -m pip install --disable-pip-version-check --quiet --upgrade pip
+          pip install --disable-pip-version-check --quiet requests matplotlib openpyxl
 
       - name: Ejecutar bot monedas ganadoras
         env:
@@ -96,6 +97,7 @@ jobs:
           fi
 
           TMP_OUT=$(mktemp -d)
+          trap 'rm -rf "$TMP_OUT"' EXIT
           for f in $ARCHIVOS; do
             if [ -f "$f" ]; then
               cp -f "$f" "$TMP_OUT/"
@@ -109,7 +111,6 @@ jobs:
             git fetch origin "$CURRENT_BRANCH" --depth=20
             if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
               if git push origin "HEAD:$CURRENT_BRANCH"; then
-                rm -rf "$TMP_OUT"
                 echo "Push exitoso en intento $attempt."
                 exit 0
               fi
@@ -125,13 +126,11 @@ jobs:
               done
               stage_files
               if git diff --cached --quiet; then
-                rm -rf "$TMP_OUT"
                 echo "Sin cambios efectivos tras sincronizar."
                 exit 0
               fi
               git commit -m "chore(ganadoras): actualizar archivo unificado, autopsia y viñetas [skip ci]"
               if git push origin "HEAD:$CURRENT_BRANCH"; then
-                rm -rf "$TMP_OUT"
                 echo "Push exitoso tras reset limpio en intento $attempt."
                 exit 0
               fi
@@ -140,6 +139,5 @@ jobs:
             sleep 3
           done
 
-          rm -rf "$TMP_OUT"
           echo "ERROR: No se pudo hacer push tras 3 intentos."
           exit 1
