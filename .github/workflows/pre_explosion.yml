@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cadena-pre-explosion-pipeline
+  group: cadena-pre-explosion
   cancel-in-progress: false
 
 permissions:
@@ -66,25 +66,26 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: |
           if [ -f "requirements.txt" ]; then
-            pip install --quiet -r requirements.txt
+            pip install --disable-pip-version-check --quiet -r requirements.txt
           fi
-          pip install --quiet numpy openpyxl pandas pytz tzdata requests
+          pip install --disable-pip-version-check --quiet numpy openpyxl pandas pytz tzdata requests
 
       - name: Restaurar y guardar caché live de Matriz Central
         uses: actions/cache@v4
         with:
           path: .cache_matriz_live.json
-          key: matriz-live-cache-${{ github.ref_name }}-${{ github.run_id }}
+          key: matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py', 'bot_pre_explosion_v3_sincronizado.py') }}
           restore-keys: |
             matriz-live-cache-${{ github.ref_name }}-
             matriz-live-cache-
