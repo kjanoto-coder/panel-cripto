@@ -1022,7 +1022,7 @@ def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
                     f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}"
                 ).font = Font(name="Arial", size=10, bold=True)
 
-        # FIX PRINCIPAL: escribir siempre el RESUMEN SEMANAL en col 43 (AQ:AU)
+        # Escribir siempre el RESUMEN SEMANAL en col 43 (AQ:AU)
         if items_semana:
             escribir_resumen_semanal(ws, start_row, 43, items_semana)
 
@@ -1657,6 +1657,213 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
         fila_p += 1
 
 
+# ==============================================================================
+# CRUCE DIARIO INCREMENTAL: GANADORAS SPOT vs. CAZADOR TÁCTICO
+# ==============================================================================
+def actualizar_cruce_cazador_diario(
+    wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, fecha_hoy_str: str
+):
+    """
+    Alimenta de forma incremental:
+      - 1_RESUMEN_DIARIO_OCT_DIC (1 fila por fecha nueva al inicio de la tabla)
+      - 2_DETALLE_DIARIO_COMPLETO (ganadoras del día cruzadas contra Cazador 0-30d)
+      - 4_AUDITORIA_NO_DETECTADAS (agrega/actualiza monedas escapadas)
+    No borra ni modifica el histórico existente.
+    """
+    req_sheets = [
+        "1_RESUMEN_DIARIO_OCT_DIC",
+        "2_DETALLE_DIARIO_COMPLETO",
+        "4_AUDITORIA_NO_DETECTADAS",
+    ]
+    if any(s not in wb.sheetnames for s in req_sheets):
+        print("[INFO] Pestañas de Cazador no presentes aún en el Excel; omitiendo cruce incremental.")
+        return
+
+    items_hoy = dias_dict.get(fecha_hoy_str, [])
+    if not items_hoy:
+        return
+
+    # 1. Construir índice de detecciones Cazador (radar_hist + DETALLE_OPERACIONES)
+    fuente_radar = fusionar_y_deduplicar_radar(
+        [radar_hist or [], leer_detalle_operaciones_desde_wb(wb)]
+    )
+    caz_por_mon = {}
+    for r in fuente_radar:
+        m = normalizar_simbolo(r.get("moneda") or r.get("simbolo") or "")
+        if not m or not es_spot_puro(m):
+            continue
+        f_r = str(r.get("fecha_radar") or r.get("fecha") or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_r):
+            continue
+        est = str(r.get("estado") or "").upper()
+        cat = str(r.get("categoria") or "").upper()
+        es_roja = ("ROJO" in est or "ROJA" in est or "ROJO" in cat or "ROJA" in cat)
+        info = caz_por_mon.setdefault(m, {"fechas": [], "roja_fechas": []})
+        info["fechas"].append(f_r)
+        if es_roja:
+            info["roja_fechas"].append(f_r)
+
+    try:
+        dt_hoy = datetime.strptime(fecha_hoy_str, "%Y-%m-%d")
+    except Exception:
+        dt_hoy = ahora_art().replace(tzinfo=None)
+    mes_txt = f"{dt_hoy.year}-{dt_hoy.month:02d}"
+    dia_sem = DIAS_SEMANA_ES[dt_hoy.weekday()].capitalize()
+
+    # 2. Actualizar 2_DETALLE_DIARIO_COMPLETO (evitar duplicar fecha_hoy_str)
+    ws_det = wb["2_DETALLE_DIARIO_COMPLETO"]
+    fechas_det_existentes = set()
+    for rr in range(5, ws_det.max_row + 1):
+        fv = str(ws_det.cell(rr, 1).value or "").strip()[:10]
+        if fv:
+            fechas_det_existentes.add(fv)
+
+    detectadas_0_30 = 0
+    rojas_0_30 = 0
+    solo_verde_amar = 0
+    no_detectadas = 0
+    escapadas_hoy = []
+
+    nuevas_filas_det = []
+    for idx, it in enumerate(
+        sorted(items_hoy, key=lambda x: float(x.get("pct", 0) or 0), reverse=True),
+        start=1,
+    ):
+        mon = normalizar_simbolo(it.get("nombre", ""))
+        if not mon or not es_spot_puro(mon):
+            continue
+        pct_dec = float(it.get("pct", 0) or 0) / 100.0
+        c_info = caz_por_mon.get(mon)
+        en_caz = "❌ NO"
+        estado_dia = "SIN AVISO"
+        paso_roja = "➖ NO"
+        reg_hist = len(c_info["fechas"]) if c_info else 0
+        f_1ra = min(c_info["fechas"]) if (c_info and c_info["fechas"]) else "—"
+        lag = "—"
+        diag = "ESCAPADA (<0d / Nunca)"
+        patron = "Revisar filtro/cupo"
+
+        if c_info and c_info["fechas"]:
+            fechas_validas = []
+            for fc in c_info["fechas"]:
+                try:
+                    d_diff = (dt_hoy - datetime.strptime(fc, "%Y-%m-%d")).days
+                    if 0 <= d_diff <= 30:
+                        fechas_validas.append((d_diff, fc))
+                except Exception:
+                    continue
+            if fechas_validas:
+                en_caz = "✅ SÍ"
+                detectadas_0_30 += 1
+                lag = min(d for d, _ in fechas_validas)
+                roja_en_30 = any(
+                    0 <= (dt_hoy - datetime.strptime(fr, "%Y-%m-%d")).days <= 30
+                    for fr in c_info["roja_fechas"]
+                )
+                if roja_en_30:
+                    paso_roja = "✅ SÍ"
+                    estado_dia = "ROJA"
+                    rojas_0_30 += 1
+                    diag = "CAPTURADA (ROJA)"
+                    patron = "OK — En flujo"
+                else:
+                    estado_dia = "VERDE/AMARILLA"
+                    solo_verde_amar += 1
+                    diag = "CAPTURADA (SOLO V/A)"
+                    patron = "Carril rápido AMARILLO"
+            else:
+                no_detectadas += 1
+                escapadas_hoy.append((mon, it))
+        else:
+            no_detectadas += 1
+            escapadas_hoy.append((mon, it))
+
+        nuevas_filas_det.append([
+            fecha_hoy_str, mes_txt, idx, mon, pct_dec, en_caz, estado_dia,
+            paso_roja, reg_hist, f_1ra, lag, en_caz, diag,
+            "DETECTADA" if en_caz == "✅ SÍ" else "Altcoin Real — Filtro/Cupo",
+            patron, "BOT_GANADORAS_DIARIO",
+        ])
+
+    if fecha_hoy_str not in fechas_det_existentes and nuevas_filas_det:
+        ws_det.insert_rows(5, amount=len(nuevas_filas_det))
+        for i_row, vals in enumerate(nuevas_filas_det, start=5):
+            for c_i, val in enumerate(vals, start=1):
+                cell = ws_det.cell(i_row, c_i, val)
+                if c_i == 5:
+                    cell.number_format = "0.00%"
+
+    # 3. Actualizar 1_RESUMEN_DIARIO_OCT_DIC (1 fila por fecha si no existe ya)
+    ws_res = wb["1_RESUMEN_DIARIO_OCT_DIC"]
+    fechas_res_existentes = set()
+    for rr in range(5, ws_res.max_row + 1):
+        fv = str(ws_res.cell(rr, 1).value or "").strip()[:10]
+        if fv:
+            fechas_res_existentes.add(fv)
+
+    total_hoy = detectadas_0_30 + no_detectadas
+    if fecha_hoy_str not in fechas_res_existentes and total_hoy > 0:
+        ws_res.insert_rows(5, amount=1)
+        pct_det = (detectadas_0_30 / total_hoy) if total_hoy > 0 else 0.0
+        pct_roja = (rojas_0_30 / total_hoy) if total_hoy > 0 else 0.0
+        obs = (
+            "100% capturado en Cazador"
+            if no_detectadas == 0
+            else f"{no_detectadas} alt(s) real(es) escapada(s)"
+        )
+        fila_res = [
+            fecha_hoy_str, mes_txt, dia_sem, total_hoy, detectadas_0_30, pct_det,
+            rojas_0_30, pct_roja, solo_verde_amar, no_detectadas, no_detectadas,
+            0, 0, 0, obs,
+        ]
+        for c_i, val in enumerate(fila_res, start=1):
+            cell = ws_res.cell(5, c_i, val)
+            if c_i in (6, 8):
+                cell.number_format = "0.0%"
+
+    # 4. Actualizar 4_AUDITORIA_NO_DETECTADAS con escapes nuevos
+    ws_nd = wb["4_AUDITORIA_NO_DETECTADAS"]
+    if fecha_hoy_str not in fechas_det_existentes and escapadas_hoy:
+        mapa_nd = {}
+        for rr in range(5, ws_nd.max_row + 1):
+            m_ex = normalizar_simbolo(ws_nd.cell(rr, 1).value)
+            if m_ex:
+                mapa_nd[m_ex] = rr
+        for mon, it in escapadas_hoy:
+            pct_dec = float(it.get("pct", 0) or 0) / 100.0
+            base_v = float(it.get("base", 0) or 0)
+            act_v = float(it.get("actual", 0) or 0)
+            if mon in mapa_nd:
+                rr_ex = mapa_nd[mon]
+                veces_prev = int(ws_nd.cell(rr_ex, 3).value or 0)
+                ws_nd.cell(rr_ex, 3, veces_prev + 1)
+                ws_nd.cell(rr_ex, 5, fecha_hoy_str)
+                max_prev = float(ws_nd.cell(rr_ex, 6).value or 0)
+                if pct_dec > max_prev:
+                    ws_nd.cell(rr_ex, 6, pct_dec)
+                    ws_nd.cell(rr_ex, 7, base_v)
+                    ws_nd.cell(rr_ex, 8, act_v)
+            else:
+                new_r = ws_nd.max_row + 1
+                ws_nd.cell(new_r, 1, mon)
+                ws_nd.cell(new_r, 2, "Altcoin Real — Filtro/Cupo")
+                ws_nd.cell(new_r, 3, 1)
+                ws_nd.cell(new_r, 4, fecha_hoy_str)
+                ws_nd.cell(new_r, 5, fecha_hoy_str)
+                c_pct = ws_nd.cell(new_r, 6, pct_dec)
+                c_pct.number_format = "0.00%"
+                ws_nd.cell(new_r, 7, base_v)
+                ws_nd.cell(new_r, 8, act_v)
+                ws_nd.cell(new_r, 9, "—")
+                ws_nd.cell(new_r, 10, 0)
+                ws_nd.cell(new_r, 11, "Revisar MAX_VERDES_DIA / cambio +16%")
+
+    print(
+        f"[INFO] Cruce Cazador actualizado ({fecha_hoy_str}): "
+        f"{detectadas_0_30}/{total_hoy} detectadas ({rojas_0_30} ROJA, {no_detectadas} escapadas)."
+    )
+
+
 def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -> tuple:
     ahora_dt = ahora_art()
     if not fecha_hoy_str:
@@ -1731,6 +1938,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     recalcular_hojas_analiticas(wb, dias_combinados, radar_hist, ahora_dt)
     autopsia_cache = actualizar_autopsia_viva(wb, datos_hoy, fecha_hoy_str)
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist, autopsia_cache)
+    actualizar_cruce_cazador_diario(wb, dias_combinados, radar_hist, fecha_hoy_str)
 
     if os.path.exists(EXCEL_UNIFICADO_FILE):
         bk_path = crear_backup_archivo(EXCEL_UNIFICADO_FILE)
@@ -1953,7 +2161,7 @@ def main():
     fecha_hoy_str = ahora_dt.strftime("%Y-%m-%d")
     hora_art_str = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
     hora_corta_art = ahora_dt.strftime("%Y-%m-%d %H:%M ART")
-    print(f"=== Inicio bot_ganadoras (Unificado + Blindaje + Autopsia Viva 5m/1h) — {hora_art_str} ===")
+    print(f"=== Inicio bot_ganadoras (Unificado + Blindaje + Autopsia Viva + Cruce Cazador) — {hora_art_str} ===")
 
     datos_hoy = []
     try:
@@ -1980,7 +2188,8 @@ def main():
     if debe_enviar_excel and os.path.exists(ruta_excel):
         caption_excel = (
             f"Planilla Unificada Actualizada ({hora_corta_art}): "
-            f"{EXCEL_UNIFICADO_FILE} • NOVIEMBRE 2026 + DICIEMBRE 2026 + Comparativa + Asistente IA + Cruce Pre-Explosión + Autopsia Viva."
+            f"{EXCEL_UNIFICADO_FILE} • NOVIEMBRE 2026 + DICIEMBRE 2026 + Comparativa + Asistente IA + "
+            f"Cruce Pre-Explosión + Autopsia Viva + Cruce Diario Cazador Táctico."
         )
         enviar_telegram_documento(ruta_excel, caption=caption_excel, topic_id=topic_destino)
         time.sleep(0.6)
