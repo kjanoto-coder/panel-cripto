@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 # ==============================================================================
 EXCEL_UNIFICADO_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx"
 EXCEL_UNIFICADO_LEGACY_SPACE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA .xlsx"
+EXCEL_ESPEJO_PREEXP_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA.xlsx"
 EXCEL_HISTORICO_BACKUP_FILE = "EXCEL_HISTORICO_BACKUP.xlsx"
 EXCEL_AUDITORIA_FILE = EXCEL_UNIFICADO_FILE
 
@@ -47,8 +48,6 @@ HOJAS_UNIFICADAS = [
     "AUTOPSIA_VIVA_GANADORAS",
 ]
 
-# Exclusiones explícitas alineadas con Pre-Explosión y Matriz Central
-# Incluye tickers congelados/delistados para evitar falsos ganadores
 EXCLUDED_SYNTHETIC_B = {
     "WBTC", "WBETH", "BETH", "WETH", "FDUSD", "TUSD", "USDC", "USDP", "BUSD",
     "DAI", "USDE", "EUR", "AEUR", "EURI", "USD1", "RLUSD", "XUSD", "USTC",
@@ -89,12 +88,12 @@ FORZAR_SEMANAL = os.getenv("FORZAR_SEMANAL", "0").strip()
 MESES_ES = {
     1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL",
     5: "MAYO", 6: "JUNIO", 7: "JULIO", 8: "AGOSTO",
-    9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
+    9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE",
 }
 
 DIAS_SEMANA_ES = {
     0: "LUNES", 1: "MARTES", 2: "MIERCOLES", 3: "JUEVES",
-    4: "VIERNES", 5: "SABADO", 6: "DOMINGO"
+    4: "VIERNES", 5: "SABADO", 6: "DOMINGO",
 }
 
 
@@ -103,7 +102,6 @@ def ahora_art() -> datetime:
 
 
 def crear_backup_archivo(ruta: str, max_backups: int = MAX_BACKUPS_POR_ARCHIVO) -> str:
-    """Crea una copia de seguridad con timestamp en BACKUP_DIR y rota copias viejas."""
     if not ruta or not os.path.exists(ruta):
         return ""
     try:
@@ -165,6 +163,49 @@ def guardar_json(ruta: str, data, hacer_backup: bool = False):
         raise
 
 
+def guardar_historial_ganadoras_sincronizado(dias_combinados: dict, hacer_backup: bool = True):
+    """Guarda historial_ganadoras.json con metadatos compatibles con Cazador Táctico."""
+    now = ahora_art()
+    registro_verdes = {}
+    for f_str in sorted(dias_combinados.keys()):
+        for it in dias_combinados.get(f_str, []):
+            if not isinstance(it, dict):
+                continue
+            tk = normalizar_simbolo(it.get("nombre") or it.get("simbolo") or "")
+            if not tk or not es_spot_puro(tk):
+                continue
+            sym = f"{tk}USDT"
+            pct_v = float(it.get("pct", 0) or 0)
+            prev = registro_verdes.get(sym)
+            if prev is None or f_str >= prev.get("fecha_verde", ""):
+                registro_verdes[sym] = {
+                    "ticker": tk,
+                    "fecha_verde": f_str,
+                    "subida_real_pct": round(pct_v, 2),
+                }
+
+    payload = dict(dias_combinados)
+    payload["registro_verdes"] = registro_verdes
+    payload["fecha_corte_art"] = now.strftime("%Y-%m-%d")
+    payload["ts_epoch"] = int(now.timestamp())
+    payload["corte_vivo_art"] = now.strftime("%Y-%m-%d %H:%M:%S ART")
+    guardar_json(HISTORIAL_GANADORAS_FILE, payload, hacer_backup=hacer_backup)
+
+
+def extraer_dias_desde_historial_ganadoras(raw_data) -> dict:
+    """Extrae mapa {'YYYY-MM-DD': [items]} ignorando claves de metadatos."""
+    if not isinstance(raw_data, dict):
+        return {}
+    meta_keys = {"registro_verdes", "fecha_corte_art", "ts_epoch", "corte_vivo_art"}
+    out = {}
+    for k, v in raw_data.items():
+        if k in meta_keys or not re.match(r"^\d{4}-\d{2}-\d{2}$", str(k)):
+            continue
+        if isinstance(v, list) and v:
+            out[str(k)] = v
+    return out
+
+
 def normalizar_simbolo(raw: str) -> str:
     s = str(raw or "").strip().upper()
     if s.endswith("FDUSD"):
@@ -178,7 +219,6 @@ def es_spot_puro(simbolo: str) -> bool:
     s = normalizar_simbolo(simbolo)
     if not s:
         return False
-    # FIX: bloquear tickers no ASCII (p. ej. símbolos chinos) o con caracteres raros
     if not s.isascii() or not re.match(r"^[A-Z0-9]+$", s):
         return False
     if s in EXCLUDED_SYNTHETIC_B or s in EXCLUDED_HIGH_CAP:
@@ -213,7 +253,6 @@ def fmt_vol(val) -> str:
 
 
 def filtrar_congeladas(limpios: list, dias_combinados: dict, fecha_hoy_str: str) -> list:
-    """Descarta tickers que repiten exactamente el mismo precio base y actual en >=2 días previos."""
     fechas_previas = sorted([f for f in dias_combinados.keys() if f < fecha_hoy_str], reverse=True)[:3]
     if len(fechas_previas) < 2:
         return limpios
@@ -236,11 +275,6 @@ def filtrar_congeladas(limpios: list, dias_combinados: dict, fecha_hoy_str: str)
 
 
 def purgar_congeladas_historico(dias_combinados: dict, min_reps: int = 3) -> tuple:
-    """
-    Purga automáticamente filas históricas congeladas:
-    cualquier (moneda, base_redondeada, actual_redondeado) repetida en >= min_reps fechas distintas.
-    Devuelve (dias_limpios, cantidad_eliminadas).
-    """
     apariciones = {}
     for f_str, lista in dias_combinados.items():
         if not isinstance(lista, list):
@@ -288,7 +322,6 @@ def purgar_congeladas_historico(dias_combinados: dict, min_reps: int = 3) -> tup
 
 
 def obtener_tickers_binance() -> dict:
-    """Obtiene precios actuales, variación 24h y volumen con fallback ante bloqueo HTTP 451."""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Accept": "application/json",
@@ -381,7 +414,6 @@ def obtener_tickers_binance() -> dict:
 # BLINDAJE HISTÓRICO DEL RADAR (DETALLE_OPERACIONES + JSON + BACKUPS)
 # ==============================================================================
 def leer_detalle_operaciones_desde_wb(wb: openpyxl.Workbook) -> list:
-    """Extrae todas las filas válidas SPOT_PURO de DETALLE_OPERACIONES."""
     if "DETALLE_OPERACIONES" not in wb.sheetnames:
         return []
     ws = wb["DETALLE_OPERACIONES"]
@@ -411,7 +443,6 @@ def leer_detalle_operaciones_desde_wb(wb: openpyxl.Workbook) -> list:
 
 
 def fusionar_y_deduplicar_radar(listas_radar: list) -> list:
-    """Fusiona múltiples fuentes de radar deduplicando por (moneda, fecha_radar) sin perder datos."""
     mapa = {}
     for lista in listas_radar:
         if not isinstance(lista, list):
@@ -448,31 +479,31 @@ def fusionar_y_deduplicar_radar(listas_radar: list) -> list:
                 if (not prev.get("estado") or prev.get("estado") == "HISTORIAL") and est and est != "HISTORIAL":
                     prev["estado"] = est
 
-    resultado = sorted(mapa.values(), key=lambda r: (r["fecha_radar"], r["moneda"]))
-    return resultado
+    return sorted(mapa.values(), key=lambda r: (r["fecha_radar"], r["moneda"]))
 
 
 def cargar_semilla_backup_excel() -> list:
-    """Si el usuario coloca EXCEL_HISTORICO_BACKUP.xlsx en la raíz, absorbe su DETALLE_OPERACIONES."""
     if not os.path.exists(EXCEL_HISTORICO_BACKUP_FILE):
         return []
+    wb_bk = None
     try:
         wb_bk = openpyxl.load_workbook(EXCEL_HISTORICO_BACKUP_FILE, read_only=True, data_only=True)
         filas = leer_detalle_operaciones_desde_wb(wb_bk)
-        wb_bk.close()
         if filas:
             print(f"[INFO] Semilla recuperada desde {EXCEL_HISTORICO_BACKUP_FILE}: {len(filas)} filas SPOT_PURO.")
         return filas
     except Exception as e:
         print(f"[WARN] No se pudo leer {EXCEL_HISTORICO_BACKUP_FILE}: {e}")
         return []
+    finally:
+        if wb_bk is not None:
+            wb_bk.close()
 
 
 # ==============================================================================
-# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN (v5.9 BLINDADA)
+# AUTOPSIA VIVA 5M/1H Y SINCRONIZACIÓN CON PRE-EXPLOSIÓN
 # ==============================================================================
 def _binance_klines(par: str, interval: str = "5m", limit: int = 288) -> list:
-    """Obtiene klines con fallback ante HTTP 451."""
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
     endpoints = [
         "https://data-api.binance.vision/api/v3/klines",
@@ -524,7 +555,6 @@ def _bb_width_pct(closes: list, period: int = 20):
 
 
 def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
-    """Fusiona detecciones limpias sin permitir jamás achicar el historial guardado."""
     en_disco = cargar_json(RADAR_HISTORIAL_FILE, [])
     if not isinstance(en_disco, list):
         en_disco = []
@@ -562,10 +592,7 @@ def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
 
     guardar_json(RADAR_HISTORIAL_FILE, limpios, hacer_backup=True)
     if agregadas > 0:
-        print(
-            f"[INFO] Radar sincronizado: +{agregadas} detecciones nuevas "
-            f"({len(limpios)} totales)."
-        )
+        print(f"[INFO] Radar sincronizado: +{agregadas} detecciones nuevas ({len(limpios)} totales).")
     else:
         print(f"[INFO] Radar blindado y al día ({len(limpios)} registros totales).")
 
@@ -576,7 +603,6 @@ def sincronizar_radar_con_pre_explosion(radar_hist: list) -> list:
 
 
 def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list, btc_map_5m: dict = None) -> dict:
-    """Reconstruye hora exacta (ART) de explosión y foto técnica previa al salto."""
     par = f"{normalizar_simbolo(simbolo)}USDT"
     kl5 = _binance_klines(par, "5m", limit=288)
     kl1h = _binance_klines(par, "1h", limit=48)
@@ -623,7 +649,6 @@ def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list, btc_map_5m: dict = N
         bb_1h_pre = _bb_width_pct(closes1h, 20)
         rsi_1h_pre = _rsi_simple(closes1h, 14)
 
-    # FIX: alinear BTC 1H por timestamp exacto de la vela T0 (evita nulos y desfasajes)
     btc_1h_pct = None
     if btc_map_5m and idx_ign < len(kl5):
         ts_t0 = int(kl5[idx_ign][0])
@@ -670,7 +695,6 @@ def analizar_autopsia_5m(simbolo: str, btc_klines_5m: list, btc_map_5m: dict = N
 
 
 def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_str: str) -> dict:
-    """Crea/actualiza la hoja AUTOPSIA_VIVA_GANADORAS persistiendo la foto previa real."""
     sheet_name = "AUTOPSIA_VIVA_GANADORAS"
     if sheet_name not in wb.sheetnames:
         wb.create_sheet(title=sheet_name)
@@ -749,7 +773,6 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
 
 
 def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
-    """Extrae cierres diarios { 'YYYY-MM-DD': [ {nombre, base, actual, pct}, ... ] } desde NOVIEMBRE 2026 y DICIEMBRE 2026."""
     dias_extraidos = {}
     mes_a_num = {v: k for k, v in MESES_ES.items()}
 
@@ -808,7 +831,6 @@ def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
                     try:
                         base_v = float(cell_base) if cell_base is not None else 0.0
                         act_v = float(cell_act) if cell_act is not None else 0.0
-                        # FIX ESCALA x100: calcular siempre desde precios reales cuando existen
                         if base_v > 0 and act_v > 0:
                             pct_v = ((act_v - base_v) / base_v) * 100.0
                         elif cell_pct is not None:
@@ -875,7 +897,6 @@ def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetim
         cell.border = borde
         cell.alignment = Alignment(horizontal="center" if idx in (0, 4) else "left")
 
-    # Limpiar los 20 renglones previos del bloque para no dejar filas viejas tras una purga
     for offset in range(20):
         rr_clr = start_row + 2 + offset
         for cc_off in range(5):
@@ -906,11 +927,6 @@ def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetim
 
 
 def escribir_resumen_semanal(ws, start_row: int, start_col: int, items_semana: list):
-    """
-    Escribe el bloque RESUMEN SEMANAL (Top 20 monedas únicas de la semana Lunes–Domingo)
-    en las columnas AQ:AU (43..47) respetando el estilo visual del libro unificado.
-    """
-    # Descombinar rango previo si existe para evitar errores en re-ejecuciones
     for rng in list(ws.merged_cells.ranges):
         if rng.min_row == start_row and rng.max_row == start_row and rng.min_col == start_col:
             ws.unmerge_cells(str(rng))
@@ -942,7 +958,6 @@ def escribir_resumen_semanal(ws, start_row: int, start_col: int, items_semana: l
         cell.border = borde
         cell.alignment = Alignment(horizontal="center" if idx in (0, 4) else "left")
 
-    # Limpiar los 20 renglones previos del bloque
     for offset in range(20):
         rr_clr = start_row + 2 + offset
         for cc_off in range(5):
@@ -950,7 +965,6 @@ def escribir_resumen_semanal(ws, start_row: int, start_col: int, items_semana: l
             c_clr.value = None
             c_clr.border = Border()
 
-    # Consolidar por moneda única: conservar la mejor aparición (% subida más alta) de la semana
     mejores_por_moneda = {}
     for it in items_semana:
         nom = normalizar_simbolo(it.get("nombre", ""))
@@ -1000,7 +1014,7 @@ def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
         ).font = Font(name="Arial", size=11, bold=True)
 
     lunes_inicio = datetime(2026, 11, 30)
-    ultimo_dia = max(fecha_corte.replace(tzinfo=None), datetime(2026, 12, 7))
+    ultimo_dia = max(fecha_corte.replace(tzinfo=None), datetime(2026, 12, 27))
     fin_grilla = ultimo_dia + timedelta(days=(6 - ultimo_dia.weekday()))
 
     semana_idx = 0
@@ -1022,7 +1036,6 @@ def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
                     f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}"
                 ).font = Font(name="Arial", size=10, bold=True)
 
-        # Escribir siempre el RESUMEN SEMANAL en col 43 (AQ:AU)
         if items_semana:
             escribir_resumen_semanal(ws, start_row, 43, items_semana)
 
@@ -1161,7 +1174,6 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
         )
         radar_final = existentes_det
 
-    # FIX CRUCE TEMPORAL: buscar exclusivamente wins con fecha >= fecha_radar (nunca del pasado)
     wins_por_moneda = {
         nom: sorted(st["fechas_win"], key=lambda x: x[0])
         for nom, st in todas_las_monedas_stats.items()
@@ -1266,7 +1278,6 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
 
         total_det = aciertos + aciertos_mismo_dia + pendientes + expiradas
         cerradas = aciertos + expiradas
-        # FIX: no mostrar un 100.0% engañoso si aún no hay señales expiradas (>10d)
         if cerradas > 0 and expiradas > 0:
             efectividad = f"{(aciertos / cerradas * 100):.1f}%"
         elif cerradas > 0 and expiradas == 0:
@@ -1442,11 +1453,7 @@ def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hi
                 cell.number_format = "0.00%"
 
 
-# ==============================================================================
-# VIÑETAS CONTINUAS (MISMO RADAR QUE CRUCE_Y_PATRONES + AUTOPSIA REAL 5M/1H)
-# ==============================================================================
 def _construir_mapa_radar_unificado(wb: openpyxl.Workbook, radar_hist: list) -> dict:
-    """Combina DETALLE_OPERACIONES y radar_hist para evitar desfasajes ✅ SÍ vs ➖ NO."""
     radar_map = {}
     if isinstance(radar_hist, list):
         for r in radar_hist:
@@ -1534,7 +1541,6 @@ def _vinetas_aparicion(
 
 
 def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, autopsia_cache: dict = None):
-    """Agrega y actualiza de forma continua VINETAS_HISTORIAL_GANADORAS y VINETAS_PERFIL_MONEDA."""
     for h_name in ["VINETAS_HISTORIAL_GANADORAS", "VINETAS_PERFIL_MONEDA"]:
         if h_name not in wb.sheetnames:
             wb.create_sheet(title=h_name)
@@ -1657,19 +1663,36 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
         fila_p += 1
 
 
-# ==============================================================================
-# CRUCE DIARIO INCREMENTAL: GANADORAS SPOT vs. CAZADOR TÁCTICO
-# ==============================================================================
+def guardar_espejo_preexplosion(wb_origen: openpyxl.Workbook):
+    """Genera un libro espejo liviano con VINETAS_HISTORIAL_GANADORAS para el Cazador Táctico."""
+    if "VINETAS_HISTORIAL_GANADORAS" not in wb_origen.sheetnames:
+        return
+    wb_esp = openpyxl.Workbook()
+    ws_src = wb_origen["VINETAS_HISTORIAL_GANADORAS"]
+    ws_dst = wb_esp.active
+    ws_dst.title = "VINETAS_HISTORIAL_GANADORAS"
+    for r in range(1, ws_src.max_row + 1):
+        for c in range(1, min(ws_src.max_column, 9) + 1):
+            val = ws_src.cell(r, c).value
+            if val is not None:
+                ws_dst.cell(r, c, val)
+    dir_xlsx = os.path.dirname(os.path.abspath(EXCEL_ESPEJO_PREEXP_FILE)) or "."
+    fd, tmp_xlsx = tempfile.mkstemp(prefix=".tmp_", suffix=".xlsx", dir=dir_xlsx)
+    os.close(fd)
+    try:
+        wb_esp.save(tmp_xlsx)
+        os.replace(tmp_xlsx, EXCEL_ESPEJO_PREEXP_FILE)
+    except Exception:
+        if os.path.exists(tmp_xlsx):
+            os.remove(tmp_xlsx)
+        raise
+    finally:
+        wb_esp.close()
+
+
 def actualizar_cruce_cazador_diario(
     wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, fecha_hoy_str: str
 ):
-    """
-    Alimenta de forma incremental:
-    - 1_RESUMEN_DIARIO_OCT_DIC (1 fila por fecha nueva al inicio de la tabla)
-    - 2_DETALLE_DIARIO_COMPLETO (ganadoras del día cruzadas contra Cazador 0-30d)
-    - 4_AUDITORIA_NO_DETECTADAS (agrega/actualiza monedas escapadas)
-    Además repara fórmulas de % en 1_RESUMEN_DIARIO_OCT_DIC y rangos dinámicos en 0_DASHBOARD_RESUMEN.
-    """
     req_sheets = [
         "1_RESUMEN_DIARIO_OCT_DIC",
         "2_DETALLE_DIARIO_COMPLETO",
@@ -1683,7 +1706,6 @@ def actualizar_cruce_cazador_diario(
     if not items_hoy:
         return
 
-    # 1. Construir índice de detecciones Cazador (radar_hist + DETALLE_OPERACIONES)
     fuente_radar = fusionar_y_deduplicar_radar(
         [radar_hist or [], leer_detalle_operaciones_desde_wb(wb)]
     )
@@ -1710,7 +1732,6 @@ def actualizar_cruce_cazador_diario(
     mes_txt = f"{dt_hoy.year}-{dt_hoy.month:02d}"
     dia_sem = DIAS_SEMANA_ES[dt_hoy.weekday()].capitalize()
 
-    # 2. Actualizar 2_DETALLE_DIARIO_COMPLETO (evitar duplicar fecha_hoy_str)
     ws_det = wb["2_DETALLE_DIARIO_COMPLETO"]
     fechas_det_existentes = set()
     for rr in range(5, ws_det.max_row + 1):
@@ -1793,7 +1814,6 @@ def actualizar_cruce_cazador_diario(
                 if c_i == 5:
                     cell.number_format = "0.00%"
 
-    # 3. Actualizar 1_RESUMEN_DIARIO_OCT_DIC (1 fila por fecha si no existe ya)
     ws_res = wb["1_RESUMEN_DIARIO_OCT_DIC"]
     fechas_res_existentes = set()
     for rr in range(5, ws_res.max_row + 1):
@@ -1821,7 +1841,6 @@ def actualizar_cruce_cazador_diario(
             if c_i in (6, 8):
                 cell.number_format = "0.0%"
 
-    # 4. Actualizar 4_AUDITORIA_NO_DETECTADAS con escapes nuevos
     ws_nd = wb["4_AUDITORIA_NO_DETECTADAS"]
     if fecha_hoy_str not in fechas_det_existentes and escapadas_hoy:
         mapa_nd = {}
@@ -1858,7 +1877,6 @@ def actualizar_cruce_cazador_diario(
                 ws_nd.cell(new_r, 10, 0)
                 ws_nd.cell(new_r, 11, "Revisar MAX_VERDES_DIA / cambio +16%")
 
-    # 5. Reparar fórmulas de % Detección (F) y % ROJA (H) tras insert_rows()
     for rr in range(5, ws_res.max_row + 1):
         if ws_res.cell(rr, 1).value:
             c_f = ws_res.cell(rr, 6, f"=IF(D{rr}>0,E{rr}/D{rr},0)")
@@ -1866,7 +1884,6 @@ def actualizar_cruce_cazador_diario(
             c_f.number_format = "0.0%"
             c_h.number_format = "0.0%"
 
-    # 6. Actualizar rangos dinámicos en 0_DASHBOARD_RESUMEN
     if "0_DASHBOARD_RESUMEN" in wb.sheetnames:
         ws_dash = wb["0_DASHBOARD_RESUMEN"]
         max_r_res = max(69, ws_res.max_row)
@@ -1900,9 +1917,8 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     wb = cargar_o_inicializar_workbook()
     asegurar_hojas_unificadas(wb)
 
-    historial_json = cargar_json(HISTORIAL_GANADORAS_FILE, {})
-    if not isinstance(historial_json, dict):
-        historial_json = {}
+    historial_raw = cargar_json(HISTORIAL_GANADORAS_FILE, {})
+    historial_dias = extraer_dias_desde_historial_ganadoras(historial_raw)
 
     dias_excel = extraer_dias_desde_hojas_mensuales(wb)
     dias_combinados = {}
@@ -1911,10 +1927,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         if lista:
             dias_combinados[f_str] = lista
 
-    for f_str, lista in historial_json.items():
-        if not isinstance(lista, list) or not lista:
-            continue
-        # FIX SPOT_PURO: filtrar también al cargar historial_json
+    for f_str, lista in historial_dias.items():
         validos = [
             it for it in lista
             if isinstance(it, dict)
@@ -1923,7 +1936,6 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         if validos and (f_str not in dias_combinados or len(validos) > len(dias_combinados[f_str])):
             dias_combinados[f_str] = validos
 
-    # FIX PURGA HISTÓRICA: eliminar automáticamente filas congeladas (>=3 días con mismo base/actual)
     dias_combinados, n_purgadas = purgar_congeladas_historico(dias_combinados, min_reps=3)
     hubo_cambios_json = n_purgadas > 0
 
@@ -1931,7 +1943,6 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         limpios = []
         for item in datos_hoy:
             nom = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
-            # FIX SPOT_PURO: doble validación antes de guardar el día
             if not nom or not es_spot_puro(nom):
                 continue
             try:
@@ -1946,15 +1957,15 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
                 "actual": act_v,
                 "pct": round(pct_v, 4),
             })
-        # FIX CONGELADAS: descartar tickers idénticos repetidos >=2 días previos
         limpios = filtrar_congeladas(limpios, dias_combinados, fecha_hoy_str)
         if limpios:
             limpios.sort(key=lambda x: x["pct"], reverse=True)
             dias_combinados[fecha_hoy_str] = limpios[:20]
             hubo_cambios_json = True
 
-    if hubo_cambios_json:
-        guardar_json(HISTORIAL_GANADORAS_FILE, dias_combinados, hacer_backup=True)
+    meta_faltante = not isinstance(historial_raw, dict) or not historial_raw.get("ts_epoch")
+    if hubo_cambios_json or meta_faltante:
+        guardar_historial_ganadoras_sincronizado(dias_combinados, hacer_backup=hubo_cambios_json)
 
     poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
 
@@ -1984,6 +1995,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
             os.remove(tmp_xlsx)
         raise
 
+    guardar_espejo_preexplosion(wb)
     print(f"[OK] Archivo unificado actualizado: {EXCEL_UNIFICADO_FILE} ({len(dias_combinados)} días)")
 
     conteo_spot = {}
@@ -2026,7 +2038,6 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
 
 
 def generar_grafico_top10(datos_hoy: list, hora_art_str: str) -> str:
-    """Genera gráfico horizontal oscuro TOP 10 MONEDAS GANADORAS (24H) • ESPEJO BINANCE SPOT."""
     top10 = datos_hoy[:10] if datos_hoy else []
     if not top10:
         return ""
