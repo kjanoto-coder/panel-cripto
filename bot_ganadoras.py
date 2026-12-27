@@ -1665,10 +1665,10 @@ def actualizar_cruce_cazador_diario(
 ):
     """
     Alimenta de forma incremental:
-      - 1_RESUMEN_DIARIO_OCT_DIC (1 fila por fecha nueva al inicio de la tabla)
-      - 2_DETALLE_DIARIO_COMPLETO (ganadoras del día cruzadas contra Cazador 0-30d)
-      - 4_AUDITORIA_NO_DETECTADAS (agrega/actualiza monedas escapadas)
-    No borra ni modifica el histórico existente.
+    - 1_RESUMEN_DIARIO_OCT_DIC (1 fila por fecha nueva al inicio de la tabla)
+    - 2_DETALLE_DIARIO_COMPLETO (ganadoras del día cruzadas contra Cazador 0-30d)
+    - 4_AUDITORIA_NO_DETECTADAS (agrega/actualiza monedas escapadas)
+    Además repara fórmulas de % en 1_RESUMEN_DIARIO_OCT_DIC y rangos dinámicos en 0_DASHBOARD_RESUMEN.
     """
     req_sheets = [
         "1_RESUMEN_DIARIO_OCT_DIC",
@@ -1857,6 +1857,34 @@ def actualizar_cruce_cazador_diario(
                 ws_nd.cell(new_r, 9, "—")
                 ws_nd.cell(new_r, 10, 0)
                 ws_nd.cell(new_r, 11, "Revisar MAX_VERDES_DIA / cambio +16%")
+
+    # 5. Reparar fórmulas de % Detección (F) y % ROJA (H) tras insert_rows()
+    for rr in range(5, ws_res.max_row + 1):
+        if ws_res.cell(rr, 1).value:
+            c_f = ws_res.cell(rr, 6, f"=IF(D{rr}>0,E{rr}/D{rr},0)")
+            c_h = ws_res.cell(rr, 8, f"=IF(D{rr}>0,G{rr}/D{rr},0)")
+            c_f.number_format = "0.0%"
+            c_h.number_format = "0.0%"
+
+    # 6. Actualizar rangos dinámicos en 0_DASHBOARD_RESUMEN
+    if "0_DASHBOARD_RESUMEN" in wb.sheetnames:
+        ws_dash = wb["0_DASHBOARD_RESUMEN"]
+        max_r_res = max(69, ws_res.max_row)
+        max_r_det = max(798, ws_det.max_row)
+        for row in ws_dash.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and cell.value.startswith("="):
+                    val = re.sub(
+                        r"('1_RESUMEN_DIARIO_OCT_DIC'![A-Z]+)5:[A-Z]+\d+",
+                        lambda m: f"{m.group(1)}5:{m.group(1).split('!')[-1]}{max_r_res}",
+                        cell.value,
+                    )
+                    val = re.sub(
+                        r"('2_DETALLE_DIARIO_COMPLETO'!N)5:N\d+",
+                        rf"\g<1>5:N{max_r_det}",
+                        val,
+                    )
+                    cell.value = val
 
     print(
         f"[INFO] Cruce Cazador actualizado ({fecha_hoy_str}): "
