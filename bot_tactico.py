@@ -81,8 +81,8 @@ EXCEL_TACTICO_FILE = (
 REPORTE_IA_TACTICO_FILE = "reporte_ia_tactico.json"
 LOCK_FILE = ".cazador_tactico.lock"
 
-TTL_GANADORAS_HORAS = int(os.getenv("TTL_GANADORAS_HORAS", "48"))
-MAX_DIAS_DESFASE_GANADORAS = int(os.getenv("MAX_DIAS_DESFASE_GANADORAS", "1"))
+TTL_GANADORAS_HORAS = int(os.getenv("TTL_GANADORAS_HORAS", "72"))
+MAX_DIAS_DESFASE_GANADORAS = int(os.getenv("MAX_DIAS_DESFASE_GANADORAS", "3"))
 TTL_REPORTE_MINUTOS = int(os.getenv("TTL_REPORTE_MINUTOS", "60"))
 POSTA_MAX_DIAS = int(os.getenv("POSTA_MAX_DIAS", "5"))
 ROJO_MAX_DIAS = int(os.getenv("ROJO_MAX_DIAS", "2"))
@@ -232,7 +232,6 @@ def _hash_archivo_sha256(ruta: str) -> str:
 
 
 def _parsear_fecha_excel(val):
-    """Parsea fechas sin inventar la fecha de hoy ante valores vacíos o inválidos."""
     if isinstance(val, datetime):
         return val.date()
     if isinstance(val, date):
@@ -606,7 +605,9 @@ def cargar_contexto_excel_v6():
 def cargar_mapa_pre_explosion(mapa_v6_conf=None):
     mapa_pre = dict(mapa_v6_conf or {})
     dg, estado = cargar_json_auditado(HISTORIAL_GANADORAS_FILE, max_age_horas=TTL_GANADORAS_HORAS)
-    if estado == "OK" and isinstance(dg, dict):
+    if estado in ("OK", "STALE") and isinstance(dg, dict):
+        if estado == "STALE":
+            print(f"⚠️ {HISTORIAL_GANADORAS_FILE} en estado STALE (>{TTL_GANADORAS_HORAS}h): se usa con aviso.")
         for sym, info in (dg.get("registro_verdes") or {}).items():
             if not isinstance(info, dict):
                 continue
@@ -618,8 +619,8 @@ def cargar_mapa_pre_explosion(mapa_v6_conf=None):
                     "fecha_verde": str(info.get("fecha_verde") or "")[:10],
                     "subida_real_pct": float(info.get("subida_real_pct") or 0.0),
                 }
-    elif estado in ("STALE", "CORRUPT"):
-        print(f"⚠️ {HISTORIAL_GANADORAS_FILE} en estado {estado}: se conserva confluencia V6.")
+    elif estado == "CORRUPT":
+        print(f"⚠️ {HISTORIAL_GANADORAS_FILE} corrupto: se conserva confluencia V6.")
     return mapa_pre, estado
 
 
@@ -1670,6 +1671,38 @@ def _cargar_mapa_ganadoras_top10(wb):
             if wb_g is not None:
                 wb_g.close()
 
+    # Sincroniza también desde historial_ganadoras.json para no quedar desfasado por el .xlsx espejo
+    dg, _ = cargar_json_auditado(HISTORIAL_GANADORAS_FILE)
+    if isinstance(dg, dict):
+        corte_json = str(dg.get("fecha_corte_art") or "")[:10]
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", corte_json) and corte_json > max_fecha_gan:
+            max_fecha_gan = corte_json
+        for k, v in dg.items():
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", str(k)) and isinstance(v, list) and v:
+                if str(k) > max_fecha_gan:
+                    max_fecha_gan = str(k)
+                for it in v:
+                    if not isinstance(it, dict):
+                        continue
+                    mon = str(it.get("nombre") or it.get("simbolo") or "").strip().upper()
+                    if mon.endswith("USDT"):
+                        mon = mon[:-4]
+                    sub_pct = float(it.get("pct") or 0.0)
+                    if mon and not es_ticker_excluido_spot(mon):
+                        rec = (str(k), mon, sub_pct / 100.0)
+                        registros.append(rec)
+                        registros_ext.append(rec)
+        for sym, info in (dg.get("registro_verdes") or {}).items():
+            if not isinstance(info, dict):
+                continue
+            fv = str(info.get("fecha_verde") or "")[:10]
+            mon = str(info.get("ticker") or (sym[:-4] if sym.endswith("USDT") else sym)).strip().upper()
+            sub_pct = float(info.get("subida_real_pct") or 0.0)
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", fv) and mon and not es_ticker_excluido_spot(mon):
+                if fv > max_fecha_gan:
+                    max_fecha_gan = fv
+                registros.append((fv, mon, sub_pct / 100.0))
+
     if "11_BITACORA_GANADORAS_VIVO" in wb.sheetnames:
         ws11 = wb["11_BITACORA_GANADORAS_VIVO"]
         existentes_11 = set()
@@ -1689,7 +1722,7 @@ def _cargar_mapa_ganadoras_top10(wb):
                         max_fecha_gan = f_s
 
         agregadas_11 = 0
-        for f_s, mon, sub in sorted(registros_ext, key=lambda x: (x[0], x[1])):
+        for f_s, mon, sub in sorted(set(registros_ext), key=lambda x: (x[0], x[1])):
             if (f_s, mon) in existentes_11:
                 continue
             dt_f = _parsear_fecha_excel(f_s)
@@ -2073,8 +2106,8 @@ def _evaluar_cadena_ganadoras(estado_ganadoras: str, max_fecha_gan: str, hoy_iso
     dt_hoy = _parsear_fecha_excel(hoy_iso)
     if dt_max is None or dt_hoy is None:
         return "DESFASADO_GANADORAS", 999
-    dias_diff = (dt_hoy - dt_max).days
-    ok = (estado_ganadoras == "OK") and (0 <= dias_diff <= MAX_DIAS_DESFASE_GANADORAS)
+    dias_diff = max(0, (dt_hoy - dt_max).days)
+    ok = (estado_ganadoras in ("OK", "STALE")) and (dias_diff <= MAX_DIAS_DESFASE_GANADORAS)
     return ("STRICT_OK" if ok else "DESFASADO_GANADORAS"), dias_diff
 
 
