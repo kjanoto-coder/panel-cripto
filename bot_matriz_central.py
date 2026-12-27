@@ -16,7 +16,7 @@ Sincroniza en vivo las 10 hojas reales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 
 Características:
 - Modo SIN BORRADO: nunca elimina filas históricas.
-- Backup automático (.BACKUP_SEGURIDAD.xlsx) antes de cada guardado atómico.
+- Backup automático (.BACKUP_SEGURIDAD.xlsx) en directorio temporal antes de cada guardado atómico.
 - Estado propio aislado: estado_matriz_central.json (no pisa estado_alertas_cripto.json).
 - Escaneo técnico 5m/15m/1h/4h/1d ACTIVO por defecto (--no-tech-scan para desactivar).
 - Envío de Excel + resumen limpio al tópico de Telegram configurado.
@@ -72,6 +72,10 @@ EXCLUDED_HIGH_CAP: Set[str] = {
     "EUR", "PAXG", "WBTC", "WETH",
 }
 
+WHITELIST_BX_REALES: Set[str] = {
+    "BNB", "BGB", "SCB",
+}
+
 EXCLUDED_SYNTHETIC_B: Set[str] = {
     "SOXLB", "SOXSB", "AXTIB", "BABAB", "BMNRB", "BNCB", "BOTB", "BRKBB",
     "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB", "CYPHB",
@@ -80,7 +84,7 @@ EXCLUDED_SYNTHETIC_B: Set[str] = {
     "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB", "NBISB",
     "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB",
     "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB",
-    "METAB", "MSFTB", "SQQQB", "TQQQB",
+    "METAB", "MSFTB", "SQQQB", "TQQQB", "USARB", "SECZB", "AGPUB", "USDEB",
 }
 
 EXCLUDED_FROZEN_DELISTED: Set[str] = {
@@ -214,8 +218,8 @@ def normalize_coin(raw: Any) -> str:
         return ""
     if s in EXCLUDED_ALL:
         return ""
-    if len(s) >= 5 and s.endswith("B") and s[:-1].isalpha() and s not in {"BNB", "BGB", "SCB"}:
-        if s in EXCLUDED_SYNTHETIC_B or s.endswith(("XB", "LB", "SB", "AB", "DB", "KB", "TB", "NB", "MB")):
+    if len(s) >= 5 and s.endswith("B") and s[:-1].isalpha() and s not in WHITELIST_BX_REALES:
+        if s in EXCLUDED_SYNTHETIC_B or s.endswith(("XB", "LB", "SB", "AB", "DB", "KB", "TB", "NB", "MB", "RB")):
             return ""
     return s
 
@@ -600,9 +604,17 @@ def cargar_jsons_en_vivo(primary_signals: Path, state_json: Path, extra_jsons: O
             loaded.append(jf.name)
             items = []
             if isinstance(data, dict):
-                for k in ("activos", "senales", "alertas", "saltos_verde_a_rojo"):
+                for k in (
+                    "activos", "senales", "alertas", "saltos_verde_a_rojo",
+                    "senales_activas_evaluadas", "rojas_pase_preexplosion",
+                ):
                     if isinstance(data.get(k), list):
                         items.extend(data[k])
+                c12 = data.get("cadena_v12")
+                if isinstance(c12, dict):
+                    for k in ("pregatillo_5m", "comprimidas", "saltos_verde_a_rojo", "ganadoras_hoy"):
+                        if isinstance(c12.get(k), list):
+                            items.extend(c12[k])
             elif isinstance(data, list):
                 items = data
             for it in items:
@@ -690,6 +702,15 @@ def _get_live_metrics(mon: str, tickers_24h: Dict[str, Dict[str, float]], tech_m
     }
 
 
+def _es_celda_ratio_pct(cell: openpyxl.cell.cell.Cell) -> bool:
+    if "%" in str(cell.number_format or ""):
+        return True
+    val = cell.value
+    if isinstance(val, (int, float)) and abs(float(val)) < 1.0:
+        return True
+    return False
+
+
 def actualizar_seguimiento_continuo_15_vivo(
     wb: openpyxl.Workbook,
     tickers_24h: Dict[str, Dict[str, float]],
@@ -722,11 +743,10 @@ def actualizar_seguimiento_continuo_15_vivo(
             continue
 
         pct_hoy = ((p_vivo - base_p) / base_p) * 100.0
-        es_ratio_max = "%" in str(ws15.cell(r, 8).number_format or "") or isinstance(ws15.cell(r, 8).value, (int, float)) and abs(safe_float(ws15.cell(r, 8).value, 0.0)) < 5.0
-        es_ratio_min = "%" in str(ws15.cell(r, 9).number_format or "") or isinstance(ws15.cell(r, 9).value, (int, float)) and abs(safe_float(ws15.cell(r, 9).value, 0.0)) < 5.0
-        prev_max = normalizar_max_subida_pct(ws15.cell(r, 8).value, es_ratio=es_ratio_max)
-        prev_min_raw = ws15.cell(r, 9).value
-        prev_min = normalizar_max_subida_pct(prev_min_raw, es_ratio=es_ratio_min) if prev_min_raw not in (None, "-") else pct_hoy
+        cell_max = ws15.cell(r, 8)
+        cell_min = ws15.cell(r, 9)
+        prev_max = normalizar_max_subida_pct(cell_max.value, es_ratio=_es_celda_ratio_pct(cell_max))
+        prev_min = normalizar_max_subida_pct(cell_min.value, es_ratio=_es_celda_ratio_pct(cell_min)) if cell_min.value not in (None, "-") else pct_hoy
         pct_max = round(max(prev_max, pct_hoy), 1)
         pct_min = round(min(prev_min, pct_hoy), 1)
 
@@ -1246,9 +1266,9 @@ def ejecutar_ciclo(
 
     if not dry_run:
         if save_target.exists():
-            backup_path = save_target.with_name(f"{save_target.stem}.BACKUP_SEGURIDAD{save_target.suffix}")
+            backup_path = Path(tempfile.gettempdir()) / f"{save_target.stem}.BACKUP_SEGURIDAD{save_target.suffix}"
             shutil.copy2(save_target, backup_path)
-            logger.info("Backup creado: %s", backup_path.name)
+            logger.info("Backup creado en temp: %s", backup_path)
         guardar_excel_atomico(wb, save_target)
 
         payload = {
