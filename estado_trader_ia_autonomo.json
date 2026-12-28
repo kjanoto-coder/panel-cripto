@@ -1,16 +1,16 @@
 {
   "bot": "V7.6.2-BLINDADO",
   "version": "V7.6.2-BLINDADO",
-  "actualizado_art": "2026-12-27 23:59:28 ART",
-  "semana": "2026-W52",
+  "actualizado_art": "2026-12-28 00:04:21 ART",
+  "semana": "2026-W53",
   "firma_cadena": "d76e26b87c8d6327",
   "fuentes_vivo": {
-    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (23:59:04 ART) + AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx (23:59:04 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (23:59:04 ART) + estado_matriz_central.json (23:59:04 ART) + pase_trader_ia.json (23:59:27 ART)",
+    "pase_jefe": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v12_TESOROS_CICLO.xlsx (00:03:54 ART) + AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx (00:03:54 ART) + MATRIZ_CENTRAL_MAESTRA.xlsx (00:03:54 ART) + estado_matriz_central.json (00:03:55 ART) + pase_trader_ia.json (00:04:19 ART)",
     "binance_live_ok": true,
     "klines_5m_ok": 20,
     "klines_5m_total": 20,
-    "btc_var_5m": -0.06,
-    "btc_var_24h": -1.43,
+    "btc_var_5m": 0.04,
+    "btc_var_24h": -1.39,
     "escudo_btc_activo": false
   },
   "vineta_2_grupo_trader_rojo": {
@@ -28,41 +28,41 @@
         "cola_cupo": [
           "ALPINE",
           "NXPC",
-          "SUN"
+          "PROM"
         ],
-        "siguiente_relevo": "ALPINE, NXPC, SUN"
+        "siguiente_relevo": "ALPINE, NXPC, PROM"
       },
       {
         "trader": "TRADER_ROJO_2",
         "estado": "EN_GUARDIA_3X3",
-        "ticker": "PORTO",
-        "symbol": "PORTOUSDT",
+        "ticker": "SUN",
+        "symbol": "SUNUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "pnl_vivo_usd": 0.0,
         "asignacion_usd": 600.0,
         "cola_cupo": [
+          "SUN",
           "PORTO",
-          "0G",
-          "1000CAT"
+          "0G"
         ],
-        "siguiente_relevo": "PORTO, 0G, 1000CAT"
+        "siguiente_relevo": "SUN, PORTO, 0G"
       },
       {
         "trader": "TRADER_ROJO_3",
         "estado": "EN_GUARDIA_3X3",
-        "ticker": "1000SATS",
-        "symbol": "1000SATSUSDT",
+        "ticker": "1000CAT",
+        "symbol": "1000CATUSDT",
         "pct_vivo": "0%",
         "fraccion_viva": 0.0,
         "pnl_vivo_usd": 0.0,
         "asignacion_usd": 600.0,
         "cola_cupo": [
+          "1000CAT",
           "1000SATS",
-          "1INCH",
-          "2Z"
+          "1INCH"
         ],
-        "siguiente_relevo": "1000SATS, 1INCH, 2Z"
+        "siguiente_relevo": "1000CAT, 1000SATS, 1INCH"
       }
     ]
   },
@@ -81,11 +81,11 @@
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 1,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.204,
-        "vol_min_relevo": 1.6,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "NXPC",
@@ -100,11 +100,11 @@
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 2,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.0995,
-        "vol_min_relevo": 1.6,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "PROM",
@@ -119,11 +119,11 @@
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 3,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 4.31,
-        "vol_min_relevo": 1.6,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "SUN",
@@ -138,11 +138,11 @@
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 4,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.01308,
-        "vol_min_relevo": 1.6,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "PORTO",
@@ -157,11 +157,11 @@
         "es_lista_activa": true,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 5,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.302,
-        "vol_min_relevo": 1.6,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "0G",
@@ -176,11 +176,11 @@
         "es_lista_activa": false,
         "origen_jefe": "4_ETAPA4_ROJAS_PREGATILLO",
         "rank_jefe": 6,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.60x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.0673,
-        "vol_min_relevo": 1.6,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "1000CAT",
@@ -195,11 +195,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 7,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.001122,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "1000SATS",
@@ -214,11 +214,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 8,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 5.91e-06,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "1INCH",
@@ -233,11 +233,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 9,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.0497,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "2Z",
@@ -252,11 +252,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 10,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.01253,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "ACE",
@@ -271,11 +271,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 11,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.0603,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "ACH",
@@ -290,11 +290,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 12,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.00284,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "ACM",
@@ -309,11 +309,11 @@
         "es_lista_activa": false,
         "origen_jefe": "5_CARRIL_VERDE_A_ROJA",
         "rank_jefe": 13,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.169,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "AERO",
@@ -328,11 +328,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 14,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.3997,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "AEVO",
@@ -347,11 +347,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 15,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.01479,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "AGLD",
@@ -366,11 +366,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 16,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.1037,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "AI",
@@ -385,11 +385,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 17,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.0097,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "AIGENSYN",
@@ -404,11 +404,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 18,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.01228,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "AIXBT",
@@ -423,11 +423,11 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 19,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.01041,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       },
       {
         "ticker": "ALICE",
@@ -442,692 +442,35 @@
         "es_lista_activa": false,
         "origen_jefe": "1_POOL_VERDE_ACUMULATIVO",
         "rank_jefe": 20,
-        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=1.75x | Taker>=56%",
+        "condicion_entrada": "PREGATILLO_5M: cierre>EMA7 | Vol>=2.00x | Taker>=56%",
         "precio_gatillo": 0.0814,
-        "vol_min_relevo": 1.75,
+        "vol_min_relevo": 2.0,
         "taker_min_relevo": 56.0,
-        "expira_en": "2026-12-28 05:59 ART"
+        "expira_en": "2026-12-28 06:04 ART"
       }
     ]
   },
   "vineta_4_aprendizaje_y_calculadora": {
     "aprendizaje": {
+      "trades_cerrados": 0,
+      "ganadoras": 0,
+      "perdedoras": 0,
+      "pnl_cerrado_sprint_usd": 0.0,
       "pnl_cerrado_por_trader": {
-        "TRADER_ROJO_1": 27.5,
-        "TRADER_ROJO_2": -5.47,
-        "TRADER_ROJO_3": 6.75
-      },
-      "deuda_recuperacion_trader": {
-        "TRADER_ROJO_1": 2.92,
-        "TRADER_ROJO_2": 4.56,
+        "TRADER_ROJO_1": 0.0,
+        "TRADER_ROJO_2": 0.0,
         "TRADER_ROJO_3": 0.0
       },
-      "aprendizaje_por_moneda": {
-        "KAITO": {
-          "cortes_contra": 1,
-          "ultimo_corte_epoch": 1797992697.5749314
-        },
-        "1000CAT": {
-          "ultimo_cierre_ganancia_epoch": 1798110542.1871448
-        },
-        "0G": {
-          "ultimo_cierre_ganancia_epoch": 1798137289.744371
-        },
-        "PROM": {
-          "cortes_contra": 2,
-          "ultimo_corte_epoch": 1798289041.8010914,
-          "ultimo_cierre_ganancia_epoch": 1798161248.509488
-        },
-        "ALPINE": {
-          "cortes_contra": 1,
-          "ultimo_corte_epoch": 1798422806.6369257
-        }
+      "deuda_recuperacion_trader": {
+        "TRADER_ROJO_1": 0.0,
+        "TRADER_ROJO_2": 0.0,
+        "TRADER_ROJO_3": 0.0
       },
-      "perfil_ganadoras": {
-        "1000CAT": {
-          "trades": 2,
-          "pnl_usd": 6.75,
-          "max_rend_pct": 1.3
-        },
-        "0G": {
-          "trades": 2,
-          "pnl_usd": 3.11,
-          "max_rend_pct": 6.47
-        },
-        "PROM": {
-          "trades": 2,
-          "pnl_usd": 9.48,
-          "max_rend_pct": 1.74
-        }
-      },
-      "historial_cierres": [
-        {
-          "hora_cierre": "2026-12-27 22:53:15 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "tipo_salida": "CORTE_PISO_ESTRUCTURAL",
-          "precio_entrada": 0.2121,
-          "pico_subida": 0.2135,
-          "precio_salida": 0.2045,
-          "rend_pct": -3.78,
-          "pnl_usd": -2.92,
-          "detalle": "Corte -3.50%"
-        },
-        {
-          "hora_cierre": "2026-12-26 09:43:51 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "PROM",
-          "tipo_salida": "CORTE_ERROR_045",
-          "precio_entrada": 3.894,
-          "pico_subida": 3.894,
-          "precio_salida": 3.872,
-          "rend_pct": -0.76,
-          "pnl_usd": -4.56,
-          "detalle": "Corte -0.45%"
-        },
-        {
-          "hora_cierre": "2026-12-24 22:13:58 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "tipo_salida": "TRAILING",
-          "precio_entrada": 4.073,
-          "pico_subida": 4.201,
-          "precio_salida": 4.139,
-          "rend_pct": 1.42,
-          "pnl_usd": 4.26,
-          "detalle": "Trail -1.48%"
-        },
-        {
-          "hora_cierre": "2026-12-24 20:33:13 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "tipo_salida": "PARCIAL_50_TRAMO_2",
-          "precio_entrada": 4.073,
-          "pico_subida": 4.174,
-          "precio_salida": 4.152,
-          "rend_pct": 1.74,
-          "pnl_usd": 5.22,
-          "detalle": "Trail -0.53%"
-        },
-        {
-          "hora_cierre": "2026-12-24 15:34:37 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "0G",
-          "tipo_salida": "TRAILING",
-          "precio_entrada": 0.0675,
-          "pico_subida": 0.0735,
-          "precio_salida": 0.072,
-          "rend_pct": 6.47,
-          "pnl_usd": 2.5,
-          "detalle": "Trail -2.04%"
-        },
-        {
-          "hora_cierre": "2026-12-24 11:33:36 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "tipo_salida": "CORTE_ERROR_045",
-          "precio_entrada": 3.994,
-          "pico_subida": 3.994,
-          "precio_salida": 3.976,
-          "rend_pct": -0.65,
-          "pnl_usd": -3.9,
-          "detalle": "Corte -0.45%"
-        },
-        {
-          "hora_cierre": "2026-12-24 08:08:51 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "tipo_salida": "TRAILING",
-          "precio_entrada": 0.001133,
-          "pico_subida": 0.001163,
-          "precio_salida": 0.00115,
-          "rend_pct": 1.3,
-          "pnl_usd": 3.9,
-          "detalle": "Trail -1.12%"
-        },
-        {
-          "hora_cierre": "2026-12-24 05:03:15 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "0G",
-          "tipo_salida": "PARCIAL_50_TRAMO_2",
-          "precio_entrada": 0.0675,
-          "pico_subida": 0.0691,
-          "precio_salida": 0.0687,
-          "rend_pct": 1.58,
-          "pnl_usd": 0.61,
-          "detalle": "Trail -0.58%"
-        },
-        {
-          "hora_cierre": "2026-12-23 18:13:53 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "tipo_salida": "PARCIAL_50_TRAMO_2",
-          "precio_entrada": 0.001133,
-          "pico_subida": 0.001153,
-          "precio_salida": 0.001146,
-          "rend_pct": 0.95,
-          "pnl_usd": 2.85,
-          "detalle": "Trail -0.61%"
-        },
-        {
-          "hora_cierre": "2026-12-22 23:24:49 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "KAITO",
-          "tipo_salida": "CORTE_ERROR_045",
-          "precio_entrada": 0.1066,
-          "pico_subida": 0.1073,
-          "precio_salida": 0.1061,
-          "rend_pct": -0.67,
-          "pnl_usd": -4.02,
-          "detalle": "Corte -0.45%"
-        },
-        {
-          "hora_cierre": "2026-12-22 20:23:52 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ANIME",
-          "tipo_salida": "TRAILING",
-          "precio_entrada": 0.001889,
-          "pico_subida": 0.001995,
-          "precio_salida": 0.001971,
-          "rend_pct": 4.14,
-          "pnl_usd": 24.84,
-          "detalle": "Trail -1.20%"
-        }
-      ],
-      "bitacora_perdidas_y_acciones": [
-        {
-          "hora": "2026-12-27 22:53:15 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "pnl_usd": -2.92,
-          "tipo": "CORTE_PISO_ESTRUCTURAL",
-          "accion": "ENFRIAMIENTO"
-        },
-        {
-          "hora": "2026-12-26 09:43:51 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "PROM",
-          "pnl_usd": -4.56,
-          "tipo": "CORTE_ERROR_045",
-          "accion": "VETO"
-        },
-        {
-          "hora": "2026-12-24 11:33:36 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "pnl_usd": -3.9,
-          "tipo": "CORTE_ERROR_045",
-          "accion": "ENFRIAMIENTO"
-        }
-      ],
-      "rechazos_microestructura": [
-        {
-          "hora": "2026-12-27 23:14:29 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "SUN",
-          "detalle": "RECHAZO [Vol60s $0<$250, Bid/Ask 0.16<1.25]"
-        },
-        {
-          "hora": "2026-12-27 11:14:32 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.171%>0.15%, Taker60s 2.0%<60%]"
-        },
-        {
-          "hora": "2026-12-27 05:44:09 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.288%>0.15%, Vol60s $0<$250, Bid/Ask 1.05<1.25]"
-        },
-        {
-          "hora": "2026-12-27 03:34:03 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.336%>0.15%, Vol60s $0<$250, Bid/Ask 0.62<1.25]"
-        },
-        {
-          "hora": "2026-12-26 23:44:37 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.193%>0.15%, Vol60s $0<$250, Bid/Ask 1.07<1.25]"
-        },
-        {
-          "hora": "2026-12-26 23:24:20 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.194%>0.15%, Vol60s $0<$250, Bid/Ask 0.79<1.25]"
-        },
-        {
-          "hora": "2026-12-26 21:14:34 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.171%>0.15%, Vol60s $140<$250]"
-        },
-        {
-          "hora": "2026-12-26 17:14:21 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.192%>0.15%, Bid/Ask 0.88<1.25]"
-        },
-        {
-          "hora": "2026-12-26 16:14:20 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.336%>0.15%, Vol60s $3<$250, Bid/Ask 1.12<1.25]"
-        },
-        {
-          "hora": "2026-12-26 15:54:23 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "0G",
-          "detalle": "RECHAZO [Spread 0.286%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-26 15:04:22 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.171%>0.15%, Vol60s $223<$250]"
-        },
-        {
-          "hora": "2026-12-26 12:54:13 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-26 12:14:32 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.167%>0.15%, Vol60s $8<$250, Bid/Ask 1.09<1.25]"
-        },
-        {
-          "hora": "2026-12-26 10:14:20 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.333%>0.15%, Vol60s $22<$250, Bid/Ask 1.08<1.25]"
-        },
-        {
-          "hora": "2026-12-26 09:52:51 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.191%>0.15%, Bid/Ask 0.73<1.25]"
-        },
-        {
-          "hora": "2026-12-26 06:34:39 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.166%>0.15%, Vol60s $0<$250, Bid/Ask 1.13<1.25]"
-        },
-        {
-          "hora": "2026-12-26 06:14:26 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Bid/Ask 1.05<1.25]"
-        },
-        {
-          "hora": "2026-12-26 04:14:09 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "detalle": "RECHAZO [Spread 0.190%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-26 03:23:00 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1INCH",
-          "detalle": "RECHAZO [Spread 0.196%>0.15%]"
-        },
-        {
-          "hora": "2026-12-25 23:03:17 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "detalle": "RECHAZO [Spread 0.236%>0.15%, Bid/Ask 1.24<1.25]"
-        },
-        {
-          "hora": "2026-12-25 21:54:24 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.327%>0.15%, Vol60s $0<$250, Bid/Ask 1.08<1.25]"
-        },
-        {
-          "hora": "2026-12-25 21:34:32 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.192%>0.15%, Vol60s $0<$250, Bid/Ask 0.96<1.25]"
-        },
-        {
-          "hora": "2026-12-25 21:14:19 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.328%>0.15%, Vol60s $0<$250, Bid/Ask 1.07<1.25]"
-        },
-        {
-          "hora": "2026-12-25 19:43:14 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "detalle": "RECHAZO [Spread 0.190%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-25 17:34:04 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Vol60s $0<$250, Bid/Ask 1.15<1.25]"
-        },
-        {
-          "hora": "2026-12-25 17:04:03 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Vol60s $177<$250, Bid/Ask 0.56<1.25]"
-        },
-        {
-          "hora": "2026-12-25 16:33:14 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.330%>0.15%, Bid/Ask 1.06<1.25]"
-        },
-        {
-          "hora": "2026-12-25 16:24:43 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1INCH",
-          "detalle": "RECHAZO [Spread 0.392%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-25 15:44:06 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.331%>0.15%, Vol60s $150<$250, Bid/Ask 1.01<1.25]"
-        },
-        {
-          "hora": "2026-12-25 14:43:53 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Bid/Ask 0.56<1.25]"
-        },
-        {
-          "hora": "2026-12-25 09:04:46 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "SUN",
-          "detalle": "RECHAZO [Spread 0.229%>0.15%, Vol60s $0<$250, Bid/Ask 0.37<1.25]"
-        },
-        {
-          "hora": "2026-12-25 08:23:30 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.168%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-25 07:24:08 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "SUN",
-          "detalle": "RECHAZO [Spread 0.153%>0.15%, Vol60s $7<$250, Bid/Ask 0.24<1.25]"
-        },
-        {
-          "hora": "2026-12-25 07:04:39 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.191%>0.15%, Vol60s $0<$250, Bid/Ask 1.04<1.25]"
-        },
-        {
-          "hora": "2026-12-25 06:43:38 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Vol60s $0<$250, Bid/Ask 0.99<1.25]"
-        },
-        {
-          "hora": "2026-12-25 04:53:25 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1INCH",
-          "detalle": "RECHAZO [Spread 0.390%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-25 04:53:25 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.170%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-25 03:44:20 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "PORTO",
-          "detalle": "RECHAZO [Spread 0.984%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-25 00:42:45 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "SUN",
-          "detalle": "RECHAZO [Vol60s $0<$250, Bid/Ask 0.24<1.25]"
-        },
-        {
-          "hora": "2026-12-25 00:23:35 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "PORTO",
-          "detalle": "RECHAZO [Spread 0.654%>0.15%, Vol60s $7<$250]"
-        },
-        {
-          "hora": "2026-12-24 23:33:46 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Bid/Ask 0.71<1.25]"
-        },
-        {
-          "hora": "2026-12-24 22:43:27 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.258%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-24 22:24:13 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "2Z",
-          "detalle": "RECHAZO [Vol60s $18<$250]"
-        },
-        {
-          "hora": "2026-12-24 21:49:39 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.192%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-24 21:33:53 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.257%>0.15%, Vol60s $181<$250]"
-        },
-        {
-          "hora": "2026-12-24 19:04:09 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.261%>0.15%, Vol60s $0<$250]"
-        },
-        {
-          "hora": "2026-12-24 17:23:07 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "detalle": "RECHAZO [Spread 0.192%>0.15%]"
-        },
-        {
-          "hora": "2026-12-24 11:54:08 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "detalle": "RECHAZO [Spread 0.191%>0.15%, Vol60s $8<$250, Bid/Ask 1.04<1.25]"
-        },
-        {
-          "hora": "2026-12-24 11:43:43 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.346%>0.15%, Vol60s $0<$250, Bid/Ask 1.09<1.25]"
-        },
-        {
-          "hora": "2026-12-24 10:04:32 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.259%>0.15%, Vol60s $0<$250, Bid/Ask 1.17<1.25]"
-        },
-        {
-          "hora": "2026-12-24 10:04:32 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Bid/Ask 0.89<1.25]"
-        },
-        {
-          "hora": "2026-12-24 09:43:56 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.196%>0.15%, Vol60s $21<$250, Bid/Ask 1.04<1.25]"
-        },
-        {
-          "hora": "2026-12-24 09:24:25 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.260%>0.15%, Vol60s $20<$250, Bid/Ask 0.88<1.25]"
-        },
-        {
-          "hora": "2026-12-24 08:08:51 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.334%>0.15%, Vol60s $8<$250, Bid/Ask 0.94<1.25]"
-        },
-        {
-          "hora": "2026-12-23 23:13:14 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Bid/Ask 0.97<1.25]"
-        },
-        {
-          "hora": "2026-12-23 21:04:10 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Vol60s $0<$250, Bid/Ask 1.08<1.25]"
-        },
-        {
-          "hora": "2026-12-23 18:33:59 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.197%>0.15%, Vol60s $0<$250, Bid/Ask 1.01<1.25]"
-        },
-        {
-          "hora": "2026-12-23 17:24:08 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "SUN",
-          "detalle": "RECHAZO [Spread 0.153%>0.15%, Bid/Ask 0.21<1.25]"
-        },
-        {
-          "hora": "2026-12-23 16:44:04 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ALPINE",
-          "detalle": "RECHAZO [Vol60s $27<$250]"
-        },
-        {
-          "hora": "2026-12-23 15:54:11 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Bid/Ask 0.73<1.25]"
-        },
-        {
-          "hora": "2026-12-23 12:52:46 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "PROM",
-          "detalle": "RECHAZO [Bid/Ask 0.90<1.25]"
-        },
-        {
-          "hora": "2026-12-23 12:04:48 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Taker60s 21.7%<60%, Bid/Ask 1.07<1.25]"
-        },
-        {
-          "hora": "2026-12-23 08:54:21 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000CAT",
-          "detalle": "RECHAZO [Spread 0.265%>0.15%, Bid/Ask 0.86<1.25]"
-        },
-        {
-          "hora": "2026-12-23 07:12:38 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.338%>0.15%, Bid/Ask 1.11<1.25]"
-        },
-        {
-          "hora": "2026-12-23 04:23:23 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "0G",
-          "detalle": "RECHAZO [Spread 0.296%>0.15%, Taker60s 0.0%<60%, Bid/Ask 1.24<1.25]"
-        },
-        {
-          "hora": "2026-12-23 01:24:26 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "NXPC",
-          "detalle": "RECHAZO [Spread 0.197%>0.15%, Taker60s 0.0%<60%, Bid/Ask 1.02<1.25]"
-        },
-        {
-          "hora": "2026-12-23 01:13:03 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "1000SATS",
-          "detalle": "RECHAZO [Spread 0.345%>0.15%]"
-        },
-        {
-          "hora": "2026-12-23 00:33:57 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "SUN",
-          "detalle": "RECHAZO [Bid/Ask 0.19<1.25]"
-        },
-        {
-          "hora": "2026-12-22 21:44:44 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "BREV",
-          "detalle": "RECHAZO [Spread 0.179%>0.15%]"
-        },
-        {
-          "hora": "2026-12-22 21:13:59 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "PHA",
-          "detalle": "RECHAZO [Spread 0.362%>0.15%]"
-        },
-        {
-          "hora": "2026-12-22 17:23:08 ART",
-          "trader": "TRADER_ROJO_2",
-          "ticker": "KAVA",
-          "detalle": "RECHAZO [Bid/Ask 1.04<1.25]"
-        },
-        {
-          "hora": "2026-12-22 17:13:31 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "BEL",
-          "detalle": "RECHAZO [Spread 0.280%>0.15%, Bid/Ask 0.22<1.25]"
-        },
-        {
-          "hora": "2026-12-22 16:53:20 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "BLUR",
-          "detalle": "RECHAZO [Spread 0.364%>0.15%, Taker60s 42.7%<60%]"
-        },
-        {
-          "hora": "2026-12-22 16:14:07 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "BAT",
-          "detalle": "RECHAZO [Spread 0.333%>0.15%, Bid/Ask 1.02<1.25]"
-        },
-        {
-          "hora": "2026-12-22 15:03:54 ART",
-          "trader": "TRADER_ROJO_3",
-          "ticker": "ROBO",
-          "detalle": "RECHAZO [Spread 0.424%>0.15%, Bid/Ask 1.23<1.25]"
-        },
-        {
-          "hora": "2026-12-22 15:03:54 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "ARK",
-          "detalle": "RECHAZO [Spread 0.253%>0.15%]"
-        },
-        {
-          "hora": "2026-12-22 13:57:18 ART",
-          "trader": "TRADER_ROJO_1",
-          "ticker": "VANA",
-          "detalle": "RECHAZO [Spread 0.171%>0.15%, Bid/Ask 0.80<1.25]"
-        }
-      ],
-      "trades_cerrados": 11,
-      "ganadoras": 7,
-      "pnl_cerrado_sprint_usd": 28.78,
-      "perdedoras": 4
+      "aprendizaje_por_moneda": {},
+      "perfil_ganadoras": {},
+      "historial_cierres": [],
+      "bitacora_perdidas_y_acciones": [],
+      "rechazos_microestructura": []
     }
   }
 }
