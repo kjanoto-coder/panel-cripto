@@ -114,7 +114,8 @@ jobs:
               rep = json.load(f)
 
           print(
-              f"OK | schema={rep.get('schema_version')} | "
+              f"OK | id_ciclo={rep.get('id_ciclo')} | "
+              f"schema={rep.get('schema_version')} | "
               f"cadena={rep.get('estado_cadena')} | "
               f"activas={len(rep.get('senales_activas_evaluadas') or [])} | "
               f"pase={len(rep.get('rojas_pase_preexplosion') or [])} | "
