@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.23 - Cadena Trazable SPOT PURO + Sync Integral v13 + Carriles 5B/6/15)
+bot_pre_explosion_v3_sincronizado.py (v5.24 - Cadena Trazable SPOT PURO + Sync Integral v13 + Carriles 5B/6/15)
 ------------------------------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico y Monedas Ganadoras:
   1) Eslabón 1 (JSONs -> Contexto en vivo; Cazador V6 en modo solo lectura como fuente única):
-     - Lee senales_en_vivo.json, reporte_ia_tactico.json y demás *.json externos (sin auto-ingerir estado_alertas_cripto.json).
-     - Excluye estrictamente High-Caps, sintéticos *B (incluye SQQQB y TQQQB), congelados/delistados y tickers no-ASCII.
+     - Lee senales_en_vivo.json, reporte_ia_tactico.json (incluye id_ciclo y estado_cadena) y demás *.json externos
+       (sin auto-ingerir estado_alertas_cripto.json).
+     - Excluye estrictamente High-Caps, sintéticos *B (espejo 100% con Cazador), congelados/delistados y tickers no-ASCII.
      - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx.
   2) Eslabón 2 (Reparación y Sincronización Hojas 1, 2, 3, 4, 5, 5C y 5D):
      - Corrige las 7 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H13) con _xlfn.AGGREGATE.
      - Purga monedas excluidas/congeladas históricas en 2_HISTORIAL_DIARIO_OCT_DIC y hace UPSERT/ESPEJO del corte vivo
        desde AUTOPSIA_VIVA_GANADORAS (sin dejar faltantes ni extras frente a 8 y 9).
-     - Sincroniza Spot puro hacia 3_VERDES_ANALISIS desde 12_PASE_PREEXPLOSION_DIA (o 3_REGISTRO_MAESTRO si USAR_12_PASE_VERDES=0)
-       y normaliza género (AMARILLO/ROJO).
+     - Sincroniza Spot puro hacia 3_VERDES_ANALISIS desde la grilla completa Lunes-Domingo de 12_PASE_PREEXPLOSION_DIA
+       (o 3_REGISTRO_MAESTRO si USAR_12_PASE_VERDES=0) y normaliza género (AMARILLO/ROJO).
      - Refresca 5D_SEGUIMIENTO_ROJAS_DIARIO para evitar Max_Subida_Pct en 0 cuando ya hay pico o subida en 5C/2/8.
   3) Eslabón 3 (Binance Spot Vivo + Carriles 5B/6/15 + Etiquetado Bloque_Corte + Dashboard Dinámico):
      - Espejo triple 2_HISTORIAL_DIARIO_OCT_DIC <-> 8_AUTOPSIA_2_GANADORAS_HOY <-> 9_AUTOPSIA_3_FORENSE_24H (Bloque A).
@@ -54,7 +55,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.23-CADENA-CARRILES-5B6-V13)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.24-CADENA-CARRILES-5B6-V13)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
@@ -74,7 +75,10 @@ EXCLUDED_HIGH_CAP: Set[str] = {
     "BTC", "ETH", "BNB", "SOL", "QNT", "COMP",
     "XRP", "ADA", "DOGE", "TRX",
     "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDE", "XUSD",
-    "EUR", "PAXG", "WBTC", "WETH",
+    "USDP", "USD1", "AEUR", "EURI", "RLUSD", "RWUSD", "BFUSD", "U",
+    "USDG", "USDS", "PYUSD", "EUR", "GBP", "TRY", "BRL", "ARS",
+    "PAXG", "XAUT", "WBTC", "CBBTC", "WETH", "WBETH", "WSTETH",
+    "STETH", "RETH", "CBETH", "BNSOL",
 }
 
 # Alineada con Cazador Táctico + reales de exchange
@@ -83,15 +87,17 @@ WHITELIST_BX_REALES: Set[str] = {
     "FLUX", "GMX", "ZRX", "DYDX", "CFX", "STRAX", "BEAMX", "CVX", "POLYX",
 }
 
+# Espejo 100% con Cazador Táctico
 EXCLUDED_SYNTHETIC_B: Set[str] = {
     "SOXLB", "SOXSB", "AXTIB", "BABAB", "BMNRB", "BNCB", "BOTB", "BRKBB",
     "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB", "CYPHB",
     "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB", "GLWB", "HOODB",
     "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB", "LITEB", "LLYB",
     "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB", "NBISB",
-    "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB",
-    "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB",
-    "METAB", "MSFTB", "SQQQB", "TQQQB", "USARB", "SECZB", "AGPUB", "USDEB",
+    "NVDAB", "POPMARTB", "QNTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB",
+    "BEB", "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB",
+    "GOOGLB", "METAB", "MSFTB", "SQQQB", "TQQQB", "USARB", "SECZB", "AGPUB",
+    "USDEB", "SKUUB", "BBB", "ZHIPUB", "SHAZB", "ASTSB", "UVXYB", "STXB",
 }
 
 EXCLUDED_FROZEN_DELISTED: Set[str] = {
@@ -232,7 +238,7 @@ def es_relleno_neutro_5m(bb_1h: Optional[float], vol_5m_mult: Optional[float], t
 
 def normalize_coin(raw: Any) -> str:
     s = str(raw or "").strip().upper()
-    if not s or s in ("NAN", "NONE", "NULL", "-", "0", "MONEDA", "TICKER", "SYMBOL", "MONEDA SPOT", "FECHA_EVEN", "RANK BINAN"):
+    if not s or s in ("NAN", "NONE", "NULL", "-", "0", "MONEDA", "TICKER", "SYMBOL", "MONEDA SPOT", "FECHA_EVEN", "RANK BINAN", "NOMBRE"):
         return ""
     if s.endswith("USDT") and len(s) > 4:
         s = s[:-4]
@@ -1141,11 +1147,18 @@ def cargar_y_sincronizar_jsons(primary_signals: Path, state_json: Path, cazador_
     json_files = descubrir_archivos_json(primary_signals, state_json, extra_jsons)
     collected_items, loaded_names, json_by_coin = [], [], {}
     corte_cazador_art = ""
+    id_ciclo_cazador = ""
+    estado_cadena_cazador = ""
+    dias_desfase_ganadoras: Optional[int] = None
     for jf in json_files:
         try:
             parsed = json.loads(jf.read_text(encoding="utf-8"))
             if isinstance(parsed, dict) and jf.name == "reporte_ia_tactico.json":
                 corte_cazador_art = str(parsed.get("corte_vivo_art") or parsed.get("fecha_actualizacion") or "").strip()
+                id_ciclo_cazador = str(parsed.get("id_ciclo") or "").strip()
+                estado_cadena_cazador = str(parsed.get("estado_cadena") or "").strip()
+                if isinstance(parsed.get("dias_desfase_ganadoras"), (int, float)):
+                    dias_desfase_ganadoras = int(parsed["dias_desfase_ganadoras"])
             items = _extraer_items_desde_json(parsed, jf.name)
             collected_items.extend(items)
             loaded_names.append(jf.name)
@@ -1153,7 +1166,16 @@ def cargar_y_sincronizar_jsons(primary_signals: Path, state_json: Path, cazador_
                 json_by_coin[it["moneda"]] = it
         except Exception as exc:
             logger.warning("No se pudo leer JSON %s: %s", jf.name, exc)
-    return {"archivos_json": loaded_names, "total_items_json": len(collected_items), "items_lista": collected_items, "corte_cazador_art": corte_cazador_art, "por_moneda": json_by_coin}
+    return {
+        "archivos_json": loaded_names,
+        "total_items_json": len(collected_items),
+        "items_lista": collected_items,
+        "corte_cazador_art": corte_cazador_art,
+        "id_ciclo_cazador": id_ciclo_cazador,
+        "estado_cadena_cazador": estado_cadena_cazador,
+        "dias_desfase_ganadoras": dias_desfase_ganadoras,
+        "por_moneda": json_by_coin,
+    }
 
 
 def reconstruir_10_y_10b_desde_cazador(wb: openpyxl.Workbook, df_reg: pd.DataFrame, hist_max_win: Optional[Dict[str, float]] = None) -> Tuple[int, int]:
@@ -1325,7 +1347,7 @@ class BinanceSpotClient:
         for ep in self.endpoints:
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.23", "Accept": "application/json"})
+                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.24", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1533,19 +1555,21 @@ def cargar_espejo_cazador(cazador_xlsx: Optional[Path], master_xlsx: Optional[Pa
             valid = df_reg[df_reg["Moneda_Norm"] != ""].copy()
             for m, grp in valid.groupby("Moneda_Norm"):
                 stats[m] = {"reps_cazador": int(len(grp)), "veces_verde": int((grp["Cat_Norm"] == "VERDE").sum()), "veces_amarilla": int((grp["Cat_Norm"] == "AMARILLA").sum()), "veces_roja": int((grp["Cat_Norm"] == "ROJA").sum())}
-            # Leer 12_PASE_PREEXPLOSION_DIA en modo solo lectura si existe
+            # Leer los 7 días completos (Lunes a Domingo) de la grilla semanal 12_PASE_PREEXPLOSION_DIA
             try:
                 wb_c = openpyxl.load_workbook(candidate, read_only=True, data_only=True)
                 if "12_PASE_PREEXPLOSION_DIA" in wb_c.sheetnames:
                     ws12 = wb_c["12_PASE_PREEXPLOSION_DIA"]
-                    for row in ws12.iter_rows(min_row=4, max_col=4, values_only=True):
+                    # En cada bloque semanal, cada día ocupa 6 columnas y NOMBRE está en c0 + 1 (índice base-0: 1, 7, 13, 19, 25, 31, 37)
+                    name_col_indices = [slot * 6 + 1 for slot in range(7)]
+                    for row in ws12.iter_rows(min_row=4, max_col=42, values_only=True):
                         if not row:
                             continue
-                        for cell_v in (row[1] if len(row) > 1 else None, row[2] if len(row) > 2 else None):
-                            mc = normalize_coin(cell_v)
-                            if mc:
-                                pase_12_set.add(mc)
-                                break
+                        for ci in name_col_indices:
+                            if ci < len(row):
+                                mc = normalize_coin(row[ci])
+                                if mc:
+                                    pase_12_set.add(mc)
                 wb_c.close()
             except Exception as exc12:
                 logger.warning("No se pudo leer 12_PASE_PREEXPLOSION_DIA de Cazador: %s", exc12)
@@ -1629,7 +1653,8 @@ def actualizar_libro_en_vivo(
     if "0_DASHBOARD_EJECUTIVO" in wb.sheetnames:
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
         btc_tag = f" • BTC: ${float(btc_vivo['btc_precio_vivo']):,.0f} ({btc_vivo.get('btc_status')})" if (btc_vivo and btc_vivo.get("btc_precio_vivo")) else ""
-        ws0["A2"] = f"Motor {BOT_NAME} • Vivo: {ts_art}{btc_tag} • JSONs: {len(json_ctx.get('archivos_json', []))} • Cazador: {len(caz_coins)}"
+        ciclo_tag = f" • CT: {json_ctx['id_ciclo_cazador']}" if json_ctx.get("id_ciclo_cazador") else ""
+        ws0["A2"] = f"Motor {BOT_NAME} • Vivo: {ts_art}{btc_tag}{ciclo_tag} • JSONs: {len(json_ctx.get('archivos_json', []))} • Cazador: {len(caz_coins)}"
     return metrics
 
 
@@ -1728,12 +1753,24 @@ def _extraer_cadena_v12_desde_libro(wb: openpyxl.Workbook) -> Dict[str, Any]:
     }
 
 
-def construir_diagnostico_cadena(caz_coins: set, cadena_v12: Dict[str, Any], btc_vivo: Dict[str, Any]) -> Dict[str, Any]:
+def construir_diagnostico_cadena(
+    caz_coins: set,
+    cadena_v12: Dict[str, Any],
+    btc_vivo: Dict[str, Any],
+    json_ctx: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     gan = cadena_v12.get("ganadoras_hoy") or []
+    jctx = json_ctx or {}
     alertas = []
     if not btc_vivo.get("btc_live_ok"):
         alertas.append(f"BTC_5M={btc_vivo.get('btc_status') or 'SIN_DATO'}")
+    est_caz = jctx.get("estado_cadena_cazador") or ""
+    if est_caz and est_caz != "STRICT_OK":
+        alertas.append(f"CAZADOR={est_caz}")
     return {
+        "id_ciclo_cazador": jctx.get("id_ciclo_cazador") or "",
+        "estado_cadena_cazador": est_caz,
+        "dias_desfase_ganadoras": jctx.get("dias_desfase_ganadoras"),
         "cazador_monedas": len(caz_coins),
         "ganadoras_hoy_8_9": len(gan),
         "comprimidas_5b": len(cadena_v12.get("comprimidas") or []),
@@ -1750,9 +1787,11 @@ def construir_resumen_telegram(
     excel_filename: str,
     btc_vivo: Optional[Dict[str, Any]] = None,
     pregatillo_5m: Optional[List[Dict[str, Any]]] = None,
+    json_ctx: Optional[Dict[str, Any]] = None,
 ) -> str:
     ts = ahora_art().strftime("%Y-%m-%d %H:%M ART")
     btc = btc_vivo or {}
+    jctx = json_ctx or {}
     btc_line = f"₿ BTC Vivo: ${float(btc['btc_precio_vivo']):,.2f} ({btc.get('btc_status')})" if btc.get("btc_precio_vivo") is not None else "₿ BTC: SIN DATO VIVO"
     pre_list = pregatillo_5m or []
     pre_txt = ", ".join(f"{x['coin']}({x.get('urg_efectiva', 0)})" for x in pre_list[:6]) or "ninguna"
@@ -1772,27 +1811,31 @@ def construir_resumen_telegram(
             if "BLOQUEADO" in pase_s:
                 blk_cnt += 1
     carriles_line = f"🛤️ Carriles 5B: C1(V->R)={c1_cnt} | C2(V->A->R)={c2_cnt} | Bloqueadas={blk_cnt}"
-    return "\n".join([
-        f"⚡ REPORTE BLINDADO EN VIVO v5.23 (SPOT PURO) • {ts}",
+    lines = [
+        f"⚡ REPORTE BLINDADO EN VIVO v5.24 (SPOT PURO) • {ts}",
         btc_line,
         carriles_line,
         f"🎯 Pre-Gatillo 5m ({len(pre_list)}): {pre_txt}",
         f"📘 Excel: {excel_filename} | Cazador: {len(caz_coins)}",
-    ])
+    ]
+    if jctx.get("id_ciclo_cazador"):
+        lines.append(f"🔗 Ciclo Cazador: {jctx['id_ciclo_cazador']} ({jctx.get('estado_cadena_cazador') or 'N/D'})")
+    return "\n".join(lines)
 
 
 def guardar_estado_json_vivo(
     state_path: Path, wb: openpyxl.Workbook, caz_coins: set,
     tickers_24h: Dict[str, Dict[str, float]], tech_map: Dict[str, Dict[str, Any]],
-    btc_vivo: Dict[str, Any], dry_run: bool = False,
+    btc_vivo: Dict[str, Any], json_ctx: Optional[Dict[str, Any]] = None, dry_run: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     now_art = ahora_art()
     corte_art = now_art.strftime("%Y-%m-%d %H:%M:%S ART")
     cadena_v12 = _extraer_cadena_v12_desde_libro(wb)
     radar_vivo = construir_radar_vivo_binance(tickers_24h, caz_coins, tech_map, top_n=15)
-    diag = construir_diagnostico_cadena(caz_coins, cadena_v12, btc_vivo)
+    diag = construir_diagnostico_cadena(caz_coins, cadena_v12, btc_vivo, json_ctx=json_ctx)
     payload = {
         "id_ciclo": f"PE-{now_art.strftime('%Y%m%d-%H%M%S')}",
+        "id_ciclo_cazador": (json_ctx or {}).get("id_ciclo_cazador") or "",
         "motor": BOT_NAME,
         "actualizado_art": corte_art,
         "btc_vivo": btc_vivo,
@@ -1867,13 +1910,15 @@ def ejecutar_ciclo(
             shutil.copy2(save_target, backup_path)
             logger.info("Backup creado en temp: %s", backup_path)
         guardar_excel_atomico(wb, save_target)
-    _, _, pregatillo_5m, _ = guardar_estado_json_vivo(state_json, wb, caz_coins, tickers_24h, tech_map, btc_vivo, dry_run)
+    _, _, pregatillo_5m, _ = guardar_estado_json_vivo(
+        state_json, wb, caz_coins, tickers_24h, tech_map, btc_vivo, json_ctx=json_ctx, dry_run=dry_run
+    )
     if use_telegram and not dry_run:
         token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         cid, tid = parse_telegram_target(chat_id, thread_id)
         notifier = TelegramNotifier(token=token, chat_id=cid, thread_id=tid)
         if notifier.enabled:
-            resumen_txt = construir_resumen_telegram(wb, caz_coins, save_target.name, btc_vivo, pregatillo_5m)
+            resumen_txt = construir_resumen_telegram(wb, caz_coins, save_target.name, btc_vivo, pregatillo_5m, json_ctx=json_ctx)
             if save_target.exists():
                 notifier.send_document(save_target, caption=f"📘 {save_target.name} • {ahora_art().strftime('%Y-%m-%d %H:%M ART')}")
                 time.sleep(1.0)
@@ -1882,7 +1927,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.23)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.24)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
