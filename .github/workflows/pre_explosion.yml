@@ -29,6 +29,7 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
       DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
       DEPURAR_VERDES_SIN_PASE: "1"
+      USAR_12_PASE_VERDES: "1"
 
       # Archivos de Bóveda / Cazador / Pre-Explosión v13
       BOVEDA_JSON_PATH: "historial_maestro_blindado.json"
@@ -40,7 +41,7 @@ jobs:
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
 
-      # Parámetros operativos v5.22 (Pre-Explosión v3)
+      # Parámetros operativos v5.24 (Pre-Explosión v3)
       ORDERBOOK_WALL_MULTIPLIER: "4.0"
       WIN_THRESHOLD_PCT: "8.0"
       MAX_BB_1H_COMPRESION_PCT: "6.5"
@@ -99,7 +100,7 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.22) -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.24) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
@@ -114,11 +115,8 @@ jobs:
               --ganadoras "$GANADORAS_EXCEL_PATH" \
               --signals "$SIGNALS_JSON_PATH" \
               --state-json "$STATE_JSON_PATH"
-          elif [ -f "bot_pre_explosion_v3.py" ]; then
-            echo "Aviso: usando bot_pre_explosion_v3.py"
-            python bot_pre_explosion_v3.py --once --tech-scan --thread-id 2464
           else
-            echo "ERROR: No se encontró script de Pre-Explosión en la raíz del repo."
+            echo "ERROR: No se encontró bot_pre_explosion_v3_sincronizado.py en la raíz del repo."
             ls -la
             exit 1
           fi
@@ -224,9 +222,14 @@ jobs:
           btc = d.get("btc_vivo") or {}
           diag = d.get("diagnostico_cadena") or {}
           gan = (d.get("cadena_v12") or {}).get("ganadoras_hoy") or []
-          print(f"Motor={d.get('motor')} | Ciclo={d.get('id_ciclo')}")
+          print(f"Motor={d.get('motor')} | Ciclo={d.get('id_ciclo')} | CicloCazador={d.get('id_ciclo_cazador')}")
           print(f"BTC_OK={btc.get('btc_live_ok')} | BTC_STATUS={btc.get('btc_status')} | BTC={btc.get('btc_precio_vivo')}")
-          print(f"EstadoCadena={diag.get('estado_cadena')} | Cazador={diag.get('cazador_monedas')} | Ganadoras_8_9={len(gan)}")
+          print(
+              f"EstadoCadena={diag.get('estado_cadena')} | "
+              f"CadenaCazador={diag.get('estado_cadena_cazador')} | "
+              f"Cazador={diag.get('cazador_monedas')} | "
+              f"Ganadoras_8_9={len(gan)}"
+          )
           PY
 
       - name: "Paso 2: Matriz Central FULL LIVE -> Telegram Topic 33812"
@@ -282,7 +285,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.22 + matriz central [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.24 + matriz central [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
