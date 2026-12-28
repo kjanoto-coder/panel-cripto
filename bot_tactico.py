@@ -135,10 +135,17 @@ EXCLUDED_SYNTHETIC_B = {
     "MVLLB", "NBISB", "NVDAB", "POPMARTB", "QNTB", "SKDDB", "SKHYB", "SNDKB",
     "SNXXB", "AVGOB", "BEB", "SECZB", "AGPUB", "USDEB", "SKUUB", "BBB",
     "ZHIPUB", "SHAZB", "ASTSB", "UVXYB", "STXB",
+    # Agregados para espejo 100% con Pre-Explosión
+    "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB",
+    "METAB", "MSFTB", "USARB",
+}
+
+EXCLUDED_FROZEN_DELISTED = {
+    "CLV", "CREAM", "ELF", "ERN", "FLM", "HIFI", "HOOK", "KDA", "REN",
 }
 
 WHITELIST_BX_REALES = {
-    "ARB", "BNB", "TRB", "CKB", "STX", "IMX", "FLUX", "GMX", "ZRX", "DYDX",
+    "BNB", "BGB", "SCB", "TRB", "CKB", "FLUX", "GMX", "ZRX", "DYDX",
     "CFX", "STRAX", "BEAMX", "CVX", "POLYX",
 }
 
@@ -153,7 +160,9 @@ EXCL_RADAR = {
     "TIA", "STX", "IMX", "VET", "ALGO", "GRT", "THETA", "FTM", "RUNE", "MKR",
     "LDO", "KAS", "TAO", "FET", "WIF", "BONK", "FLOKI", "ENA", "WLD", "ONDO",
     "JUP", "PYTH", "STRK", "ZK", "EIGEN",
-}
+    # Agregados para espejo 100% con Pre-Explosión
+    "QNT", "COMP", "WETH",
+} | EXCLUDED_FROZEN_DELISTED
 
 MESES_ES = {
     1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
@@ -2156,6 +2165,7 @@ def construir_reporte_ia_tactico(hist_comp, grupos, btc_ref, estado_ganadoras, s
     rojas_pase = [a for a in activas if _es_pase_preexplosion(a)]
 
     return {
+        "id_ciclo": f"CT-{ahora.strftime('%Y%m%d-%H%M%S')}",
         "schema_version": SCHEMA_VERSION_CONTRATO,
         "estado_json": "OK",
         "estado_cadena": estado_cadena,
