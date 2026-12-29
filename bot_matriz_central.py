@@ -67,7 +67,16 @@ DEFAULT_AUDITORIA_FILE = os.getenv(
 ).strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
-DEFAULT_STATE_JSON_FILE = os.getenv("STATE_JSON_PATH", "estado_matriz_central.json").strip()
+_raw_state_json = (
+    os.getenv("ESTADO_MATRIZ_JSON_PATH", "").strip()
+    or os.getenv("STATE_JSON_PATH", "").strip()
+    or "estado_matriz_central.json"
+)
+DEFAULT_STATE_JSON_FILE = (
+    "estado_matriz_central.json"
+    if Path(_raw_state_json).name.lower() == "estado_alertas_cripto.json"
+    else _raw_state_json
+)
 DEFAULT_INTERVAL_MIN = float(os.getenv("REPORT_INTERVAL_MIN", "15"))
 DEFAULT_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "-1003937091631").strip() or "-1003937091631"
 _raw_tid = os.getenv("TELEGRAM_THREAD_ID", os.getenv("TELEGRAM_TOPIC_ID", "33812")).strip()
@@ -499,9 +508,9 @@ def construir_hoja_6_unificada_por_dia(
 ) -> Tuple[int, Dict[str, Dict[str, Any]]]:
     """
     Construye 6_PRE_EXPLOSION_PROCESO unificando desde Auditoría v13:
-      - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
-      - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
-      - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
+    - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
+    - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
+    - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
     Retorna (cantidad_registros, pregat_map).
     """
     if not auditoria_path or not auditoria_path.exists():
@@ -2078,7 +2087,7 @@ def ejecutar_ciclo(
     btc_vivo = obtener_estado_btc_vivo(tickers_24h, client=client if use_binance else None)
     stats = actualizar_matriz_central(
         wb, id_ciclo, corte_caz, tickers_24h, tech_map, json_ctx, df_caz, btc_vivo, err_stats,
-        cazador_xlsx_resolved=cazador_xlsx_resolved,
+        cazador_xlsx_resolved=caz_xlsx_resolved,
         auditoria_xlsx_resolved=aud_xlsx_resolved,
     )
 
