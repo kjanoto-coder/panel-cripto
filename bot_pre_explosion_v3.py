@@ -5,8 +5,8 @@ bot_pre_explosion_v3_sincronizado.py (v5.25 - Cadena Trazable SPOT PURO + Sync I
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico y Monedas Ganadoras:
   1) Eslabón 1 (JSONs -> Contexto en vivo; Cazador V6 en modo solo lectura como fuente única):
 - Lee senales_en_vivo.json, reporte_ia_tactico.json (incluye id_ciclo y estado_cadena) y demás *.json externos
-       (sin auto-ingerir estado_alertas_cripto.json).
-- Excluye estrictamente High-Caps, sintéticos *B (espejo 100% con Cazador), congelados/delistados y tickers no-ASCII.
+       (sin auto-ingerir estado_alertas_cripto.json ni estado_matriz_central.json).
+- Excluye estrictamente High-Caps, sintéticos *B (espejo 100% con Cazador), congelados/delistados, dígitos sueltos y tickers no-ASCII.
 - No modifica HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx.
   2) Eslabón 2 (Reparación y Sincronización Hojas 1, 2, 3, 4, 5, 5C y 5D):
 - Corrige las 7 fórmulas de mediana en 1_MOTOR_PATRONES_ACUMULATIVO (H7:H13) con _xlfn.AGGREGATE.
@@ -245,6 +245,8 @@ def normalize_coin(raw: Any) -> str:
         s = s[:-4]
     s = s.strip()
     if not s.isascii() or not re.fullmatch(r"[A-Z0-9]+", s):
+        return ""
+    if s.isdigit():
         return ""
     if s in EXCLUDED_ALL:
         return ""
@@ -1115,7 +1117,7 @@ def calcular_alineacion_5m(precio: float, cambio_24h: float, tf_data: Dict[str, 
 
 
 def descubrir_archivos_json(primary_signals: Path, state_json: Path, extra_jsons: Optional[List[Path]] = None) -> List[Path]:
-    exclude_self = {state_json.name.lower(), "estado_alertas_cripto.json"}
+    exclude_self = {state_json.name.lower(), "estado_alertas_cripto.json", "estado_matriz_central.json"}
     candidates = [p for p in ([primary_signals, Path(DEFAULT_REPORTE_IA_FILE)] + (extra_jsons or [])) if p and p.exists() and p.name.lower() not in exclude_self]
     for p in sorted(Path(".").glob("*.json")):
         name_l = p.name.lower()
