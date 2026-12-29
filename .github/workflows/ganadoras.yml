@@ -67,11 +67,13 @@ jobs:
           if-no-files-found: ignore
           path: |
             AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx
+            AUDITORIA_VERDE_GANADORAS_UNIFICADA.xlsx
             historial_ganadoras.json
             radar_pre_explosion_historial.json
             radar_pre_explosion_backup.json
             autopsia_ganadoras_cache.json
             dashboard_monedas_ganadoras.png
+            backups_ganadoras/
 
       - name: Guardar cambios en repositorio
         run: |
@@ -79,11 +81,11 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx historial_ganadoras.json radar_pre_explosion_historial.json radar_pre_explosion_backup.json autopsia_ganadoras_cache.json dashboard_monedas_ganadoras.png"
+          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx AUDITORIA_VERDE_GANADORAS_UNIFICADA.xlsx historial_ganadoras.json radar_pre_explosion_historial.json radar_pre_explosion_backup.json autopsia_ganadoras_cache.json dashboard_monedas_ganadoras.png backups_ganadoras"
 
           stage_files() {
             for f in $ARCHIVOS; do
-              if [ -f "$f" ]; then
+              if [ -e "$f" ]; then
                 git add -f "$f"
               fi
             done
@@ -99,8 +101,8 @@ jobs:
           TMP_OUT=$(mktemp -d)
           trap 'rm -rf "$TMP_OUT"' EXIT
           for f in $ARCHIVOS; do
-            if [ -f "$f" ]; then
-              cp -f "$f" "$TMP_OUT/"
+            if [ -e "$f" ]; then
+              cp -rf "$f" "$TMP_OUT/"
             fi
           done
 
@@ -120,8 +122,9 @@ jobs:
               git fetch origin "$CURRENT_BRANCH" --depth=20
               git reset --hard "origin/$CURRENT_BRANCH"
               for f in $ARCHIVOS; do
-                if [ -f "$TMP_OUT/$f" ]; then
-                  cp -f "$TMP_OUT/$f" "$f"
+                if [ -e "$TMP_OUT/$f" ]; then
+                  rm -rf "$f"
+                  cp -rf "$TMP_OUT/$f" "$f"
                 fi
               done
               stage_files
