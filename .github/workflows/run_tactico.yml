@@ -30,14 +30,14 @@ jobs:
           cache: "pip"
 
       - name: Instalar dependencias Python
-        run: pip install --disable-pip-version-check --quiet requests matplotlib openpyxl google-genai
+        run: pip install --disable-pip-version-check --quiet requests matplotlib openpyxl
 
       - name: Ejecutar Cazador Táctico IA
         env:
           PYTHONUNBUFFERED: "1"
           EXCEL_TACTICO_FILE: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           TTL_GANADORAS_HORAS: "72"
-          MAX_DIAS_DESFASE_GANADORAS: "3"
+          MAX_DIAS_DESFASE_GANADORAS: "5"
           TTL_REPORTE_MINUTOS: "60"
           POSTA_MAX_DIAS: "5"
           ROJO_MAX_DIAS: "2"
@@ -50,14 +50,13 @@ jobs:
           COOLDOWN_HOJAS_DIAS: "0"
           TOP_PASE_DIA: "12"
           VENTANA_MEMORIA_DIAS: "45"
-          REQUIRE_SYNC_GANADORAS: "1"
+          REQUIRE_SYNC_GANADORAS: "0"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: "-1003937091631"
           CHAT_ID: "-1003937091631"
           TOPIC_ID_TACTICO: "4"
           TOPIC_ID_CAZADOR: "4"
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python bot_tactico.py
 
       - name: Validar integridad de JSONs y Excel V6
@@ -123,6 +122,9 @@ jobs:
               f"ult_h3={f3} | ult_h9={f9} | h10_tot={t10_tot} | ult_h11={f11_max} | "
               f"max_fecha_ganadoras={rep.get('max_fecha_ganadoras')}"
           )
+
+          assert dupes == 0, f"Hay {dupes} duplicados en 3_REGISTRO_MAESTRO"
+          assert len(altas_25) == 0, f"Se colaron tickers >= $25: {sorted(altas_25)}"
           EOF
 
       - name: Guardar historial, Excel táctico V6 y reporte IA sin conflictos
