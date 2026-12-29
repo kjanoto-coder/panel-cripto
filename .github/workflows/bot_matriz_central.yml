@@ -29,10 +29,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
-        run: |
-          pip install --disable-pip-version-check --quiet openpyxl pandas tzdata
+        run: pip install --disable-pip-version-check --quiet openpyxl pandas tzdata
 
       - name: Ejecutar Matriz Central -> Topic 33812
         env:
@@ -44,16 +44,12 @@ jobs:
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           STATE_JSON_PATH: "estado_matriz_central.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
+          REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
           MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
           CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           AUDIT_EXCEL_PATH: ${{ vars.AUDIT_EXCEL_PATH || 'AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx' }}
-          HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
-          PASE_TRADER_IA_PATH: "pase_trader_ia.json"
-          ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
-          BB_1H_CACHE_TTL_SEC: "900"
-          OB_CACHE_TTL_SEC: "180"
-          MATRIZ_LIVE_WORKERS: "4"
-          DEPURAR_VERDES_SIN_PASE: "0"
+          TECH_SCAN_WORKERS: "4"
+          MAX_TECH_SCAN_COINS: "60"
         run: |
           if [ ! -f "bot_matriz_central.py" ]; then
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz."
@@ -72,6 +68,36 @@ jobs:
             --cazador "$CAZADOR_EXCEL_PATH" \
             --auditoria "$AUDIT_EXCEL_PATH"
 
+      - name: Validar integridad de Matriz Central y estado JSON
+        run: |
+          python3 - <<'EOF'
+          import json, os, openpyxl
+
+          excel_path = "MATRIZ_CENTRAL_MAESTRA.xlsx"
+          state_path = "estado_matriz_central.json"
+
+          assert os.path.exists(excel_path) and os.path.getsize(excel_path) > 10000, f"{excel_path} faltante o vacío"
+          assert os.path.exists(state_path) and os.path.getsize(state_path) > 100, f"{state_path} faltante o vacío"
+
+          with open(state_path, "r", encoding="utf-8") as f:
+              st = json.load(f)
+
+          wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
+          hojas = wb.sheetnames
+          wb.close()
+
+          m = st.get("metricas_hojas") or {}
+          print(
+              f"OK | id_ciclo={st.get('id_ciclo')} | motor={st.get('motor')} | "
+              f"hojas={len(hojas)} | act={m.get('hojas_actualizadas')} | "
+              f"dedup_33={m.get('e33_dedup', 0)} | iny_e4={m.get('e4_inyectadas', 0)} | "
+              f"e6_mode={m.get('e6_mode')} | ganadoras={m.get('muestra_ganadoras')} | "
+              f"corte_cazador={st.get('corte_rojas_cazador')}"
+          )
+
+          assert len(hojas) >= 17, f"Se esperaban 17 hojas y hay {len(hojas)}: {hojas}"
+          EOF
+
       - name: Commit y Push sincronizado
         run: |
           set -e
@@ -80,8 +106,6 @@ jobs:
 
           ARCHIVOS=(
             "MATRIZ_CENTRAL_MAESTRA.xlsx"
-            "historial_pool_verde.json"
-            "pase_trader_ia.json"
             "estado_matriz_central.json"
           )
           for f in "${ARCHIVOS[@]}"; do
