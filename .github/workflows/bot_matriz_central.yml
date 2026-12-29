@@ -34,16 +34,6 @@ jobs:
         run: |
           pip install --disable-pip-version-check --quiet openpyxl pandas tzdata
 
-      - name: Restaurar caché live de Matriz Central
-        uses: actions/cache@v4
-        with:
-          path: .cache_matriz_live.json
-          key: matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py') }}-${{ github.run_id }}
-          restore-keys: |
-            matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py') }}-
-            matriz-live-cache-${{ github.ref_name }}-
-            matriz-live-cache-
-
       - name: Ejecutar Matriz Central -> Topic 33812
         env:
           PYTHONUNBUFFERED: "1"
@@ -60,7 +50,6 @@ jobs:
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
           ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
-          LIVE_CACHE_PATH: ".cache_matriz_live.json"
           BB_1H_CACHE_TTL_SEC: "900"
           OB_CACHE_TTL_SEC: "180"
           MATRIZ_LIVE_WORKERS: "4"
