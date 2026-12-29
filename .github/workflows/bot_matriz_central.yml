@@ -1,4 +1,4 @@
-name: Etapa 2 - Matriz Central V7.8.4 (Manual / Respaldo)
+name: Etapa 2 - Matriz Central (Manual / Respaldo)
 
 on:
   workflow_dispatch:
@@ -29,7 +29,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -39,12 +38,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache_matriz_live.json
-          key: matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py') }}
+          key: matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py') }}-${{ github.run_id }}
           restore-keys: |
+            matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py') }}-
             matriz-live-cache-${{ github.ref_name }}-
             matriz-live-cache-
 
-      - name: Ejecutar Matriz Central V7.8.4 -> Topic 33812
+      - name: Ejecutar Matriz Central -> Topic 33812
         env:
           PYTHONUNBUFFERED: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -54,9 +54,9 @@ jobs:
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           STATE_JSON_PATH: "estado_matriz_central.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
-          AUDIT_EXCEL_PATH: ${{ vars.AUDIT_EXCEL_PATH || 'MATRIZ_CENTRAL_MAESTRA.xlsx' }}
-          CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
           MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
+          CAZADOR_EXCEL_PATH: "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"
+          AUDIT_EXCEL_PATH: ${{ vars.AUDIT_EXCEL_PATH || 'AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx' }}
           HISTORIAL_POOL_VERDE_PATH: "historial_pool_verde.json"
           PASE_TRADER_IA_PATH: "pase_trader_ia.json"
           ESTADO_MATRIZ_JSON_PATH: "estado_matriz_central.json"
@@ -66,13 +66,22 @@ jobs:
           MATRIZ_LIVE_WORKERS: "4"
           DEPURAR_VERDES_SIN_PASE: "0"
         run: |
-          if [ -f "bot_matriz_central.py" ]; then
-            echo "Ejecutando bot_matriz_central.py (V7.8.4-SYNC-BLINDADO)..."
-            python bot_matriz_central.py --once --thread-id 33812
-          else
+          if [ ! -f "bot_matriz_central.py" ]; then
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz."
             exit 1
           fi
+
+          if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "AVISO: TELEGRAM_BOT_TOKEN no definido; se actualizará el Excel sin enviar a Telegram."
+          fi
+
+          echo "Ejecutando bot_matriz_central.py..."
+          python bot_matriz_central.py \
+            --once \
+            --thread-id 33812 \
+            --excel "$MATRIZ_EXCEL_PATH" \
+            --cazador "$CAZADOR_EXCEL_PATH" \
+            --auditoria "$AUDIT_EXCEL_PATH"
 
       - name: Commit y Push sincronizado
         run: |
@@ -99,19 +108,14 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(matriz-central-v7.8.4): actualizar matriz, pool verde y pase ia [skip ci]"
+          git commit -m "chore(matriz-central): actualizar matriz, espejos y estado [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
-
-          STASHED=0
-          if ! git diff --quiet; then
-            git stash push --keep-index -m "pre-rebase-residual" >/dev/null 2>&1 && STASHED=1 || true
-          fi
 
           PUSH_OK=0
           for i in 1 2 3; do
             echo "Intento de push ($i/3)..."
             if timeout 60 git fetch origin "$CURRENT_BRANCH"; then
-              if git rebase -X theirs "origin/$CURRENT_BRANCH"; then
+              if git rebase --autostash -X theirs "origin/$CURRENT_BRANCH"; then
                 if timeout 60 git push origin "HEAD:$CURRENT_BRANCH"; then
                   echo "Push exitoso en intento $i."
                   PUSH_OK=1
@@ -126,10 +130,6 @@ jobs:
             fi
             sleep 4
           done
-
-          if [ "$STASHED" -eq 1 ]; then
-            git stash drop >/dev/null 2>&1 || true
-          fi
 
           if [ "$PUSH_OK" -ne 1 ]; then
             echo "ERROR: No se pudo hacer push tras 3 intentos."
