@@ -1,25 +1,25 @@
 {
-  "id_ciclo": "PE-20261229-135030",
-  "id_ciclo_cazador": "CT-20261229-134127",
+  "id_ciclo": "PE-20261229-135710",
+  "id_ciclo_cazador": "CT-20261229-135116",
   "motor": "bot_pre_explosion_v3_sincronizado.py (v5.25-CADENA-DEDUP-5B6-V13)",
-  "actualizado_art": "2026-12-29 13:50:30 ART",
+  "actualizado_art": "2026-12-29 13:57:10 ART",
   "btc_vivo": {
     "btc_live_ok": true,
     "btc_ticker_ok": true,
     "btc_status": "OK",
-    "btc_precio_vivo": 48209.52,
-    "btc_var_24h_pct": -0.75,
-    "btc_var_5m_pct": 0.017,
-    "btc_vela_utc": "2026-12-29T16:54:59.999000+00:00"
+    "btc_precio_vivo": 48193.34,
+    "btc_var_24h_pct": -0.71,
+    "btc_var_5m_pct": -0.145,
+    "btc_vela_utc": "2026-12-29T16:59:59.999000+00:00"
   },
   "diagnostico_cadena": {
-    "id_ciclo_cazador": "CT-20261229-134127",
+    "id_ciclo_cazador": "CT-20261229-135116",
     "estado_cadena_cazador": "STRICT_OK",
     "dias_desfase_ganadoras": 0,
     "cazador_monedas": 329,
     "ganadoras_hoy_8_9": 53,
     "comprimidas_5b": 18,
-    "promovidas_pregatillo": 2,
+    "promovidas_pregatillo": 3,
     "saltos_vr_5c": 100,
     "estado_cadena": "OK",
     "alertas_cadena": []
@@ -30,20 +30,30 @@
         "coin": "TRUMP",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "PROMOVIDO_PRE_GATILLO",
-        "urg_efectiva": 75.1,
+        "urg_efectiva": 76.8,
         "bb_1h": 3.3,
-        "precio": 0.765,
-        "vol_5m_x": 0.81,
+        "precio": 0.766,
+        "vol_5m_x": 1.04,
         "flags": "SL_TOCADO_HOY"
       },
       {
         "coin": "PUMP",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "PROMOVIDO_PRE_GATILLO",
-        "urg_efectiva": 74.7,
+        "urg_efectiva": 76.5,
         "bb_1h": 4.79,
-        "precio": 0.003476,
-        "vol_5m_x": 1.75,
+        "precio": 0.003475,
+        "vol_5m_x": 2.01,
+        "flags": "OK"
+      },
+      {
+        "coin": "ADX",
+        "carril": "CARRIL_1 (V->R)",
+        "estado_pase": "PROMOVIDO_PRE_GATILLO",
+        "urg_efectiva": 66.7,
+        "bb_1h": 2.56,
+        "precio": 0.0262,
+        "vol_5m_x": 1.36,
         "flags": "OK"
       }
     ],
@@ -52,41 +62,51 @@
         "coin": "TRUMP",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "PROMOVIDO_PRE_GATILLO",
-        "urg_efectiva": 75.1,
+        "urg_efectiva": 76.8,
         "bb_1h": 3.3,
-        "precio": 0.765,
-        "vol_5m_x": 0.81,
+        "precio": 0.766,
+        "vol_5m_x": 1.04,
         "flags": "SL_TOCADO_HOY"
       },
       {
         "coin": "PUMP",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "PROMOVIDO_PRE_GATILLO",
-        "urg_efectiva": 74.7,
+        "urg_efectiva": 76.5,
         "bb_1h": 4.79,
-        "precio": 0.003476,
-        "vol_5m_x": 1.75,
+        "precio": 0.003475,
+        "vol_5m_x": 2.01,
         "flags": "OK"
-      },
-      {
-        "coin": "KAVA",
-        "carril": "CARRIL_1 (V->R)",
-        "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 71.0,
-        "bb_1h": 1.94,
-        "precio": 0.02708,
-        "vol_5m_x": 0.0,
-        "flags": "BAJO_VOL_5M"
       },
       {
         "coin": "JST",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 69.6,
+        "urg_efectiva": 74.2,
         "bb_1h": 7.37,
-        "precio": 0.18126,
-        "vol_5m_x": 1.39,
+        "precio": 0.18154,
+        "vol_5m_x": 3.61,
         "flags": "COMPRESION_MEDIA"
+      },
+      {
+        "coin": "KAVA",
+        "carril": "CARRIL_1 (V->R)",
+        "estado_pase": "VIGILANCIA_CERCANA",
+        "urg_efectiva": 71.4,
+        "bb_1h": 1.94,
+        "precio": 0.02717,
+        "vol_5m_x": 0.05,
+        "flags": "BAJO_VOL_5M"
+      },
+      {
+        "coin": "ADX",
+        "carril": "CARRIL_1 (V->R)",
+        "estado_pase": "PROMOVIDO_PRE_GATILLO",
+        "urg_efectiva": 66.7,
+        "bb_1h": 2.56,
+        "precio": 0.0262,
+        "vol_5m_x": 1.36,
+        "flags": "OK"
       },
       {
         "coin": "CHIP",
@@ -94,138 +114,128 @@
         "estado_pase": "VIGILANCIA_CERCANA",
         "urg_efectiva": 62.6,
         "bb_1h": 7.84,
-        "precio": 0.02057,
-        "vol_5m_x": 9.87,
+        "precio": 0.02059,
+        "vol_5m_x": 2.89,
         "flags": "COMPRESION_MEDIA,SL_TOCADO_HOY"
       },
       {
         "coin": "AT",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 61.4,
+        "urg_efectiva": 61.6,
         "bb_1h": 4.83,
         "precio": 0.046,
-        "vol_5m_x": 0.0,
+        "vol_5m_x": 0.03,
+        "flags": "BAJO_VOL_5M"
+      },
+      {
+        "coin": "MON",
+        "carril": "CARRIL_2 (V->A->R)",
+        "estado_pase": "VIGILANCIA_CERCANA",
+        "urg_efectiva": 52.4,
+        "bb_1h": 5.82,
+        "precio": 0.008966,
+        "vol_5m_x": 1.74,
+        "flags": "OK"
+      },
+      {
+        "coin": "LPT",
+        "carril": "CARRIL_1 (V->R)",
+        "estado_pase": "VIGILANCIA_CERCANA",
+        "urg_efectiva": 51.1,
+        "bb_1h": 4.89,
+        "precio": 0.644,
+        "vol_5m_x": 1.15,
+        "flags": "OK"
+      },
+      {
+        "coin": "CAKE",
+        "carril": "CARRIL_2 (V->A->R)",
+        "estado_pase": "VIGILANCIA_CERCANA",
+        "urg_efectiva": 50.3,
+        "bb_1h": 2.72,
+        "precio": 1.488,
+        "vol_5m_x": 0.08,
         "flags": "BAJO_VOL_5M"
       },
       {
         "coin": "XPL",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 53.9,
+        "urg_efectiva": 50.0,
         "bb_1h": 5.19,
         "precio": 0.0236,
-        "vol_5m_x": 1.32,
+        "vol_5m_x": 0.81,
         "flags": "SL_TOCADO_HOY"
-      },
-      {
-        "coin": "CAKE",
-        "carril": "CARRIL_2 (V->A->R)",
-        "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 53.3,
-        "bb_1h": 2.72,
-        "precio": 1.487,
-        "vol_5m_x": 0.48,
-        "flags": "OK"
-      },
-      {
-        "coin": "AERO",
-        "carril": "CARRIL_2 (V->A->R)",
-        "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 51.6,
-        "bb_1h": 5.71,
-        "precio": 0.3809,
-        "vol_5m_x": 1.25,
-        "flags": "SL_TOCADO_HOY"
-      },
-      {
-        "coin": "MON",
-        "carril": "CARRIL_2 (V->A->R)",
-        "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 51.3,
-        "bb_1h": 5.82,
-        "precio": 0.008952,
-        "vol_5m_x": 0.76,
-        "flags": "OK"
-      },
-      {
-        "coin": "ADX",
-        "carril": "CARRIL_1 (V->R)",
-        "estado_pase": "VIGILANCIA_CERCANA",
-        "urg_efectiva": 50.5,
-        "bb_1h": 2.56,
-        "precio": 0.0261,
-        "vol_5m_x": 0.04,
-        "flags": "BAJO_VOL_5M"
       },
       {
         "coin": "CRV",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "EN_ESPERA_CAJA",
-        "urg_efectiva": 47.6,
+        "urg_efectiva": 47.5,
         "bb_1h": 5.53,
-        "precio": 0.1296,
-        "vol_5m_x": 0.14,
+        "precio": 0.1297,
+        "vol_5m_x": 0.13,
         "flags": "BAJO_VOL_5M"
       },
       {
-        "coin": "LPT",
-        "carril": "CARRIL_1 (V->R)",
+        "coin": "AERO",
+        "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "EN_ESPERA_CAJA",
-        "urg_efectiva": 46.5,
-        "bb_1h": 4.89,
-        "precio": 0.644,
-        "vol_5m_x": 0.54,
-        "flags": "OK"
+        "urg_efectiva": 46.3,
+        "bb_1h": 5.71,
+        "precio": 0.381,
+        "vol_5m_x": 1.38,
+        "flags": "SL_TOCADO_HOY"
       },
       {
         "coin": "GRAM",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "EN_ESPERA_CAJA",
-        "urg_efectiva": 45.9,
+        "urg_efectiva": 43.0,
         "bb_1h": 3.16,
-        "precio": 0.692,
-        "vol_5m_x": 1.02,
+        "precio": 0.691,
+        "vol_5m_x": 0.64,
         "flags": "SL_TOCADO_HOY"
       },
       {
         "coin": "ORCA",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "EN_ESPERA_CAJA",
-        "urg_efectiva": 28.9,
+        "urg_efectiva": 24.9,
         "bb_1h": 3.52,
-        "precio": 1.0,
-        "vol_5m_x": 0.58,
-        "flags": "SL_TOCADO_HOY"
+        "precio": 1.001,
+        "vol_5m_x": 0.05,
+        "flags": "BAJO_VOL_5M,SL_TOCADO_HOY"
       },
       {
         "coin": "MARSCOIN",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "EN_ESPERA_CAJA",
-        "urg_efectiva": 22.2,
+        "urg_efectiva": 21.9,
         "bb_1h": 7.38,
         "precio": 0.0366,
-        "vol_5m_x": 0.08,
+        "vol_5m_x": 0.03,
         "flags": "BAJO_VOL_5M,COMPRESION_MEDIA"
       },
       {
         "coin": "ZRO",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "EN_ESPERA_CAJA",
-        "urg_efectiva": 17.4,
+        "urg_efectiva": 17.0,
         "bb_1h": 13.25,
-        "precio": 0.532,
-        "vol_5m_x": 0.25,
+        "precio": 0.522,
+        "vol_5m_x": 1.04,
         "flags": "FUERA_CAJA_BB>10,SL_TOCADO_HOY"
       },
       {
         "coin": "SAHARA",
         "carril": "CARRIL_2 (V->A->R)",
         "estado_pase": "EN_ESPERA_CAJA",
-        "urg_efectiva": 1.6,
+        "urg_efectiva": 1.5,
         "bb_1h": 12.79,
         "precio": 0.00402,
-        "vol_5m_x": 0.14,
+        "vol_5m_x": 0.13,
         "flags": "BAJO_VOL_5M,FUERA_CAJA_BB>10"
       }
     ],
@@ -835,50 +845,50 @@
       {
         "coin": "HOME",
         "precio_inicial": 0.00929,
-        "precio": 0.01442,
-        "subida_hoy_pct": 55.22,
+        "precio": 0.01538,
+        "subida_hoy_pct": 65.55,
         "max_subida_hoy_pct": 80.52
       },
       {
         "coin": "FRAX",
         "precio_inicial": 0.3663,
-        "precio": 0.334,
-        "subida_hoy_pct": -8.82,
+        "precio": 0.3295,
+        "subida_hoy_pct": -10.05,
         "max_subida_hoy_pct": 65.79
       },
       {
         "coin": "BANK",
         "precio_inicial": 0.0138,
-        "precio": 0.0214,
-        "subida_hoy_pct": 55.07,
+        "precio": 0.0212,
+        "subida_hoy_pct": 53.62,
         "max_subida_hoy_pct": 52.17
       },
       {
         "coin": "BANANA",
         "precio_inicial": 2.276,
-        "precio": 3.284,
-        "subida_hoy_pct": 44.29,
+        "precio": 3.336,
+        "subida_hoy_pct": 46.57,
         "max_subida_hoy_pct": 48.51
       },
       {
         "coin": "ZRX",
         "precio_inicial": 0.0608,
-        "precio": 0.0645,
-        "subida_hoy_pct": 6.09,
+        "precio": 0.0644,
+        "subida_hoy_pct": 5.92,
         "max_subida_hoy_pct": 40.63
       },
       {
         "coin": "CETUS",
         "precio_inicial": 0.01276,
-        "precio": 0.01572,
-        "subida_hoy_pct": 23.2,
+        "precio": 0.01579,
+        "subida_hoy_pct": 23.75,
         "max_subida_hoy_pct": 36.99
       },
       {
         "coin": "GPROB",
         "precio_inicial": 0.75,
-        "precio": 0.81,
-        "subida_hoy_pct": 8.0,
+        "precio": 0.8,
+        "subida_hoy_pct": 6.67,
         "max_subida_hoy_pct": 33.33
       },
       {
@@ -898,29 +908,29 @@
       {
         "coin": "DIA",
         "precio_inicial": 0.145,
-        "precio": 0.1574,
-        "subida_hoy_pct": 8.55,
+        "precio": 0.159,
+        "subida_hoy_pct": 9.66,
         "max_subida_hoy_pct": 23.1
       },
       {
         "coin": "HUMA",
         "precio_inicial": 0.00507,
-        "precio": 0.00514,
-        "subida_hoy_pct": 1.38,
+        "precio": 0.00516,
+        "subida_hoy_pct": 1.78,
         "max_subida_hoy_pct": 19.92
       },
       {
         "coin": "MEME",
         "precio_inicial": 0.000364,
-        "precio": 0.000404,
-        "subida_hoy_pct": 10.99,
+        "precio": 0.000405,
+        "subida_hoy_pct": 11.26,
         "max_subida_hoy_pct": 16.48
       },
       {
         "coin": "BARD",
         "precio_inicial": 0.0833,
-        "precio": 0.0956,
-        "subida_hoy_pct": 14.77,
+        "precio": 0.0959,
+        "subida_hoy_pct": 15.13,
         "max_subida_hoy_pct": 15.61
       },
       {
@@ -933,8 +943,8 @@
       {
         "coin": "PREDICT",
         "precio_inicial": 0.6879,
-        "precio": 0.7154,
-        "subida_hoy_pct": 4.0,
+        "precio": 0.7181,
+        "subida_hoy_pct": 4.39,
         "max_subida_hoy_pct": 12.56
       },
       {
@@ -947,8 +957,8 @@
       {
         "coin": "AEVO",
         "precio_inicial": 0.01477,
-        "precio": 0.01461,
-        "subida_hoy_pct": -1.08,
+        "precio": 0.01458,
+        "subida_hoy_pct": -1.29,
         "max_subida_hoy_pct": 11.58
       },
       {
@@ -961,15 +971,15 @@
       {
         "coin": "HAEDAL",
         "precio_inicial": 0.014,
-        "precio": 0.01579,
-        "subida_hoy_pct": 12.79,
+        "precio": 0.01599,
+        "subida_hoy_pct": 14.21,
         "max_subida_hoy_pct": 10.5
       },
       {
         "coin": "PUMP",
         "precio_inicial": 0.003239,
-        "precio": 0.003476,
-        "subida_hoy_pct": 7.32,
+        "precio": 0.003475,
+        "subida_hoy_pct": 7.29,
         "max_subida_hoy_pct": 10.37
       },
       {
@@ -982,29 +992,29 @@
       {
         "coin": "CHIP",
         "precio_inicial": 0.01859,
-        "precio": 0.02057,
-        "subida_hoy_pct": 10.65,
+        "precio": 0.02059,
+        "subida_hoy_pct": 10.76,
         "max_subida_hoy_pct": 9.2
       },
       {
         "coin": "METIS",
         "precio_inicial": 1.63,
-        "precio": 1.79,
-        "subida_hoy_pct": 9.82,
+        "precio": 1.78,
+        "subida_hoy_pct": 9.2,
         "max_subida_hoy_pct": 9.2
       },
       {
         "coin": "MON",
         "precio_inicial": 0.008696,
-        "precio": 0.008952,
-        "subida_hoy_pct": 2.94,
+        "precio": 0.008966,
+        "subida_hoy_pct": 3.1,
         "max_subida_hoy_pct": 9.07
       },
       {
         "coin": "ASTR",
         "precio_inicial": 0.003416,
-        "precio": 0.003526,
-        "subida_hoy_pct": 3.22,
+        "precio": 0.003519,
+        "subida_hoy_pct": 3.02,
         "max_subida_hoy_pct": 8.96
       },
       {
@@ -1017,8 +1027,8 @@
       {
         "coin": "ALGO",
         "precio_inicial": 0.1023,
-        "precio": 0.1103,
-        "subida_hoy_pct": 7.82,
+        "precio": 0.1109,
+        "subida_hoy_pct": 8.41,
         "max_subida_hoy_pct": 8.7
       },
       {
@@ -1031,78 +1041,78 @@
       {
         "coin": "ZEC",
         "precio_inicial": 786.3,
-        "precio": 873.3,
-        "subida_hoy_pct": 11.06,
+        "precio": 865.8,
+        "subida_hoy_pct": 10.11,
         "max_subida_hoy_pct": 8.47
       },
       {
         "coin": "SFP",
         "precio_inicial": 0.1478,
-        "precio": 0.1508,
-        "subida_hoy_pct": 2.03,
+        "precio": 0.1515,
+        "subida_hoy_pct": 2.5,
         "max_subida_hoy_pct": 8.19
       },
       {
         "coin": "ZKP",
         "precio_inicial": 0.0212,
-        "precio": 0.0225,
-        "subida_hoy_pct": 6.13,
+        "precio": 0.0226,
+        "subida_hoy_pct": 6.6,
         "max_subida_hoy_pct": 8.02
       },
       {
         "coin": "STRK",
         "precio_inicial": 0.05499,
-        "precio": 0.05963,
-        "subida_hoy_pct": 8.44,
+        "precio": 0.05942,
+        "subida_hoy_pct": 8.06,
         "max_subida_hoy_pct": 8.02
       },
       {
         "coin": "ZAMA",
         "precio_inicial": 0.02789,
-        "precio": 0.02983,
-        "subida_hoy_pct": 6.96,
+        "precio": 0.02987,
+        "subida_hoy_pct": 7.1,
         "max_subida_hoy_pct": 7.85
       },
       {
         "coin": "SPK",
         "precio_inicial": 0.014394,
-        "precio": 0.015056,
-        "subida_hoy_pct": 4.6,
+        "precio": 0.015177,
+        "subida_hoy_pct": 5.44,
         "max_subida_hoy_pct": 7.82
       },
       {
         "coin": "BB",
         "precio_inicial": 0.00317,
-        "precio": 0.00329,
-        "subida_hoy_pct": 3.79,
+        "precio": 0.00328,
+        "subida_hoy_pct": 3.47,
         "max_subida_hoy_pct": 7.57
       },
       {
         "coin": "PENGU",
         "precio_inicial": 0.00312,
-        "precio": 0.003422,
-        "subida_hoy_pct": 9.68,
+        "precio": 0.003395,
+        "subida_hoy_pct": 8.81,
         "max_subida_hoy_pct": 7.56
       },
       {
         "coin": "YB",
         "precio_inicial": 0.0485,
-        "precio": 0.0541,
-        "subida_hoy_pct": 11.55,
+        "precio": 0.0536,
+        "subida_hoy_pct": 10.52,
         "max_subida_hoy_pct": 7.42
       },
       {
         "coin": "MMT",
         "precio_inicial": 0.1351,
-        "precio": 0.1465,
-        "subida_hoy_pct": 8.44,
+        "precio": 0.1468,
+        "subida_hoy_pct": 8.66,
         "max_subida_hoy_pct": 7.4
       },
       {
         "coin": "BROCCOLI714",
         "precio_inicial": 0.01222,
-        "precio": 0.0126,
-        "subida_hoy_pct": 3.11,
+        "precio": 0.01261,
+        "subida_hoy_pct": 3.19,
         "max_subida_hoy_pct": 7.36
       },
       {
@@ -1115,36 +1125,36 @@
       {
         "coin": "UNI",
         "precio_inicial": 4.507,
-        "precio": 4.6,
-        "subida_hoy_pct": 2.06,
+        "precio": 4.596,
+        "subida_hoy_pct": 1.97,
         "max_subida_hoy_pct": 7.34
       },
       {
         "coin": "BANANAS31",
         "precio_inicial": 0.004756,
-        "precio": 0.005018,
-        "subida_hoy_pct": 5.51,
+        "precio": 0.005022,
+        "subida_hoy_pct": 5.59,
         "max_subida_hoy_pct": 7.11
       },
       {
         "coin": "CFG",
         "precio_inicial": 0.0578,
-        "precio": 0.0596,
-        "subida_hoy_pct": 3.11,
+        "precio": 0.0599,
+        "subida_hoy_pct": 3.63,
         "max_subida_hoy_pct": 7.09
       },
       {
         "coin": "EDEN",
         "precio_inicial": 0.04698,
-        "precio": 0.05256,
-        "subida_hoy_pct": 11.88,
+        "precio": 0.05187,
+        "subida_hoy_pct": 10.41,
         "max_subida_hoy_pct": 7.05
       },
       {
         "coin": "CTK",
         "precio_inicial": 0.061,
-        "precio": 0.0647,
-        "subida_hoy_pct": 6.07,
+        "precio": 0.0648,
+        "subida_hoy_pct": 6.23,
         "max_subida_hoy_pct": 7.05
       },
       {
@@ -1157,50 +1167,50 @@
       {
         "coin": "NIGHT",
         "precio_inicial": 0.03916,
-        "precio": 0.04015,
-        "subida_hoy_pct": 2.53,
+        "precio": 0.04013,
+        "subida_hoy_pct": 2.48,
         "max_subida_hoy_pct": 7.02
       },
       {
         "coin": "BOME",
         "precio_inicial": 0.0004168,
-        "precio": 0.0004305,
-        "subida_hoy_pct": 3.29,
+        "precio": 0.0004321,
+        "subida_hoy_pct": 3.67,
         "max_subida_hoy_pct": 6.96
       },
       {
         "coin": "ROBO",
         "precio_inicial": 0.00246,
-        "precio": 0.00259,
-        "subida_hoy_pct": 5.28,
+        "precio": 0.0026,
+        "subida_hoy_pct": 5.69,
         "max_subida_hoy_pct": 6.91
       },
       {
         "coin": "GENIUS",
         "precio_inicial": 0.1823,
-        "precio": 0.1876,
-        "subida_hoy_pct": 2.91,
+        "precio": 0.1951,
+        "subida_hoy_pct": 7.02,
         "max_subida_hoy_pct": 6.86
       },
       {
         "coin": "JST",
         "precio_inicial": 0.16854,
-        "precio": 0.18126,
-        "subida_hoy_pct": 7.55,
+        "precio": 0.18154,
+        "subida_hoy_pct": 7.71,
         "max_subida_hoy_pct": 6.14
       },
       {
         "coin": "MEGA",
         "precio_inicial": 0.03487,
-        "precio": 0.03601,
-        "subida_hoy_pct": 3.27,
+        "precio": 0.03602,
+        "subida_hoy_pct": 3.3,
         "max_subida_hoy_pct": 5.85
       },
       {
         "coin": "FIL",
         "precio_inicial": 0.4171,
-        "precio": 0.4365,
-        "subida_hoy_pct": 4.65,
+        "precio": 0.4362,
+        "subida_hoy_pct": 4.58,
         "max_subida_hoy_pct": 5.8
       }
     ],
@@ -1212,11 +1222,11 @@
         "JST",
         "CHIP",
         "AT",
-        "XPL",
-        "CAKE",
-        "AERO",
         "MON",
+        "CAKE",
+        "XPL",
         "CRV",
+        "AERO",
         "GRAM",
         "ORCA",
         "MARSCOIN",
