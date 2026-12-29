@@ -307,7 +307,10 @@ def _es_pase_preexplosion(item):
     est = int(item.get("estrellas", 1))
     if est == 3 and bool(item.get("graduada_hoy", False)):
         return True
-    if est == 2 and float(item.get("vol_surge", 0.0)) >= 1.5 and float(item.get("var_seq_pct", 0.0)) >= 3.0:
+    var_seq = item.get("var_seq_pct")
+    if var_seq is None:
+        var_seq = item.get("var_seq", 0.0)
+    if est == 2 and float(item.get("vol_surge", 0.0)) >= 1.5 and float(var_seq or 0.0) >= 3.0:
         return True
     return False
 
@@ -1090,6 +1093,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
             var_act = round(((p_act - p_ini_final) / p_ini_final) * 100, 2) if p_ini_final > 0 else 0.0
             max_g = max(float(prev.get("max_gain_pct") or 0.0), max(0.0, var_act))
             max_dd = min(float(prev.get("max_dd_pct") or 0.0), min(0.0, var_act))
+            pasa_pre_exp = bool(prev.get("pasa_pre_exp", False)) or _es_pase_preexplosion(it)
 
             hist_comp[key] = {
                 "id": key,
@@ -1102,6 +1106,7 @@ def actualizar_historial_completo_tactico(historial, mapa_mkt, mapa_pre, grupos)
                 "vio_verde": bool(it.get("vio_verde", True)),
                 "vio_amarillo": bool(it.get("vio_amarillo", et_max >= 2)),
                 "es_roja_comprimida": bool(it.get("es_roja_comprimida", False)),
+                "pasa_pre_exp": pasa_pre_exp,
                 "rep_efectiva": int(it.get("rep_efectiva", 1)),
                 "precio_inicio": p_ini_final,
                 "precio_actual": p_act,
@@ -1680,12 +1685,9 @@ def _cargar_mapa_ganadoras_top10(wb):
             if wb_g is not None:
                 wb_g.close()
 
-    # Sincroniza también desde historial_ganadoras.json para no quedar desfasado por el .xlsx espejo
+    # Solo avanza max_fecha_gan desde fechas de registros reales (evita falso STRICT_OK por fecha_corte_art)
     dg, _ = cargar_json_auditado(HISTORIAL_GANADORAS_FILE)
     if isinstance(dg, dict):
-        corte_json = str(dg.get("fecha_corte_art") or "")[:10]
-        if re.match(r"^\d{4}-\d{2}-\d{2}$", corte_json) and corte_json > max_fecha_gan:
-            max_fecha_gan = corte_json
         for k, v in dg.items():
             if re.match(r"^\d{4}-\d{2}-\d{2}$", str(k)) and isinstance(v, list) and v:
                 if str(k) > max_fecha_gan:
@@ -1961,6 +1963,8 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
         p_max = max(p_ini, p_act, float(r.get("precio_max") or 0.0))
         if p_ini <= 0 or p_ini >= MAX_PRECIO_SPOT:
             continue
+        # Paridad 1:1 con _es_pase_preexplosion(): incluye ROJA y AMARILLA con impulso
+        pasa_pre_exp = (cat == "ROJA") or bool(r.get("pasa_pre_exp", False))
         clave = (f_str, moneda, cat)
         if clave in existentes:
             row_idx = existentes[clave]
@@ -1968,7 +1972,7 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
             if p_max > float(ws3.cell(row_idx, 14).value or 0.0):
                 ws3.cell(row_idx, 14).value = p_max
             ws3.cell(row_idx, 24).value = r.get("resultado_real", ws3.cell(row_idx, 24).value)
-            if cat == "ROJA":
+            if pasa_pre_exp:
                 ws3.cell(row_idx, 25).value = "SÍ ➔ PRE-EXPLOSIÓN (ETAPA VERDE)"
                 ws3.cell(row_idx, 34).value = "✅ PASA A PRE-EXPLOSIÓN (ETAPA VERDE)"
         else:
@@ -1990,7 +1994,9 @@ def actualizar_excel_tactico(hist_comp, grupos, reporte_ia, mapa_mkt=None, t0=0.
             ws3.cell(last_r3, 22, r.get("fib_tag", "Fib N/D"))
             ws3.cell(last_r3, 23, float(r.get("rsi_1h") or 50.0))
             ws3.cell(last_r3, 24, r.get("resultado_real", "EN_MADURACION (<=3d)"))
-            ws3.cell(last_r3, 25, "SÍ ➔ PRE-EXPLOSIÓN (ETAPA VERDE)" if cat == "ROJA" else "NO")
+            ws3.cell(last_r3, 25, "SÍ ➔ PRE-EXPLOSIÓN (ETAPA VERDE)" if pasa_pre_exp else "NO")
+            if pasa_pre_exp:
+                ws3.cell(last_r3, 34, "✅ PASA A PRE-EXPLOSIÓN (ETAPA VERDE)")
             ws3.cell(last_r3, 27, r.get("origen_dato", "Bot Cazador Táctico"))
             ws3.cell(last_r3, 35, "SÍ (65.5%)" if r.get("en_confluencia") else "NO")
             existentes[clave] = last_r3
