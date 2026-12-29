@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache_matriz_live.json
-          key: matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py', 'bot_pre_explosion_v3_sincronizado.py') }}
+          key: matriz-live-cache-${{ github.ref_name }}-${{ hashFiles('bot_matriz_central.py', 'bot_pre_explosion_v3_sincronizado.py', 'bot_pre_explosion_v3.py') }}
           restore-keys: |
             matriz-live-cache-${{ github.ref_name }}-
             matriz-live-cache-
@@ -115,8 +115,11 @@ jobs:
               --ganadoras "$GANADORAS_EXCEL_PATH" \
               --signals "$SIGNALS_JSON_PATH" \
               --state-json "$STATE_JSON_PATH"
+          elif [ -f "bot_pre_explosion_v3.py" ]; then
+            echo "Usando bot_pre_explosion_v3.py"
+            python bot_pre_explosion_v3.py --once --tech-scan --thread-id 2464
           else
-            echo "ERROR: No se encontró bot_pre_explosion_v3_sincronizado.py en la raíz del repo."
+            echo "ERROR: No se encontró script de Pre-Explosión en la raíz del repo."
             ls -la
             exit 1
           fi
@@ -236,10 +239,11 @@ jobs:
         env:
           TELEGRAM_TOPIC_ID: "33812"
           TELEGRAM_THREAD_ID: "33812"
+          AUDIT_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
         run: |
           if [ -f "bot_matriz_central.py" ]; then
             echo "Ejecutando bot_matriz_central.py..."
-            python bot_matriz_central.py --once --thread-id 33812
+            python bot_matriz_central.py --once --thread-id 33812 --excel "$MATRIZ_EXCEL_PATH"
           else
             echo "ERROR: No se encontró bot_matriz_central.py en la raíz del repo."
             ls -la
