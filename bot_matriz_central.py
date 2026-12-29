@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (v6.1 - ESPEJO LIMPIO MATRIZ_CENTRAL_MAESTRA)
-------------------------------------------------------------------
-Sincroniza en vivo las 12 hojas reales de MATRIZ_CENTRAL_MAESTRA.xlsx:
-- 0_RESUMEN_EJECUTIVO
-- 1_POOL_VERDE_ACUMULATIVO
-- 1.1_ESPEJO_PASE_CAZADOR     (espejo exacto de 12_PASE_PREEXPLOSION_DIA en Cazador V6)
-- 1.2_ANALISIS_VERDE          (espejo exacto de 3_VERDES_ANALISIS en Auditoría v13)
-- 1.3_CARRIL_VERDE_A_ROJO     (renombrada desde 5_CARRIL_VERDE_A_ROJA)
-- 2_ETAPA2_AMARILLAS_SEGUIMIENTO
-- 3_ETAPA3_ROJAS_EXPANSION
-- 4_ETAPA4_ROJAS_PREGATILLO
-- 6_PRE_EXPLOSION_PROCESO
-- 7_AUTOPSIA_GANADORAS
-- 8_AUTOPSIA_ROJAS_MENSUAL
-- 15_COMPRIMIDAS_SEG_CONTINUO (actualiza solo columnas vivas F:L sin borrar A:E)
-
-Características:
-- Modo SIN BORRADO: nunca elimina filas históricas.
-- Las pestañas espejo (1.1 y 1.2) copian valores/estilos sin hacer cálculos nuevos.
-- Backup automático (.BACKUP_SEGURIDAD.xlsx) en directorio temporal antes de cada guardado atómico.
-- Estado propio aislado: estado_matriz_central.json (no pisa estado_alertas_cripto.json).
-- Escaneo técnico 5m/15m/1h/4h/1d ACTIVO por defecto (--no-tech-scan para desactivar).
-- Envío de MATRIZ_CENTRAL_MAESTRA.xlsx + resumen limpio al tópico de Telegram (33812).
+bot_matriz_central.py (v6.2 - ESPEJO COMPLETO 17 HOJAS + E6 UNIFICADA POR DÍA)
+------------------------------------------------------------------------------
+Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
+ 1.  0_RESUMEN_EJECUTIVO
+ 2.  1_POOL_VERDE_ACUMULATIVO
+ 3.  1.1_ESPEJO_PASE_CAZADOR       (espejo de 12_PASE_PREEXPLOSION_DIA en Cazador V6)
+ 4.  1.2_ANALISIS_VERDE            (espejo de 3_VERDES_ANALISIS en Auditoría v13)
+ 5.  1.3_CARRIL_VERDE_A_ROJO       (renombrada desde 5_CARRIL_VERDE_A_ROJA)
+ 6.  2_ETAPA2_AMARILLAS_SEGUIMIENTO
+ 7.  2.1_AMARILLAS_POR_DIA         (espejo de 13_AMARILLAS_POR_DIA en Cazador V6)
+ 8.  2.2_AMARILLAS_ANALISIS        (espejo de 4_AMARILLAS_ANALISIS en Auditoría v13)
+ 9.  3_ETAPA3_ROJAS_EXPANSION
+10.  3.1_ROJAS_POR_DIA             (espejo de 14_ROJAS_POR_DIA en Cazador V6)
+11.  3.2_ROJAS_Y_COMPRIMIDAS       (espejo de 5_ROJAS_Y_COMPRIMIDAS en Auditoría v13)
+12.  3.3_COMPRIMIDAS_TRADER        (espejo de 5B_COMPRIMIDAS_TRADER en Auditoría v13)
+13.  15_COMPRIMIDAS_SEG_CONTINUO   (actualiza solo columnas vivas F:L sin borrar A:E)
+14.  4_ETAPA4_ROJAS_PREGATILLO
+15.  6_PRE_EXPLOSION_PROCESO       (unificada por día: 6_PREGATILLO_5M_CARRIL2 + 5D + 5E)
+16.  7_AUTOPSIA_GANADORAS
+17.  8_AUTOPSIA_ROJAS_MENSUAL
 """
 
 from __future__ import annotations
@@ -49,6 +46,8 @@ from urllib.parse import quote
 
 import openpyxl
 from openpyxl.cell.cell import MergedCell
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 import pandas as pd
 
 try:
@@ -57,7 +56,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "MATRIZ CENTRAL v6.1 SYNC-BLINDADO"
+BOT_NAME = "MATRIZ CENTRAL v6.2 SYNC-BLINDADO"
 
 # Separación estricta: Matriz Central NUNCA usa AUDIT_EXCEL_PATH como archivo propio
 DEFAULT_EXCEL_FILE = os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
@@ -75,11 +74,18 @@ _raw_tid = os.getenv("TELEGRAM_THREAD_ID", os.getenv("TELEGRAM_TOPIC_ID", "33812
 DEFAULT_THREAD_ID: Optional[int] = int(_raw_tid) if _raw_tid.isdigit() else 33812
 DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/").strip()
 
-# Nombres y orden oficial de pestañas
+# Nombres y orden oficial de las 17 pestañas
 SHEET_ESPEJO_CAZADOR = "1.1_ESPEJO_PASE_CAZADOR"
 SHEET_ANALISIS_VERDE = "1.2_ANALISIS_VERDE"
 SHEET_CARRIL_VR = "1.3_CARRIL_VERDE_A_ROJO"
 SHEET_CARRIL_VR_LEGACY = "5_CARRIL_VERDE_A_ROJA"
+
+SHEET_AMARILLAS_DIA = "2.1_AMARILLAS_POR_DIA"
+SHEET_AMARILLAS_ANALISIS = "2.2_AMARILLAS_ANALISIS"
+
+SHEET_ROJAS_DIA = "3.1_ROJAS_POR_DIA"
+SHEET_ROJAS_COMPRIMIDAS = "3.2_ROJAS_Y_COMPRIMIDAS"
+SHEET_COMPRIMIDAS_TRADER = "3.3_COMPRIMIDAS_TRADER"
 
 DESIRED_SHEET_ORDER: List[str] = [
     "0_RESUMEN_EJECUTIVO",
@@ -88,12 +94,17 @@ DESIRED_SHEET_ORDER: List[str] = [
     SHEET_ANALISIS_VERDE,
     SHEET_CARRIL_VR,
     "2_ETAPA2_AMARILLAS_SEGUIMIENTO",
+    SHEET_AMARILLAS_DIA,
+    SHEET_AMARILLAS_ANALISIS,
     "3_ETAPA3_ROJAS_EXPANSION",
+    SHEET_ROJAS_DIA,
+    SHEET_ROJAS_COMPRIMIDAS,
+    SHEET_COMPRIMIDAS_TRADER,
+    "15_COMPRIMIDAS_SEG_CONTINUO",
     "4_ETAPA4_ROJAS_PREGATILLO",
     "6_PRE_EXPLOSION_PROCESO",
     "7_AUTOPSIA_GANADORAS",
     "8_AUTOPSIA_ROJAS_MENSUAL",
-    "15_COMPRIMIDAS_SEG_CONTINUO",
 ]
 
 EXCLUDED_HIGH_CAP: Set[str] = {
@@ -334,7 +345,7 @@ def guardar_excel_atomico(wb: openpyxl.Workbook, target_path: Path) -> None:
 
 
 # ==============================================================================
-# CLONADO ESPEJO SIN CÁLCULOS Y REORDENAMIENTO DE PESTAÑAS
+# CLONADO ESPEJO SIN CÁLCULOS Y RECONSTRUCCIÓN DE 6_PRE_EXPLOSION_PROCESO
 # ==============================================================================
 def clonar_hoja_espejo(
     wb_dst: openpyxl.Workbook,
@@ -357,7 +368,6 @@ def clonar_hoja_espejo(
             return False
 
         ws_src_f = wb_src_f[src_sheet_name]
-        # Si alguna celda tiene fórmulas cruzadas ('!'), reemplazamos por valor evaluado para evitar #REF!
         wb_src_v = openpyxl.load_workbook(src_excel_path, data_only=True)
         ws_src_v = wb_src_v[src_sheet_name]
 
@@ -415,8 +425,233 @@ def clonar_hoja_espejo(
             wb_src_v.close()
 
 
+def construir_hoja_6_unificada_por_dia(
+    wb_dst: openpyxl.Workbook,
+    auditoria_path: Optional[Path],
+    header_tag: str,
+    tickers_24h: Dict[str, Dict[str, float]],
+) -> int:
+    """
+    Construye 6_PRE_EXPLOSION_PROCESO unificando desde Auditoría v13:
+      - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy)
+      - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
+      - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
+    Retorna cantidad de registros cargados (0 si no se pudo construir y hay que usar respaldo).
+    """
+    if not auditoria_path or not auditoria_path.exists():
+        return 0
+
+    wb_aud: Optional[openpyxl.Workbook] = None
+    try:
+        wb_aud = openpyxl.load_workbook(auditoria_path, data_only=True)
+        req_sheets = ("6_PREGATILLO_5M_CARRIL2", "5D_SEGUIMIENTO_ROJAS_DIARIO", "5E_TESOROS_CICLO_COMPLETO")
+        if not all(s in wb_aud.sheetnames for s in req_sheets):
+            logger.warning("Faltan hojas para reconstruir 6_PRE_EXPLOSION_PROCESO desde %s", auditoria_path.name)
+            return 0
+
+        # 1) Bloque superior: activas en 6_PREGATILLO_5M_CARRIL2
+        ws6p = wb_aud["6_PREGATILLO_5M_CARRIL2"]
+        pregat_rows: List[Dict[str, Any]] = []
+        for r in range(6, ws6p.max_row + 1):
+            rank = ws6p.cell(r, 1).value
+            mon = ws6p.cell(r, 2).value
+            if str(rank or "").startswith("2."):
+                break
+            if isinstance(rank, (int, float)) and mon:
+                mon_norm = str(mon).strip().upper()
+                p_live = safe_float(tickers_24h.get(mon_norm, {}).get("lastPrice"), 0.0)
+                pregat_rows.append({
+                    "Rank": int(rank),
+                    "Moneda": mon_norm,
+                    "Carril_Origen": ws6p.cell(r, 3).value,
+                    "Estado_Pase": ws6p.cell(r, 4).value,
+                    "Urg_Efectiva": ws6p.cell(r, 5).value,
+                    "Precio_Actual": p_live if p_live > 0 else ws6p.cell(r, 6).value,
+                    "Checks_15m": ws6p.cell(r, 7).value,
+                    "OB_Ratio": ws6p.cell(r, 8).value,
+                    "BB_Width_1h": ws6p.cell(r, 9).value,
+                    "Alineacion_5m": ws6p.cell(r, 10).value,
+                    "EMAs_5m": ws6p.cell(r, 11).value,
+                    "MACD_5m": ws6p.cell(r, 12).value,
+                    "Vol_Surge_5m": ws6p.cell(r, 13).value,
+                })
+        pregat_map = {x["Moneda"]: x for x in pregat_rows}
+        wb_aud.close()
+        wb_aud = None
+
+        # 2) Base diaria 5D y enriquecimiento 5E
+        df_5d = pd.read_excel(auditoria_path, sheet_name="5D_SEGUIMIENTO_ROJAS_DIARIO", header=3)
+        df_5d["Fecha_Roja"] = df_5d["Fecha_Roja"].astype(str).str[:10]
+        df_5d = df_5d[df_5d["Fecha_Roja"].str.match(r"^\d{4}-\d{2}-\d{2}$")].copy()
+        df_5d["Moneda_Norm"] = df_5d["Moneda"].astype(str).str.strip().str.upper()
+        df_5d = df_5d.sort_values(by=["Fecha_Roja", "Moneda_Norm"], ascending=[False, True]).reset_index(drop=True)
+
+        df_5e = pd.read_excel(auditoria_path, sheet_name="5E_TESOROS_CICLO_COMPLETO", header=3)
+        df_5e["Moneda_Norm"] = df_5e["Moneda"].astype(str).str.strip().str.upper()
+        tesoros_map = df_5e.drop_duplicates("Moneda_Norm").set_index("Moneda_Norm").to_dict("index")
+
+        # 3) Crear hoja 6_PRE_EXPLOSION_PROCESO limpia y estilizada
+        target_name = "6_PRE_EXPLOSION_PROCESO"
+        if target_name in wb_dst.sheetnames:
+            del wb_dst[target_name]
+        ws = wb_dst.create_sheet(title=target_name)
+        ws.sheet_properties.tabColor = "0284C7"
+        ws.views.sheetView[0].showGridLines = True
+
+        title_fill = PatternFill("solid", fgColor="0F172A")
+        sub_fill = PatternFill("solid", fgColor="0284C7")
+        sec_fill = PatternFill("solid", fgColor="1E3A8A")
+        hdr_fill = PatternFill("solid", fgColor="1E293B")
+        day_fill = PatternFill("solid", fgColor="E0F2FE")
+        win_fill = PatternFill("solid", fgColor="DCFCE7")
+        warn_fill = PatternFill("solid", fgColor="FEF9C3")
+        loss_fill = PatternFill("solid", fgColor="FEE2E2")
+        thin = Side(style="thin", color="CBD5E1")
+        border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+        f_title = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+        f_sub = Font(name="Arial", size=9, italic=True, color="FFFFFF")
+        f_sec = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+        f_hdr = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+        f_data = Font(name="Arial", size=9, color="0F172A")
+        f_day = Font(name="Arial", size=9, bold=True, color="0369A1")
+
+        ws.merge_cells("A1:M1")
+        ws["A1"] = "ETAPA 6 • PRE-EXPLOSIÓN PROCESO UNIFICADO POR DÍA (PRE-GATILLO 5M + ROJAS DIARIAS + TESOROS)"
+        ws["A1"].fill = title_fill
+        ws["A1"].font = f_title
+        ws["A1"].alignment = Alignment(vertical="center", horizontal="left", indent=1)
+        ws.row_dimensions[1].height = 26
+
+        ws.merge_cells("A2:M2")
+        ws["A2"] = f"{header_tag} | {len(pregat_rows)} activas Pre-Gatillo • {len(df_5d)} eventos ({df_5d['Fecha_Roja'].nunique()} días)"
+        ws["A2"].fill = sub_fill
+        ws["A2"].font = f_sub
+        ws["A2"].alignment = Alignment(vertical="center", horizontal="left", indent=1)
+        ws.row_dimensions[2].height = 18
+
+        ws.merge_cells("A4:M4")
+        ws["A4"] = f"1. ACTIVAS EN PRE-GATILLO 5M ({len(pregat_rows)} MONEDAS • SYNC 6_PREGATILLO_5M_CARRIL2)"
+        ws["A4"].fill = sec_fill
+        ws["A4"].font = f_sec
+        ws["A4"].alignment = Alignment(vertical="center", indent=1)
+        ws.row_dimensions[4].height = 21
+
+        hdr1 = [
+            "Rank", "Moneda", "Carril Origen", "Estado Pase", "Urg. Efect.", "Precio Actual ($)",
+            "Checks 15m", "OB Ratio", "BB 1h (%)", "Alin. 5m", "EMAs 5m", "MACD 5m", "Vol Surge 5m",
+        ]
+        for c, h in enumerate(hdr1, 1):
+            cell = ws.cell(5, c, h)
+            cell.fill = hdr_fill
+            cell.font = f_hdr
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.border = border
+        ws.row_dimensions[5].height = 20
+
+        r_cur = 6
+        for item in pregat_rows:
+            vals = [
+                item["Rank"], item["Moneda"], item["Carril_Origen"], item["Estado_Pase"],
+                item["Urg_Efectiva"], item["Precio_Actual"], item["Checks_15m"], item["OB_Ratio"],
+                item["BB_Width_1h"], item["Alineacion_5m"], item["EMAs_5m"], item["MACD_5m"], item["Vol_Surge_5m"],
+            ]
+            for c, v in enumerate(vals, 1):
+                cell = ws.cell(r_cur, c, v)
+                cell.font = f_data
+                cell.border = border
+                cell.alignment = Alignment(horizontal="center" if c not in (3, 4, 11, 12) else "left", vertical="center")
+                if c == 6:
+                    cell.number_format = "$0.000000"
+                if c == 4 and str(item["Estado_Pase"]).upper() == "PROMOVIDO_PRE_GATILLO":
+                    cell.fill = win_fill
+            r_cur += 1
+
+        r_cur += 1
+        ws.merge_cells(start_row=r_cur, start_column=1, end_row=r_cur, end_column=13)
+        ws.cell(r_cur, 1, "2. REGISTRO DIARIO UNIFICADO DE ROJAS Y PROCESO (5D + ENRIQUECIDO CON 5E TESOROS Y 6 PRE-GATILLO 5M)")
+        ws.cell(r_cur, 1).fill = sec_fill
+        ws.cell(r_cur, 1).font = f_sec
+        ws.cell(r_cur, 1).alignment = Alignment(vertical="center", indent=1)
+        ws.row_dimensions[r_cur].height = 21
+        r_cur += 1
+
+        hdr2 = [
+            "Fecha", "Moneda", "Veces Roja", "Precio Detec. ($)", "Máx. Sub. Día (%)",
+            "Estado Ganadora", "Diagnóstico", "Pasa Pre-Gatillo 5m",
+            "En 6_PreGatillo (Rank)", "Días Roja→Win (5E)", "Máx. Hist. % (5E)",
+            "Fase / Experiencia (5E)", "Estado Gráfico Hoy",
+        ]
+        for c, h in enumerate(hdr2, 1):
+            cell = ws.cell(r_cur, c, h)
+            cell.fill = hdr_fill
+            cell.font = f_hdr
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.border = border
+        ws.row_dimensions[r_cur].height = 22
+        r_cur += 1
+
+        counts_by_date = df_5d["Fecha_Roja"].value_counts().to_dict()
+        last_date = None
+        for _, row in df_5d.iterrows():
+            f_str = row["Fecha_Roja"]
+            mon = row["Moneda_Norm"]
+            if f_str != last_date:
+                cnt = int(counts_by_date.get(f_str, 0))
+                ws.merge_cells(start_row=r_cur, start_column=1, end_row=r_cur, end_column=13)
+                dc = ws.cell(r_cur, 1, f"📅 {f_str}  ({cnt} monedas)")
+                dc.fill = day_fill
+                dc.font = f_day
+                dc.alignment = Alignment(vertical="center", indent=1)
+                ws.row_dimensions[r_cur].height = 18
+                r_cur += 1
+                last_date = f_str
+
+            pg = pregat_map.get(mon)
+            pg_txt = f"#{pg['Rank']} • {pg['Alineacion_5m']}" if pg else "-"
+            ts = tesoros_map.get(mon, {})
+            vals = [
+                f_str, mon, row["Veces_Roja_Hist"], row["Precio_Deteccion ($)"], row["Max_Subida_Pct"],
+                row["Estado_Ganadora"], row["Diagnostico_Falso_Rojo"], row["Pasa_A_Pre_Gatillo_5m"],
+                pg_txt, ts.get("Dias_Roja_A_Win", "-"), ts.get("Max_Subida_Hist_Pct", "-"),
+                ts.get("Fase_Y_Experiencia", "-"), row["Estado_Grafico_Hoy"],
+            ]
+            for c, v in enumerate(vals, 1):
+                cell = ws.cell(r_cur, c, v)
+                cell.font = f_data
+                cell.border = border
+                cell.alignment = Alignment(horizontal="center" if c in (1, 2, 3, 4, 5, 9, 10, 11) else "left", vertical="center")
+                if c == 4 and pd.notna(v):
+                    cell.number_format = "$0.000000"
+                if c == 6:
+                    est_g = str(row["Estado_Ganadora"] or "").upper()
+                    if "GANADORA" in est_g:
+                        cell.fill = win_fill
+                    elif "FALSO ROJO" in est_g:
+                        cell.fill = loss_fill
+                if c == 9 and pg is not None:
+                    cell.fill = warn_fill
+            r_cur += 1
+
+        widths = [13, 12, 16, 18, 13, 24, 24, 22, 18, 16, 15, 32, 30]
+        for i, w in enumerate(widths, 1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+
+        logger.info(
+            "6_PRE_EXPLOSION_PROCESO unificada: %d activas Pre-Gatillo + %d eventos diarios (%d días).",
+            len(pregat_rows), len(df_5d), df_5d["Fecha_Roja"].nunique(),
+        )
+        return len(pregat_rows) + len(df_5d)
+    except Exception as exc:
+        logger.warning("No se pudo reconstruir 6_PRE_EXPLOSION_PROCESO unificada: %s", exc)
+        return 0
+    finally:
+        if wb_aud is not None:
+            wb_aud.close()
+
+
 def asegurar_nombre_y_orden_pestanas(wb: openpyxl.Workbook) -> None:
-    """Garantiza el renombre 5_CARRIL_VERDE_A_ROJA -> 1.3_CARRIL_VERDE_A_ROJO y el orden oficial."""
+    """Garantiza el renombre 5_CARRIL_VERDE_A_ROJA -> 1.3_CARRIL_VERDE_A_ROJO y el orden oficial de 17 hojas."""
     if SHEET_CARRIL_VR_LEGACY in wb.sheetnames and SHEET_CARRIL_VR not in wb.sheetnames:
         wb[SHEET_CARRIL_VR_LEGACY].title = SHEET_CARRIL_VR
         logger.info("Hoja renombrada: %s -> %s", SHEET_CARRIL_VR_LEGACY, SHEET_CARRIL_VR)
@@ -586,7 +821,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.1", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.2", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -759,7 +994,6 @@ def cargar_jsons_en_vivo(primary_signals: Path, state_json: Path, extra_jsons: O
             loaded.append(jf.name)
             items = []
             if isinstance(data, dict):
-                # Capturar trazabilidad de cadena sin romper si falta algún campo
                 name_low = jf.name.lower()
                 if "reporte_ia_tactico" in name_low:
                     traza["id_ciclo_cazador"] = data.get("id_ciclo") or traza["id_ciclo_cazador"]
@@ -820,7 +1054,7 @@ def cargar_cazador_solo_lectura(cazador_xlsx: Optional[Path]) -> Tuple[Set[str],
 
 
 # ==============================================================================
-# ACTUALIZACIÓN DE LAS 12 HOJAS REALES DE MATRIZ_CENTRAL_MAESTRA.xlsx
+# ACTUALIZACIÓN DE LAS 17 HOJAS OFICIALES DE MATRIZ_CENTRAL_MAESTRA.xlsx
 # ==============================================================================
 def _evaluar_calce_autopsia(bb_1h: Optional[float], vol_5m: Optional[float], taker_pct: Optional[float], ob_ratio: Optional[float], al_5m: str, bb_max: float = 6.2, vol_min: float = 1.8, tk_min: float = 60.0, ob_min: float = 1.25) -> Tuple[str, str]:
     faltas = []
@@ -970,6 +1204,9 @@ def actualizar_matriz_central(
         "e1_act": 0, "e2_act": 0, "e3_act": 0, "e4_act": 0, "e5_act": 0,
         "e6_act": 0, "e7_act": 0, "e8_act": 0, "seg15_act": 0,
         "espejo_11_ok": False, "espejo_12_ok": False,
+        "espejo_21_ok": False, "espejo_22_ok": False,
+        "espejo_31_ok": False, "espejo_32_ok": False, "espejo_33_ok": False,
+        "e6_mode": "FALLBACK",
         "muestra_ganadoras": 0, "top_e4": [],
     }
     e4_universe: Set[str] = set()
@@ -984,14 +1221,35 @@ def actualizar_matriz_central(
     if SHEET_CARRIL_VR_LEGACY in wb.sheetnames and SHEET_CARRIL_VR not in wb.sheetnames:
         wb[SHEET_CARRIL_VR_LEGACY].title = SHEET_CARRIL_VR
 
-    # 1.1_ESPEJO_PASE_CAZADOR (copia exacta de 12_PASE_PREEXPLOSION_DIA)
+    # --- BLOQUE VERDE (Espejos 1.1 y 1.2) ---
     if clonar_hoja_espejo(wb, cazador_xlsx_resolved, "12_PASE_PREEXPLOSION_DIA", SHEET_ESPEJO_CAZADOR, tab_color="2E7D32"):
         stats["espejo_11_ok"] = True
         stats["hojas_actualizadas"] += 1
 
-    # 1.2_ANALISIS_VERDE (copia exacta de 3_VERDES_ANALISIS)
     if clonar_hoja_espejo(wb, auditoria_xlsx_resolved, "3_VERDES_ANALISIS", SHEET_ANALISIS_VERDE, tab_color="1B5E20"):
         stats["espejo_12_ok"] = True
+        stats["hojas_actualizadas"] += 1
+
+    # --- BLOQUE AMARILLO (Espejos 2.1 y 2.2) ---
+    if clonar_hoja_espejo(wb, cazador_xlsx_resolved, "13_AMARILLAS_POR_DIA", SHEET_AMARILLAS_DIA, tab_color="D97706"):
+        stats["espejo_21_ok"] = True
+        stats["hojas_actualizadas"] += 1
+
+    if clonar_hoja_espejo(wb, auditoria_xlsx_resolved, "4_AMARILLAS_ANALISIS", SHEET_AMARILLAS_ANALISIS, tab_color="B45309"):
+        stats["espejo_22_ok"] = True
+        stats["hojas_actualizadas"] += 1
+
+    # --- BLOQUE ROJO Y COMPRIMIDAS (Espejos 3.1, 3.2 y 3.3) ---
+    if clonar_hoja_espejo(wb, cazador_xlsx_resolved, "14_ROJAS_POR_DIA", SHEET_ROJAS_DIA, tab_color="DC2626"):
+        stats["espejo_31_ok"] = True
+        stats["hojas_actualizadas"] += 1
+
+    if clonar_hoja_espejo(wb, auditoria_xlsx_resolved, "5_ROJAS_Y_COMPRIMIDAS", SHEET_ROJAS_COMPRIMIDAS, tab_color="B91C1C"):
+        stats["espejo_32_ok"] = True
+        stats["hojas_actualizadas"] += 1
+
+    if clonar_hoja_espejo(wb, auditoria_xlsx_resolved, "5B_COMPRIMIDAS_TRADER", SHEET_COMPRIMIDAS_TRADER, tab_color="7F1D1D"):
+        stats["espejo_33_ok"] = True
         stats["hojas_actualizadas"] += 1
 
     # 1_POOL_VERDE_ACUMULATIVO y 2_ETAPA2_AMARILLAS_SEGUIMIENTO (mismo esquema 11 cols)
@@ -1116,14 +1374,40 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 16, lm["ob_ratio"])
         stats["hojas_actualizadas"] += 1
 
-    # 6_PRE_EXPLOSION_PROCESO (13 cols)
-    if "6_PRE_EXPLOSION_PROCESO" in wb.sheetnames:
+    # 6_PRE_EXPLOSION_PROCESO (unificada por día desde Auditoría v13; respaldo dinámico con E4 si falta)
+    e6_unif_cnt = construir_hoja_6_unificada_por_dia(wb, auditoria_xlsx_resolved, header_tag, tickers_24h)
+    if e6_unif_cnt > 0:
+        stats["e6_act"] = e6_unif_cnt
+        stats["e6_mode"] = "UNIFICADA_V13"
+        stats["hojas_actualizadas"] += 1
+    elif "6_PRE_EXPLOSION_PROCESO" in wb.sheetnames:
         ws = wb["6_PRE_EXPLOSION_PROCESO"]
         _refrescar_subtitulo(ws)
+        hoy_dt = ahora_art().date()
+        hoy_str = hoy_dt.strftime("%Y-%m-%d")
+        existentes_e6: Set[str] = set()
+        next_num = 1
+        last_data_row = 4
+
         for r in range(5, ws.max_row + 1):
             mon = normalize_coin(ws.cell(r, 3).value)
             if not mon:
                 continue
+            existentes_e6.add(mon)
+            last_data_row = r
+            idx_val = int(safe_float(ws.cell(r, 1).value, next_num))
+            next_num = max(next_num, idx_val + 1)
+
+            f_det_str = _fmt_fecha_10(ws.cell(r, 4).value)
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", f_det_str):
+                try:
+                    f_det_dt = datetime.strptime(f_det_str, "%Y-%m-%d").date()
+                    dias_real = max(1, (hoy_dt - f_det_dt).days + 1)
+                    _set_cell_safe(ws, r, 5, dias_real)
+                    _set_cell_safe(ws, r, 2, "A • HOY" if f_det_str == hoy_str else "B • DÍAS ANTERIORES")
+                except Exception:
+                    pass
+
             p_ent = safe_float(ws.cell(r, 8).value, 0.0)
             p_vivo = safe_float(tickers_24h.get(mon, {}).get("lastPrice"), 0.0)
             if p_ent > 0 and p_vivo > 0:
@@ -1138,6 +1422,34 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 11, p_max)
                 _set_cell_safe(ws, r, 12, p_min)
                 _set_cell_safe(ws, r, 13, estado)
+                stats["e6_act"] += 1
+
+        if "4_ETAPA4_ROJAS_PREGATILLO" in wb.sheetnames:
+            ws4 = wb["4_ETAPA4_ROJAS_PREGATILLO"]
+            for r4 in range(5, ws4.max_row + 1):
+                mon = normalize_coin(ws4.cell(r4, 2).value)
+                if not mon or mon in existentes_e6:
+                    continue
+                lm = _get_live_metrics(mon, tickers_24h, tech_map, json_by_coin)
+                if lm["precio"] <= 0:
+                    continue
+                origen_e4 = str(ws4.cell(r4, 3).value or "ROJA HOY").strip()
+                last_data_row += 1
+                _set_cell_safe(ws, last_data_row, 1, next_num)
+                _set_cell_safe(ws, last_data_row, 2, "A • HOY")
+                _set_cell_safe(ws, last_data_row, 3, mon)
+                _set_cell_safe(ws, last_data_row, 4, hoy_str)
+                _set_cell_safe(ws, last_data_row, 5, 1)
+                _set_cell_safe(ws, last_data_row, 6, "ROJO")
+                _set_cell_safe(ws, last_data_row, 7, origen_e4)
+                _set_cell_safe(ws, last_data_row, 8, lm["precio"])
+                _set_cell_safe(ws, last_data_row, 9, lm["precio"])
+                _set_cell_safe(ws, last_data_row, 10, 0.0)
+                _set_cell_safe(ws, last_data_row, 11, 0.0)
+                _set_cell_safe(ws, last_data_row, 12, 0.0)
+                _set_cell_safe(ws, last_data_row, 13, "EN CAJA")
+                existentes_e6.add(mon)
+                next_num += 1
                 stats["e6_act"] += 1
         stats["hojas_actualizadas"] += 1
 
@@ -1350,7 +1662,12 @@ def construir_resumen_telegram(
     )
     espejo_txt = (
         f"1.1={'OK' if stats.get('espejo_11_ok') else 'OMIT'} | "
-        f"1.2={'OK' if stats.get('espejo_12_ok') else 'OMIT'}"
+        f"1.2={'OK' if stats.get('espejo_12_ok') else 'OMIT'} | "
+        f"2.1={'OK' if stats.get('espejo_21_ok') else 'OMIT'} | "
+        f"2.2={'OK' if stats.get('espejo_22_ok') else 'OMIT'} | "
+        f"3.1={'OK' if stats.get('espejo_31_ok') else 'OMIT'} | "
+        f"3.2={'OK' if stats.get('espejo_32_ok') else 'OMIT'} | "
+        f"3.3={'OK' if stats.get('espejo_33_ok') else 'OMIT'}"
     )
     lines = [
         f"📘 {BOT_NAME} • {ts}",
@@ -1362,9 +1679,10 @@ def construir_resumen_telegram(
             f"({traza.get('estado_cadena_cazador') or 'N/D'})"
         )
     lines.extend([
-        f"📂 Excel: {excel_name} ({stats['hojas_actualizadas']} hojas sincronizadas | {espejo_txt})",
+        f"📂 Excel: {excel_name} ({stats['hojas_actualizadas']} hojas sincronizadas)",
+        f"🪞 Espejos: {espejo_txt}",
         f"🔌 JSONs: {', '.join(json_files) or 'ninguno'}",
-        f"📊 Actualizadas: E1={stats['e1_act']} | 1.3={stats['e5_act']} | E2={stats['e2_act']} | E3={stats['e3_act']} | E4={stats['e4_act']} | E6={stats['e6_act']} | E8={stats['e8_act']} | 15={stats['seg15_act']}",
+        f"📊 Actualizadas: E1={stats['e1_act']} | 1.3={stats['e5_act']} | E2={stats['e2_act']} | E3={stats['e3_act']} | E4={stats['e4_act']} | E6={stats['e6_act']} ({stats.get('e6_mode')}) | E8={stats['e8_act']} | 15={stats['seg15_act']}",
         f"🏆 Muestra Autopsia Ganadoras (>=+8%): {stats['muestra_ganadoras']}",
     ])
     if stats.get("top_e4"):
@@ -1525,7 +1843,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central v6.1 Sync-Blindado")
+    parser = argparse.ArgumentParser(description="Matriz Central v6.2 Sync-Blindado")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
