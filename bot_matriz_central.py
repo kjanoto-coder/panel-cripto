@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (v6.4 - SYNC ALINEADO 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
+bot_matriz_central.py (v6.5 - SYNC ALINEADO 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
 ------------------------------------------------------------------------------
 Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 1.  0_RESUMEN_EJECUTIVO
@@ -56,7 +56,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "MATRIZ CENTRAL v6.4 SYNC-ALINEADO"
+BOT_NAME = "MATRIZ CENTRAL v6.5 SYNC-ALINEADO"
 
 # Separación estricta: Matriz Central NUNCA usa AUDIT_EXCEL_PATH como archivo propio
 DEFAULT_EXCEL_FILE = os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
@@ -87,7 +87,7 @@ DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangol
 SHEET_ESPEJO_CAZADOR = "1.1_ESPEJO_PASE_CAZADOR"
 SHEET_ANALISIS_VERDE = "1.2_ANALISIS_VERDE"
 SHEET_CARRIL_VR = "1.3_CARRIL_VERDE_A_ROJO"
-SHEET_CARRIL_VR_LEGACY = "5_CARRIL_VERDE_A_ROJA"
+SHEET_CARRIL_VR_LEGACY = "5_CARRIL_VERDE_A_ROJO"
 
 SHEET_AMARILLAS_DIA = "2.1_AMARILLAS_POR_DIA"
 SHEET_AMARILLAS_ANALISIS = "2.2_AMARILLAS_ANALISIS"
@@ -296,6 +296,27 @@ def calcular_niveles_spot(precio_actual: float, sl_pct: float = SL_PCT_DEFAULT, 
     )
 
 
+def _regenerar_consejo_entrada(
+    prev_text: str,
+    precio: float,
+    ob_ratio: Optional[float],
+    sl_val: float,
+    tp1_val: float,
+    es_disparo: bool = False,
+) -> str:
+    if precio <= 0:
+        return prev_text
+    ob_txt = f"{ob_ratio:.2f}" if ob_ratio is not None else "N/D"
+    sl_txt = f"${sl_val:.5f}" if sl_val > 0 else "N/D"
+    tp1_txt = f"${tp1_val:.5f}" if tp1_val > 0 else "N/D"
+    if es_disparo or "DISPARO" in (prev_text or "").upper():
+        cebo = precio * 0.985
+        return f"🎯 DISPARO VIVO: 50% mercado (${precio:.5f}) + 50% cebo -1.5% (${cebo:.5f}) | OB {ob_txt} | SL {sl_txt} -> TP1 {tp1_txt}"
+    cebo = precio * 0.98
+    prefix = prev_text.split("| Cebo")[0].strip() if "| Cebo" in (prev_text or "") else "⏳ RELEVO"
+    return f"{prefix} | Cebo Limit -2.0% (${cebo:.5f}) | OB {ob_txt} | SL {sl_txt} -> TP1 {tp1_txt}"
+
+
 def construir_url_dashboard(symbol: str, price: float, change_24h: float) -> str:
     coin = symbol.replace("USDT", "") if symbol.endswith("USDT") else symbol
     base = DASHBOARD_BASE_URL if DASHBOARD_BASE_URL.endswith("/") else f"{DASHBOARD_BASE_URL}/"
@@ -485,17 +506,22 @@ def leer_mapa_pregatillo_desde_33(wb: openpyxl.Workbook) -> Dict[str, Dict[str, 
         mon = normalize_coin(mon_raw)
         if not mon or mon in out:
             continue
+        flags_txt = str(ws.cell(r, 19).value or "").strip().upper()
+        estado_pase = str(ws.cell(r, 5).value or "").strip()
+        if estado_pase.upper() == "PROMOVIDO_PRE_GATILLO" and "SL_TOCADO_HOY" in flags_txt:
+            estado_pase = "VIGILANCIA_CERCANA"
         out[mon] = {
             "Rank": int(safe_float(ws.cell(r, 1).value, len(out) + 1)),
             "Moneda": mon,
             "Carril_Origen": ws.cell(r, 3).value,
-            "Estado_Pase": str(ws.cell(r, 5).value or "").strip(),
+            "Estado_Pase": estado_pase,
             "Urg_Efectiva": safe_float(ws.cell(r, 6).value, 0.0),
             "BB_Width_1h": safe_float(ws.cell(r, 8).value, None),
             "Precio_Actual": safe_float(ws.cell(r, 10).value, 0.0),
             "Checks_15m": ws.cell(r, 11).value,
             "OB_Ratio": safe_float(ws.cell(r, 12).value, None),
             "Alineacion_5m": str(ws.cell(r, 13).value or "").strip(),
+            "Flags": flags_txt,
         }
     return out
 
@@ -508,9 +534,9 @@ def construir_hoja_6_unificada_por_dia(
 ) -> Tuple[int, Dict[str, Dict[str, Any]]]:
     """
     Construye 6_PRE_EXPLOSION_PROCESO unificando desde Auditoría v13:
-    - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
-    - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
-    - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
+- 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
+- 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
+- 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
     Retorna (cantidad_registros, pregat_map).
     """
     if not auditoria_path or not auditoria_path.exists():
@@ -539,11 +565,15 @@ def construir_hoja_6_unificada_por_dia(
                     continue
                 vistos_pg.add(mon_norm)
                 p_live = safe_float(tickers_24h.get(mon_norm, {}).get("lastPrice"), 0.0)
+                flags_pg = str(ws6p.cell(r, 16).value or "").strip().upper()
+                est_pg = str(ws6p.cell(r, 4).value or "").strip()
+                if est_pg.upper() == "PROMOVIDO_PRE_GATILLO" and "SL_TOCADO_HOY" in flags_pg:
+                    est_pg = "VIGILANCIA_CERCANA"
                 pregat_rows.append({
                     "Rank": len(pregat_rows) + 1,
                     "Moneda": mon_norm,
                     "Carril_Origen": ws6p.cell(r, 3).value,
-                    "Estado_Pase": str(ws6p.cell(r, 4).value or "").strip(),
+                    "Estado_Pase": est_pg,
                     "Urg_Efectiva": ws6p.cell(r, 5).value,
                     "Precio_Actual": p_live if p_live > 0 else ws6p.cell(r, 6).value,
                     "Checks_15m": ws6p.cell(r, 7).value,
@@ -553,6 +583,7 @@ def construir_hoja_6_unificada_por_dia(
                     "EMAs_5m": ws6p.cell(r, 11).value,
                     "MACD_5m": ws6p.cell(r, 12).value,
                     "Vol_Surge_5m": ws6p.cell(r, 13).value,
+                    "Flags": flags_pg,
                 })
         pregat_map = {x["Moneda"]: x for x in pregat_rows}
         wb_aud.close()
@@ -900,7 +931,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.4", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.5", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1365,7 +1396,7 @@ def actualizar_matriz_central(
         "hojas_actualizadas": 0,
         "e1_act": 0, "e2_act": 0, "e3_act": 0, "e4_act": 0, "e5_act": 0,
         "e6_act": 0, "e7_act": 0, "e8_act": 0, "seg15_act": 0,
-        "e33_dedup": 0, "e4_inyectadas": 0,
+        "e33_dedup": 0, "e4_inyectadas": 0, "lista_trader_total": 0,
         "espejo_11_ok": False, "espejo_12_ok": False,
         "espejo_21_ok": False, "espejo_22_ok": False,
         "espejo_31_ok": False, "espejo_32_ok": False, "espejo_33_ok": False,
@@ -1463,8 +1494,11 @@ def actualizar_matriz_central(
                 continue
             lm = _get_live_metrics(mon, tickers_24h, tech_map, json_by_coin)
             if lm["precio"] > 0:
+                sl_v, tp1_v, _ = calcular_niveles_spot(lm["precio"])
                 _set_cell_safe(ws, r, 8, lm["precio"])
                 _set_cell_safe(ws, r, 15, lm["url"])
+                prev_c = str(ws.cell(r, 14).value or "")
+                _set_cell_safe(ws, r, 14, _regenerar_consejo_entrada(prev_c, lm["precio"], lm["ob_ratio"], sl_v, tp1_v, es_disparo=False))
                 stats["e3_act"] += 1
             if lm["var_24h"] is not None:
                 _set_cell_safe(ws, r, 9, lm["var_24h"])
@@ -1501,13 +1535,14 @@ def actualizar_matriz_central(
 
             origen_txt = str(ws.cell(r, 3).value or "").strip().upper()
             rol_txt = str(ws.cell(r, 4).value or "").strip()
+            es_fila_33 = origen_txt == "COMPRIMIDA 3.3/6"
 
             # Si vino de 3.3/6 y hoy ya NO está PROMOVIDO_PRE_GATILLO, degradar para no dejarla fija
-            if origen_txt == "COMPRIMIDA 3.3/6" and mon not in promovidas_hoy_set:
+            if es_fila_33 and mon not in promovidas_hoy_set:
                 rol_txt = "EN SEGUIMIENTO • BAJÓ DE 3.3/6"
                 _set_cell_safe(ws, r, 4, rol_txt)
                 _set_cell_safe(ws, r, 20, "NO_ACTIVA_HOY")
-            elif origen_txt == "COMPRIMIDA 3.3/6" and mon in promovidas_hoy_set:
+            elif es_fila_33 and mon in promovidas_hoy_set:
                 rk_now = pregat_map[mon].get("Rank", "?")
                 rol_txt = f"LISTA TRADER • PROMOVIDA 3.3/6 (#{rk_now})"
                 _set_cell_safe(ws, r, 4, rol_txt)
@@ -1517,6 +1552,7 @@ def actualizar_matriz_central(
                 e4_ready_set.add(mon)
 
             lm = _get_live_metrics(mon, tickers_24h, tech_map, json_by_coin)
+            sl_v, tp1_v = 0.0, 0.0
             if lm["precio"] > 0:
                 sl_v, tp1_v, _ = calcular_niveles_spot(lm["precio"])
                 _set_cell_safe(ws, r, 11, lm["precio"])
@@ -1539,6 +1575,11 @@ def actualizar_matriz_central(
             if lm["ob_ratio"] is not None:
                 _set_cell_safe(ws, r, 17, lm["ob_ratio"])
                 e4_ob_ok += 1
+
+            if not es_fila_33 and lm["precio"] > 0:
+                prev_c = str(ws.cell(r, 20).value or "")
+                es_disp = "ENTRADA ACTIVA" in rol_txt.upper() or "DISPARO" in prev_c.upper()
+                _set_cell_safe(ws, r, 20, _regenerar_consejo_entrada(prev_c, lm["precio"], lm["ob_ratio"], sl_v, tp1_v, es_disparo=es_disp))
 
             entry_top = {
                 "coin": mon,
@@ -1631,6 +1672,7 @@ def actualizar_matriz_central(
                 "vol_5m": lm["vol_5m"],
             })
 
+        stats["lista_trader_total"] = len(e4_ready_set)
         # Priorizar las PROMOVIDAS hoy y capar en 8 para Telegram
         stats["top_e4"] = (top_e4_promovidas + top_e4_existentes)[:8]
 
@@ -1855,6 +1897,8 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws0, r, 2, cov_str)
             elif "errores red binance" in label:
                 _set_cell_safe(ws0, r, 2, json.dumps(err_stats, ensure_ascii=False))
+            elif "listas trader" in label:
+                _set_cell_safe(ws0, r, 2, stats["lista_trader_total"])
             elif "muestra autopsia ganadoras" in label:
                 _set_cell_safe(ws0, r, 2, len(ganadoras_8_set))
         stats["hojas_actualizadas"] += 1
@@ -1973,7 +2017,7 @@ def construir_resumen_telegram(
     lines.extend([
         f"📂 Excel: {excel_name} ({stats['hojas_actualizadas']} hojas sincronizadas)",
         f"🪞 Espejos: {espejo_txt}",
-        f"🧹 Dedup 3.3: {stats.get('e33_dedup', 0)} | ➕ Inyectadas E4: {stats.get('e4_inyectadas', 0)}",
+        f"🧹 Dedup 3.3: {stats.get('e33_dedup', 0)} | ➕ Inyectadas E4: {stats.get('e4_inyectadas', 0)} | 🎯 Lista Trader: {stats.get('lista_trader_total', 0)}",
         f"🔌 JSONs: {', '.join(json_files) or 'ninguno'}",
         f"📊 Actualizadas: E1={stats['e1_act']} | 1.3={stats['e5_act']} | E2={stats['e2_act']} | E3={stats['e3_act']} | E4={stats['e4_act']} | E6={stats['e6_act']} ({stats.get('e6_mode')}) | E8={stats['e8_act']} | 15={stats['seg15_act']}",
         f"🏆 Muestra Autopsia Ganadoras (>=+8%): {stats['muestra_ganadoras']}",
@@ -2139,7 +2183,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central v6.4 Sync-Alineado")
+    parser = argparse.ArgumentParser(description="Matriz Central v6.5 Sync-Alineado")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
