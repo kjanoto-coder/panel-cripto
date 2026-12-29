@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v6.0 - ESPEJO LIMPIO MATRIZ_CENTRAL_MAESTRA)
----------------------------------------------------------------------------------
-Sincroniza en vivo las 10 hojas reales de MATRIZ_CENTRAL_MAESTRA.xlsx:
+bot_matriz_central.py (v6.1 - ESPEJO LIMPIO MATRIZ_CENTRAL_MAESTRA)
+------------------------------------------------------------------
+Sincroniza en vivo las 12 hojas reales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 - 0_RESUMEN_EJECUTIVO
 - 1_POOL_VERDE_ACUMULATIVO
+- 1.1_ESPEJO_PASE_CAZADOR     (espejo exacto de 12_PASE_PREEXPLOSION_DIA en Cazador V6)
+- 1.2_ANALISIS_VERDE          (espejo exacto de 3_VERDES_ANALISIS en Auditoría v13)
+- 1.3_CARRIL_VERDE_A_ROJO     (renombrada desde 5_CARRIL_VERDE_A_ROJA)
 - 2_ETAPA2_AMARILLAS_SEGUIMIENTO
 - 3_ETAPA3_ROJAS_EXPANSION
 - 4_ETAPA4_ROJAS_PREGATILLO
-- 5_CARRIL_VERDE_A_ROJA
 - 6_PRE_EXPLOSION_PROCESO
 - 7_AUTOPSIA_GANADORAS
 - 8_AUTOPSIA_ROJAS_MENSUAL
@@ -16,16 +18,18 @@ Sincroniza en vivo las 10 hojas reales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 
 Características:
 - Modo SIN BORRADO: nunca elimina filas históricas.
+- Las pestañas espejo (1.1 y 1.2) copian valores/estilos sin hacer cálculos nuevos.
 - Backup automático (.BACKUP_SEGURIDAD.xlsx) en directorio temporal antes de cada guardado atómico.
 - Estado propio aislado: estado_matriz_central.json (no pisa estado_alertas_cripto.json).
 - Escaneo técnico 5m/15m/1h/4h/1d ACTIVO por defecto (--no-tech-scan para desactivar).
-- Envío de Excel + resumen limpio al tópico de Telegram configurado.
+- Envío de MATRIZ_CENTRAL_MAESTRA.xlsx + resumen limpio al tópico de Telegram (33812).
 """
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+from copy import copy
 import json
 import logging
 import math
@@ -53,27 +57,57 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "MATRIZ CENTRAL v6.0 SYNC-BLINDADO"
-DEFAULT_EXCEL_FILE = os.getenv("AUDIT_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
+BOT_NAME = "MATRIZ CENTRAL v6.1 SYNC-BLINDADO"
+
+# Separación estricta: Matriz Central NUNCA usa AUDIT_EXCEL_PATH como archivo propio
+DEFAULT_EXCEL_FILE = os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
 DEFAULT_CAZADOR_FILE = os.getenv("CAZADOR_EXCEL_PATH", "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx").strip()
+DEFAULT_AUDITORIA_FILE = os.getenv(
+    "AUDIT_EXCEL_PATH",
+    "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
+).strip()
 DEFAULT_REPORTE_IA_FILE = os.getenv("REPORTE_IA_TACTICO_PATH", "reporte_ia_tactico.json").strip()
 DEFAULT_SIGNALS_FILE = os.getenv("SIGNALS_JSON_PATH", "senales_en_vivo.json").strip()
 DEFAULT_STATE_JSON_FILE = os.getenv("STATE_JSON_PATH", "estado_matriz_central.json").strip()
 DEFAULT_INTERVAL_MIN = float(os.getenv("REPORT_INTERVAL_MIN", "15"))
 DEFAULT_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "-1003937091631").strip() or "-1003937091631"
-_raw_tid = os.getenv("TELEGRAM_THREAD_ID", os.getenv("TELEGRAM_TOPIC_ID", "2464")).strip()
-DEFAULT_THREAD_ID: Optional[int] = int(_raw_tid) if _raw_tid.isdigit() else 2464
+_raw_tid = os.getenv("TELEGRAM_THREAD_ID", os.getenv("TELEGRAM_TOPIC_ID", "33812")).strip()
+DEFAULT_THREAD_ID: Optional[int] = int(_raw_tid) if _raw_tid.isdigit() else 33812
 DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/").strip()
+
+# Nombres y orden oficial de pestañas
+SHEET_ESPEJO_CAZADOR = "1.1_ESPEJO_PASE_CAZADOR"
+SHEET_ANALISIS_VERDE = "1.2_ANALISIS_VERDE"
+SHEET_CARRIL_VR = "1.3_CARRIL_VERDE_A_ROJO"
+SHEET_CARRIL_VR_LEGACY = "5_CARRIL_VERDE_A_ROJA"
+
+DESIRED_SHEET_ORDER: List[str] = [
+    "0_RESUMEN_EJECUTIVO",
+    "1_POOL_VERDE_ACUMULATIVO",
+    SHEET_ESPEJO_CAZADOR,
+    SHEET_ANALISIS_VERDE,
+    SHEET_CARRIL_VR,
+    "2_ETAPA2_AMARILLAS_SEGUIMIENTO",
+    "3_ETAPA3_ROJAS_EXPANSION",
+    "4_ETAPA4_ROJAS_PREGATILLO",
+    "6_PRE_EXPLOSION_PROCESO",
+    "7_AUTOPSIA_GANADORAS",
+    "8_AUTOPSIA_ROJAS_MENSUAL",
+    "15_COMPRIMIDAS_SEG_CONTINUO",
+]
 
 EXCLUDED_HIGH_CAP: Set[str] = {
     "BTC", "ETH", "BNB", "SOL", "QNT", "COMP",
     "XRP", "ADA", "DOGE", "TRX",
     "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDE", "XUSD",
-    "EUR", "PAXG", "WBTC", "WETH",
+    "USDP", "USD1", "AEUR", "EURI", "RLUSD", "RWUSD", "BFUSD", "U",
+    "USDG", "USDS", "PYUSD", "GBP", "TRY", "BRL", "ARS", "EUR",
+    "PAXG", "XAUT", "WBTC", "WETH", "CBBTC", "WBETH", "WSTETH",
+    "STETH", "RETH", "CBETH", "BNSOL",
 }
 
 WHITELIST_BX_REALES: Set[str] = {
-    "BNB", "BGB", "SCB",
+    "BNB", "BGB", "SCB", "ARB", "TRB", "CKB", "STX", "IMX",
 }
 
 EXCLUDED_SYNTHETIC_B: Set[str] = {
@@ -85,6 +119,7 @@ EXCLUDED_SYNTHETIC_B: Set[str] = {
     "NVDAB", "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB",
     "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB",
     "METAB", "MSFTB", "SQQQB", "TQQQB", "USARB", "SECZB", "AGPUB", "USDEB",
+    "BBB", "ZHIPUB", "SHAZB", "ASTSB", "UVXYB", "STXB", "QNTB", "SKUUB",
 }
 
 EXCLUDED_FROZEN_DELISTED: Set[str] = {
@@ -181,6 +216,13 @@ def _fmt_opt_metric(val: Any, fmt: str, suffix: str = "") -> str:
     if fval is None:
         return "N/D"
     return f"{fval:{fmt}}{suffix}"
+
+
+def _fmt_signed_pct(val: Any) -> str:
+    fval = safe_float(val, None)
+    if fval is None:
+        return "N/D"
+    return f"{fval:+.2f}%"
 
 
 def normalizar_max_subida_pct(val: Any, es_ratio: bool = False) -> float:
@@ -289,6 +331,113 @@ def guardar_excel_atomico(wb: openpyxl.Workbook, target_path: Path) -> None:
             except Exception:
                 pass
         raise
+
+
+# ==============================================================================
+# CLONADO ESPEJO SIN CÁLCULOS Y REORDENAMIENTO DE PESTAÑAS
+# ==============================================================================
+def clonar_hoja_espejo(
+    wb_dst: openpyxl.Workbook,
+    src_excel_path: Optional[Path],
+    src_sheet_name: str,
+    dst_sheet_name: str,
+    tab_color: Optional[str] = None,
+) -> bool:
+    """Clona exactamente una hoja desde otro Excel (valores, estilos, filtros y tamaños)."""
+    if not src_excel_path or not src_excel_path.exists():
+        logger.warning("Espejo omitido (%s): no existe %s", dst_sheet_name, src_excel_path)
+        return False
+
+    wb_src_f: Optional[openpyxl.Workbook] = None
+    wb_src_v: Optional[openpyxl.Workbook] = None
+    try:
+        wb_src_f = openpyxl.load_workbook(src_excel_path, data_only=False)
+        if src_sheet_name not in wb_src_f.sheetnames:
+            logger.warning("Espejo omitido (%s): falta hoja %s en %s", dst_sheet_name, src_sheet_name, src_excel_path.name)
+            return False
+
+        ws_src_f = wb_src_f[src_sheet_name]
+        # Si alguna celda tiene fórmulas cruzadas ('!'), reemplazamos por valor evaluado para evitar #REF!
+        wb_src_v = openpyxl.load_workbook(src_excel_path, data_only=True)
+        ws_src_v = wb_src_v[src_sheet_name]
+
+        if dst_sheet_name in wb_dst.sheetnames:
+            del wb_dst[dst_sheet_name]
+
+        ws_dst = wb_dst.create_sheet(title=dst_sheet_name)
+        if tab_color:
+            ws_dst.sheet_properties.tabColor = tab_color
+        ws_dst.views.sheetView[0].showGridLines = ws_src_f.views.sheetView[0].showGridLines
+
+        formulas_conv = 0
+        for row in ws_src_f.iter_rows():
+            for cell in row:
+                val = cell.value
+                if isinstance(val, str) and val.startswith("=") and "!" in val:
+                    val = ws_src_v.cell(cell.row, cell.column).value
+                    formulas_conv += 1
+                nc = ws_dst.cell(row=cell.row, column=cell.column, value=val)
+                if cell.has_style:
+                    nc.font = copy(cell.font)
+                    nc.fill = copy(cell.fill)
+                    nc.border = copy(cell.border)
+                    nc.alignment = copy(cell.alignment)
+                    nc.number_format = cell.number_format
+
+        for rng in ws_src_f.merged_cells.ranges:
+            ws_dst.merge_cells(str(rng))
+
+        for col_letter, dim in ws_src_f.column_dimensions.items():
+            if dim.width is not None:
+                ws_dst.column_dimensions[col_letter].width = dim.width
+            ws_dst.column_dimensions[col_letter].hidden = dim.hidden
+
+        for row_idx, dim in ws_src_f.row_dimensions.items():
+            if dim.height is not None:
+                ws_dst.row_dimensions[row_idx].height = dim.height
+
+        if ws_src_f.auto_filter and ws_src_f.auto_filter.ref:
+            ws_dst.auto_filter.ref = ws_src_f.auto_filter.ref
+
+        logger.info(
+            "Espejo actualizado: %s <- %s!%s (%dx%d | formulas_ext=%d)",
+            dst_sheet_name, src_excel_path.name, src_sheet_name,
+            ws_src_f.max_row, ws_src_f.max_column, formulas_conv,
+        )
+        return True
+    except Exception as exc:
+        logger.warning("Error clonando espejo %s desde %s: %s", dst_sheet_name, src_excel_path.name, exc)
+        return False
+    finally:
+        if wb_src_f is not None:
+            wb_src_f.close()
+        if wb_src_v is not None:
+            wb_src_v.close()
+
+
+def asegurar_nombre_y_orden_pestanas(wb: openpyxl.Workbook) -> None:
+    """Garantiza el renombre 5_CARRIL_VERDE_A_ROJA -> 1.3_CARRIL_VERDE_A_ROJO y el orden oficial."""
+    if SHEET_CARRIL_VR_LEGACY in wb.sheetnames and SHEET_CARRIL_VR not in wb.sheetnames:
+        wb[SHEET_CARRIL_VR_LEGACY].title = SHEET_CARRIL_VR
+        logger.info("Hoja renombrada: %s -> %s", SHEET_CARRIL_VR_LEGACY, SHEET_CARRIL_VR)
+
+    ordered = [wb[n] for n in DESIRED_SHEET_ORDER if n in wb.sheetnames]
+    for s in wb.worksheets:
+        if s.title not in DESIRED_SHEET_ORDER:
+            ordered.append(s)
+    wb._sheets = ordered
+
+
+def _resolver_ruta_auditoria(auditoria_path: Optional[Path]) -> Optional[Path]:
+    for cand in (
+        auditoria_path,
+        Path(DEFAULT_AUDITORIA_FILE),
+        Path("AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx"),
+    ):
+        if cand and cand.exists():
+            return cand
+    cands = sorted(Path(".").glob("AUDITORIA_MAESTRA_UNIFICADA_*v13_MATRIZ_CENTRAL*.xlsx"))
+    return cands[-1] if cands else None
 
 
 # ==============================================================================
@@ -411,11 +560,11 @@ def calcular_alineacion_5m(precio: float, cambio_24h: float, tf_data: Dict[str, 
 
 
 # ==============================================================================
-# CLIENTE BINANCE SPOT CON CONTADOR DE ERRORES DE RED
+# CLIENTE BINANCE SPOT (data-api.binance.vision primero para evitar HTTP 451)
 # ==============================================================================
 class BinanceSpotClient:
-    def __init__(self, base_url: str = "https://api.binance.com", retries: int = 2, backoff: float = 0.4, timeout: int = 8):
-        endpoints = [base_url.strip().rstrip("/"), "https://data-api.binance.vision", "https://api1.binance.com"]
+    def __init__(self, base_url: str = "https://data-api.binance.vision", retries: int = 2, backoff: float = 0.4, timeout: int = 8):
+        endpoints = [base_url.strip().rstrip("/"), "https://data-api.binance.vision", "https://api1.binance.com", "https://api.binance.com"]
         self.endpoints = list(dict.fromkeys([ep for ep in endpoints if ep]))
         self.retries = retries
         self.backoff = backoff
@@ -437,7 +586,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.0", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.1", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -594,6 +743,12 @@ def cargar_jsons_en_vivo(primary_signals: Path, state_json: Path, extra_jsons: O
     seen: Set[str] = set()
     loaded: List[str] = []
     por_moneda: Dict[str, Dict[str, Any]] = {}
+    traza: Dict[str, Any] = {
+        "id_ciclo_cazador": None,
+        "estado_cadena_cazador": None,
+        "id_ciclo_pre_explosion": None,
+    }
+
     for jf in candidates:
         rp = str(jf.resolve())
         if rp in seen:
@@ -604,6 +759,17 @@ def cargar_jsons_en_vivo(primary_signals: Path, state_json: Path, extra_jsons: O
             loaded.append(jf.name)
             items = []
             if isinstance(data, dict):
+                # Capturar trazabilidad de cadena sin romper si falta algún campo
+                name_low = jf.name.lower()
+                if "reporte_ia_tactico" in name_low:
+                    traza["id_ciclo_cazador"] = data.get("id_ciclo") or traza["id_ciclo_cazador"]
+                    traza["estado_cadena_cazador"] = data.get("estado_cadena") or traza["estado_cadena_cazador"]
+                if "estado_alertas_cripto" in name_low:
+                    traza["id_ciclo_pre_explosion"] = data.get("id_ciclo") or traza["id_ciclo_pre_explosion"]
+                    traza["id_ciclo_cazador"] = data.get("id_ciclo_cazador") or traza["id_ciclo_cazador"]
+                    diag = data.get("diagnostico_cadena") or {}
+                    traza["estado_cadena_cazador"] = diag.get("estado_cadena_cazador") or traza["estado_cadena_cazador"]
+
                 for k in (
                     "activos", "senales", "alertas", "saltos_verde_a_rojo",
                     "senales_activas_evaluadas", "rojas_pase_preexplosion",
@@ -629,10 +795,10 @@ def cargar_jsons_en_vivo(primary_signals: Path, state_json: Path, extra_jsons: O
                 por_moneda[m] = it
         except Exception as exc:
             logger.warning("No se pudo leer JSON %s: %s", jf.name, exc)
-    return {"archivos_json": loaded, "por_moneda": por_moneda}
+    return {"archivos_json": loaded, "por_moneda": por_moneda, "trazabilidad": traza}
 
 
-def cargar_cazador_solo_lectura(cazador_xlsx: Optional[Path]) -> Tuple[Set[str], pd.DataFrame, str]:
+def cargar_cazador_solo_lectura(cazador_xlsx: Optional[Path]) -> Tuple[Set[str], pd.DataFrame, str, Optional[Path]]:
     empty_df = pd.DataFrame()
     for cand in [cazador_xlsx, Path("HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"), Path("HISTORICO_CAZADOR_TACTICO.xlsx")]:
         if cand and cand.exists():
@@ -647,14 +813,14 @@ def cargar_cazador_solo_lectura(cazador_xlsx: Optional[Path]) -> Tuple[Set[str],
                     df_reg["Max_Sub_Pct"] = 0.0
                 valid = df_reg[df_reg["Moneda_Norm"] != ""]
                 corte_str = valid["Fecha_dt"].max().strftime("%Y-%m-%d") if valid["Fecha_dt"].notna().any() else ""
-                return set(valid["Moneda_Norm"].unique()), valid, corte_str
+                return set(valid["Moneda_Norm"].unique()), valid, corte_str, cand
             except Exception as exc:
                 logger.warning("Error leyendo Cazador externo (%s): %s", cand.name, exc)
-    return set(), empty_df, ""
+    return set(), empty_df, "", None
 
 
 # ==============================================================================
-# ACTUALIZACIÓN DE LAS 10 HOJAS REALES DE MATRIZ_CENTRAL_MAESTRA.xlsx
+# ACTUALIZACIÓN DE LAS 12 HOJAS REALES DE MATRIZ_CENTRAL_MAESTRA.xlsx
 # ==============================================================================
 def _evaluar_calce_autopsia(bb_1h: Optional[float], vol_5m: Optional[float], taker_pct: Optional[float], ob_ratio: Optional[float], al_5m: str, bb_max: float = 6.2, vol_min: float = 1.8, tk_min: float = 60.0, ob_min: float = 1.25) -> Tuple[str, str]:
     faltas = []
@@ -770,7 +936,6 @@ def actualizar_seguimiento_continuo_15_vivo(
         _set_cell_safe(ws15, r, 12, estado_vivo)
         actualizadas += 1
 
-    # Actualizar timestamp en subtítulo R2 preservando texto previo
     sub_prev = str(ws15.cell(2, 1).value or "").strip()
     if "Actualizado:" in sub_prev:
         sub_base = sub_prev.split("Actualizado:")[0].rstrip(" |")
@@ -792,15 +957,19 @@ def actualizar_matriz_central(
     df_caz: pd.DataFrame,
     btc_vivo: Dict[str, Any],
     err_stats: Dict[str, int],
+    cazador_xlsx_resolved: Optional[Path] = None,
+    auditoria_xlsx_resolved: Optional[Path] = None,
 ) -> Dict[str, Any]:
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     json_by_coin = json_ctx.get("por_moneda", {})
+    traza = json_ctx.get("trazabilidad", {})
     header_tag = f"Ciclo: {id_ciclo} | Corte Rojas: {corte_rojas or ahora_art().strftime('%Y-%m-%d')} | Actualizado: {ts_art} | SPOT SIN APALANCAMIENTO | FULL LIVE"
 
     stats: Dict[str, Any] = {
         "hojas_actualizadas": 0,
         "e1_act": 0, "e2_act": 0, "e3_act": 0, "e4_act": 0, "e5_act": 0,
         "e6_act": 0, "e7_act": 0, "e8_act": 0, "seg15_act": 0,
+        "espejo_11_ok": False, "espejo_12_ok": False,
         "muestra_ganadoras": 0, "top_e4": [],
     }
     e4_universe: Set[str] = set()
@@ -810,6 +979,20 @@ def actualizar_matriz_central(
 
     def _refrescar_subtitulo(ws: openpyxl.worksheet.worksheet.Worksheet) -> None:
         _set_cell_safe(ws, 2, 1, header_tag)
+
+    # Garantizar renombre 5_CARRIL_VERDE_A_ROJA -> 1.3_CARRIL_VERDE_A_ROJO antes de actualizar
+    if SHEET_CARRIL_VR_LEGACY in wb.sheetnames and SHEET_CARRIL_VR not in wb.sheetnames:
+        wb[SHEET_CARRIL_VR_LEGACY].title = SHEET_CARRIL_VR
+
+    # 1.1_ESPEJO_PASE_CAZADOR (copia exacta de 12_PASE_PREEXPLOSION_DIA)
+    if clonar_hoja_espejo(wb, cazador_xlsx_resolved, "12_PASE_PREEXPLOSION_DIA", SHEET_ESPEJO_CAZADOR, tab_color="2E7D32"):
+        stats["espejo_11_ok"] = True
+        stats["hojas_actualizadas"] += 1
+
+    # 1.2_ANALISIS_VERDE (copia exacta de 3_VERDES_ANALISIS)
+    if clonar_hoja_espejo(wb, auditoria_xlsx_resolved, "3_VERDES_ANALISIS", SHEET_ANALISIS_VERDE, tab_color="1B5E20"):
+        stats["espejo_12_ok"] = True
+        stats["hojas_actualizadas"] += 1
 
     # 1_POOL_VERDE_ACUMULATIVO y 2_ETAPA2_AMARILLAS_SEGUIMIENTO (mismo esquema 11 cols)
     for sh_name, stat_key in (("1_POOL_VERDE_ACUMULATIVO", "e1_act"), ("2_ETAPA2_AMARILLAS_SEGUIMIENTO", "e2_act")):
@@ -838,7 +1021,7 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 10, lm["taker"])
         stats["hojas_actualizadas"] += 1
 
-    # 3_ETAPA3_ROJAS_EXPANSION (15 cols: 8=Precio, 9=Var24h, 10=Al5m, 11=BB1H, 12=Vol5m, 13=Taker, 15=URL)
+    # 3_ETAPA3_ROJAS_EXPANSION (15 cols)
     if "3_ETAPA3_ROJAS_EXPANSION" in wb.sheetnames:
         ws = wb["3_ETAPA3_ROJAS_EXPANSION"]
         _refrescar_subtitulo(ws)
@@ -863,7 +1046,7 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 13, lm["taker"])
         stats["hojas_actualizadas"] += 1
 
-    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols: 11=Precio, 12=Var24h, 13=Al5m, 14=BB1H, 15=Vol5m, 16=Taker, 17=OB, 18=SL, 19=TP1, 21=URL)
+    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols)
     if "4_ETAPA4_ROJAS_PREGATILLO" in wb.sheetnames:
         ws = wb["4_ETAPA4_ROJAS_PREGATILLO"]
         _refrescar_subtitulo(ws)
@@ -906,9 +1089,9 @@ def actualizar_matriz_central(
                 })
         stats["hojas_actualizadas"] += 1
 
-    # 5_CARRIL_VERDE_A_ROJA (18 cols: 10=Precio, 11=Var24h, 12=Al5m, 13=BB1H, 14=Vol5m, 15=Taker, 16=OB, 18=URL)
-    if "5_CARRIL_VERDE_A_ROJA" in wb.sheetnames:
-        ws = wb["5_CARRIL_VERDE_A_ROJA"]
+    # 1.3_CARRIL_VERDE_A_ROJO (antes 5_CARRIL_VERDE_A_ROJA, 18 cols)
+    if SHEET_CARRIL_VR in wb.sheetnames:
+        ws = wb[SHEET_CARRIL_VR]
         _refrescar_subtitulo(ws)
         for r in range(5, ws.max_row + 1):
             mon = normalize_coin(ws.cell(r, 2).value)
@@ -933,7 +1116,7 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 16, lm["ob_ratio"])
         stats["hojas_actualizadas"] += 1
 
-    # 6_PRE_EXPLOSION_PROCESO (13 cols: 8=Precio Entrada, 9=Precio Vivo, 10=% Actual, 11=% Máx., 12=% Mín., 13=Estado)
+    # 6_PRE_EXPLOSION_PROCESO (13 cols)
     if "6_PRE_EXPLOSION_PROCESO" in wb.sheetnames:
         ws = wb["6_PRE_EXPLOSION_PROCESO"]
         _refrescar_subtitulo(ws)
@@ -998,7 +1181,7 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 21, lm["al_5m"])
         stats["hojas_actualizadas"] += 1
 
-    # 7_AUTOPSIA_GANADORAS (corrige Muestra: 0 usando ganadoras reales >= +8%)
+    # 7_AUTOPSIA_GANADORAS
     stats["muestra_ganadoras"] = len(ganadoras_8_set)
     if "7_AUTOPSIA_GANADORAS" in wb.sheetnames:
         ws = wb["7_AUTOPSIA_GANADORAS"]
@@ -1045,7 +1228,7 @@ def actualizar_matriz_central(
         _set_cell_safe(ws0, 2, 1, header_tag)
         total_e4 = max(1, len(e4_universe))
         btc_str = (
-            f"${float(btc_vivo['btc_precio_vivo']):,.2f} ({btc_vivo.get('btc_status')} {btc_vivo.get('btc_var_24h_pct'):+.2f}% 24h)"
+            f"${float(btc_vivo['btc_precio_vivo']):,.2f} ({btc_vivo.get('btc_status')} {_fmt_signed_pct(btc_vivo.get('btc_var_24h_pct'))} 24h)"
             if btc_vivo.get("btc_precio_vivo") else f"SIN DATO ({btc_vivo.get('btc_status')})"
         )
         cov_str = (
@@ -1053,10 +1236,13 @@ def actualizar_matriz_central(
             f"BB1H: {e4_bb_ok}/{len(e4_universe)} ({round(e4_bb_ok/total_e4*100)}%) | "
             f"OB: {e4_ob_ok}/{len(e4_universe)} ({round(e4_ob_ok/total_e4*100)}%)"
         )
+        ciclo_str = id_ciclo
+        if traza.get("id_ciclo_cazador"):
+            ciclo_str = f"{id_ciclo} | Cazador: {traza['id_ciclo_cazador']}"
         for r in range(5, ws0.max_row + 1):
             label = str(ws0.cell(r, 1).value or "").strip().lower()
             if "id ciclo" in label:
-                _set_cell_safe(ws0, r, 2, id_ciclo)
+                _set_cell_safe(ws0, r, 2, ciclo_str)
             elif "fecha corte rojas" in label and corte_rojas:
                 _set_cell_safe(ws0, r, 2, corte_rojas)
             elif "btc vivo" in label:
@@ -1069,6 +1255,8 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws0, r, 2, len(ganadoras_8_set))
         stats["hojas_actualizadas"] += 1
 
+    # Ordenar todas las pestañas antes de guardar
+    asegurar_nombre_y_orden_pestanas(wb)
     return stats
 
 
@@ -1147,20 +1335,38 @@ class TelegramNotifier:
         return ok
 
 
-def construir_resumen_telegram(id_ciclo: str, excel_name: str, btc_vivo: Dict[str, Any], stats: Dict[str, Any], json_files: List[str]) -> str:
+def construir_resumen_telegram(
+    id_ciclo: str,
+    excel_name: str,
+    btc_vivo: Dict[str, Any],
+    stats: Dict[str, Any],
+    json_files: List[str],
+    traza: Optional[Dict[str, Any]] = None,
+) -> str:
     ts = ahora_art().strftime("%Y-%m-%d %H:%M ART")
     btc_txt = (
-        f"${float(btc_vivo['btc_precio_vivo']):,.2f} ({btc_vivo.get('btc_var_24h_pct'):+.2f}% 24h | {btc_vivo.get('btc_status')})"
+        f"${float(btc_vivo['btc_precio_vivo']):,.2f} ({_fmt_signed_pct(btc_vivo.get('btc_var_24h_pct'))} 24h | {btc_vivo.get('btc_status')})"
         if btc_vivo.get("btc_precio_vivo") else "SIN DATO VIVO"
+    )
+    espejo_txt = (
+        f"1.1={'OK' if stats.get('espejo_11_ok') else 'OMIT'} | "
+        f"1.2={'OK' if stats.get('espejo_12_ok') else 'OMIT'}"
     )
     lines = [
         f"📘 {BOT_NAME} • {ts}",
         f"🆔 Ciclo: {id_ciclo} | BTC: {btc_txt}",
-        f"📂 Excel: {excel_name} ({stats['hojas_actualizadas']} hojas sincronizadas)",
-        f"🔌 JSONs: {', '.join(json_files) or 'ninguno'}",
-        f"📊 Actualizadas: E1={stats['e1_act']} | E2={stats['e2_act']} | E3={stats['e3_act']} | E4={stats['e4_act']} | E5={stats['e5_act']} | E6={stats['e6_act']} | E8={stats['e8_act']} | 15={stats['seg15_act']}",
-        f"🏆 Muestra Autopsia Ganadoras (>=+8%): {stats['muestra_ganadoras']}",
     ]
+    if traza and (traza.get("id_ciclo_cazador") or traza.get("estado_cadena_cazador")):
+        lines.append(
+            f"🔗 Cazador: {traza.get('id_ciclo_cazador') or 'N/D'} "
+            f"({traza.get('estado_cadena_cazador') or 'N/D'})"
+        )
+    lines.extend([
+        f"📂 Excel: {excel_name} ({stats['hojas_actualizadas']} hojas sincronizadas | {espejo_txt})",
+        f"🔌 JSONs: {', '.join(json_files) or 'ninguno'}",
+        f"📊 Actualizadas: E1={stats['e1_act']} | 1.3={stats['e5_act']} | E2={stats['e2_act']} | E3={stats['e3_act']} | E4={stats['e4_act']} | E6={stats['e6_act']} | E8={stats['e8_act']} | 15={stats['seg15_act']}",
+        f"🏆 Muestra Autopsia Ganadoras (>=+8%): {stats['muestra_ganadoras']}",
+    ])
     if stats.get("top_e4"):
         lines.append("\n🎯 TOP ETAPA 4 (PRE-GATILLO):")
         for it in stats["top_e4"][:5]:
@@ -1197,7 +1403,8 @@ def _seleccionar_candidatas_scan(wb: openpyxl.Workbook, tickers_24h: Dict[str, D
 
     for sh_name, col_idx in (
         ("4_ETAPA4_ROJAS_PREGATILLO", 2),
-        ("5_CARRIL_VERDE_A_ROJA", 2),
+        (SHEET_CARRIL_VR, 2),
+        (SHEET_CARRIL_VR_LEGACY, 2),
         ("3_ETAPA3_ROJAS_EXPANSION", 2),
         ("6_PRE_EXPLOSION_PROCESO", 3),
         ("2_ETAPA2_AMARILLAS_SEGUIMIENTO", 2),
@@ -1217,6 +1424,7 @@ def _seleccionar_candidatas_scan(wb: openpyxl.Workbook, tickers_24h: Dict[str, D
 def ejecutar_ciclo(
     excel_path: Path,
     cazador_path: Path,
+    auditoria_path: Optional[Path],
     signals_json: Path,
     state_json: Path = Path(DEFAULT_STATE_JSON_FILE),
     extra_jsons: Optional[List[Path]] = None,
@@ -1234,7 +1442,8 @@ def ejecutar_ciclo(
     save_target = output_path or target_excel
 
     json_ctx = cargar_jsons_en_vivo(signals_json, state_json, extra_jsons)
-    caz_coins, df_caz, corte_caz = cargar_cazador_solo_lectura(cazador_path)
+    caz_coins, df_caz, corte_caz, caz_xlsx_resolved = cargar_cazador_solo_lectura(cazador_path)
+    aud_xlsx_resolved = _resolver_ruta_auditoria(auditoria_path)
 
     tickers_24h: Dict[str, Dict[str, float]] = {}
     tech_map: Dict[str, Dict[str, Any]] = {}
@@ -1262,7 +1471,11 @@ def ejecutar_ciclo(
         err_stats = dict(client.error_stats)
 
     btc_vivo = obtener_estado_btc_vivo(tickers_24h, client=client if use_binance else None)
-    stats = actualizar_matriz_central(wb, id_ciclo, corte_caz, tickers_24h, tech_map, json_ctx, df_caz, btc_vivo, err_stats)
+    stats = actualizar_matriz_central(
+        wb, id_ciclo, corte_caz, tickers_24h, tech_map, json_ctx, df_caz, btc_vivo, err_stats,
+        cazador_xlsx_resolved=caz_xlsx_resolved,
+        auditoria_xlsx_resolved=aud_xlsx_resolved,
+    )
 
     if not dry_run:
         if save_target.exists():
@@ -1271,12 +1484,17 @@ def ejecutar_ciclo(
             logger.info("Backup creado en temp: %s", backup_path)
         guardar_excel_atomico(wb, save_target)
 
+        traza = json_ctx.get("trazabilidad", {})
         payload = {
             "id_ciclo": id_ciclo,
+            "id_ciclo_cazador": traza.get("id_ciclo_cazador"),
+            "estado_cadena_cazador": traza.get("estado_cadena_cazador"),
+            "id_ciclo_pre_explosion": traza.get("id_ciclo_pre_explosion"),
             "motor": BOT_NAME,
             "actualizado_art": now_art.strftime("%Y-%m-%d %H:%M:%S ART"),
             "actualizado_utc": datetime.now(timezone.utc).isoformat(),
             "excel_objetivo": save_target.name,
+            "orden_pestanas": [s.title for s in wb.worksheets],
             "corte_rojas_cazador": corte_caz,
             "universo_cazador": len(caz_coins),
             "btc_vivo": btc_vivo,
@@ -1293,7 +1511,11 @@ def ejecutar_ciclo(
         cid, tid = parse_telegram_target(chat_id, thread_id)
         notifier = TelegramNotifier(token=token, chat_id=cid, thread_id=tid)
         if notifier.enabled:
-            resumen = construir_resumen_telegram(id_ciclo, save_target.name, btc_vivo, stats, json_ctx.get("archivos_json", []))
+            resumen = construir_resumen_telegram(
+                id_ciclo, save_target.name, btc_vivo, stats,
+                json_ctx.get("archivos_json", []),
+                traza=json_ctx.get("trazabilidad", {}),
+            )
             if save_target.exists():
                 notifier.send_document(save_target, caption=f"📘 {save_target.name} • {now_art.strftime('%Y-%m-%d %H:%M ART')}")
                 time.sleep(1.0)
@@ -1303,13 +1525,14 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central v6.0 Sync-Blindado")
+    parser = argparse.ArgumentParser(description="Matriz Central v6.1 Sync-Blindado")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
     parser.add_argument("--chat-id", type=str, default=DEFAULT_CHAT_ID)
     parser.add_argument("--excel", type=str, default=DEFAULT_EXCEL_FILE)
     parser.add_argument("--cazador", type=str, default=DEFAULT_CAZADOR_FILE)
+    parser.add_argument("--auditoria", type=str, default=DEFAULT_AUDITORIA_FILE)
     parser.add_argument("--signals", type=str, default=DEFAULT_SIGNALS_FILE)
     parser.add_argument("--state-json", type=str, default=DEFAULT_STATE_JSON_FILE)
     parser.add_argument("--extra-json", action="append", default=[])
@@ -1323,6 +1546,7 @@ def main() -> None:
     common = dict(
         excel_path=Path(args.excel),
         cazador_path=Path(args.cazador),
+        auditoria_path=Path(args.auditoria) if args.auditoria.strip() else None,
         signals_json=Path(args.signals),
         state_json=Path(args.state_json),
         extra_jsons=[Path(x) for x in args.extra_json if x],
