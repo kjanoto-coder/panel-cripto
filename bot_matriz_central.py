@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (v6.3 - SYNC ALINEADO 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
+bot_matriz_central.py (v6.4 - SYNC ALINEADO 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
 ------------------------------------------------------------------------------
 Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 1.  0_RESUMEN_EJECUTIVO
@@ -16,7 +16,7 @@ Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 11. 3.2_ROJAS_Y_COMPRIMIDAS       (espejo de 5_ROJAS_Y_COMPRIMIDAS en Auditoría v13)
 12. 3.3_COMPRIMIDAS_TRADER        (espejo de 5B_COMPRIMIDAS_TRADER deduplicado)
 13. 15_COMPRIMIDAS_SEG_CONTINUO   (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?')
-14. 4_ETAPA4_ROJAS_PREGATILLO     (inyecta PROMOVIDO_PRE_GATILLO faltantes de 3.3/6)
+14. 4_ETAPA4_ROJAS_PREGATILLO     (inyecta PROMOVIDO_PRE_GATILLO faltantes de 3.3/6 y degrada vencidas)
 15. 6_PRE_EXPLOSION_PROCESO       (unificada por día: 6_PREGATILLO_5M_CARRIL2 deduplicada + 5D + 5E)
 16. 7_AUTOPSIA_GANADORAS
 17. 8_AUTOPSIA_ROJAS_MENSUAL
@@ -56,7 +56,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "MATRIZ CENTRAL v6.3 SYNC-ALINEADO"
+BOT_NAME = "MATRIZ CENTRAL v6.4 SYNC-ALINEADO"
 
 # Separación estricta: Matriz Central NUNCA usa AUDIT_EXCEL_PATH como archivo propio
 DEFAULT_EXCEL_FILE = os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
@@ -118,7 +118,7 @@ EXCLUDED_HIGH_CAP: Set[str] = {
 }
 
 WHITELIST_BX_REALES: Set[str] = {
-    "BNB", "BGB", "SCB", "ARB", "TRB", "CKB", "STX", "IMX",
+    "BGB", "SCB", "ARB", "TRB", "CKB", "STX", "IMX",
 }
 
 EXCLUDED_SYNTHETIC_B: Set[str] = {
@@ -499,9 +499,9 @@ def construir_hoja_6_unificada_por_dia(
 ) -> Tuple[int, Dict[str, Dict[str, Any]]]:
     """
     Construye 6_PRE_EXPLOSION_PROCESO unificando desde Auditoría v13:
-    - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
-    - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
-    - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
+      - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
+      - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
+      - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
     Retorna (cantidad_registros, pregat_map).
     """
     if not auditoria_path or not auditoria_path.exists():
@@ -891,7 +891,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.3", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.4", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1102,17 +1102,51 @@ def cargar_jsons_en_vivo(primary_signals: Path, state_json: Path, extra_jsons: O
     return {"archivos_json": loaded, "por_moneda": por_moneda, "trazabilidad": traza}
 
 
+def _detectar_columna_max_sub_es_ratio(xlsx_path: Path, sheet_name: str = "3_REGISTRO_MAESTRO", header_row: int = 4) -> bool:
+    """Inspecciona el number_format en openpyxl para saber si 'Máx. Subida (%)' se almacena como ratio (0.15 -> 15%)."""
+    wb_fmt: Optional[openpyxl.Workbook] = None
+    try:
+        wb_fmt = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
+        if sheet_name not in wb_fmt.sheetnames:
+            return False
+        ws = wb_fmt[sheet_name]
+        col_idx: Optional[int] = None
+        for cell in next(ws.iter_rows(min_row=header_row, max_row=header_row)):
+            if str(cell.value or "").strip() == "Máx. Subida (%)":
+                col_idx = cell.column
+                break
+        if col_idx is None:
+            return False
+        total_num = 0
+        pct_fmt = 0
+        for row in ws.iter_rows(min_row=header_row + 1, max_row=header_row + 80, min_col=col_idx, max_col=col_idx):
+            c = row[0]
+            if isinstance(c.value, (int, float)):
+                total_num += 1
+                if "%" in str(c.number_format or ""):
+                    pct_fmt += 1
+        return total_num > 0 and (pct_fmt / total_num) >= 0.5
+    except Exception:
+        return False
+    finally:
+        if wb_fmt is not None:
+            wb_fmt.close()
+
+
 def cargar_cazador_solo_lectura(cazador_xlsx: Optional[Path]) -> Tuple[Set[str], pd.DataFrame, str, Optional[Path]]:
     empty_df = pd.DataFrame()
     for cand in [cazador_xlsx, Path("HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx"), Path("HISTORICO_CAZADOR_TACTICO.xlsx")]:
         if cand and cand.exists():
             try:
+                es_ratio = _detectar_columna_max_sub_es_ratio(cand, sheet_name="3_REGISTRO_MAESTRO", header_row=4)
                 df_reg = pd.read_excel(cand, sheet_name="3_REGISTRO_MAESTRO", header=3)
                 df_reg["Moneda_Norm"] = df_reg["Moneda"].apply(normalize_coin)
                 df_reg["Cat_Norm"] = df_reg["Catalogación"].astype(str).str.strip().str.upper()
                 df_reg["Fecha_dt"] = pd.to_datetime(df_reg["Fecha"], errors="coerce")
                 if "Máx. Subida (%)" in df_reg.columns:
-                    df_reg["Max_Sub_Pct"] = df_reg["Máx. Subida (%)"].apply(normalizar_max_subida_pct).fillna(0.0)
+                    df_reg["Max_Sub_Pct"] = df_reg["Máx. Subida (%)"].apply(
+                        lambda v: normalizar_max_subida_pct(v, es_ratio=es_ratio)
+                    ).fillna(0.0)
                 else:
                     df_reg["Max_Sub_Pct"] = 0.0
                 valid = df_reg[df_reg["Moneda_Norm"] != ""]
@@ -1173,12 +1207,7 @@ def _get_live_metrics(mon: str, tickers_24h: Dict[str, Dict[str, float]], tech_m
 
 
 def _es_celda_ratio_pct(cell: openpyxl.cell.cell.Cell) -> bool:
-    if "%" in str(cell.number_format or ""):
-        return True
-    val = cell.value
-    if isinstance(val, (int, float)) and abs(float(val)) < 1.0:
-        return True
-    return False
+    return "%" in str(cell.number_format or "")
 
 
 def actualizar_seguimiento_continuo_15_vivo(
@@ -1440,12 +1469,19 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 13, lm["taker"])
         stats["hojas_actualizadas"] += 1
 
-    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols) + inyección de PROMOVIDO_PRE_GATILLO faltantes desde 3.3/6
+    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols) + degradación de vencidas + inyección de PROMOVIDO_PRE_GATILLO
     if "4_ETAPA4_ROJAS_PREGATILLO" in wb.sheetnames:
         ws = wb["4_ETAPA4_ROJAS_PREGATILLO"]
         _refrescar_subtitulo(ws)
         last_e4_row = 4
         max_e4_idx = 0
+        promovidas_hoy_set = {
+            normalize_coin(m) for m, v in pregat_map.items()
+            if str(v.get("Estado_Pase") or "").upper() == "PROMOVIDO_PRE_GATILLO"
+        }
+        top_e4_existentes: List[Dict[str, Any]] = []
+        top_e4_promovidas: List[Dict[str, Any]] = []
+
         for r in range(5, ws.max_row + 1):
             mon = normalize_coin(ws.cell(r, 2).value)
             if not mon:
@@ -1453,8 +1489,22 @@ def actualizar_matriz_central(
             last_e4_row = r
             max_e4_idx = max(max_e4_idx, int(safe_float(ws.cell(r, 1).value, max_e4_idx + 1)))
             e4_universe.add(mon)
+
+            origen_txt = str(ws.cell(r, 3).value or "").strip().upper()
             rol_txt = str(ws.cell(r, 4).value or "").strip()
-            if "LISTA TRADER" in rol_txt.upper():
+
+            # Si vino de 3.3/6 y hoy ya NO está PROMOVIDO_PRE_GATILLO, degradar para no dejarla fija
+            if origen_txt == "COMPRIMIDA 3.3/6" and mon not in promovidas_hoy_set:
+                rol_txt = "EN SEGUIMIENTO • BAJÓ DE 3.3/6"
+                _set_cell_safe(ws, r, 4, rol_txt)
+                _set_cell_safe(ws, r, 20, "NO_ACTIVA_HOY")
+            elif origen_txt == "COMPRIMIDA 3.3/6" and mon in promovidas_hoy_set:
+                rk_now = pregat_map[mon].get("Rank", "?")
+                rol_txt = f"LISTA TRADER • PROMOVIDA 3.3/6 (#{rk_now})"
+                _set_cell_safe(ws, r, 4, rol_txt)
+                _set_cell_safe(ws, r, 20, "PROMOVIDO_PRE_GATILLO")
+                e4_ready_set.add(mon)
+            elif "LISTA TRADER" in rol_txt.upper():
                 e4_ready_set.add(mon)
 
             lm = _get_live_metrics(mon, tickers_24h, tech_map, json_by_coin)
@@ -1480,15 +1530,19 @@ def actualizar_matriz_central(
             if lm["ob_ratio"] is not None:
                 _set_cell_safe(ws, r, 17, lm["ob_ratio"])
                 e4_ob_ok += 1
-            if len(stats["top_e4"]) < 5:
-                stats["top_e4"].append({
-                    "coin": mon,
-                    "rol": rol_txt,
-                    "precio": lm["precio"],
-                    "al_5m": lm["al_5m"] or str(ws.cell(r, 13).value or "N/D"),
-                    "bb_1h": lm["bb_1h"],
-                    "vol_5m": lm["vol_5m"],
-                })
+
+            entry_top = {
+                "coin": mon,
+                "rol": rol_txt,
+                "precio": lm["precio"],
+                "al_5m": lm["al_5m"] or str(ws.cell(r, 13).value or "N/D"),
+                "bb_1h": lm["bb_1h"],
+                "vol_5m": lm["vol_5m"],
+            }
+            if mon in promovidas_hoy_set:
+                top_e4_promovidas.append(entry_top)
+            else:
+                top_e4_existentes.append(entry_top)
 
         # Inyectar monedas PROMOVIDO_PRE_GATILLO de 3.3/6 que falten en 4_ETAPA4
         win_fill = PatternFill("solid", fgColor="DCFCE7")
@@ -1559,7 +1613,7 @@ def actualizar_matriz_central(
                 e4_5m_ok += 1
             if ob_use is not None:
                 e4_ob_ok += 1
-            stats["top_e4"].append({
+            top_e4_promovidas.append({
                 "coin": mon,
                 "rol": f"PROMOVIDA 3.3/6 (#{rk_pg})",
                 "precio": p_use,
@@ -1567,6 +1621,9 @@ def actualizar_matriz_central(
                 "bb_1h": bb_use,
                 "vol_5m": lm["vol_5m"],
             })
+
+        # Priorizar las PROMOVIDAS hoy y capar en 8 para Telegram
+        stats["top_e4"] = (top_e4_promovidas + top_e4_existentes)[:8]
 
         if stats["e4_inyectadas"] > 0:
             logger.info("4_ETAPA4_ROJAS_PREGATILLO: inyectadas %d moneda(s) PROMOVIDO_PRE_GATILLO desde 3.3/6.", stats["e4_inyectadas"])
@@ -1954,7 +2011,7 @@ def _seleccionar_candidatas_scan(wb: openpyxl.Workbook, tickers_24h: Dict[str, D
         (SHEET_CARRIL_VR, 2),
         (SHEET_CARRIL_VR_LEGACY, 2),
         ("3_ETAPA3_ROJAS_EXPANSION", 2),
-        ("6_PRE_EXPLOSION_PROCESO", 3),
+        ("6_PRE_EXPLOSION_PROCESO", 2),
         ("2_ETAPA2_AMARILLAS_SEGUIMIENTO", 2),
     ):
         if sh_name in wb.sheetnames:
@@ -2021,7 +2078,7 @@ def ejecutar_ciclo(
     btc_vivo = obtener_estado_btc_vivo(tickers_24h, client=client if use_binance else None)
     stats = actualizar_matriz_central(
         wb, id_ciclo, corte_caz, tickers_24h, tech_map, json_ctx, df_caz, btc_vivo, err_stats,
-        cazador_xlsx_resolved=caz_xlsx_resolved,
+        cazador_xlsx_resolved=cazador_xlsx_resolved,
         auditoria_xlsx_resolved=aud_xlsx_resolved,
     )
 
@@ -2073,7 +2130,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central v6.3 Sync-Alineado")
+    parser = argparse.ArgumentParser(description="Matriz Central v6.4 Sync-Alineado")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
