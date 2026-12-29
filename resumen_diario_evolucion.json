@@ -1,33 +1,42 @@
 {
   "fecha": "2026-12-29",
-  "actualizado_art": "2026-12-29 10:05:16 ART",
+  "actualizado_art": "2026-12-29 10:14:22 ART",
   "version_motor": "V7.6.2-BLINDADO",
   "semana": "2026-W53",
   "capital_rapido_usd": 1800.0,
   "capital_lento_usd": 1700.0,
   "meta_semanal_usd": 600.0,
-  "ganancia_acumulada_usd": 0.0,
+  "ganancia_acumulada_usd": -0.15,
   "perdidas_cerradas_usd": 0.0,
   "perdidas_cerradas_detalle": [],
-  "en_retroceso_vivo": [],
+  "en_retroceso_vivo": [
+    "TRADER_ROJO_1 (PROM: -0.15$)"
+  ],
   "progreso_meta_pct": 0.0,
   "faltante_meta_pct": 100.0,
-  "faltante_usd": 600.0,
+  "faltante_usd": 600.15,
   "pnl_cerrado_usd": 0.0,
-  "pnl_flotante_usd": 0.0,
+  "pnl_flotante_usd": -0.15,
   "ganancia_total_por_trader": {
-    "TRADER_ROJO_1": 0.0,
+    "TRADER_ROJO_1": -0.15,
     "TRADER_ROJO_2": 0.0,
     "TRADER_ROJO_3": 0.0
   },
   "posiciones_rojas": [
     {
-      "trader": "TRADER_ROJO_1",
       "vacio": false,
-      "en_guardia": true,
-      "estado_txt": "EN_GUARDIA_3X3",
-      "ticker": "ALPINE",
-      "pnl_vivo": 0.0,
+      "en_guardia": false,
+      "trader": "TRADER_ROJO_1",
+      "ticker": "PROM",
+      "frac_pct": 100,
+      "p_ent": 4.176,
+      "p_act": 4.185,
+      "p_stop": 4.15512,
+      "var_pct": 0.22,
+      "max_sub_pct": 0.22,
+      "ret_pico_pct": 0.0,
+      "pnl_vivo": -0.15,
+      "pnl_parcial": 0.0,
       "relevo": "ALPINE, NXPC, PROM"
     },
     {
@@ -35,18 +44,18 @@
       "vacio": false,
       "en_guardia": true,
       "estado_txt": "EN_GUARDIA_3X3",
-      "ticker": "SUN",
+      "ticker": "ALPINE",
       "pnl_vivo": 0.0,
-      "relevo": "SUN, PORTO, 0G"
+      "relevo": "ALPINE, NXPC, SUN"
     },
     {
       "trader": "TRADER_ROJO_3",
       "vacio": false,
       "en_guardia": true,
       "estado_txt": "EN_GUARDIA_3X3",
-      "ticker": "1000CAT",
+      "ticker": "PORTO",
       "pnl_vivo": 0.0,
-      "relevo": "1000CAT, 1000SATS, 1INCH"
+      "relevo": "PORTO, 0G, 1000CAT"
     }
   ]
 }
