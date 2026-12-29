@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (v6.2 - ESPEJO COMPLETO 17 HOJAS + E6 UNIFICADA POR DÍA)
+bot_matriz_central.py (v6.3 - SYNC ALINEADO 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
 ------------------------------------------------------------------------------
 Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
- 1.  0_RESUMEN_EJECUTIVO
- 2.  1_POOL_VERDE_ACUMULATIVO
- 3.  1.1_ESPEJO_PASE_CAZADOR       (espejo de 12_PASE_PREEXPLOSION_DIA en Cazador V6)
- 4.  1.2_ANALISIS_VERDE            (espejo de 3_VERDES_ANALISIS en Auditoría v13)
- 5.  1.3_CARRIL_VERDE_A_ROJO       (renombrada desde 5_CARRIL_VERDE_A_ROJA)
- 6.  2_ETAPA2_AMARILLAS_SEGUIMIENTO
- 7.  2.1_AMARILLAS_POR_DIA         (espejo de 13_AMARILLAS_POR_DIA en Cazador V6)
- 8.  2.2_AMARILLAS_ANALISIS        (espejo de 4_AMARILLAS_ANALISIS en Auditoría v13)
- 9.  3_ETAPA3_ROJAS_EXPANSION
-10.  3.1_ROJAS_POR_DIA             (espejo de 14_ROJAS_POR_DIA en Cazador V6)
-11.  3.2_ROJAS_Y_COMPRIMIDAS       (espejo de 5_ROJAS_Y_COMPRIMIDAS en Auditoría v13)
-12.  3.3_COMPRIMIDAS_TRADER        (espejo de 5B_COMPRIMIDAS_TRADER en Auditoría v13)
-13.  15_COMPRIMIDAS_SEG_CONTINUO   (actualiza solo columnas vivas F:L sin borrar A:E)
-14.  4_ETAPA4_ROJAS_PREGATILLO
-15.  6_PRE_EXPLOSION_PROCESO       (unificada por día: 6_PREGATILLO_5M_CARRIL2 + 5D + 5E)
-16.  7_AUTOPSIA_GANADORAS
-17.  8_AUTOPSIA_ROJAS_MENSUAL
+1.  0_RESUMEN_EJECUTIVO
+2.  1_POOL_VERDE_ACUMULATIVO
+3.  1.1_ESPEJO_PASE_CAZADOR       (espejo de 12_PASE_PREEXPLOSION_DIA en Cazador V6)
+4.  1.2_ANALISIS_VERDE            (espejo de 3_VERDES_ANALISIS en Auditoría v13)
+5.  1.3_CARRIL_VERDE_A_ROJO       (renombrada desde 5_CARRIL_VERDE_A_ROJA)
+6.  2_ETAPA2_AMARILLAS_SEGUIMIENTO
+7.  2.1_AMARILLAS_POR_DIA         (espejo de 13_AMARILLAS_POR_DIA en Cazador V6)
+8.  2.2_AMARILLAS_ANALISIS        (espejo de 4_AMARILLAS_ANALISIS en Auditoría v13)
+9.  3_ETAPA3_ROJAS_EXPANSION
+10. 3.1_ROJAS_POR_DIA             (espejo de 14_ROJAS_POR_DIA en Cazador V6)
+11. 3.2_ROJAS_Y_COMPRIMIDAS       (espejo de 5_ROJAS_Y_COMPRIMIDAS en Auditoría v13)
+12. 3.3_COMPRIMIDAS_TRADER        (espejo de 5B_COMPRIMIDAS_TRADER deduplicado)
+13. 15_COMPRIMIDAS_SEG_CONTINUO   (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?')
+14. 4_ETAPA4_ROJAS_PREGATILLO     (inyecta PROMOVIDO_PRE_GATILLO faltantes de 3.3/6)
+15. 6_PRE_EXPLOSION_PROCESO       (unificada por día: 6_PREGATILLO_5M_CARRIL2 deduplicada + 5D + 5E)
+16. 7_AUTOPSIA_GANADORAS
+17. 8_AUTOPSIA_ROJAS_MENSUAL
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "MATRIZ CENTRAL v6.2 SYNC-BLINDADO"
+BOT_NAME = "MATRIZ CENTRAL v6.3 SYNC-ALINEADO"
 
 # Separación estricta: Matriz Central NUNCA usa AUDIT_EXCEL_PATH como archivo propio
 DEFAULT_EXCEL_FILE = os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
@@ -345,7 +345,7 @@ def guardar_excel_atomico(wb: openpyxl.Workbook, target_path: Path) -> None:
 
 
 # ==============================================================================
-# CLONADO ESPEJO SIN CÁLCULOS Y RECONSTRUCCIÓN DE 6_PRE_EXPLOSION_PROCESO
+# CLONADO ESPEJO, DEDUPLICACIÓN 3.3 Y RECONSTRUCCIÓN DE 6_PRE_EXPLOSION_PROCESO
 # ==============================================================================
 def clonar_hoja_espejo(
     wb_dst: openpyxl.Workbook,
@@ -425,21 +425,87 @@ def clonar_hoja_espejo(
             wb_src_v.close()
 
 
+def deduplicar_hoja_33(wb: openpyxl.Workbook) -> int:
+    """Elimina filas duplicadas por moneda en 3.3_COMPRIMIDAS_TRADER y renumera Rank_Urgencia."""
+    if SHEET_COMPRIMIDAS_TRADER not in wb.sheetnames:
+        return 0
+    ws = wb[SHEET_COMPRIMIDAS_TRADER]
+    vistos: Set[str] = set()
+    rows_to_delete: List[int] = []
+
+    for r in range(5, ws.max_row + 1):
+        mon_raw = ws.cell(r, 2).value
+        if mon_raw is None or not str(mon_raw).strip():
+            continue
+        mon = str(mon_raw).strip().upper()
+        if mon in vistos:
+            rows_to_delete.append(r)
+        else:
+            vistos.add(mon)
+
+    for r in reversed(rows_to_delete):
+        ws.delete_rows(r, 1)
+
+    rank = 1
+    for r in range(5, ws.max_row + 1):
+        mon_raw = ws.cell(r, 2).value
+        if mon_raw is None or not str(mon_raw).strip():
+            continue
+        _set_cell_safe(ws, r, 1, rank)
+        rank += 1
+
+    if ws.auto_filter and ws.auto_filter.ref and (rank - 1) > 0:
+        last_col = get_column_letter(ws.max_column)
+        ws.auto_filter.ref = f"A4:{last_col}{4 + rank - 1}"
+
+    if rows_to_delete:
+        logger.info("3.3_COMPRIMIDAS_TRADER deduplicada: %d fila(s) repetida(s) eliminada(s) (%d únicas).", len(rows_to_delete), rank - 1)
+    return len(rows_to_delete)
+
+
+def leer_mapa_pregatillo_desde_33(wb: openpyxl.Workbook) -> Dict[str, Dict[str, Any]]:
+    """Respaldo: lee mapa de monedas activas desde 3.3_COMPRIMIDAS_TRADER."""
+    out: Dict[str, Dict[str, Any]] = {}
+    if SHEET_COMPRIMIDAS_TRADER not in wb.sheetnames:
+        return out
+    ws = wb[SHEET_COMPRIMIDAS_TRADER]
+    for r in range(5, ws.max_row + 1):
+        mon_raw = ws.cell(r, 2).value
+        if not mon_raw:
+            continue
+        mon = normalize_coin(mon_raw)
+        if not mon or mon in out:
+            continue
+        out[mon] = {
+            "Rank": int(safe_float(ws.cell(r, 1).value, len(out) + 1)),
+            "Moneda": mon,
+            "Carril_Origen": ws.cell(r, 3).value,
+            "Estado_Pase": str(ws.cell(r, 5).value or "").strip(),
+            "Urg_Efectiva": safe_float(ws.cell(r, 6).value, 0.0),
+            "BB_Width_1h": safe_float(ws.cell(r, 8).value, None),
+            "Precio_Actual": safe_float(ws.cell(r, 10).value, 0.0),
+            "Checks_15m": ws.cell(r, 11).value,
+            "OB_Ratio": safe_float(ws.cell(r, 12).value, None),
+            "Alineacion_5m": str(ws.cell(r, 13).value or "").strip(),
+        }
+    return out
+
+
 def construir_hoja_6_unificada_por_dia(
     wb_dst: openpyxl.Workbook,
     auditoria_path: Optional[Path],
     header_tag: str,
     tickers_24h: Dict[str, Dict[str, float]],
-) -> int:
+) -> Tuple[int, Dict[str, Dict[str, Any]]]:
     """
     Construye 6_PRE_EXPLOSION_PROCESO unificando desde Auditoría v13:
-      - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy)
-      - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
-      - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
-    Retorna cantidad de registros cargados (0 si no se pudo construir y hay que usar respaldo).
+    - 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
+    - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
+    - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
+    Retorna (cantidad_registros, pregat_map).
     """
     if not auditoria_path or not auditoria_path.exists():
-        return 0
+        return 0, {}
 
     wb_aud: Optional[openpyxl.Workbook] = None
     try:
@@ -447,11 +513,12 @@ def construir_hoja_6_unificada_por_dia(
         req_sheets = ("6_PREGATILLO_5M_CARRIL2", "5D_SEGUIMIENTO_ROJAS_DIARIO", "5E_TESOROS_CICLO_COMPLETO")
         if not all(s in wb_aud.sheetnames for s in req_sheets):
             logger.warning("Faltan hojas para reconstruir 6_PRE_EXPLOSION_PROCESO desde %s", auditoria_path.name)
-            return 0
+            return 0, {}
 
-        # 1) Bloque superior: activas en 6_PREGATILLO_5M_CARRIL2
+        # 1) Bloque superior: activas en 6_PREGATILLO_5M_CARRIL2 (deduplicadas y renumeradas)
         ws6p = wb_aud["6_PREGATILLO_5M_CARRIL2"]
         pregat_rows: List[Dict[str, Any]] = []
+        vistos_pg: Set[str] = set()
         for r in range(6, ws6p.max_row + 1):
             rank = ws6p.cell(r, 1).value
             mon = ws6p.cell(r, 2).value
@@ -459,12 +526,15 @@ def construir_hoja_6_unificada_por_dia(
                 break
             if isinstance(rank, (int, float)) and mon:
                 mon_norm = str(mon).strip().upper()
+                if mon_norm in vistos_pg:
+                    continue
+                vistos_pg.add(mon_norm)
                 p_live = safe_float(tickers_24h.get(mon_norm, {}).get("lastPrice"), 0.0)
                 pregat_rows.append({
-                    "Rank": int(rank),
+                    "Rank": len(pregat_rows) + 1,
                     "Moneda": mon_norm,
                     "Carril_Origen": ws6p.cell(r, 3).value,
-                    "Estado_Pase": ws6p.cell(r, 4).value,
+                    "Estado_Pase": str(ws6p.cell(r, 4).value or "").strip(),
                     "Urg_Efectiva": ws6p.cell(r, 5).value,
                     "Precio_Actual": p_live if p_live > 0 else ws6p.cell(r, 6).value,
                     "Checks_15m": ws6p.cell(r, 7).value,
@@ -531,7 +601,7 @@ def construir_hoja_6_unificada_por_dia(
         ws.row_dimensions[2].height = 18
 
         ws.merge_cells("A4:M4")
-        ws["A4"] = f"1. ACTIVAS EN PRE-GATILLO 5M ({len(pregat_rows)} MONEDAS • SYNC 6_PREGATILLO_5M_CARRIL2)"
+        ws["A4"] = f"1. ACTIVAS EN PRE-GATILLO 5M ({len(pregat_rows)} MONEDAS ÚNICAS • SYNC 6_PREGATILLO_5M_CARRIL2)"
         ws["A4"].fill = sec_fill
         ws["A4"].font = f_sec
         ws["A4"].alignment = Alignment(vertical="center", indent=1)
@@ -638,13 +708,13 @@ def construir_hoja_6_unificada_por_dia(
             ws.column_dimensions[get_column_letter(i)].width = w
 
         logger.info(
-            "6_PRE_EXPLOSION_PROCESO unificada: %d activas Pre-Gatillo + %d eventos diarios (%d días).",
+            "6_PRE_EXPLOSION_PROCESO unificada: %d activas Pre-Gatillo (únicas) + %d eventos diarios (%d días).",
             len(pregat_rows), len(df_5d), df_5d["Fecha_Roja"].nunique(),
         )
-        return len(pregat_rows) + len(df_5d)
+        return len(pregat_rows) + len(df_5d), pregat_map
     except Exception as exc:
         logger.warning("No se pudo reconstruir 6_PRE_EXPLOSION_PROCESO unificada: %s", exc)
-        return 0
+        return 0, {}
     finally:
         if wb_aud is not None:
             wb_aud.close()
@@ -821,7 +891,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.2", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.3", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1115,6 +1185,8 @@ def actualizar_seguimiento_continuo_15_vivo(
     wb: openpyxl.Workbook,
     tickers_24h: Dict[str, Dict[str, float]],
     tech_map: Dict[str, Dict[str, Any]],
+    pregat_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    e4_ready_set: Optional[Set[str]] = None,
 ) -> int:
     sheet_name = "15_COMPRIMIDAS_SEG_CONTINUO"
     if sheet_name not in wb.sheetnames or wb[sheet_name].max_row <= 4:
@@ -1126,12 +1198,33 @@ def actualizar_seguimiento_continuo_15_vivo(
     current_date = ""
     actualizadas = 0
 
+    pg_map = pregat_map or {}
+    ready_set = e4_ready_set or set()
+
+    hdr_fill = PatternFill("solid", fgColor="0F766E")
+    hdr_font = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
+    win_fill = PatternFill("solid", fgColor="DCFCE7")
+    warn_fill = PatternFill("solid", fgColor="FEF9C3")
+    thin = Side(style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
     for r in range(1, ws15.max_row + 1):
         c1 = str(ws15.cell(r, 1).value or "").strip()
         m_dt = date_re.search(c1)
         if m_dt:
             current_date = m_dt.group(1)
             continue
+
+        # Encabezado de cada bloque diario -> asegurar columna M
+        if c1 in ("N°", "Nº", "N"):
+            h_cell = ws15.cell(r, 13, "¿En Pre-Gatillo Hoy?")
+            if not isinstance(h_cell, MergedCell):
+                h_cell.fill = hdr_fill
+                h_cell.font = hdr_font
+                h_cell.alignment = Alignment(horizontal="center", vertical="center")
+                h_cell.border = border
+            continue
+
         if not (current_date and c1.isdigit()):
             continue
         mon = normalize_coin(ws15.cell(r, 2).value)
@@ -1160,6 +1253,27 @@ def actualizar_seguimiento_continuo_15_vivo(
             else "EN SEGUIMIENTO"
         )
 
+        # Cruce directo contra Pre-Gatillo (3.3/6 y 4_ETAPA4)
+        pg_info = pg_map.get(mon)
+        if pg_info is not None:
+            est_p = str(pg_info.get("Estado_Pase") or "").upper()
+            rk = pg_info.get("Rank", "?")
+            if est_p == "PROMOVIDO_PRE_GATILLO":
+                cruce_txt = f"SÍ • #{rk} PROMOVIDO"
+                cruce_fill = win_fill
+            elif "VIGILANCIA" in est_p:
+                cruce_txt = f"VIGILANCIA • #{rk}"
+                cruce_fill = warn_fill
+            else:
+                cruce_txt = f"EN ESPERA • #{rk}"
+                cruce_fill = None
+        elif mon in ready_set:
+            cruce_txt = "SÍ • E4 LISTA TRADER"
+            cruce_fill = win_fill
+        else:
+            cruce_txt = "NO"
+            cruce_fill = None
+
         _set_cell_safe(ws15, r, 6, p_vivo)
         _set_cell_safe(ws15, r, 7, round(pct_hoy / 100.0, 4))
         _set_cell_safe(ws15, r, 8, round(pct_max / 100.0, 4))
@@ -1168,7 +1282,17 @@ def actualizar_seguimiento_continuo_15_vivo(
             _set_cell_safe(ws15, r, 10, round(safe_float(bb_1h_v, 0.0), 1))
         _set_cell_safe(ws15, r, 11, dias_trans)
         _set_cell_safe(ws15, r, 12, estado_vivo)
+
+        c_m = ws15.cell(r, 13)
+        if not isinstance(c_m, MergedCell):
+            c_m.value = cruce_txt
+            c_m.alignment = Alignment(horizontal="center", vertical="center")
+            c_m.border = border
+            if cruce_fill is not None:
+                c_m.fill = cruce_fill
         actualizadas += 1
+
+    ws15.column_dimensions["M"].width = 24
 
     sub_prev = str(ws15.cell(2, 1).value or "").strip()
     if "Actualizado:" in sub_prev:
@@ -1177,7 +1301,7 @@ def actualizar_seguimiento_continuo_15_vivo(
     elif sub_prev:
         _set_cell_safe(ws15, 2, 1, f"{sub_prev} | Actualizado: {ts_art}")
 
-    logger.info("Actualizadas %d filas vivas (F:L) en %s sin borrar históricos.", actualizadas, sheet_name)
+    logger.info("Actualizadas %d filas vivas (F:M) en %s con cruce Pre-Gatillo.", actualizadas, sheet_name)
     return actualizadas
 
 
@@ -1203,13 +1327,15 @@ def actualizar_matriz_central(
         "hojas_actualizadas": 0,
         "e1_act": 0, "e2_act": 0, "e3_act": 0, "e4_act": 0, "e5_act": 0,
         "e6_act": 0, "e7_act": 0, "e8_act": 0, "seg15_act": 0,
+        "e33_dedup": 0, "e4_inyectadas": 0,
         "espejo_11_ok": False, "espejo_12_ok": False,
         "espejo_21_ok": False, "espejo_22_ok": False,
         "espejo_31_ok": False, "espejo_32_ok": False, "espejo_33_ok": False,
         "e6_mode": "FALLBACK",
-        "muestra_ganadoras": 0, "top_e4": [],
+        "muestra_ganadoras": 0, "top_e4": [], "promovidas_33": [],
     }
     e4_universe: Set[str] = set()
+    e4_ready_set: Set[str] = set()
     e4_bb_ok = 0
     e4_5m_ok = 0
     e4_ob_ok = 0
@@ -1239,7 +1365,7 @@ def actualizar_matriz_central(
         stats["espejo_22_ok"] = True
         stats["hojas_actualizadas"] += 1
 
-    # --- BLOQUE ROJO Y COMPRIMIDAS (Espejos 3.1, 3.2 y 3.3) ---
+    # --- BLOQUE ROJO Y COMPRIMIDAS (Espejos 3.1, 3.2 y 3.3 deduplicado) ---
     if clonar_hoja_espejo(wb, cazador_xlsx_resolved, "14_ROJAS_POR_DIA", SHEET_ROJAS_DIA, tab_color="DC2626"):
         stats["espejo_31_ok"] = True
         stats["hojas_actualizadas"] += 1
@@ -1250,7 +1376,17 @@ def actualizar_matriz_central(
 
     if clonar_hoja_espejo(wb, auditoria_xlsx_resolved, "5B_COMPRIMIDAS_TRADER", SHEET_COMPRIMIDAS_TRADER, tab_color="7F1D1D"):
         stats["espejo_33_ok"] = True
+        stats["e33_dedup"] = deduplicar_hoja_33(wb)
         stats["hojas_actualizadas"] += 1
+
+    # --- RECONSTRUIR 6_PRE_EXPLOSION_PROCESO ANTES DE E4 Y 15 PARA COMPARTIR pregat_map ---
+    e6_unif_cnt, pregat_map = construir_hoja_6_unificada_por_dia(wb, auditoria_xlsx_resolved, header_tag, tickers_24h)
+    if not pregat_map:
+        pregat_map = leer_mapa_pregatillo_desde_33(wb)
+
+    for mon_p, info_p in pregat_map.items():
+        if str(info_p.get("Estado_Pase") or "").upper() == "PROMOVIDO_PRE_GATILLO":
+            stats["promovidas_33"].append(f"#{info_p.get('Rank', '?')} {mon_p}")
 
     # 1_POOL_VERDE_ACUMULATIVO y 2_ETAPA2_AMARILLAS_SEGUIMIENTO (mismo esquema 11 cols)
     for sh_name, stat_key in (("1_POOL_VERDE_ACUMULATIVO", "e1_act"), ("2_ETAPA2_AMARILLAS_SEGUIMIENTO", "e2_act")):
@@ -1304,15 +1440,23 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 13, lm["taker"])
         stats["hojas_actualizadas"] += 1
 
-    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols)
+    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols) + inyección de PROMOVIDO_PRE_GATILLO faltantes desde 3.3/6
     if "4_ETAPA4_ROJAS_PREGATILLO" in wb.sheetnames:
         ws = wb["4_ETAPA4_ROJAS_PREGATILLO"]
         _refrescar_subtitulo(ws)
+        last_e4_row = 4
+        max_e4_idx = 0
         for r in range(5, ws.max_row + 1):
             mon = normalize_coin(ws.cell(r, 2).value)
             if not mon:
                 continue
+            last_e4_row = r
+            max_e4_idx = max(max_e4_idx, int(safe_float(ws.cell(r, 1).value, max_e4_idx + 1)))
             e4_universe.add(mon)
+            rol_txt = str(ws.cell(r, 4).value or "").strip()
+            if "LISTA TRADER" in rol_txt.upper():
+                e4_ready_set.add(mon)
+
             lm = _get_live_metrics(mon, tickers_24h, tech_map, json_by_coin)
             if lm["precio"] > 0:
                 sl_v, tp1_v, _ = calcular_niveles_spot(lm["precio"])
@@ -1339,12 +1483,93 @@ def actualizar_matriz_central(
             if len(stats["top_e4"]) < 5:
                 stats["top_e4"].append({
                     "coin": mon,
-                    "rol": str(ws.cell(r, 4).value or "").strip(),
+                    "rol": rol_txt,
                     "precio": lm["precio"],
                     "al_5m": lm["al_5m"] or str(ws.cell(r, 13).value or "N/D"),
                     "bb_1h": lm["bb_1h"],
                     "vol_5m": lm["vol_5m"],
                 })
+
+        # Inyectar monedas PROMOVIDO_PRE_GATILLO de 3.3/6 que falten en 4_ETAPA4
+        win_fill = PatternFill("solid", fgColor="DCFCE7")
+        f_data = Font(name="Calibri", size=9, color="0F172A")
+        thin = Side(style="thin", color="CBD5E1")
+        border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+        promovidas_ordenadas = sorted(
+            [v for v in pregat_map.values() if str(v.get("Estado_Pase") or "").upper() == "PROMOVIDO_PRE_GATILLO"],
+            key=lambda x: safe_float(x.get("Rank"), 999),
+        )
+        for info_p in promovidas_ordenadas:
+            mon = normalize_coin(info_p.get("Moneda"))
+            if not mon or mon in e4_universe:
+                continue
+            lm = _get_live_metrics(mon, tickers_24h, tech_map, json_by_coin)
+            p_use = lm["precio"] if lm["precio"] > 0 else safe_float(info_p.get("Precio_Actual"), 0.0)
+            sl_v, tp1_v, _ = calcular_niveles_spot(p_use)
+            bb_use = lm["bb_1h"] if lm["bb_1h"] is not None else safe_float(info_p.get("BB_Width_1h"), None)
+            ob_use = lm["ob_ratio"] if lm["ob_ratio"] is not None else safe_float(info_p.get("OB_Ratio"), None)
+            al_use = lm["al_5m"] or str(info_p.get("Alineacion_5m") or "N/D")
+            urg_use = round(safe_float(info_p.get("Urg_Efectiva"), 0.0), 1)
+            calce, diag = _evaluar_calce_autopsia(bb_use, lm["vol_5m"], lm["taker"], ob_use, al_use)
+
+            last_e4_row += 1
+            max_e4_idx += 1
+            rk_pg = info_p.get("Rank", "?")
+            vals_new = [
+                max_e4_idx,
+                mon,
+                "COMPRIMIDA 3.3/6",
+                f"LISTA TRADER • PROMOVIDA 3.3/6 (#{rk_pg})",
+                str(info_p.get("Carril_Origen") or "CARRIL"),
+                diag,
+                calce,
+                urg_use,
+                urg_use,
+                urg_use,
+                p_use if p_use > 0 else None,
+                lm["var_24h"],
+                al_use,
+                bb_use,
+                lm["vol_5m"],
+                lm["taker"],
+                ob_use,
+                sl_v if sl_v > 0 else None,
+                tp1_v if tp1_v > 0 else None,
+                "PROMOVIDO_PRE_GATILLO",
+                lm["url"] or (construir_url_dashboard(f"{mon}USDT", p_use, lm["var_24h"] or 0.0) if p_use > 0 else ""),
+            ]
+            for c, val in enumerate(vals_new, 1):
+                cell = ws.cell(last_e4_row, c, val)
+                if isinstance(cell, MergedCell):
+                    continue
+                cell.font = f_data
+                cell.border = border
+                if c in (3, 4):
+                    cell.fill = win_fill
+                if c in (11, 18, 19) and val is not None:
+                    cell.number_format = "$0.00000"
+            e4_universe.add(mon)
+            e4_ready_set.add(mon)
+            stats["e4_inyectadas"] += 1
+            stats["e4_act"] += 1
+            if bb_use is not None:
+                e4_bb_ok += 1
+            if al_use not in ("", "N/D"):
+                e4_5m_ok += 1
+            if ob_use is not None:
+                e4_ob_ok += 1
+            stats["top_e4"].append({
+                "coin": mon,
+                "rol": f"PROMOVIDA 3.3/6 (#{rk_pg})",
+                "precio": p_use,
+                "al_5m": al_use,
+                "bb_1h": bb_use,
+                "vol_5m": lm["vol_5m"],
+            })
+
+        if stats["e4_inyectadas"] > 0:
+            logger.info("4_ETAPA4_ROJAS_PREGATILLO: inyectadas %d moneda(s) PROMOVIDO_PRE_GATILLO desde 3.3/6.", stats["e4_inyectadas"])
         stats["hojas_actualizadas"] += 1
 
     # 1.3_CARRIL_VERDE_A_ROJO (antes 5_CARRIL_VERDE_A_ROJA, 18 cols)
@@ -1374,8 +1599,7 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 16, lm["ob_ratio"])
         stats["hojas_actualizadas"] += 1
 
-    # 6_PRE_EXPLOSION_PROCESO (unificada por día desde Auditoría v13; respaldo dinámico con E4 si falta)
-    e6_unif_cnt = construir_hoja_6_unificada_por_dia(wb, auditoria_xlsx_resolved, header_tag, tickers_24h)
+    # Finalizar contabilidad de 6_PRE_EXPLOSION_PROCESO (o respaldo si no existía v13)
     if e6_unif_cnt > 0:
         stats["e6_act"] = e6_unif_cnt
         stats["e6_mode"] = "UNIFICADA_V13"
@@ -1528,8 +1752,10 @@ def actualizar_matriz_central(
             stats["e7_act"] += 1
         stats["hojas_actualizadas"] += 1
 
-    # 15_COMPRIMIDAS_SEG_CONTINUO (actualiza solo columnas vivas F:L)
-    stats["seg15_act"] = actualizar_seguimiento_continuo_15_vivo(wb, tickers_24h, tech_map)
+    # 15_COMPRIMIDAS_SEG_CONTINUO (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?')
+    stats["seg15_act"] = actualizar_seguimiento_continuo_15_vivo(
+        wb, tickers_24h, tech_map, pregat_map=pregat_map, e4_ready_set=e4_ready_set,
+    )
     if stats["seg15_act"] > 0:
         stats["hojas_actualizadas"] += 1
 
@@ -1681,15 +1907,18 @@ def construir_resumen_telegram(
     lines.extend([
         f"📂 Excel: {excel_name} ({stats['hojas_actualizadas']} hojas sincronizadas)",
         f"🪞 Espejos: {espejo_txt}",
+        f"🧹 Dedup 3.3: {stats.get('e33_dedup', 0)} | ➕ Inyectadas E4: {stats.get('e4_inyectadas', 0)}",
         f"🔌 JSONs: {', '.join(json_files) or 'ninguno'}",
         f"📊 Actualizadas: E1={stats['e1_act']} | 1.3={stats['e5_act']} | E2={stats['e2_act']} | E3={stats['e3_act']} | E4={stats['e4_act']} | E6={stats['e6_act']} ({stats.get('e6_mode')}) | E8={stats['e8_act']} | 15={stats['seg15_act']}",
         f"🏆 Muestra Autopsia Ganadoras (>=+8%): {stats['muestra_ganadoras']}",
     ])
+    if stats.get("promovidas_33"):
+        lines.append(f"🚦 PROMOVIDAS 3.3/6: {', '.join(stats['promovidas_33'])}")
     if stats.get("top_e4"):
-        lines.append("\n🎯 TOP ETAPA 4 (PRE-GATILLO):")
-        for it in stats["top_e4"][:5]:
+        lines.append("\n🎯 TOP ETAPA 4 (PRE-GATILLO ALINEADO):")
+        for it in stats["top_e4"][:8]:
             lines.append(
-                f"  • {it['coin']} | ${it['precio']:.6f} | Al {it['al_5m']} | "
+                f"  • {it['coin']} ({it['rol']}) | ${it['precio']:.6f} | Al {it['al_5m']} | "
                 f"BB1H {_fmt_opt_metric(it['bb_1h'], '.1f', '%')} | Vol {_fmt_opt_metric(it['vol_5m'], '.2f', 'x')}"
             )
     return "\n".join(lines)
@@ -1721,6 +1950,7 @@ def _seleccionar_candidatas_scan(wb: openpyxl.Workbook, tickers_24h: Dict[str, D
 
     for sh_name, col_idx in (
         ("4_ETAPA4_ROJAS_PREGATILLO", 2),
+        (SHEET_COMPRIMIDAS_TRADER, 2),
         (SHEET_CARRIL_VR, 2),
         (SHEET_CARRIL_VR_LEGACY, 2),
         ("3_ETAPA3_ROJAS_EXPANSION", 2),
@@ -1843,7 +2073,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central v6.2 Sync-Blindado")
+    parser = argparse.ArgumentParser(description="Matriz Central v6.3 Sync-Alineado")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
