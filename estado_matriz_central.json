@@ -1,11 +1,11 @@
 {
-  "id_ciclo": "MC-20261230-111837",
+  "id_ciclo": "MC-20261230-112615",
   "id_ciclo_cazador": "CT-20261230-111128",
   "estado_cadena_cazador": "STRICT_OK",
-  "id_ciclo_pre_explosion": "PE-20261230-111446",
+  "id_ciclo_pre_explosion": "PE-20261230-112328",
   "motor": "MATRIZ CENTRAL v6.6 SYNC-ALINEADO-v5.26",
-  "actualizado_art": "2026-12-30 11:18:37 ART",
-  "actualizado_utc": "2026-12-30T14:21:12.842235+00:00",
+  "actualizado_art": "2026-12-30 11:26:15 ART",
+  "actualizado_utc": "2026-12-30T14:28:32.428131+00:00",
   "excel_objetivo": "MATRIZ_CENTRAL_MAESTRA.xlsx",
   "orden_pestanas": [
     "0_RESUMEN_EJECUTIVO",
@@ -31,8 +31,8 @@
   "btc_vivo": {
     "btc_live_ok": true,
     "btc_status": "OK",
-    "btc_precio_vivo": 49064.4,
-    "btc_var_24h_pct": 1.66
+    "btc_precio_vivo": 48953.6,
+    "btc_var_24h_pct": 1.29
   },
   "errores_red_binance": {
     "http_429": 0,
@@ -59,7 +59,7 @@
     "seg15_act": 1476,
     "e33_dedup": 0,
     "e4_inyectadas": 0,
-    "lista_trader_total": 4,
+    "lista_trader_total": 3,
     "espejo_11_ok": true,
     "espejo_12_ok": true,
     "espejo_21_ok": true,
@@ -71,36 +71,28 @@
     "muestra_ganadoras": 44,
     "top_e4": [
       {
-        "coin": "AT",
-        "rol": "LISTA TRADER • GATILLO_CONFIRMADO 3.3/6 (#1)",
-        "precio": 0.0467,
+        "coin": "CAKE",
+        "rol": "LISTA TRADER • GATILLO_CONFIRMADO 3.3/6 (#2)",
+        "precio": 1.505,
         "al_5m": "3/4",
-        "bb_1h": 2.65,
+        "bb_1h": 3.19,
         "vol_5m": null
       },
       {
-        "coin": "PUMP",
-        "rol": "LISTA TRADER • GATILLO_CONFIRMADO 3.3/6 (#4)",
-        "precio": 0.00354,
+        "coin": "MARSCOIN",
+        "rol": "LISTA TRADER • GATILLO_CONFIRMADO 3.3/6 (#5)",
+        "precio": 0.0383,
         "al_5m": "3/4",
-        "bb_1h": null,
+        "bb_1h": 8.15,
         "vol_5m": null
-      },
-      {
-        "coin": "LPT",
-        "rol": "LISTA TRADER • GATILLO_CONFIRMADO 3.3/6 (#3)",
-        "precio": 0.667,
-        "al_5m": "2/4",
-        "bb_1h": 4.82,
-        "vol_5m": 1.07
       },
       {
         "coin": "NXPC",
         "rol": "🎯 LISTA TRADER • ENTRADA ACTIVA",
-        "precio": 0.1018,
+        "precio": 0.1016,
         "al_5m": "3/4",
         "bb_1h": 6.9,
-        "vol_5m": 0.31
+        "vol_5m": 0.35
       },
       {
         "coin": "AUDIO",
@@ -108,15 +100,15 @@
         "precio": 0.00777,
         "al_5m": "3/4",
         "bb_1h": 3.57,
-        "vol_5m": 0.15
+        "vol_5m": 0.12
       },
       {
         "coin": "ALPINE",
         "rol": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
-        "precio": 0.2035,
+        "precio": 0.2037,
         "al_5m": "1/4",
         "bb_1h": 4.44,
-        "vol_5m": 0.0
+        "vol_5m": 3.48
       },
       {
         "coin": "SUN",
@@ -129,135 +121,142 @@
       {
         "coin": "PROM",
         "rol": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
-        "precio": 4.106,
+        "precio": 4.093,
         "al_5m": "2/4",
         "bb_1h": 3.39,
-        "vol_5m": 0.19
+        "vol_5m": 0.21
+      },
+      {
+        "coin": "PORTO",
+        "rol": "🔥 RELEVO URGENTE • ESPERAR CONFIRMACIÓN",
+        "precio": 0.293,
+        "al_5m": "3/4",
+        "bb_1h": 2.94,
+        "vol_5m": 0.06
       }
     ],
     "promovidas_33": [
-      "#1 AT",
-      "#3 LPT",
-      "#4 PUMP"
+      "#2 CAKE",
+      "#5 MARSCOIN"
     ]
   },
   "activos_escaneados": [
     {
+      "coin": "ALPINE",
+      "symbol": "ALPINEUSDT",
+      "precio": 0.2037,
+      "cambio_24h_pct": 1.39,
+      "dato_5m_valido": true,
+      "alineacion_5m": "1/4",
+      "bb_1h": 4.44,
+      "vol_5m_mult": 3.48,
+      "taker_buy_pct": 10.4,
+      "ob_ratio": 0.59,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALPINE&price=0.2037&change=1.394"
+    },
+    {
       "coin": "SUN",
       "symbol": "SUNUSDT",
       "precio": 0.0131,
-      "cambio_24h_pct": 0.08,
+      "cambio_24h_pct": 0.0,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "bb_1h": 0.46,
       "vol_5m_mult": 0.0,
       "taker_buy_pct": 24.8,
       "ob_ratio": 0.33,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SUN&price=0.0131&change=0.076"
-    },
-    {
-      "coin": "ALPINE",
-      "symbol": "ALPINEUSDT",
-      "precio": 0.2035,
-      "cambio_24h_pct": 1.4,
-      "dato_5m_valido": true,
-      "alineacion_5m": "1/4",
-      "bb_1h": 4.44,
-      "vol_5m_mult": 0.0,
-      "taker_buy_pct": 47.5,
-      "ob_ratio": 0.91,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ALPINE&price=0.2035&change=1.395"
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SUN&price=0.0131&change=0.0"
     },
     {
       "coin": "NXPC",
       "symbol": "NXPCUSDT",
-      "precio": 0.1018,
-      "cambio_24h_pct": 4.3,
+      "precio": 0.1016,
+      "cambio_24h_pct": 3.57,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "bb_1h": 6.9,
-      "vol_5m_mult": 0.31,
-      "taker_buy_pct": 100.0,
-      "ob_ratio": 1.1,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1018&change=4.303"
+      "vol_5m_mult": 0.35,
+      "taker_buy_pct": 0.0,
+      "ob_ratio": 1.09,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=NXPC&price=0.1016&change=3.568"
     },
     {
       "coin": "AUDIO",
       "symbol": "AUDIOUSDT",
       "precio": 0.00777,
-      "cambio_24h_pct": 1.17,
+      "cambio_24h_pct": 1.04,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "bb_1h": 3.57,
-      "vol_5m_mult": 0.15,
-      "taker_buy_pct": 0.0,
-      "ob_ratio": 1.74,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.00777&change=1.172"
+      "vol_5m_mult": 0.12,
+      "taker_buy_pct": 29.0,
+      "ob_ratio": 1.82,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=AUDIO&price=0.00777&change=1.04"
     },
     {
       "coin": "PORTO",
       "symbol": "PORTOUSDT",
-      "precio": 0.292,
-      "cambio_24h_pct": -0.68,
+      "precio": 0.293,
+      "cambio_24h_pct": -0.34,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "bb_1h": 2.94,
-      "vol_5m_mult": 0.04,
-      "taker_buy_pct": 0.0,
-      "ob_ratio": 0.69,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=PORTO&price=0.292&change=-0.68"
+      "vol_5m_mult": 0.06,
+      "taker_buy_pct": 100.0,
+      "ob_ratio": 0.68,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=PORTO&price=0.293&change=-0.34"
     },
     {
       "coin": "PROM",
       "symbol": "PROMUSDT",
-      "precio": 4.106,
-      "cambio_24h_pct": -1.68,
+      "precio": 4.093,
+      "cambio_24h_pct": -1.82,
       "dato_5m_valido": true,
-      "alineacion_5m": "1/4",
+      "alineacion_5m": "2/4",
       "bb_1h": 3.39,
-      "vol_5m_mult": 0.19,
-      "taker_buy_pct": 0.0,
-      "ob_ratio": 0.81,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=PROM&price=4.106&change=-1.676"
+      "vol_5m_mult": 0.21,
+      "taker_buy_pct": 74.0,
+      "ob_ratio": 1.26,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=PROM&price=4.093&change=-1.823"
     },
     {
       "coin": "PORTAL",
       "symbol": "PORTALUSDT",
       "precio": 0.01512,
-      "cambio_24h_pct": 1.48,
+      "cambio_24h_pct": 1.61,
       "dato_5m_valido": true,
-      "alineacion_5m": "2/4",
+      "alineacion_5m": "3/4",
       "bb_1h": 3.67,
-      "vol_5m_mult": 0.16,
-      "taker_buy_pct": 6.6,
-      "ob_ratio": 1.52,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=PORTAL&price=0.01512&change=1.477"
+      "vol_5m_mult": 0.1,
+      "taker_buy_pct": 13.9,
+      "ob_ratio": 1.62,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=PORTAL&price=0.01512&change=1.613"
     },
     {
       "coin": "DYM",
       "symbol": "DYMUSDT",
       "precio": 0.00835,
-      "cambio_24h_pct": 3.34,
+      "cambio_24h_pct": 2.83,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "bb_1h": 6.69,
-      "vol_5m_mult": 0.79,
-      "taker_buy_pct": 34.6,
-      "ob_ratio": 1.18,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=DYM&price=0.00835&change=3.342"
+      "vol_5m_mult": 0.64,
+      "taker_buy_pct": 1.6,
+      "ob_ratio": 1.36,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=DYM&price=0.00835&change=2.833"
     },
     {
       "coin": "ATM",
       "symbol": "ATMUSDT",
-      "precio": 0.673,
-      "cambio_24h_pct": 0.3,
+      "precio": 0.674,
+      "cambio_24h_pct": 0.45,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "bb_1h": 1.72,
-      "vol_5m_mult": 0.15,
-      "taker_buy_pct": 40.4,
-      "ob_ratio": 0.48,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ATM&price=0.673&change=0.298"
+      "vol_5m_mult": 0.1,
+      "taker_buy_pct": 14.7,
+      "ob_ratio": 0.53,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=ATM&price=0.674&change=0.447"
     },
     {
       "coin": "BLUR",
@@ -267,36 +266,36 @@
       "dato_5m_valido": true,
       "alineacion_5m": "4/4",
       "bb_1h": 3.65,
-      "vol_5m_mult": 4.45,
-      "taker_buy_pct": 71.0,
-      "ob_ratio": 2.01,
+      "vol_5m_mult": 2.83,
+      "taker_buy_pct": 65.1,
+      "ob_ratio": 1.72,
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BLUR&price=0.00274&change=4.58"
-    },
-    {
-      "coin": "SAGA",
-      "symbol": "SAGAUSDT",
-      "precio": 0.01071,
-      "cambio_24h_pct": 8.51,
-      "dato_5m_valido": true,
-      "alineacion_5m": "2/4",
-      "bb_1h": 12.28,
-      "vol_5m_mult": 0.71,
-      "taker_buy_pct": 41.5,
-      "ob_ratio": 1.43,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SAGA&price=0.01071&change=8.511"
     },
     {
       "coin": "WIN",
       "symbol": "WINUSDT",
-      "precio": 7.495e-05,
-      "cambio_24h_pct": 6.33,
+      "precio": 7.424e-05,
+      "cambio_24h_pct": 5.29,
+      "dato_5m_valido": true,
+      "alineacion_5m": "3/4",
+      "bb_1h": 7.27,
+      "vol_5m_mult": 0.76,
+      "taker_buy_pct": 14.8,
+      "ob_ratio": 9.18,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=WIN&price=7.424e-05&change=5.29"
+    },
+    {
+      "coin": "SAGA",
+      "symbol": "SAGAUSDT",
+      "precio": 0.0107,
+      "cambio_24h_pct": 8.3,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
-      "bb_1h": 7.27,
-      "vol_5m_mult": 0.45,
-      "taker_buy_pct": 49.0,
-      "ob_ratio": 0.34,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=WIN&price=7.495e-05&change=6.327"
+      "bb_1h": 12.28,
+      "vol_5m_mult": 0.26,
+      "taker_buy_pct": 62.4,
+      "ob_ratio": 1.73,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SAGA&price=0.0107&change=8.3"
     },
     {
       "coin": "EDU",
@@ -306,9 +305,9 @@
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "bb_1h": 8.06,
-      "vol_5m_mult": 0.29,
-      "taker_buy_pct": 0.0,
-      "ob_ratio": 0.68,
+      "vol_5m_mult": 1.25,
+      "taker_buy_pct": 4.1,
+      "ob_ratio": 0.72,
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=EDU&price=0.0323&change=3.859"
     },
     {
@@ -319,153 +318,153 @@
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "bb_1h": 11.48,
-      "vol_5m_mult": 0.09,
-      "taker_buy_pct": 25.3,
-      "ob_ratio": 0.95,
+      "vol_5m_mult": 0.33,
+      "taker_buy_pct": 0.0,
+      "ob_ratio": 1.07,
       "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BICO&price=0.00706&change=6.165"
-    },
-    {
-      "coin": "SHELL",
-      "symbol": "SHELLUSDT",
-      "precio": 0.02749,
-      "cambio_24h_pct": 6.84,
-      "dato_5m_valido": true,
-      "alineacion_5m": "2/4",
-      "bb_1h": 15.02,
-      "vol_5m_mult": 0.52,
-      "taker_buy_pct": 46.8,
-      "ob_ratio": 1.25,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.02749&change=6.84"
     },
     {
       "coin": "CITY",
       "symbol": "CITYUSDT",
-      "precio": 0.189,
-      "cambio_24h_pct": 0.0,
+      "precio": 0.19,
+      "cambio_24h_pct": 1.06,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "bb_1h": 2.95,
-      "vol_5m_mult": 0.23,
-      "taker_buy_pct": 53.0,
-      "ob_ratio": 2.5,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=CITY&price=0.189&change=0.0"
+      "vol_5m_mult": 0.16,
+      "taker_buy_pct": 68.7,
+      "ob_ratio": 2.47,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=CITY&price=0.19&change=1.064"
+    },
+    {
+      "coin": "SHELL",
+      "symbol": "SHELLUSDT",
+      "precio": 0.02754,
+      "cambio_24h_pct": 6.95,
+      "dato_5m_valido": true,
+      "alineacion_5m": "1/4",
+      "bb_1h": 15.02,
+      "vol_5m_mult": 0.17,
+      "taker_buy_pct": 50.6,
+      "ob_ratio": 1.04,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SHELL&price=0.02754&change=6.951"
     },
     {
       "coin": "HYPER",
       "symbol": "HYPERUSDT",
       "precio": 0.034,
-      "cambio_24h_pct": -3.68,
+      "cambio_24h_pct": -3.41,
       "dato_5m_valido": true,
       "alineacion_5m": "2/4",
       "bb_1h": 10.34,
-      "vol_5m_mult": 0.0,
-      "taker_buy_pct": 100.0,
-      "ob_ratio": 2.58,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HYPER&price=0.034&change=-3.683"
+      "vol_5m_mult": 0.23,
+      "taker_buy_pct": 98.1,
+      "ob_ratio": 2.97,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=HYPER&price=0.034&change=-3.409"
     },
     {
       "coin": "WOO",
       "symbol": "WOOUSDT",
-      "precio": 0.00948,
-      "cambio_24h_pct": 2.38,
+      "precio": 0.0095,
+      "cambio_24h_pct": 2.48,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "bb_1h": 4.6,
       "vol_5m_mult": 0.0,
-      "taker_buy_pct": 57.5,
-      "ob_ratio": 1.35,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=WOO&price=0.00948&change=2.376"
-    },
-    {
-      "coin": "SYN",
-      "symbol": "SYNUSDT",
-      "precio": 0.07195,
-      "cambio_24h_pct": 0.15,
-      "dato_5m_valido": true,
-      "alineacion_5m": "3/4",
-      "bb_1h": 5.07,
-      "vol_5m_mult": 1.65,
-      "taker_buy_pct": 1.7,
-      "ob_ratio": 1.2,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SYN&price=0.07195&change=0.153"
+      "taker_buy_pct": 53.1,
+      "ob_ratio": 1.13,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=WOO&price=0.0095&change=2.481"
     },
     {
       "coin": "OPG",
       "symbol": "OPGUSDT",
-      "precio": 0.1416,
-      "cambio_24h_pct": 4.04,
+      "precio": 0.142,
+      "cambio_24h_pct": 4.33,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "bb_1h": 7.46,
-      "vol_5m_mult": 0.17,
-      "taker_buy_pct": 19.4,
-      "ob_ratio": 1.38,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.1416&change=4.041"
+      "vol_5m_mult": 0.2,
+      "taker_buy_pct": 64.0,
+      "ob_ratio": 1.4,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=OPG&price=0.142&change=4.335"
+    },
+    {
+      "coin": "SYN",
+      "symbol": "SYNUSDT",
+      "precio": 0.07184,
+      "cambio_24h_pct": 0.18,
+      "dato_5m_valido": true,
+      "alineacion_5m": "3/4",
+      "bb_1h": 5.07,
+      "vol_5m_mult": 0.63,
+      "taker_buy_pct": 43.1,
+      "ob_ratio": 1.33,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SYN&price=0.07184&change=0.181"
     },
     {
       "coin": "SNX",
       "symbol": "SNXUSDT",
       "precio": 0.1175,
-      "cambio_24h_pct": 5.0,
+      "cambio_24h_pct": 4.17,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "bb_1h": 7.48,
-      "vol_5m_mult": 0.32,
-      "taker_buy_pct": 100.0,
-      "ob_ratio": 0.79,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SNX&price=0.1175&change=5.004"
+      "vol_5m_mult": 0.5,
+      "taker_buy_pct": 61.5,
+      "ob_ratio": 1.03,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=SNX&price=0.1175&change=4.167"
     },
     {
       "coin": "0G",
       "symbol": "0GUSDT",
-      "precio": 0.0728,
-      "cambio_24h_pct": 8.01,
+      "precio": 0.0729,
+      "cambio_24h_pct": 7.52,
       "dato_5m_valido": true,
       "alineacion_5m": "4/4",
       "bb_1h": 10.32,
-      "vol_5m_mult": 3.63,
-      "taker_buy_pct": 47.0,
-      "ob_ratio": 1.19,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=0G&price=0.0728&change=8.012"
+      "vol_5m_mult": 1.15,
+      "taker_buy_pct": 79.4,
+      "ob_ratio": 1.21,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=0G&price=0.0729&change=7.522"
     },
     {
       "coin": "RLC",
       "symbol": "RLCUSDT",
-      "precio": 0.2838,
-      "cambio_24h_pct": 3.46,
+      "precio": 0.2847,
+      "cambio_24h_pct": 3.3,
       "dato_5m_valido": true,
-      "alineacion_5m": "2/4",
+      "alineacion_5m": "3/4",
       "bb_1h": 7.0,
-      "vol_5m_mult": 1.16,
-      "taker_buy_pct": 0.0,
-      "ob_ratio": 1.06,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2838&change=3.463"
+      "vol_5m_mult": 0.92,
+      "taker_buy_pct": 100.0,
+      "ob_ratio": 0.91,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=RLC&price=0.2847&change=3.302"
     },
     {
       "coin": "KAVA",
       "symbol": "KAVAUSDT",
-      "precio": 0.02667,
-      "cambio_24h_pct": -0.22,
+      "precio": 0.02668,
+      "cambio_24h_pct": -0.34,
       "dato_5m_valido": true,
       "alineacion_5m": "3/4",
       "bb_1h": 1.21,
-      "vol_5m_mult": 0.05,
-      "taker_buy_pct": 27.8,
-      "ob_ratio": 2.62,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02667&change=-0.224"
+      "vol_5m_mult": 0.0,
+      "taker_buy_pct": 0.0,
+      "ob_ratio": 2.88,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=KAVA&price=0.02668&change=-0.336"
     },
     {
       "coin": "BANANAS31",
       "symbol": "BANANAS31USDT",
-      "precio": 0.005155,
-      "cambio_24h_pct": 4.69,
+      "precio": 0.005156,
+      "cambio_24h_pct": 4.08,
       "dato_5m_valido": true,
       "alineacion_5m": "1/4",
       "bb_1h": 9.25,
-      "vol_5m_mult": 0.18,
-      "taker_buy_pct": 2.8,
-      "ob_ratio": 0.98,
-      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.005155&change=4.691"
+      "vol_5m_mult": 0.65,
+      "taker_buy_pct": 23.0,
+      "ob_ratio": 0.38,
+      "dashboard_url": "https://gregarious-frangollo-0346c5.netlify.app/?coin=BANANAS31&price=0.005156&change=4.078"
     }
   ]
 }
