@@ -93,6 +93,39 @@ def _extraer_ganadoras_excluidas(data: dict[str, Any]) -> set[str]:
     return excl
 
 
+def _parse_ts_art(ts_str: Any) -> datetime | None:
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    limpio = ts_str.replace(" ART", "").strip()
+    try:
+        return datetime.strptime(limpio, "%Y-%m-%d %H:%M:%S").replace(tzinfo=TZ_ART)
+    except ValueError:
+        return None
+
+
+def _cumple_gatillo_5m(item: dict[str, Any]) -> bool:
+    """Separa gatillos 5m reales de simples relevos en espera."""
+    txt_estado = " ".join(
+        str(item.get(k) or "") for k in ("accion", "estado", "condicion_entrada", "motivo")
+    ).upper()
+    if "ESPERAR" in txt_estado:
+        return False
+
+    vol_m = _to_float(item.get("vol_5m_mult"), 0.0)
+    vol_min = _to_float(item.get("vol_min_relevo"), 1.5)
+    taker = _to_float(item.get("taker_buy_pct"), -1.0)
+    taker_min = _to_float(item.get("taker_min_relevo"), 52.0)
+
+    alin_raw = str(item.get("alineacion_5m") or "").strip()
+    alin_ok = True
+    if "/" in alin_raw:
+        m = re.match(r"(\d+)\s*/\s*(\d+)", alin_raw)
+        if m:
+            alin_ok = int(m.group(1)) >= 3
+
+    return alin_ok and vol_m >= vol_min and (taker < 0.0 or taker >= taker_min)
+
+
 def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         data = {}
@@ -185,16 +218,23 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
         if mp:
             out["moneda_principal"] = mp
 
-    # 3. Construir listas_trader_activas ordenadas por prioridad, excluyendo ganadoras del día y trampas
+    # 3. Separar gatillos 5m reales (listas_trader_activas) de relevos en espera
     candidatas_activas = [
         x for x in relevos_limpios if x["moneda"] not in excl_ganadoras
     ]
+    mp_obj = out.get("moneda_principal")
+    if isinstance(mp_obj, dict) and mp_obj.get("moneda") and mp_obj["moneda"] not in excl_ganadoras:
+        if all(x["moneda"] != mp_obj["moneda"] for x in candidatas_activas):
+            candidatas_activas.append(mp_obj)
+
     candidatas_activas.sort(
         key=lambda x: (-_to_float(x.get("prioridad_pct"), 0.0), -_to_float(x.get("score"), 0.0), x["moneda"])
     )
 
     listas_activas: list[dict[str, Any]] = []
+    relevos_espera: list[dict[str, Any]] = []
     vistos_activas: set[str] = set()
+
     for x in candidatas_activas:
         tk = x["moneda"]
         if tk in vistos_activas:
@@ -203,7 +243,12 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
         taker = _to_float(taker_raw, -1.0)
         vol_m = _to_float(x.get("vol_5m_mult"), 0.0)
         if taker >= 0.0 and vol_m >= 2.0 and taker < 45.0:
+            continue  # trampa de venta
+
+        if not _cumple_gatillo_5m(x):
+            relevos_espera.append(x)
             continue
+
         vistos_activas.add(tk)
         activa: dict[str, Any] = {
             "moneda": tk,
@@ -227,6 +272,9 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
             "precio_gatillo",
             "vol_min_relevo",
             "taker_min_relevo",
+            "vol_5m_mult",
+            "taker_buy_pct",
+            "alineacion_5m",
             "expira_en",
             "senales",
             "motivo",
@@ -236,22 +284,36 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
         listas_activas.append(activa)
 
     out["listas_trader_activas"] = listas_activas
-    out["relevos_urgentes_explotar"] = relevos_limpios
-    out["relevos"] = relevos_limpios
+    out["relevos_urgentes_explotar"] = relevos_espera
     out["en_caja_vigilancia"] = caja_limpia
     out["carril_verde_a_roja_pregatillo"] = saltos_limpios
-    out["pool_verde_carril_lento"] = verdes_limpios
     out["ordenes_verdes"] = verdes_limpios
     out["ordenes_verdes_count"] = len(verdes_limpios)
 
+    # Eliminar aliases duplicados que inflan el JSON
+    # (Si tu dashboard en Netlify todavía lee "relevos" o "pool_verde_carril_lento", comenta estas dos líneas)
+    out.pop("relevos", None)
+    out.pop("pool_verde_carril_lento", None)
+
+    # 4. Control explícito de frescura respecto a actualizado_art
+    ahora_art = datetime.now(TZ_ART)
+    dt_datos = _parse_ts_art(out.get("actualizado_art"))
+    if dt_datos is not None:
+        antig_h = round((ahora_art - dt_datos).total_seconds() / 3600.0, 2)
+        out["antiguedad_datos_horas"] = antig_h
+        out["datos_frescos"] = antig_h <= 2.0
+    else:
+        out["antiguedad_datos_horas"] = None
+        out["datos_frescos"] = False
+
     unicas = {
         x["moneda"]
-        for x in (relevos_limpios + caja_limpia + saltos_limpios + verdes_limpios)
+        for x in (listas_activas + relevos_espera + caja_limpia + saltos_limpios + verdes_limpios)
         if x.get("moneda")
     }
     out["total_candidatas"] = len(unicas)
-    out["saneado_en_art"] = datetime.now(TZ_ART).strftime("%Y-%m-%d %H:%M:%S ART")
-    out["saneador_version"] = "v2.1"
+    out["saneado_en_art"] = ahora_art.strftime("%Y-%m-%d %H:%M:%S ART")
+    out["saneador_version"] = "v2.2"
     return out
 
 
@@ -304,8 +366,9 @@ def main() -> int:
     escribir_json_atomico(dst_path, saneado)
     print(
         f"[SANEADOR] OK -> {dst_path} | activas={len(saneado['listas_trader_activas'])} "
-        f"| relevos={len(saneado['relevos_urgentes_explotar'])} "
+        f"| espera={len(saneado['relevos_urgentes_explotar'])} "
         f"| verdes={saneado['ordenes_verdes_count']} "
+        f"| frescos={saneado['datos_frescos']} "
         f"| unicas={saneado['total_candidatas']}"
     )
     return 0
