@@ -13,22 +13,29 @@ from typing import Any
 TZ_ART = timezone(timedelta(hours=-3))
 
 EXCL_BASE = {
+    # Stablecoins y fiat
     "USDT", "USDC", "FDUSD", "DAI", "TUSD", "USDP", "EUR", "GBP", "AUD",
     "BRL", "ARS", "TRY", "BUSD", "USD1", "AEUR", "EURI", "USDE", "RLUSD",
     "RWUSD", "XUSD", "BFUSD", "U", "USDG", "USDS", "PYUSD", "PAXG", "XAUT",
     "GUSD", "SUSD",
+    # High-caps excluidas (sincronizadas con bot_pre_explosion_v3_sincronizado.py)
+    "BTC", "ETH", "BNB", "SOL", "QNT", "COMP", "XRP", "ADA", "DOGE", "TRX",
+    # Congeladas / delistadas
+    "CLV", "CREAM", "ELF", "ERN", "FLM", "HIFI", "HOOK", "KDA", "REN",
 }
 
 EXCL_SYNTHETIC_B = {
-    "WBTC", "WBETH", "BETH", "WETH", "USTC", "SOXLB", "SOXSB", "SQQQB",
-    "TQQQB", "AXTIB", "BABAB", "BMNRB", "BNCB", "BOTB", "BRKBB", "CBRSB",
-    "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB", "CRWVB", "CYPHB", "DELLB",
-    "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB", "GLWB", "HOODB", "HPEB",
-    "IBMB", "INTCB", "INTWB", "IRENB", "KORUB", "LITEB", "LLYB", "MINIMAXB",
-    "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB", "MVLLB", "NBISB", "NVDAB",
-    "POPMARTB", "SKDDB", "SKHYB", "SNDKB", "SNXXB", "AVGOB", "BEB", "QQQB",
-    "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB", "AMZNB", "GOOGLB", "METAB",
-    "MSFTB", "USDEB", "AAOIB", "ASTSB",
+    "WBTC", "WBETH", "BETH", "WETH", "USTC", "CBBTC", "WSTETH", "STETH",
+    "RETH", "CBETH", "BNSOL",
+    "SOXLB", "SOXSB", "SQQQB", "TQQQB", "AXTIB", "BABAB", "BMNRB", "BNCB",
+    "BOTB", "BRKBB", "CBRSB", "COHRB", "COINB", "CRCLB", "CRDOB", "CRWDB",
+    "CRWVB", "CYPHB", "DELLB", "DJTB", "DRAMB", "FLNCB", "FRHCB", "FWDIB",
+    "GLWB", "HOODB", "HPEB", "IBMB", "INTCB", "INTWB", "IRENB", "KORUB",
+    "LITEB", "LLYB", "MINIMAXB", "MRNAB", "MRVLB", "MSTRB", "MUB", "MUUB",
+    "MVLLB", "NBISB", "NVDAB", "POPMARTB", "QNTB", "SKDDB", "SKHYB", "SNDKB",
+    "SNXXB", "AVGOB", "BEB", "QQQB", "TSLAB", "TSMB", "EWYB", "ANTB", "AAPLB",
+    "AMZNB", "GOOGLB", "METAB", "MSFTB", "USDEB", "USARB", "SECZB", "AGPUB",
+    "SKUUB", "BBB", "ZHIPUB", "SHAZB", "UVXYB", "STXB", "AAOIB", "ASTSB",
 }
 
 
@@ -38,7 +45,14 @@ def _to_float(val: Any, default: float = 0.0) -> float:
     if isinstance(val, (int, float)):
         f = float(val)
         return f if math.isfinite(f) else default
-    s = str(val).replace("%", "").replace("+", "").replace("$", "").replace(",", ".").strip()
+    s = str(val).replace("%", "").replace("+", "").replace("$", "").strip()
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
     m = re.search(r"-?\d+(?:\.\d+)?", s)
     if not m:
         return default
@@ -123,7 +137,7 @@ def _cumple_gatillo_5m(item: dict[str, Any]) -> bool:
         if m:
             alin_ok = int(m.group(1)) >= 3
 
-    return alin_ok and vol_m >= vol_min and (taker < 0.0 or taker >= taker_min)
+    return alin_ok and vol_m >= vol_min and taker >= taker_min
 
 
 def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
@@ -313,7 +327,7 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
     }
     out["total_candidatas"] = len(unicas)
     out["saneado_en_art"] = ahora_art.strftime("%Y-%m-%d %H:%M:%S ART")
-    out["saneador_version"] = "v2.2"
+    out["saneador_version"] = "v2.3"
     return out
 
 
