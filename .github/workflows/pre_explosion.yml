@@ -1,4 +1,4 @@
-name: Cadena Pre-Explosion Sincronizada (v5.27.3)
+name: Cadena Pre-Explosion Sincronizada (v5.27.5)
 
 on:
   schedule:
@@ -180,6 +180,9 @@ jobs:
 
       - name: Validar paridad y frescura de JSONs
         id: check_json
+        env:
+          STATE_JSON_FILE: ${{ env.STATE_JSON_FILE }}
+          PASE_TRADER_FILE: ${{ env.PASE_TRADER_FILE }}
         run: |
           python - <<'PY'
           import json, os, sys
@@ -211,11 +214,11 @@ jobs:
           PY
 
       - name: Commit y push de resultados sincronizados
-        if: ${{ !inputs.dry_run }}
+        if: ${{ inputs.dry_run != true }}
         env:
           INCLUDE_PASE: ${{ steps.check_json.outputs.include_pase }}
         run: |
-          set -e
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -244,21 +247,18 @@ jobs:
           fi
 
           TS="$(date -u +'%Y-%m-%d %H:%M UTC')"
-          git commit -m "chore(pre-explosion): sync v5.27.3 (${TS}) [skip ci]"
+          git commit -m "chore(pre-explosion): sync v5.27.5 (${TS}) [skip ci]"
 
           PUSH_OK=0
           for attempt in 1 2 3; do
             echo "Intento de push ($attempt/3) a origin/$BRANCH..."
-            git fetch origin "$BRANCH"
-            if git pull --rebase --autostash -X theirs origin "$BRANCH"; then
-              if timeout 60 git push origin "HEAD:refs/heads/$BRANCH"; then
-                echo "Push OK en intento $attempt."
-                PUSH_OK=1
-                break
-              fi
-            else
-              git rebase --abort 2>/dev/null || true
+            if timeout 60 git push origin "HEAD:refs/heads/$BRANCH"; then
+              echo "Push OK en intento $attempt."
+              PUSH_OK=1
+              break
             fi
+            git fetch origin "$BRANCH"
+            git reset --soft "origin/$BRANCH" || true
             sleep 6
           done
 
