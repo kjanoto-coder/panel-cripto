@@ -8,19 +8,19 @@
     "version_contrato": "1.1",
     "id_ciclo": "PE-20261230-143213",
     "fecha_corte_art": "2026-12-30",
-    "timestamp_art": "2026-12-30T14:35:44.988714-03:00",
-    "timestamp_utc": "2026-12-30T17:35:44.988714+00:00",
+    "timestamp_art": "2026-12-30T14:49:43.094904-03:00",
+    "timestamp_utc": "2026-12-30T17:49:43.094904+00:00",
     "fuente_usada": "MATRIZ_CENTRAL",
     "hashes_16": {
-      "cazador_excel": "caed09d41cd2a4a9",
+      "cazador_excel": "2bf7ec719e218802",
       "pre_explosion_excel": "3240b1ef1ccc9889",
       "ganadoras_excel": "0cf0338c53948650",
-      "matriz_excel": "5ea2510632c8b04e",
+      "matriz_excel": "f6de7d4f777f2472",
       "estado_alertas": "da6a3fc2f15025be",
-      "estado_matriz": "8bdd1f5655a3e590",
-      "pase_trader": "6c98c0459ff330d4",
-      "historial_ganadoras": "d83fc3c4cf19a245",
-      "reporte_tactico": "ce29c06a046aa48b"
+      "estado_matriz": "38a20bf296dcc8d8",
+      "pase_trader": "5a861402c871a57a",
+      "historial_ganadoras": "ebba42c1dc8abc0c",
+      "reporte_tactico": "21878834858013c5"
     },
     "salud": {
       "errores_excel": 0,
@@ -40,11 +40,11 @@
     "manifest_id_ciclo": "PE-20261230-143213",
     "json_id_ciclos": {
       "estado_alertas": "PE-20261230-143213",
-      "estado_matriz": "MC-20261230-143148",
+      "estado_matriz": "MC-20261230-144623",
       "pase_trader": "PE-20261222-232337"
     },
     "mismatches": [
-      "estado_matriz:MC-20261230-143148 != manifest:PE-20261230-143213",
+      "estado_matriz:MC-20261230-144623 != manifest:PE-20261230-143213",
       "pase_trader:PE-20261222-232337 != manifest:PE-20261230-143213"
     ],
     "stale_sources": [],
@@ -70,7 +70,7 @@
     "cazador_excel": {
       "file": "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
       "exists": true,
-      "sha256_16": "caed09d41cd2a4a9",
+      "sha256_16": "2bf7ec719e218802",
       "sheets_count": 14,
       "sheets": [
         "1_RESUMEN_MENSUAL_IA",
@@ -152,7 +152,7 @@
     "matriz_excel": {
       "file": "MATRIZ_CENTRAL_MAESTRA.xlsx",
       "exists": true,
-      "sha256_16": "5ea2510632c8b04e",
+      "sha256_16": "f6de7d4f777f2472",
       "sheets_count": 17,
       "sheets": [
         "0_RESUMEN_EJECUTIVO",
@@ -205,7 +205,7 @@
       "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
       "estado": "WARN_SIN_DATOS",
-      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-30T14:35:44.988714-03:00)"
+      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-30T14:49:43.094904-03:00)"
     },
     {
       "id": 4,
@@ -233,7 +233,7 @@
       "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA",
       "fuente_primaria": "Todos los .xlsx y .json canonicos",
       "estado": "FAIL",
-      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | mismatches=['estado_matriz:MC-20261230-143148 != manifest:PE-20261230-143213', 'pase_trader:PE-20261222-232337 != manifest:PE-20261230-143213'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
+      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | mismatches=['estado_matriz:MC-20261230-144623 != manifest:PE-20261230-143213', 'pase_trader:PE-20261222-232337 != manifest:PE-20261230-143213'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
     },
     {
       "id": 8,
@@ -247,7 +247,7 @@
       "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes",
       "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
       "estado": "OK",
-      "respuesta": "Excel_filas=42 (muestra=['1000CHEEMS', 'ACT', 'ALLO', 'AT', 'BANK', 'BARD', 'BEAMX', 'BIGTIME']) | hist_json_coins=307"
+      "respuesta": "Excel_filas=42 (muestra=['1000CHEEMS', 'ACT', 'ALLO', 'AT', 'BANK', 'BARD', 'BEAMX', 'BIGTIME']) | hist_json_coins=306"
     },
     {
       "id": 10,
