@@ -41,13 +41,13 @@ jobs:
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
 
-      # Parámetros operativos v5.26 (Calibración Auditoría Dic 2026 - 2 Escalones)
+      # Parámetros operativos v5.27 (Calibración Auditoría Dic 2026 - 2 Escalones)
       ORDERBOOK_WALL_MULTIPLIER: "4.0"
       WIN_THRESHOLD_PCT: "8.0"
       MAX_BB_WIDTH_OUTLIER_PCT: "50.0"
       MIN_VOL_24H_RADAR_VIVO: "1500000.0"
       MIN_VOL_5M_PREGATILLO: "0.25"
-      MAX_TECH_SCAN_COINS: "25"
+      MAX_TECH_SCAN_COINS: "60"
       TECH_SCAN_WORKERS: "4"
 
       # Regla unificada 2 escalones (sobre 696 filas de AUTOPSIA_VIVA_GANADORAS)
@@ -106,7 +106,7 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.26) -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.27) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
@@ -291,6 +291,16 @@ jobs:
             exit 1
           fi
 
+      - name: "Paso 2B: Sanear pase_trader_ia.json (v2.2)"
+        run: |
+          if [ -f "sanear_pase_trader.py" ] && [ -f "$PASE_TRADER_IA_PATH" ]; then
+            python sanear_pase_trader.py \
+              --input "$PASE_TRADER_IA_PATH" \
+              --output "$PASE_TRADER_IA_PATH"
+          else
+            echo "Aviso: saneador o $PASE_TRADER_IA_PATH no encontrados; se omite."
+          fi
+
       - name: "Commit y Push blindado al final del ciclo"
         run: |
           set -e
@@ -330,7 +340,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.26 + matriz central [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.27 + matriz central [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
