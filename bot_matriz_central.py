@@ -617,7 +617,7 @@ def construir_hoja_6_unificada_por_dia(
         for r in range(6, ws6p.max_row + 1):
             rank = ws6p.cell(r, c_rank).value
             mon = ws6p.cell(r, c_mon).value
-            if str(rank or "").startswith("2."):
+            if str(rank or "").strip().upper().startswith(("2.", "3.", "CALIBRACIÓN", "HISTORIAL_APPEND_ONLY")):
                 break
             if isinstance(rank, (int, float)) and mon:
                 mon_norm = str(mon).strip().upper()
@@ -1358,10 +1358,11 @@ def actualizar_seguimiento_continuo_15_vivo(
             fechas_bloques.add(current_date)
             continue
 
-        # Encabezado de cada bloque diario -> asegurar columna M
+        # Encabezado de cada bloque diario -> asegurar columna M sin romper MergedCell
         if c1 in ("N°", "Nº", "N"):
-            h_cell = ws15.cell(r, 13, "¿En Pre-Gatillo Hoy?")
+            h_cell = ws15.cell(r, 13)
             if not isinstance(h_cell, MergedCell):
+                h_cell.value = "¿En Pre-Gatillo Hoy?"
                 h_cell.fill = hdr_fill
                 h_cell.font = hdr_font
                 h_cell.alignment = Alignment(horizontal="center", vertical="center")
