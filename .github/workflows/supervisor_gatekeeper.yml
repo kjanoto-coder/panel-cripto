@@ -1,6 +1,14 @@
 name: Supervisor Gatekeeper (Auditoria v1.5)
 
 on:
+  workflow_run:
+    workflows:
+      - "Cadena Pre-Explosion y Matriz Central"
+      - "Etapa 2 - Matriz Central (Manual / Respaldo)"
+    types:
+      - completed
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       fuente_usada:
@@ -37,6 +45,7 @@ permissions:
 
 jobs:
   auditar-cadena:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -56,13 +65,17 @@ jobs:
         run: pip install --quiet openpyxl
 
       - name: Ejecutar Supervisor Gatekeeper
+        env:
+          FUENTE_USADA: ${{ inputs.fuente_usada || 'MATRIZ_CENTRAL' }}
+          WRITE_MANIFEST: ${{ inputs.write_manifest || 'true' }}
+          MODO_ESTRICTO: ${{ inputs.modo_estricto || 'false' }}
         run: |
           set -euo pipefail
-          CMD=(python supervisor_pipeline.py --fuente-usada "${{ inputs.fuente_usada }}" --out reporte_auditoria.json)
-          if [ "${{ inputs.write_manifest }}" = "true" ]; then
+          CMD=(python supervisor_pipeline.py --fuente-usada "$FUENTE_USADA" --out reporte_auditoria.json)
+          if [ "$WRITE_MANIFEST" = "true" ]; then
             CMD+=(--write-manifest)
           fi
-          if [ "${{ inputs.modo_estricto }}" = "true" ]; then
+          if [ "$MODO_ESTRICTO" = "true" ]; then
             CMD+=(--strict)
           fi
           "${CMD[@]}"
@@ -79,7 +92,7 @@ jobs:
             manifest_ciclo.json
 
       - name: Guardar manifest_ciclo.json y reporte_auditoria.json
-        if: success() && inputs.write_manifest == 'true'
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.write_manifest == 'true')
         run: |
           set -euo pipefail
           git config --local user.name "github-actions[bot]"
@@ -89,5 +102,5 @@ jobs:
           done
           git diff --cached --quiet && exit 0
           git commit -m "chore(supervisor): actualizar manifest y reporte v1.5 [skip ci]"
-          git pull --rebase --autostash origin main
+          git pull --rebase --autostash -X theirs origin main
           git push origin HEAD:main
