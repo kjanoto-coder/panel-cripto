@@ -172,7 +172,8 @@ jobs:
             python saneador_pase_trader.py \
               --input "${{ env.PASE_TRADER_FILE }}" \
               --output "${{ env.PASE_TRADER_FILE }}" \
-              --max-age-hours 24.0
+              --max-age-hours 24.0 \
+              --max-saltos-dias 3.0
           else
             echo "saneador_pase_trader.py o pase_trader_ia.json no encontrado; se omite saneo post-ciclo."
           fi
@@ -221,7 +222,12 @@ jobs:
           BRANCH="${GITHUB_REF_NAME:-main}"
           rm -f ./*.tmp ./*.tmp.xlsx 2>/dev/null || true
 
-          ARCHIVOS=("${{ env.EXCEL_FILE }}" "${{ env.STATE_JSON_FILE }}")
+          ARCHIVOS=(
+            "${{ env.EXCEL_FILE }}"
+            "${{ env.STATE_JSON_FILE }}"
+            "${{ env.SIGNALS_FILE }}"
+            "${{ env.REPORTE_IA_FILE }}"
+          )
           if [ "$INCLUDE_PASE" = "true" ]; then
             ARCHIVOS+=("${{ env.PASE_TRADER_FILE }}")
           else
