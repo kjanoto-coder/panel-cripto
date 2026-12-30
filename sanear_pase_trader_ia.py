@@ -169,7 +169,7 @@ def _cumple_gatillo_5m(item: dict[str, Any]) -> bool:
     vol_m = _to_float(item.get("vol_5m_mult"), 0.0)
     vol_min = _to_float(item.get("vol_min_relevo"), 1.5)
     taker = _to_float(item.get("taker_buy_pct"), -1.0)
-    taker_min = _to_float(item.get("taker_min_relevo"), 52.0)
+    taker_min = _to_float(item.get("taker_min_relevo"), 50.0)
 
     alin_raw = str(item.get("alineacion_5m") or "").strip()
     alin_ok = True
@@ -187,16 +187,18 @@ def _pick_list(
     keys_out: tuple[str, ...],
     keys_v12: tuple[str, ...],
 ) -> list[Any]:
+    # Prioridad 1: cadena_v12 (corte vivo recién emitido)
+    for k in keys_v12:
+        val = v12.get(k)
+        if isinstance(val, list) and len(val) > 0:
+            return val
+    # Prioridad 2: listas en raíz solo si cadena_v12 no trae datos
     for k in keys_out:
         val = out.get(k)
         if isinstance(val, list) and len(val) > 0:
             return val
     for k in keys_v12:
         val = v12.get(k)
-        if isinstance(val, list) and len(val) > 0:
-            return val
-    for k in keys_out:
-        val = out.get(k)
         if isinstance(val, list):
             return val
     return []
@@ -420,7 +422,7 @@ def sanear_pase_trader_json(
     out["overlap_vr_eliminados"] = overlap_vr
     out["saltos_historicos_descartados"] = saltos_descartados_fecha
     out["saneado_en_art"] = ahora_art.strftime("%Y-%m-%d %H:%M:%S ART")
-    out["saneador_version"] = "v2.7"
+    out["saneador_version"] = "v2.8"
     return out
 
 
@@ -448,7 +450,7 @@ def escribir_json_atomico(ruta: Path, payload: dict[str, Any]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sanea pase_trader_ia.json de forma atómica.")
-    parser.add_argument("--input", default="pase_trader_ia.json", help="Ruta del JSON de entrada")
+    parser.add_argument("--input", default="estado_alertas_cripto.json", help="Ruta del JSON de entrada")
     parser.add_argument("--output", default="pase_trader_ia.json", help="Ruta del JSON de salida")
     parser.add_argument("--max-age-hours", type=float, default=24.0, help="Umbral de frescura en horas")
     parser.add_argument("--max-saltos-dias", type=float, default=3.0, help="Ventana en días para saltos verde->rojo")
