@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.27 - Auditoría Dic 2026: 2 Escalones + Log Append-Only Ligero + Scan 60)
-------------------------------------------------------------------------------------------------------------------
+bot_pre_explosion_v3_sincronizado.py (v5.27.1 - Auditoría Dic 2026: 2 Escalones + Log Append-Only Ligero + Scan 60)
+--------------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico y Monedas Ganadoras:
   1) Eslabón 1 (JSONs -> Contexto en vivo; Cazador V6 en modo solo lectura como fuente única):
      - Lee senales_en_vivo.json, reporte_ia_tactico.json (incluye id_ciclo y estado_cadena) y demás *.json externos
@@ -27,7 +27,7 @@ Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de 
      - Reconstruye y ordena 5B_COMPRIMIDAS_TRADER y la Sección 1 viva de 6_PREGATILLO_5M_CARRIL2.
      - Agrega registros inmutables (por hora, solo activas ARMADA/GATILLO por defecto) en Sección 2 HISTORIAL_APPEND_ONLY.
      - Mantiene el registro continuo en 15_COMPRIMIDAS_SEG_CONTINUO y actualiza 0_DASHBOARD_EJECUTIVO completo (B7:B16 + A18).
-  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Diagnóstico de Cadena + JSON cadena_v12 completo + Telegram Topic 2464).
+  4) Eslabón 4 (BTC Vivo Blindado + Validación 5m Estricta + Diagnóstico de Cadena + JSON cadena_v12 + radar_vivo + Telegram Topic 2464).
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.27-AUDIT-DIC2026-2ESCALONES-APPEND-LIGERO)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.27.1-AUDIT-DIC2026-2ESCALONES-APPEND-LIGERO)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
@@ -819,14 +819,14 @@ def sincronizar_carriles_5b_6_y_15(
         if bb_1h is None:
             bb_1h = safe_float(j_it.get("bb_1h"), safe_float(ws5b.cell(r, 8).value, None))
 
-        # Evita heredar el pico histórico como si fuera la vela actual si falta tech_map
+        # Sin fallback a celda vieja para evitar arrastrar picos históricos cuando falta tech_map
         vol_5m = safe_float(t_info.get("vol_5m_mult"), None)
         if vol_5m is None:
             vol_5m = safe_float(j_it.get("vol_5m_mult"), 0.0)
 
         vol_5m_pico = safe_float(t_info.get("vol_5m_max_reciente"), None)
         if vol_5m_pico is None:
-            vol_5m_pico = safe_float(vol_5m, safe_float(ws5b.cell(r, 16).value, 0.0))
+            vol_5m_pico = safe_float(vol_5m, 0.0)
 
         taker_buy = safe_float(t_info.get("taker_buy_5m_real_pct"), safe_float(t_info.get("taker_buy_pct"), None))
         if taker_buy is None:
@@ -1513,7 +1513,7 @@ class BinanceSpotClient:
         for ep in self.endpoints:
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.27", "Accept": "application/json"})
+                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.27.1", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -2069,7 +2069,7 @@ def construir_resumen_telegram(
             if "BLOQUEADO" in pase_s:
                 blk_cnt += 1
     lines = [
-        f"⚡ REPORTE BLINDADO v5.27 (2 ESCALONES + APPEND-ONLY LIGERO) • {ts}",
+        f"⚡ REPORTE BLINDADO v5.27.1 (2 ESCALONES + APPEND-ONLY LIGERO) • {ts}",
         btc_line,
         f"🛤️ Carriles 5B: C1(V->R)={c1_cnt} | C2(V->A->R)={c2_cnt} | Bloqueadas={blk_cnt}",
         f"🚨 Gatillo Confirmado ({len(gat_list)}): {gat_txt}",
@@ -2098,6 +2098,7 @@ def guardar_estado_json_vivo(
         "actualizado_art": corte_art,
         "btc_vivo": btc_vivo,
         "diagnostico_cadena": diag,
+        "radar_vivo": radar_vivo,
         "cadena_v12": cadena_v12,
     }
     if not dry_run:
@@ -2193,7 +2194,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.27)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.27.1)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
