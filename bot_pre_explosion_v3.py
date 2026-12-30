@@ -1554,8 +1554,9 @@ class BinanceSpotClient:
                     last_exc = exc
                     if attempt < self.retries:
                         time.sleep(self.backoff * attempt)
-        assert last_exc is not None
-        raise last_exc
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("No hay endpoints disponibles para BinanceSpotClient.")
 
     def get_all_24h_tickers(self) -> Dict[str, Dict[str, float]]:
         data = self._get_json("/api/v3/ticker/24hr")
@@ -2178,6 +2179,7 @@ def guardar_estado_json_vivo(
             pase_payload = dict(payload)
             pase_payload["espejo_de"] = state_path.name
             escribir_json_atomico(target_pase, pase_payload)
+            logger.info("JSONs sincronizados (%s & %s) • ciclo=%s", state_path.name, target_pase.name, id_ciclo)
         else:
             logger.warning("SKIP_STALE_PASE: no se sobrescribe %s porque datos_frescos=False.", target_pase.name)
     return [], radar_vivo, cadena_v12.get("pregatillo_5m") or [], cadena_v12.get("armadas_5m") or [], cadena_v12.get("transiciones_corte", {})
@@ -2234,14 +2236,19 @@ def ejecutar_ciclo(
         except Exception as exc:
             logger.warning("No se pudieron descargar tickers 24h (%s).", exc)
     btc_vivo = obtener_estado_btc_vivo(tickers_24h, client=client if use_binance else None)
-    if use_tech_scan and client is not None and "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
-        ws5b = wb["5B_COMPRIMIDAS_TRADER"]
-        coins_5b = list(dict.fromkeys([
-            normalize_coin(ws5b.cell(r, 2).value)
-            for r in range(5, ws5b.max_row + 1)
-            if normalize_coin(ws5b.cell(r, 2).value)
-        ]))
-        tech_map = escanear_tecnico_lote(client, coins_5b, tickers_24h)
+    if use_tech_scan and client is not None:
+        coins_scan: List[str] = []
+        if "5B_COMPRIMIDAS_TRADER" in wb.sheetnames:
+            ws5b = wb["5B_COMPRIMIDAS_TRADER"]
+            coins_scan.extend([
+                normalize_coin(ws5b.cell(r, 2).value)
+                for r in range(5, ws5b.max_row + 1)
+                if normalize_coin(ws5b.cell(r, 2).value)
+            ])
+        radar_preview = construir_radar_vivo_binance(tickers_24h, caz_coins, {}, top_n=15)
+        coins_scan.extend([x["coin"] for x in radar_preview if x.get("coin")])
+        coins_scan = list(dict.fromkeys([c for c in coins_scan if c]))
+        tech_map = escanear_tecnico_lote(client, coins_scan, tickers_24h)
     chain_metrics = actualizar_libro_en_vivo(
         wb, caz_coins, caz_stats, df_reg, tickers_24h, json_ctx, tech_map,
         pase_12_set=pase_12_set, has_external_cazador=has_ext_caz,
