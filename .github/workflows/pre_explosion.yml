@@ -59,18 +59,47 @@ jobs:
           python -m pip install --disable-pip-version-check --quiet --upgrade pip
           pip install --disable-pip-version-check --quiet openpyxl pandas
 
-      - name: Verificar insumos críticos y frescura del Cazador
+      - name: Verificar insumos críticos y resolver script del bot
         id: check_inputs
         run: |
           python - <<'PY'
           import json, os, sys
           from pathlib import Path
 
-          required = [os.environ["EXCEL_FILE"], os.environ["BOT_SCRIPT"]]
-          missing = [p for p in required if not Path(p).exists()]
-          if missing:
-              print(f"ERROR: faltan archivos críticos: {missing}", file=sys.stderr)
+          excel_path = Path(os.environ["EXCEL_FILE"])
+          if not excel_path.exists():
+              print(f"ERROR: falta Excel crítico: {excel_path}", file=sys.stderr)
               sys.exit(1)
+
+          candidates = [
+              Path(os.environ["BOT_SCRIPT"]),
+              Path("bot_pre_explosion_v3_sincronizado.py"),
+              Path("bot_pre_explosion_v3.py"),
+          ]
+          for folder in (".", "scripts", "bots", "src"):
+              base = Path(folder)
+              if base.exists():
+                  candidates.extend(sorted(base.glob("bot_pre_explosion*.py")))
+
+          resolved, seen = None, set()
+          for c in candidates:
+              key = str(c)
+              if key in seen:
+                  continue
+              seen.add(key)
+              if c.exists() and c.is_file():
+                  resolved = c
+                  break
+
+          if resolved is None:
+              py_files = sorted(str(p) for p in Path(".").rglob("*.py"))[:30]
+              print("ERROR: no se encontró ningún script bot_pre_explosion en el repo.", file=sys.stderr)
+              print(f"Archivos .py detectados: {py_files}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"BOT resuelto: {resolved} ({resolved.stat().st_size} bytes)")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"bot_script={resolved.as_posix()}\n")
 
           for opt in [
               os.environ["CAZADOR_FILE"],
@@ -140,8 +169,9 @@ jobs:
               print("Saneado pase_trader_ia.json OK.")
           PY
 
-      - name: Ejecutar bot_pre_explosion_v3_sincronizado.py
+      - name: Ejecutar bot de Pre-Explosión
         env:
+          RESOLVED_BOT: ${{ steps.check_inputs.outputs.bot_script }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
           TELEGRAM_THREAD_ID: ${{ inputs.thread_id || '2464' }}
@@ -169,7 +199,7 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS+=("--dry-run" "--no-telegram")
           fi
-          python "${{ env.BOT_SCRIPT }}" "${ARGS[@]}"
+          python "$RESOLVED_BOT" "${ARGS[@]}"
 
       - name: Validar paridad y frescura de JSONs
         id: check_json
