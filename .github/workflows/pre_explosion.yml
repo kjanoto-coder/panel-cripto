@@ -46,7 +46,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
@@ -207,6 +207,7 @@ jobs:
               ant = float(pase.get("antiguedad_datos_horas", 9999))
               same_cycle = pase.get("id_ciclo") == st.get("id_ciclo")
               include_pase = fresco and ant <= 24.0 and same_cycle
+              print("PASE id_ciclo:", pase.get("id_ciclo"), "| motor:", pase.get("motor"))
               print(f"PASE check: fresco={fresco} ant_h={ant} same_cycle={same_cycle} -> include={include_pase}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
@@ -257,8 +258,11 @@ jobs:
               PUSH_OK=1
               break
             fi
-            git fetch origin "$BRANCH"
-            git reset --soft "origin/$BRANCH" || true
+            git fetch --depth=1 origin "$BRANCH"
+            if ! git rebase --autostash "origin/$BRANCH"; then
+              git rebase --abort || true
+              git reset --soft "origin/$BRANCH" || true
+            fi
             sleep 6
           done
 
