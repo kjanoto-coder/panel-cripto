@@ -26,6 +26,7 @@ permissions:
   contents: write
 
 env:
+  BOT_SCRIPT: bot_pre_explosion_v3.py
   EXCEL_FILE: AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx
   CAZADOR_FILE: HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx
   GANADORAS_FILE: AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx
@@ -65,14 +66,20 @@ jobs:
 
           required = [
               os.environ["EXCEL_FILE"],
-              "bot_pre_explosion_v3_sincronizado.py",
+              os.environ["BOT_SCRIPT"],
           ]
           missing = [p for p in required if not Path(p).exists()]
           if missing:
               print(f"ERROR: faltan archivos críticos: {missing}", file=sys.stderr)
               sys.exit(1)
 
-          for opt in [os.environ["CAZADOR_FILE"], os.environ["GANADORAS_FILE"], os.environ["SIGNALS_FILE"], os.environ["REPORTE_IA_FILE"], os.environ["PASE_TRADER_FILE"]]:
+          for opt in [
+              os.environ["CAZADOR_FILE"],
+              os.environ["GANADORAS_FILE"],
+              os.environ["SIGNALS_FILE"],
+              os.environ["REPORTE_IA_FILE"],
+              os.environ["PASE_TRADER_FILE"],
+          ]:
               p = Path(opt)
               print(f"INSUMO {opt}: {'OK (' + str(p.stat().st_size) + ' bytes)' if p.exists() else 'AUSENTE'}")
 
@@ -80,7 +87,11 @@ jobs:
           if rep.exists():
               try:
                   data = json.loads(rep.read_text(encoding="utf-8"))
-                  print("REPORTE_IA id_ciclo:", data.get("id_ciclo"), "| estado_cadena:", data.get("estado_cadena"), "| corte:", data.get("corte_vivo_art"))
+                  print(
+                      "REPORTE_IA id_ciclo:", data.get("id_ciclo"),
+                      "| estado_cadena:", data.get("estado_cadena"),
+                      "| corte:", data.get("corte_vivo_art"),
+                  )
               except Exception as exc:
                   print(f"WARN leyendo reporte_ia_tactico.json: {exc}")
           PY
@@ -131,7 +142,7 @@ jobs:
               print("Saneado pase_trader_ia.json OK.")
           PY
 
-      - name: Ejecutar bot_pre_explosion_v3_sincronizado.py
+      - name: Ejecutar bot_pre_explosion_v3.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
@@ -159,7 +170,7 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS+=("--dry-run" "--no-telegram")
           fi
-          python bot_pre_explosion_v3_sincronizado.py "${ARGS[@]}"
+          python "${{ env.BOT_SCRIPT }}" "${ARGS[@]}"
 
       - name: Validar paridad y frescura de estado_alertas_cripto.json
         run: |
