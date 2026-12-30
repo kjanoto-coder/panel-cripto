@@ -10,15 +10,18 @@ from datetime import datetime, timedelta, timezone
 import requests
 import openpyxl
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.chart import BarChart, Reference
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# CONFIGURACIÓN PRINCIPAL (UNIFICADO SOBRE AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx)
+# CONFIGURACIÓN PRINCIPAL (UNIFICADO SOBRE v10_RESUMEN_EJECUTIVO)
 # ==============================================================================
-EXCEL_UNIFICADO_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx"
-EXCEL_UNIFICADO_LEGACY_SPACE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA .xlsx"
+EXCEL_UNIFICADO_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA_CON_ESPEJO_v10_RESUMEN_EJECUTIVO.xlsx"
+EXCEL_UNIFICADO_LEGACY_SPACE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx"
+EXCEL_UNIFICADO_LEGACY_SPACE_2 = "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA .xlsx"
 EXCEL_ESPEJO_PREEXP_FILE = "AUDITORIA_VERDE_GANADORAS_UNIFICADA.xlsx"
 EXCEL_HISTORICO_BACKUP_FILE = "EXCEL_HISTORICO_BACKUP.xlsx"
 EXCEL_AUDITORIA_FILE = EXCEL_UNIFICADO_FILE
@@ -28,6 +31,7 @@ RADAR_HISTORIAL_FILE = "radar_pre_explosion_historial.json"
 RADAR_BACKUP_FILE = "radar_pre_explosion_backup.json"
 ESTADO_PRE_EXP_FILE = "estado_alertas_cripto.json"
 AUTOPSIA_CACHE_FILE = "autopsia_ganadoras_cache.json"
+PREGATILLO_LOG_FILE = "pre_gatillo_historial_log.json"
 DASHBOARD_GANADORAS_IMG = "dashboard_monedas_ganadoras.png"
 
 BACKUP_DIR = "backups_ganadoras"
@@ -38,6 +42,7 @@ DASHBOARD_BASE_URL = os.getenv(
 ).strip().rstrip("/")
 
 HOJAS_UNIFICADAS = [
+    "RESUMEN_EJECUTIVO",
     "NOVIEMBRE 2026",
     "DICIEMBRE 2026",
     "COMPARATIVA_MENSUAL",
@@ -46,7 +51,17 @@ HOJAS_UNIFICADAS = [
     "DETALLE_OPERACIONES",
     "CRUCE_Y_PATRONES",
     "AUTOPSIA_VIVA_GANADORAS",
+    "VINETAS_HISTORIAL_GANADORAS",
+    "VINETAS_PERFIL_MONEDA",
+    "PRE_GATILLO_LOG",
 ]
+
+# Parámetros calibrados sobre AUTOPSIA_VIVA_GANADORAS
+PREGATILLO_BB_1H_MAX = 10.0
+PREGATILLO_TAKER_MIN = 50.0
+PREGATILLO_VOL_5M_MIN = 1.5
+PREGATILLO_RSI_1H_MIN = 50.0
+PREGATILLO_RSI_1H_MAX = 72.0
 
 EXCLUDED_SYNTHETIC_B = {
     "WBTC", "WBETH", "BETH", "WETH", "FDUSD", "TUSD", "USDC", "USDP", "BUSD",
@@ -210,6 +225,44 @@ def es_spot_puro(simbolo: str) -> bool:
     if s not in SPOT_WHITELIST_CONTAINS_UP and any(s.endswith(suf) for suf in LEVERAGED_SUFFIXES):
         return False
     return True
+
+
+def calcular_recorrido_desde_ruta(ruta_colores: str) -> str:
+    rc = str(ruta_colores or "").strip()
+    tiene_amarilla = ("🟡" in rc) or ("AMARILLA" in rc.upper()) or ("A" in rc.upper().split("->"))
+    return "V->A->R" if tiene_amarilla else "V->R"
+
+
+def evaluar_estado_pre_gatillo(
+    bb_1h_pct: float,
+    taker_buy_pct: float,
+    vol_5m_max: float,
+    rsi_1h: float,
+    macd_positivo: bool = False,
+) -> tuple:
+    bb_ok = (bb_1h_pct is not None) and (bb_1h_pct <= PREGATILLO_BB_1H_MAX)
+    taker_ok = (taker_buy_pct is not None) and (taker_buy_pct >= PREGATILLO_TAKER_MIN)
+    vol_ok = (vol_5m_max is not None) and (vol_5m_max >= PREGATILLO_VOL_5M_MIN)
+    rsi_ok = (rsi_1h is not None) and (PREGATILLO_RSI_1H_MIN <= rsi_1h <= PREGATILLO_RSI_1H_MAX)
+
+    score = 0
+    if bb_ok:
+        score += 3
+    if taker_ok:
+        score += 3
+    if macd_positivo:
+        score += 2
+    if vol_ok:
+        score += 3
+    if rsi_ok:
+        score += 2
+
+    armada = bb_ok and taker_ok and (macd_positivo or (rsi_1h is not None and rsi_1h >= PREGATILLO_RSI_1H_MIN))
+    if armada and vol_ok and rsi_ok:
+        return "GATILLO_CONFIRMADO", score
+    if armada:
+        return "ARMADA_VIGILANCIA", score
+    return "EN_ESPERA_CAJA", score
 
 
 def fmt_precio(val) -> str:
@@ -786,11 +839,15 @@ def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
 
 
 def cargar_o_inicializar_workbook() -> openpyxl.Workbook:
-    for candidato in [EXCEL_UNIFICADO_FILE, EXCEL_UNIFICADO_LEGACY_SPACE]:
+    for candidato in [
+        EXCEL_UNIFICADO_FILE,
+        EXCEL_UNIFICADO_LEGACY_SPACE,
+        EXCEL_UNIFICADO_LEGACY_SPACE_2,
+    ]:
         if os.path.exists(candidato):
             return openpyxl.load_workbook(candidato)
     wb = openpyxl.Workbook()
-    wb.active.title = "NOVIEMBRE 2026"
+    wb.active.title = "RESUMEN_EJECUTIVO"
     for h in HOJAS_UNIFICADAS[1:]:
         wb.create_sheet(title=h)
     return wb
@@ -800,6 +857,10 @@ def asegurar_hojas_unificadas(wb: openpyxl.Workbook):
     for h in HOJAS_UNIFICADAS:
         if h not in wb.sheetnames:
             wb.create_sheet(title=h)
+    if "RESUMEN_EJECUTIVO" in wb.sheetnames and wb.sheetnames[0] != "RESUMEN_EJECUTIVO":
+        ws_re = wb["RESUMEN_EJECUTIVO"]
+        wb.remove(ws_re)
+        wb._sheets.insert(0, ws_re)
 
 
 def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetime, lista_monedas: list):
@@ -1493,6 +1554,350 @@ def actualizar_cruce_cazador_diario(wb: openpyxl.Workbook, dias_dict: dict, rada
                         cell.number_format = "0.00%"
 
 
+def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, autopsia_cache: dict, ahora_dt: datetime):
+    ws = wb["RESUMEN_EJECUTIVO"]
+    ws.views.sheetView[0].showGridLines = True
+
+    thin = Side(border_style="thin", color="CBD5E1")
+    med = Side(border_style="medium", color="0F172A")
+    bdr = Border(left=thin, right=thin, top=thin, bottom=thin)
+    bdr_top = Border(left=thin, right=thin, top=med, bottom=thin)
+
+    navy = PatternFill("solid", fgColor="0F172A")
+    teal = PatternFill("solid", fgColor="0F766E")
+    slate_hdr = PatternFill("solid", fgColor="1E3A5F")
+    sub_fill = PatternFill("solid", fgColor="F1F5F9")
+    ok_fill = PatternFill("solid", fgColor="DCFCE7")
+    warn_fill = PatternFill("solid", fgColor="FEF3C7")
+    no_fill = PatternFill("solid", fgColor="FEE2E2")
+    white = PatternFill("solid", fgColor="FFFFFF")
+
+    font_title = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+    font_sub = Font(name="Arial", size=9, italic=True, color="475569")
+    font_sec = Font(name="Arial", size=10, bold=True, color="0F172A")
+    font_th = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+    font_td = Font(name="Arial", size=9, color="0F172A")
+    font_td_b = Font(name="Arial", size=9, bold=True, color="0F172A")
+
+    ws.delete_rows(1, ws.max_row + 10)
+    for ch in list(ws._charts):
+        ws._charts.remove(ch)
+
+    ws.merge_cells("A1:K1")
+    c1 = ws.cell(1, 1, f"RESUMEN EJECUTIVO • {MESES_ES[ahora_dt.month]} {ahora_dt.year} (GANADORAS, PROCESO Y EFECTIVIDAD)")
+    c1.font = font_title
+    c1.fill = navy
+    c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:K2")
+    c2 = ws.cell(2, 1, f"Actualizado: {ahora_dt.strftime('%Y-%m-%d %H:%M ART')} • Resumen mensual directo de monedas ganadoras, embudo y efectividad.")
+    c2.font = font_sub
+    c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 18
+
+    meses_data = {}
+    for f_str, lista in sorted(dias_dict.items()):
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_str):
+            continue
+        dt = datetime.strptime(f_str, "%Y-%m-%d")
+        m_key = f"{MESES_ES[dt.month]} {dt.year}"
+        meses_data.setdefault(m_key, {})[f_str] = lista
+
+    mes_actual_key = f"{MESES_ES[ahora_dt.month]} {ahora_dt.year}"
+    if mes_actual_key not in meses_data and meses_data:
+        mes_actual_key = sorted(meses_data.keys())[-1]
+    dias_mes = meses_data.get(mes_actual_key, {})
+
+    radar_por_mon = {}
+    for r in (radar_hist or []):
+        m = normalizar_simbolo(r.get("moneda") or "")
+        if m:
+            radar_por_mon.setdefault(m, []).append(r)
+
+    total_reg = sum(len(v) for v in dias_mes.values())
+    unicas_mes = len({normalizar_simbolo(it.get("nombre", "")) for v in dias_mes.values() for it in v if normalizar_simbolo(it.get("nombre", ""))})
+    caz_ok = pre_ok = comp_ok = pg_ok = auto_ok = 0
+
+    filas_diarias = []
+    for f_str in sorted(dias_mes.keys()):
+        lista = dias_mes[f_str]
+        dt = datetime.strptime(f_str, "%Y-%m-%d")
+        tot_d = len(lista)
+        d_caz = d_pre = d_comp = d_pg = 0
+        for it in lista:
+            m = normalizar_simbolo(it.get("nombre", ""))
+            if not m:
+                continue
+            r_list = radar_por_mon.get(m, [])
+            en_caz = any(str(x.get("fecha_radar", ""))[:10] <= f_str for x in r_list)
+            en_comp = any(("ROJO" in f"{x.get('estado','')} {x.get('categoria','')}".upper() or "COMP" in f"{x.get('estado','')} {x.get('categoria','')}".upper()) for x in r_list)
+            en_auto = f"{f_str}|{m}" in (autopsia_cache or {})
+            if en_caz:
+                d_caz += 1
+                d_pre += 1
+            if en_comp:
+                d_comp += 1
+            if en_auto:
+                auto_ok += 1
+                if (autopsia_cache.get(f"{f_str}|{m}", {}).get("vol_5m_mult_t0") or 0) >= PREGATILLO_VOL_5M_MIN:
+                    d_pg += 1
+        caz_ok += d_caz
+        pre_ok += d_pre
+        comp_ok += d_comp
+        pg_ok += d_pg
+        filas_diarias.append((f_str, DIAS_SEMANA_ES[dt.weekday()], tot_d, d_caz, d_pre, d_comp, d_pg))
+
+    ws.merge_cells("A4:E4")
+    s1 = ws.cell(4, 1, f"1. RESUMEN MENSUAL — {mes_actual_key}")
+    s1.font = font_sec
+    s1.fill = sub_fill
+    s1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[4].height = 22
+
+    for i, h in enumerate(["Métrica / Etapa del Proceso", "Valor", "% s/ Total", "Estado", "Lectura rápida"]):
+        cell = ws.cell(5, 1 + i, h)
+        cell.font = font_th
+        cell.fill = slate_hdr
+        cell.alignment = Alignment(horizontal="center" if i in (1, 2, 3) else "left", vertical="center", indent=0 if i in (1, 2, 3) else 1)
+        cell.border = bdr
+    ws.row_dimensions[5].height = 24
+
+    res_rows = [
+        ("Total registros ganadoras", total_reg, "BASE", f"{len(dias_mes)} días auditados"),
+        ("Monedas únicas ganadoras", unicas_mes, "INFO", "Tickers distintos en el mes"),
+        ("1. Caz-Tac (con respaldo)", caz_ok, "OK", "Detección temprana"),
+        ("2. Pre-Explosión (flujo)", pre_ok, "OK", "Anticipación previa"),
+        ("3. Rojo / Compresión", comp_ok, "MED", "Pasan a caja / seguimiento"),
+        ("5. Pre-Gatillo 5m (calibrado)", pg_ok, "CRIT", "Log append-only activo"),
+        ("6. Autopsia / Cazador (con dato)", auto_ok, "OK", "Trazabilidad 5m/1H"),
+    ]
+    for idx_r, (lbl, val, est, note) in enumerate(res_rows):
+        rr = 6 + idx_r
+        ws.row_dimensions[rr].height = 20
+        c_lbl = ws.cell(rr, 1, lbl)
+        c_val = ws.cell(rr, 2, val)
+        c_pct = ws.cell(rr, 3, f"=IFERROR(B{rr}/$B$6,0)" if idx_r > 0 else 1.0)
+        c_est = ws.cell(rr, 4, est)
+        c_not = ws.cell(rr, 5, note)
+        for cc in (c_lbl, c_val, c_pct, c_est, c_not):
+            cc.border = bdr
+            cc.font = font_td_b if idx_r in (0, 2, 5) else font_td
+            cc.fill = white
+        c_lbl.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        c_val.alignment = Alignment(horizontal="center", vertical="center")
+        c_val.number_format = "#,##0"
+        c_pct.alignment = Alignment(horizontal="center", vertical="center")
+        c_pct.number_format = "0.0%"
+        c_est.alignment = Alignment(horizontal="center", vertical="center")
+        c_not.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        c_est.fill = ok_fill if est == "OK" else (warn_fill if est == "MED" else (no_fill if est == "CRIT" else sub_fill))
+
+    ws.merge_cells("G4:K4")
+    s2 = ws.cell(4, 7, "2. COMPARATIVA MENSUAL")
+    s2.font = font_sec
+    s2.fill = sub_fill
+    s2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+
+    for i, h in enumerate(["Mes", "Días", "Registros", "Únicas", "Prom. %"]):
+        cell = ws.cell(5, 7 + i, h)
+        cell.font = font_th
+        cell.fill = teal
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = bdr
+
+    for i_m, m_key in enumerate(sorted(meses_data.keys(), reverse=True)[:4]):
+        rr = 6 + i_m
+        d_m = meses_data[m_key]
+        regs_m = [it for v in d_m.values() for it in v]
+        pcts_m = [float(it.get("pct", 0) or 0) / 100.0 for it in regs_m]
+        uniq_m = len({normalizar_simbolo(it.get("nombre", "")) for it in regs_m if normalizar_simbolo(it.get("nombre", ""))})
+        vals = [m_key, len(d_m), len(regs_m), uniq_m, statistics.mean(pcts_m) if pcts_m else 0.0]
+        for i_v, v in enumerate(vals):
+            cell = ws.cell(rr, 7 + i_v, v)
+            cell.border = bdr
+            cell.font = font_td_b if m_key == mes_actual_key else font_td
+            cell.fill = sub_fill if m_key == mes_actual_key else white
+            cell.alignment = Alignment(horizontal="left" if i_v == 0 else "center", vertical="center")
+            if i_v in (1, 2, 3):
+                cell.number_format = "#,##0"
+            elif i_v == 4:
+                cell.number_format = "0.0%"
+
+    d_start = 18
+    ws.merge_cells(start_row=d_start, start_column=1, end_row=d_start, end_column=11)
+    s3 = ws.cell(d_start, 1, f"3. EFECTIVIDAD DIARIA — {mes_actual_key}")
+    s3.font = font_sec
+    s3.fill = sub_fill
+    s3.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[d_start].height = 22
+
+    h_row = d_start + 1
+    hdrs_3 = [
+        "Fecha", "Día", "Total", "Caz-Tac", "% Caz-Tac",
+        "Pre-Exp", "% Pre-Exp", "Rojo/Comp", "% Rojo/Comp",
+        "Pre-Gatillo", "% Pre-Gatillo"
+    ]
+    for i, h in enumerate(hdrs_3):
+        cell = ws.cell(h_row, 1 + i, h)
+        cell.font = font_th
+        cell.fill = slate_hdr
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = bdr
+    ws.row_dimensions[h_row].height = 24
+
+    for i_f, (f_str, d_nom, tot_d, d_caz, d_pre, d_comp, d_pg) in enumerate(filas_diarias):
+        rr = h_row + 1 + i_f
+        ws.row_dimensions[rr].height = 19
+        ws.cell(rr, 1, f_str)
+        ws.cell(rr, 2, d_nom)
+        ws.cell(rr, 3, tot_d)
+        ws.cell(rr, 4, d_caz)
+        ws.cell(rr, 5, f"=IFERROR(D{rr}/C{rr},0)")
+        ws.cell(rr, 6, d_pre)
+        ws.cell(rr, 7, f"=IFERROR(F{rr}/C{rr},0)")
+        ws.cell(rr, 8, d_comp)
+        ws.cell(rr, 9, f"=IFERROR(H{rr}/C{rr},0)")
+        ws.cell(rr, 10, d_pg)
+        ws.cell(rr, 11, f"=IFERROR(J{rr}/C{rr},0)")
+        for ci_c in range(1, 12):
+            cc = ws.cell(rr, ci_c)
+            cc.border = bdr
+            cc.font = font_td
+            cc.fill = white
+            cc.alignment = Alignment(horizontal="left" if ci_c == 2 else "center", vertical="center")
+            if ci_c in (3, 4, 6, 8, 10):
+                cc.number_format = "#,##0"
+            elif ci_c in (5, 7, 9, 11):
+                cc.number_format = "0.0%"
+
+    t_row = h_row + 1 + len(filas_diarias)
+    ws.row_dimensions[t_row].height = 22
+    ws.cell(t_row, 1, "TOTAL MES")
+    ws.cell(t_row, 2, f"{len(filas_diarias)} DÍAS")
+    for col_i, col_l in [(3, "C"), (4, "D"), (6, "F"), (8, "H"), (10, "J")]:
+        ws.cell(t_row, col_i, f"=SUM({col_l}{h_row+1}:{col_l}{t_row-1})")
+    ws.cell(t_row, 5, f"=IFERROR(D{t_row}/C{t_row},0)")
+    ws.cell(t_row, 7, f"=IFERROR(F{t_row}/C{t_row},0)")
+    ws.cell(t_row, 9, f"=IFERROR(H{t_row}/C{t_row},0)")
+    ws.cell(t_row, 11, f"=IFERROR(J{t_row}/C{t_row},0)")
+    for ci_c in range(1, 12):
+        cc = ws.cell(t_row, ci_c)
+        cc.border = bdr_top
+        cc.font = font_td_b
+        cc.fill = sub_fill
+        cc.alignment = Alignment(horizontal="left" if ci_c == 2 else "center", vertical="center")
+        if ci_c in (3, 4, 6, 8, 10):
+            cc.number_format = "#,##0"
+        elif ci_c in (5, 7, 9, 11):
+            cc.number_format = "0.0%"
+
+    if len(filas_diarias) > 0:
+        chart = BarChart()
+        chart.type = "col"
+        chart.style = 10
+        chart.title = "Efectividad Diaria: Caz-Tac vs Pre-Gatillo"
+        chart.y_axis.title = "% del día"
+        chart.x_axis.title = "Fecha"
+        chart.add_data(Reference(ws, min_col=5, min_row=h_row, max_row=t_row - 1), titles_from_data=True)
+        chart.add_data(Reference(ws, min_col=11, min_row=h_row, max_row=t_row - 1), titles_from_data=True)
+        chart.set_categories(Reference(ws, min_col=1, min_row=h_row + 1, max_row=t_row - 1))
+        chart.width = 18
+        chart.height = 10
+        ws.add_chart(chart, "G11")
+
+    widths = {1: 30, 2: 12, 3: 12, 4: 12, 5: 28, 6: 12, 7: 18, 8: 13, 9: 14, 10: 13, 11: 14}
+    for ci, w in widths.items():
+        ws.column_dimensions[get_column_letter(ci)].width = w
+
+
+def registrar_pre_gatillo_append_only(radar_hist: list, autopsia_cache: dict, fecha_corte_str: str) -> list:
+    log_previo = cargar_json(PREGATILLO_LOG_FILE, [])
+    if not isinstance(log_previo, list):
+        log_previo = []
+
+    mapa = {}
+    for entry in log_previo:
+        if not isinstance(entry, dict):
+            continue
+        k = (str(entry.get("fecha_corte", ""))[:10], normalizar_simbolo(entry.get("moneda", "")))
+        if k[0] and k[1]:
+            mapa[k] = dict(entry)
+
+    acache = autopsia_cache if isinstance(autopsia_cache, dict) else {}
+    for r in (radar_hist or []):
+        mon = normalizar_simbolo(r.get("moneda") or "")
+        if not mon or not es_spot_puro(mon):
+            continue
+        est_raw = f"{r.get('estado','')} {r.get('categoria','')}".upper()
+        if not ("ROJO" in est_raw or "ROJA" in est_raw or "COMP" in est_raw):
+            continue
+
+        ruta_col = str(r.get("categoria") or r.get("estado") or "🟢->🔴")
+        recorrido = calcular_recorrido_desde_ruta(ruta_col)
+        a_info = acache.get(f"{fecha_corte_str}|{mon}", {})
+
+        bb_1h = a_info.get("bb_1h_pre")
+        taker_pct = a_info.get("taker_buy_t0")
+        vol_t0 = a_info.get("vol_5m_mult_t0")
+        rsi_1h = a_info.get("rsi_1h_pre")
+        macd_pos = bool(a_info.get("cruce_ma", "").startswith("ALCISTA"))
+
+        key = (fecha_corte_str, mon)
+        prev = mapa.get(key, {})
+        vol_max = max(float(prev.get("vol_5m_max") or 0.0), float(vol_t0 or 0.0))
+        taker_max = max(float(prev.get("taker_buy_max") or 0.0), float(taker_pct or 0.0))
+
+        estado_pase, score = evaluar_estado_pre_gatillo(
+            bb_1h_pct=float(bb_1h) if bb_1h is not None else None,
+            taker_buy_pct=float(taker_max) if taker_max > 0 else None,
+            vol_5m_max=vol_max if vol_max > 0 else None,
+            rsi_1h=float(rsi_1h) if rsi_1h is not None else None,
+            macd_positivo=macd_pos,
+        )
+
+        mapa[key] = {
+            "fecha_corte": fecha_corte_str,
+            "moneda": mon,
+            "ruta_colores": ruta_col,
+            "recorrido": recorrido,
+            "precio_ref": float(r.get("precio_radar") or prev.get("precio_ref") or 0.0),
+            "bb_1h_pct": bb_1h if bb_1h is not None else prev.get("bb_1h_pct"),
+            "taker_buy_max": taker_max if taker_max > 0 else prev.get("taker_buy_max"),
+            "vol_5m_max": vol_max if vol_max > 0 else prev.get("vol_5m_max"),
+            "rsi_1h": rsi_1h if rsi_1h is not None else prev.get("rsi_1h"),
+            "score": score,
+            "estado_pase": estado_pase,
+        }
+
+    log_ordenado = sorted(mapa.values(), key=lambda x: (x["fecha_corte"], -int(x.get("score", 0)), x["moneda"]))
+    if len(log_ordenado) >= len(log_previo):
+        guardar_json(PREGATILLO_LOG_FILE, log_ordenado, hacer_backup=True)
+        return log_ordenado
+    return log_previo
+
+
+def actualizar_hoja_pre_gatillo_log(wb: openpyxl.Workbook, log_entries: list, ahora_dt: datetime):
+    ws = wb["PRE_GATILLO_LOG"]
+    ws.delete_rows(1, ws.max_row + 5)
+    ws.cell(1, 1, "PRE-GATILLO 5M • LOG ACUMULATIVO (APPEND-ONLY) + REGLA UNIFICADA").font = Font(name="Arial", size=11, bold=True)
+    ws.cell(2, 1, f"Actualizado: {ahora_dt.strftime('%Y-%m-%d %H:%M:%S')} ART | Registros históricos: {len(log_entries)}")
+    headers = [
+        "FECHA_CORTE", "MONEDA", "RECORRIDO", "PRECIO_REF", "BB_1H_%",
+        "TAKER_BUY_MAX_%", "VOL_5M_MAX_X", "RSI_1H", "SCORE", "ESTADO_PASE"
+    ]
+    for c_i, h in enumerate(headers, 1):
+        ws.cell(4, c_i, h).font = Font(name="Arial", size=9, bold=True)
+    for idx, e in enumerate(reversed(log_entries), start=5):
+        vals = [
+            e.get("fecha_corte"), e.get("moneda"), e.get("recorrido"), e.get("precio_ref"),
+            e.get("bb_1h_pct"), e.get("taker_buy_max"), e.get("vol_5m_max"),
+            e.get("rsi_1h"), e.get("score"), e.get("estado_pase"),
+        ]
+        for c_i, v in enumerate(vals, 1):
+            ws.cell(idx, c_i, v)
+
+
 def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -> tuple:
     ahora_dt = ahora_art()
     if not fecha_hoy_str:
@@ -1542,6 +1947,11 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     autopsia_cache = actualizar_autopsia_viva(wb, datos_hoy, fecha_hoy_str)
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist, autopsia_cache)
     actualizar_cruce_cazador_diario(wb, dias_combinados, radar_hist, fecha_hoy_str)
+
+    # Nuevas integraciones: Pre-Gatillo append-only + Portada RESUMEN_EJECUTIVO
+    log_entries = registrar_pre_gatillo_append_only(radar_hist, autopsia_cache, fecha_hoy_str)
+    actualizar_hoja_pre_gatillo_log(wb, log_entries, ahora_dt)
+    actualizar_resumen_ejecutivo(wb, dias_combinados, radar_hist, autopsia_cache, ahora_dt)
 
     if os.path.exists(EXCEL_UNIFICADO_FILE):
         crear_backup_archivo(EXCEL_UNIFICADO_FILE)
