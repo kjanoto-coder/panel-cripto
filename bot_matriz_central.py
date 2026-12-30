@@ -2189,11 +2189,12 @@ def ejecutar_ciclo(
     dry_run: bool = False,
 ) -> Path:
     now_art = ahora_art()
-    id_ciclo = f"MC-{now_art.strftime('%Y%m%d-%H%M%S')}"
+    id_ciclo_local = f"MC-{now_art.strftime('%Y%m%d-%H%M%S')}"
     target_excel, wb = _resolver_excel_matriz(excel_path)
     save_target = output_path or target_excel
 
     json_ctx = cargar_jsons_en_vivo(signals_json, state_json, extra_jsons)
+    id_ciclo = str(json_ctx.get("trazabilidad", {}).get("id_ciclo_pre_explosion") or "").strip() or id_ciclo_local
     caz_coins, df_caz, corte_caz, caz_xlsx_resolved = cargar_cazador_solo_lectura(cazador_path)
     aud_xlsx_resolved = _resolver_ruta_auditoria(auditoria_path)
 
@@ -2239,6 +2240,7 @@ def ejecutar_ciclo(
         traza = json_ctx.get("trazabilidad", {})
         payload = {
             "id_ciclo": id_ciclo,
+            "id_ciclo_matriz": id_ciclo_local,
             "id_ciclo_cazador": traza.get("id_ciclo_cazador"),
             "estado_cadena_cazador": traza.get("estado_cadena_cazador"),
             "id_ciclo_pre_explosion": traza.get("id_ciclo_pre_explosion"),
