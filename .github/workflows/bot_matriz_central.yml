@@ -29,7 +29,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: pip install --disable-pip-version-check --quiet openpyxl pandas tzdata
@@ -91,6 +90,8 @@ jobs:
               f"OK | id_ciclo={st.get('id_ciclo')} | motor={st.get('motor')} | "
               f"hojas={len(hojas)} | act={m.get('hojas_actualizadas')} | "
               f"dedup_33={m.get('e33_dedup', 0)} | iny_e4={m.get('e4_inyectadas', 0)} | "
+              f"lista_trader={m.get('lista_trader_total', 0)} | "
+              f"gatillos={m.get('promovidas_33', [])} | "
               f"e6_mode={m.get('e6_mode')} | ganadoras={m.get('muestra_ganadoras')} | "
               f"corte_cazador={st.get('corte_rojas_cazador')}"
           )
