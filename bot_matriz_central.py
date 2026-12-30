@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (v6.5 - SYNC ALINEADO 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
-------------------------------------------------------------------------------
+bot_matriz_central.py (v6.6 - SYNC ALINEADO v5.26 + 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
+--------------------------------------------------------------------------------------
 Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 1.  0_RESUMEN_EJECUTIVO
 2.  1_POOL_VERDE_ACUMULATIVO
@@ -16,8 +16,8 @@ Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 11. 3.2_ROJAS_Y_COMPRIMIDAS       (espejo de 5_ROJAS_Y_COMPRIMIDAS en Auditoría v13)
 12. 3.3_COMPRIMIDAS_TRADER        (espejo de 5B_COMPRIMIDAS_TRADER deduplicado)
 13. 15_COMPRIMIDAS_SEG_CONTINUO   (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?')
-14. 4_ETAPA4_ROJAS_PREGATILLO     (inyecta PROMOVIDO_PRE_GATILLO faltantes de 3.3/6 y degrada vencidas)
-15. 6_PRE_EXPLOSION_PROCESO       (unificada por día: 6_PREGATILLO_5M_CARRIL2 deduplicada + 5D + 5E)
+14. 4_ETAPA4_ROJAS_PREGATILLO     (inyecta GATILLO_CONFIRMADO/PROMOVIDO faltantes de 3.3/6 y degrada vencidas)
+15. 6_PRE_EXPLOSION_PROCESO       (unificada por día: 6_PREGATILLO_5M_CARRIL2 A:P sin corrimiento + 5D + 5E)
 16. 7_AUTOPSIA_GANADORAS
 17. 8_AUTOPSIA_ROJAS_MENSUAL
 """
@@ -56,7 +56,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "MATRIZ CENTRAL v6.5 SYNC-ALINEADO"
+BOT_NAME = "MATRIZ CENTRAL v6.6 SYNC-ALINEADO-v5.26"
 
 # Separación estricta: Matriz Central NUNCA usa AUDIT_EXCEL_PATH como archivo propio
 DEFAULT_EXCEL_FILE = os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
@@ -83,11 +83,15 @@ _raw_tid = os.getenv("TELEGRAM_THREAD_ID", os.getenv("TELEGRAM_TOPIC_ID", "33812
 DEFAULT_THREAD_ID: Optional[int] = int(_raw_tid) if _raw_tid.isdigit() else 33812
 DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/").strip()
 
+# Estados activos compatibles con Pre-Explosión v5.26 (2 escalones) + legacy
+ESTADOS_GATILLO_ACTIVOS: Set[str] = {"GATILLO_CONFIRMADO", "PROMOVIDO_PRE_GATILLO"}
+ESTADOS_VIGILANCIA: Set[str] = {"ARMADA_VIGILANCIA", "VIGILANCIA_CERCANA"}
+
 # Nombres y orden oficial de las 17 pestañas
 SHEET_ESPEJO_CAZADOR = "1.1_ESPEJO_PASE_CAZADOR"
 SHEET_ANALISIS_VERDE = "1.2_ANALISIS_VERDE"
 SHEET_CARRIL_VR = "1.3_CARRIL_VERDE_A_ROJO"
-SHEET_CARRIL_VR_LEGACY = "5_CARRIL_VERDE_A_ROJO"
+SHEET_CARRIL_VR_LEGACY = "5_CARRIL_VERDE_A_ROJA"
 
 SHEET_AMARILLAS_DIA = "2.1_AMARILLAS_POR_DIA"
 SHEET_AMARILLAS_ANALISIS = "2.2_AMARILLAS_ANALISIS"
@@ -174,6 +178,28 @@ logger = logging.getLogger("matriz_central_v6")
 # ==============================================================================
 def ahora_art() -> datetime:
     return datetime.now(ART_TZ)
+
+
+def _es_gatillo_activo(estado: Any) -> bool:
+    return str(estado or "").strip().upper() in ESTADOS_GATILLO_ACTIVOS
+
+
+def _mapear_columnas_fila(ws: openpyxl.worksheet.worksheet.Worksheet, header_row: int = 5) -> Dict[str, int]:
+    """Mapea nombre_encabezado_normalizado -> índice 1-based para evitar corrimientos."""
+    out: Dict[str, int] = {}
+    for c in range(1, ws.max_column + 1):
+        val = str(ws.cell(header_row, c).value or "").strip().lower()
+        if val:
+            out[val] = c
+    return out
+
+
+def _get_col(col_map: Dict[str, int], candidatos: Tuple[str, ...], fallback: int) -> int:
+    for cand in candidatos:
+        key = cand.lower()
+        if key in col_map:
+            return col_map[key]
+    return fallback
 
 
 def _set_cell_safe(ws: openpyxl.worksheet.worksheet.Worksheet, row: int, col: int, value: Any) -> None:
@@ -508,8 +534,8 @@ def leer_mapa_pregatillo_desde_33(wb: openpyxl.Workbook) -> Dict[str, Dict[str, 
             continue
         flags_txt = str(ws.cell(r, 19).value or "").strip().upper()
         estado_pase = str(ws.cell(r, 5).value or "").strip()
-        if estado_pase.upper() == "PROMOVIDO_PRE_GATILLO" and "SL_TOCADO_HOY" in flags_txt:
-            estado_pase = "VIGILANCIA_CERCANA"
+        if _es_gatillo_activo(estado_pase) and "SL_TOCADO_HOY" in flags_txt:
+            estado_pase = "ARMADA_VIGILANCIA"
         out[mon] = {
             "Rank": int(safe_float(ws.cell(r, 1).value, len(out) + 1)),
             "Moneda": mon,
@@ -533,10 +559,10 @@ def construir_hoja_6_unificada_por_dia(
     tickers_24h: Dict[str, Dict[str, float]],
 ) -> Tuple[int, Dict[str, Dict[str, Any]]]:
     """
-    Construye 6_PRE_EXPLOSION_PROCESO unificando desde Auditoría v13:
-- 6_PREGATILLO_5M_CARRIL2 (bloque superior: activas hoy, deduplicado)
-- 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
-- 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
+    Construye 6_PRE_EXPLOSION_PROCESO unificando desde Auditoría v13 (sin recalcular):
+    - 6_PREGATILLO_5M_CARRIL2 (bloque superior A:P por nombre de columna, deduplicado)
+    - 5D_SEGUIMIENTO_ROJAS_DIARIO (registro diario ordenado más reciente arriba)
+    - 5E_TESOROS_CICLO_COMPLETO (enriquecimiento Días Roja->Win, Máx. Hist., Fase)
     Retorna (cantidad_registros, pregat_map).
     """
     if not auditoria_path or not auditoria_path.exists():
@@ -550,13 +576,33 @@ def construir_hoja_6_unificada_por_dia(
             logger.warning("Faltan hojas para reconstruir 6_PRE_EXPLOSION_PROCESO desde %s", auditoria_path.name)
             return 0, {}
 
-        # 1) Bloque superior: activas en 6_PREGATILLO_5M_CARRIL2 (deduplicadas y renumeradas)
+        # 1) Bloque superior: activas en 6_PREGATILLO_5M_CARRIL2 (lectura por encabezado, sin corrimientos)
         ws6p = wb_aud["6_PREGATILLO_5M_CARRIL2"]
+        cmap = _mapear_columnas_fila(ws6p, header_row=5)
+
+        c_rank = _get_col(cmap, ("rank",), 1)
+        c_mon = _get_col(cmap, ("moneda",), 2)
+        c_carril = _get_col(cmap, ("carril_origen", "carril origen"), 3)
+        c_estado = _get_col(cmap, ("estado_pase", "estado pase"), 4)
+        c_urg = _get_col(cmap, ("urg_efectiva", "urg. efect."), 5)
+        c_precio = _get_col(cmap, ("precio actual", "precio actual ($)"), 6)
+        c_chk15 = _get_col(cmap, ("checks 15m",), 7)
+        c_ob = _get_col(cmap, ("ob ratio",), 8)
+        c_bb = _get_col(cmap, ("bb width 1h %", "bb 1h (%)"), 9)
+        c_bbtend = _get_col(cmap, ("bb tend",), 10)
+        c_al5m = _get_col(cmap, ("alineación 5m", "alineacion 5m", "alin. 5m"), 11)
+        c_ema5m = _get_col(cmap, ("emas 5m",), 12)
+        c_macd = _get_col(cmap, ("macd 5m",), 13)
+        c_vol5m = _get_col(cmap, ("vol pico 5m", "vol surge 5m"), 14)
+        c_taker = _get_col(cmap, ("taker buy %",), 15)
+        c_rsi1h = _get_col(cmap, ("rsi 1h",), 16)
+        c_flags = _get_col(cmap, ("flags",), 18)
+
         pregat_rows: List[Dict[str, Any]] = []
         vistos_pg: Set[str] = set()
         for r in range(6, ws6p.max_row + 1):
-            rank = ws6p.cell(r, 1).value
-            mon = ws6p.cell(r, 2).value
+            rank = ws6p.cell(r, c_rank).value
+            mon = ws6p.cell(r, c_mon).value
             if str(rank or "").startswith("2."):
                 break
             if isinstance(rank, (int, float)) and mon:
@@ -565,24 +611,27 @@ def construir_hoja_6_unificada_por_dia(
                     continue
                 vistos_pg.add(mon_norm)
                 p_live = safe_float(tickers_24h.get(mon_norm, {}).get("lastPrice"), 0.0)
-                flags_pg = str(ws6p.cell(r, 16).value or "").strip().upper()
-                est_pg = str(ws6p.cell(r, 4).value or "").strip()
-                if est_pg.upper() == "PROMOVIDO_PRE_GATILLO" and "SL_TOCADO_HOY" in flags_pg:
-                    est_pg = "VIGILANCIA_CERCANA"
+                flags_pg = str(ws6p.cell(r, c_flags).value or "").strip().upper()
+                est_pg = str(ws6p.cell(r, c_estado).value or "").strip()
+                if _es_gatillo_activo(est_pg) and "SL_TOCADO_HOY" in flags_pg:
+                    est_pg = "ARMADA_VIGILANCIA"
                 pregat_rows.append({
                     "Rank": len(pregat_rows) + 1,
                     "Moneda": mon_norm,
-                    "Carril_Origen": ws6p.cell(r, 3).value,
+                    "Carril_Origen": ws6p.cell(r, c_carril).value,
                     "Estado_Pase": est_pg,
-                    "Urg_Efectiva": ws6p.cell(r, 5).value,
-                    "Precio_Actual": p_live if p_live > 0 else ws6p.cell(r, 6).value,
-                    "Checks_15m": ws6p.cell(r, 7).value,
-                    "OB_Ratio": ws6p.cell(r, 8).value,
-                    "BB_Width_1h": ws6p.cell(r, 9).value,
-                    "Alineacion_5m": ws6p.cell(r, 10).value,
-                    "EMAs_5m": ws6p.cell(r, 11).value,
-                    "MACD_5m": ws6p.cell(r, 12).value,
-                    "Vol_Surge_5m": ws6p.cell(r, 13).value,
+                    "Urg_Efectiva": ws6p.cell(r, c_urg).value,
+                    "Precio_Actual": p_live if p_live > 0 else ws6p.cell(r, c_precio).value,
+                    "Checks_15m": ws6p.cell(r, c_chk15).value,
+                    "OB_Ratio": ws6p.cell(r, c_ob).value,
+                    "BB_Width_1h": ws6p.cell(r, c_bb).value,
+                    "BB_Tend": ws6p.cell(r, c_bbtend).value,
+                    "Alineacion_5m": ws6p.cell(r, c_al5m).value,
+                    "EMAs_5m": ws6p.cell(r, c_ema5m).value,
+                    "MACD_5m": ws6p.cell(r, c_macd).value,
+                    "Vol_Surge_5m": ws6p.cell(r, c_vol5m).value,
+                    "Taker_Buy_Pct": ws6p.cell(r, c_taker).value,
+                    "RSI_1H": ws6p.cell(r, c_rsi1h).value,
                     "Flags": flags_pg,
                 })
         pregat_map = {x["Moneda"]: x for x in pregat_rows}
@@ -600,7 +649,7 @@ def construir_hoja_6_unificada_por_dia(
         df_5e["Moneda_Norm"] = df_5e["Moneda"].astype(str).str.strip().str.upper()
         tesoros_map = df_5e.drop_duplicates("Moneda_Norm").set_index("Moneda_Norm").to_dict("index")
 
-        # 3) Crear hoja 6_PRE_EXPLOSION_PROCESO limpia y estilizada
+        # 3) Crear hoja 6_PRE_EXPLOSION_PROCESO limpia y estilizada (A:P arriba, A:M abajo)
         target_name = "6_PRE_EXPLOSION_PROCESO"
         if target_name in wb_dst.sheetnames:
             del wb_dst[target_name]
@@ -626,22 +675,22 @@ def construir_hoja_6_unificada_por_dia(
         f_data = Font(name="Arial", size=9, color="0F172A")
         f_day = Font(name="Arial", size=9, bold=True, color="0369A1")
 
-        ws.merge_cells("A1:M1")
+        ws.merge_cells("A1:P1")
         ws["A1"] = "ETAPA 6 • PRE-EXPLOSIÓN PROCESO UNIFICADO POR DÍA (PRE-GATILLO 5M + ROJAS DIARIAS + TESOROS)"
         ws["A1"].fill = title_fill
         ws["A1"].font = f_title
         ws["A1"].alignment = Alignment(vertical="center", horizontal="left", indent=1)
         ws.row_dimensions[1].height = 26
 
-        ws.merge_cells("A2:M2")
+        ws.merge_cells("A2:P2")
         ws["A2"] = f"{header_tag} | {len(pregat_rows)} activas Pre-Gatillo • {len(df_5d)} eventos ({df_5d['Fecha_Roja'].nunique()} días)"
         ws["A2"].fill = sub_fill
         ws["A2"].font = f_sub
         ws["A2"].alignment = Alignment(vertical="center", horizontal="left", indent=1)
         ws.row_dimensions[2].height = 18
 
-        ws.merge_cells("A4:M4")
-        ws["A4"] = f"1. ACTIVAS EN PRE-GATILLO 5M ({len(pregat_rows)} MONEDAS ÚNICAS • SYNC 6_PREGATILLO_5M_CARRIL2)"
+        ws.merge_cells("A4:P4")
+        ws["A4"] = f"1. ACTIVAS EN PRE-GATILLO 5M ({len(pregat_rows)} MONEDAS ÚNICAS • SYNC 6_PREGATILLO_5M_CARRIL2 v5.26)"
         ws["A4"].fill = sec_fill
         ws["A4"].font = f_sec
         ws["A4"].alignment = Alignment(vertical="center", indent=1)
@@ -649,7 +698,8 @@ def construir_hoja_6_unificada_por_dia(
 
         hdr1 = [
             "Rank", "Moneda", "Carril Origen", "Estado Pase", "Urg. Efect.", "Precio Actual ($)",
-            "Checks 15m", "OB Ratio", "BB 1h (%)", "Alin. 5m", "EMAs 5m", "MACD 5m", "Vol Surge 5m",
+            "Checks 15m", "OB Ratio", "BB 1h (%)", "BB Tend", "Alin. 5m", "EMAs 5m",
+            "MACD 5m", "Vol Pico 5m", "Taker Buy %", "RSI 1H",
         ]
         for c, h in enumerate(hdr1, 1):
             cell = ws.cell(5, c, h)
@@ -664,17 +714,22 @@ def construir_hoja_6_unificada_por_dia(
             vals = [
                 item["Rank"], item["Moneda"], item["Carril_Origen"], item["Estado_Pase"],
                 item["Urg_Efectiva"], item["Precio_Actual"], item["Checks_15m"], item["OB_Ratio"],
-                item["BB_Width_1h"], item["Alineacion_5m"], item["EMAs_5m"], item["MACD_5m"], item["Vol_Surge_5m"],
+                item["BB_Width_1h"], item["BB_Tend"], item["Alineacion_5m"], item["EMAs_5m"],
+                item["MACD_5m"], item["Vol_Surge_5m"], item["Taker_Buy_Pct"], item["RSI_1H"],
             ]
             for c, v in enumerate(vals, 1):
                 cell = ws.cell(r_cur, c, v)
                 cell.font = f_data
                 cell.border = border
-                cell.alignment = Alignment(horizontal="center" if c not in (3, 4, 11, 12) else "left", vertical="center")
+                cell.alignment = Alignment(horizontal="center" if c not in (3, 4, 12, 13) else "left", vertical="center")
                 if c == 6:
                     cell.number_format = "$0.000000"
-                if c == 4 and str(item["Estado_Pase"]).upper() == "PROMOVIDO_PRE_GATILLO":
-                    cell.fill = win_fill
+                if c == 4:
+                    est_up = str(item["Estado_Pase"]).upper()
+                    if _es_gatillo_activo(est_up):
+                        cell.fill = win_fill
+                    elif est_up in ESTADOS_VIGILANCIA:
+                        cell.fill = warn_fill
             r_cur += 1
 
         r_cur += 1
@@ -743,12 +798,12 @@ def construir_hoja_6_unificada_por_dia(
                     cell.fill = warn_fill
             r_cur += 1
 
-        widths = [13, 12, 16, 18, 13, 24, 24, 22, 18, 16, 15, 32, 30]
+        widths = [13, 12, 16, 18, 13, 24, 24, 22, 18, 16, 15, 32, 30, 14, 13, 10]
         for i, w in enumerate(widths, 1):
             ws.column_dimensions[get_column_letter(i)].width = w
 
         logger.info(
-            "6_PRE_EXPLOSION_PROCESO unificada: %d activas Pre-Gatillo (únicas) + %d eventos diarios (%d días).",
+            "6_PRE_EXPLOSION_PROCESO unificada (A:P): %d activas Pre-Gatillo (únicas) + %d eventos diarios (%d días).",
             len(pregat_rows), len(df_5d), df_5d["Fecha_Roja"].nunique(),
         )
         return len(pregat_rows) + len(df_5d), pregat_map
@@ -931,7 +986,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.5", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.6", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1322,15 +1377,15 @@ def actualizar_seguimiento_continuo_15_vivo(
             else "EN SEGUIMIENTO"
         )
 
-        # Cruce directo contra Pre-Gatillo (3.3/6 y 4_ETAPA4)
+        # Cruce directo contra Pre-Gatillo v5.26 (3.3/6 y 4_ETAPA4)
         pg_info = pg_map.get(mon)
         if pg_info is not None:
-            est_p = str(pg_info.get("Estado_Pase") or "").upper()
+            est_p = str(pg_info.get("Estado_Pase") or "").strip().upper()
             rk = pg_info.get("Rank", "?")
-            if est_p == "PROMOVIDO_PRE_GATILLO":
-                cruce_txt = f"SÍ • #{rk} PROMOVIDO"
+            if _es_gatillo_activo(est_p):
+                cruce_txt = f"SÍ • #{rk} GATILLO"
                 cruce_fill = win_fill
-            elif "VIGILANCIA" in est_p:
+            elif est_p in ESTADOS_VIGILANCIA:
                 cruce_txt = f"VIGILANCIA • #{rk}"
                 cruce_fill = warn_fill
             else:
@@ -1454,7 +1509,7 @@ def actualizar_matriz_central(
         pregat_map = leer_mapa_pregatillo_desde_33(wb)
 
     for mon_p, info_p in pregat_map.items():
-        if str(info_p.get("Estado_Pase") or "").upper() == "PROMOVIDO_PRE_GATILLO":
+        if _es_gatillo_activo(info_p.get("Estado_Pase")):
             stats["promovidas_33"].append(f"#{info_p.get('Rank', '?')} {mon_p}")
 
     # 1_POOL_VERDE_ACUMULATIVO y 2_ETAPA2_AMARILLAS_SEGUIMIENTO (mismo esquema 11 cols)
@@ -1512,7 +1567,7 @@ def actualizar_matriz_central(
                 _set_cell_safe(ws, r, 13, lm["taker"])
         stats["hojas_actualizadas"] += 1
 
-    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols) + degradación de vencidas + inyección de PROMOVIDO_PRE_GATILLO
+    # 4_ETAPA4_ROJAS_PREGATILLO (21 cols) + degradación de vencidas + inyección de GATILLO_CONFIRMADO / PROMOVIDO_PRE_GATILLO
     if "4_ETAPA4_ROJAS_PREGATILLO" in wb.sheetnames:
         ws = wb["4_ETAPA4_ROJAS_PREGATILLO"]
         _refrescar_subtitulo(ws)
@@ -1520,7 +1575,7 @@ def actualizar_matriz_central(
         max_e4_idx = 0
         promovidas_hoy_set = {
             normalize_coin(m) for m, v in pregat_map.items()
-            if str(v.get("Estado_Pase") or "").upper() == "PROMOVIDO_PRE_GATILLO"
+            if _es_gatillo_activo(v.get("Estado_Pase"))
         }
         top_e4_existentes: List[Dict[str, Any]] = []
         top_e4_promovidas: List[Dict[str, Any]] = []
@@ -1537,16 +1592,17 @@ def actualizar_matriz_central(
             rol_txt = str(ws.cell(r, 4).value or "").strip()
             es_fila_33 = origen_txt == "COMPRIMIDA 3.3/6"
 
-            # Si vino de 3.3/6 y hoy ya NO está PROMOVIDO_PRE_GATILLO, degradar para no dejarla fija
+            # Si vino de 3.3/6 y hoy ya NO está GATILLO_CONFIRMADO/PROMOVIDO, degradar para no dejarla fija
             if es_fila_33 and mon not in promovidas_hoy_set:
                 rol_txt = "EN SEGUIMIENTO • BAJÓ DE 3.3/6"
                 _set_cell_safe(ws, r, 4, rol_txt)
                 _set_cell_safe(ws, r, 20, "NO_ACTIVA_HOY")
             elif es_fila_33 and mon in promovidas_hoy_set:
                 rk_now = pregat_map[mon].get("Rank", "?")
-                rol_txt = f"LISTA TRADER • PROMOVIDA 3.3/6 (#{rk_now})"
+                est_now = str(pregat_map[mon].get("Estado_Pase") or "GATILLO_CONFIRMADO").strip().upper()
+                rol_txt = f"LISTA TRADER • {est_now} 3.3/6 (#{rk_now})"
                 _set_cell_safe(ws, r, 4, rol_txt)
-                _set_cell_safe(ws, r, 20, "PROMOVIDO_PRE_GATILLO")
+                _set_cell_safe(ws, r, 20, est_now)
                 e4_ready_set.add(mon)
             elif "LISTA TRADER" in rol_txt.upper():
                 e4_ready_set.add(mon)
@@ -1594,14 +1650,14 @@ def actualizar_matriz_central(
             else:
                 top_e4_existentes.append(entry_top)
 
-        # Inyectar monedas PROMOVIDO_PRE_GATILLO de 3.3/6 que falten en 4_ETAPA4
+        # Inyectar monedas GATILLO_CONFIRMADO / PROMOVIDO_PRE_GATILLO de 3.3/6 que falten en 4_ETAPA4
         win_fill = PatternFill("solid", fgColor="DCFCE7")
         f_data = Font(name="Calibri", size=9, color="0F172A")
         thin = Side(style="thin", color="CBD5E1")
         border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
         promovidas_ordenadas = sorted(
-            [v for v in pregat_map.values() if str(v.get("Estado_Pase") or "").upper() == "PROMOVIDO_PRE_GATILLO"],
+            [v for v in pregat_map.values() if _es_gatillo_activo(v.get("Estado_Pase"))],
             key=lambda x: safe_float(x.get("Rank"), 999),
         )
         for info_p in promovidas_ordenadas:
@@ -1615,6 +1671,7 @@ def actualizar_matriz_central(
             ob_use = lm["ob_ratio"] if lm["ob_ratio"] is not None else safe_float(info_p.get("OB_Ratio"), None)
             al_use = lm["al_5m"] or str(info_p.get("Alineacion_5m") or "N/D")
             urg_use = round(safe_float(info_p.get("Urg_Efectiva"), 0.0), 1)
+            est_now = str(info_p.get("Estado_Pase") or "GATILLO_CONFIRMADO").strip().upper()
             calce, diag = _evaluar_calce_autopsia(bb_use, lm["vol_5m"], lm["taker"], ob_use, al_use)
 
             last_e4_row += 1
@@ -1624,7 +1681,7 @@ def actualizar_matriz_central(
                 max_e4_idx,
                 mon,
                 "COMPRIMIDA 3.3/6",
-                f"LISTA TRADER • PROMOVIDA 3.3/6 (#{rk_pg})",
+                f"LISTA TRADER • {est_now} 3.3/6 (#{rk_pg})",
                 str(info_p.get("Carril_Origen") or "CARRIL"),
                 diag,
                 calce,
@@ -1640,7 +1697,7 @@ def actualizar_matriz_central(
                 ob_use,
                 sl_v if sl_v > 0 else None,
                 tp1_v if tp1_v > 0 else None,
-                "PROMOVIDO_PRE_GATILLO",
+                est_now,
                 lm["url"] or (construir_url_dashboard(f"{mon}USDT", p_use, lm["var_24h"] or 0.0) if p_use > 0 else ""),
             ]
             for c, val in enumerate(vals_new, 1):
@@ -1665,7 +1722,7 @@ def actualizar_matriz_central(
                 e4_ob_ok += 1
             top_e4_promovidas.append({
                 "coin": mon,
-                "rol": f"PROMOVIDA 3.3/6 (#{rk_pg})",
+                "rol": f"{est_now} 3.3/6 (#{rk_pg})",
                 "precio": p_use,
                 "al_5m": al_use,
                 "bb_1h": bb_use,
@@ -1673,11 +1730,10 @@ def actualizar_matriz_central(
             })
 
         stats["lista_trader_total"] = len(e4_ready_set)
-        # Priorizar las PROMOVIDAS hoy y capar en 8 para Telegram
         stats["top_e4"] = (top_e4_promovidas + top_e4_existentes)[:8]
 
         if stats["e4_inyectadas"] > 0:
-            logger.info("4_ETAPA4_ROJAS_PREGATILLO: inyectadas %d moneda(s) PROMOVIDO_PRE_GATILLO desde 3.3/6.", stats["e4_inyectadas"])
+            logger.info("4_ETAPA4_ROJAS_PREGATILLO: inyectadas %d moneda(s) activa(s) desde 3.3/6.", stats["e4_inyectadas"])
         stats["hojas_actualizadas"] += 1
 
     # 1.3_CARRIL_VERDE_A_ROJO (antes 5_CARRIL_VERDE_A_ROJA, 18 cols)
@@ -2023,7 +2079,7 @@ def construir_resumen_telegram(
         f"🏆 Muestra Autopsia Ganadoras (>=+8%): {stats['muestra_ganadoras']}",
     ])
     if stats.get("promovidas_33"):
-        lines.append(f"🚦 PROMOVIDAS 3.3/6: {', '.join(stats['promovidas_33'])}")
+        lines.append(f"🚦 GATILLO CONFIRMADO 3.3/6: {', '.join(stats['promovidas_33'])}")
     if stats.get("top_e4"):
         lines.append("\n🎯 TOP ETAPA 4 (PRE-GATILLO ALINEADO):")
         for it in stats["top_e4"][:8]:
@@ -2183,7 +2239,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central v6.5 Sync-Alineado")
+    parser = argparse.ArgumentParser(description="Matriz Central v6.6 Sync-Alineado-v5.26")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
