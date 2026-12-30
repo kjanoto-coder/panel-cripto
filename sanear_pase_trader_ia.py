@@ -187,12 +187,10 @@ def _pick_list(
     keys_out: tuple[str, ...],
     keys_v12: tuple[str, ...],
 ) -> list[Any]:
-    # Prioridad 1: cadena_v12 (corte vivo recién emitido)
     for k in keys_v12:
         val = v12.get(k)
         if isinstance(val, list) and len(val) > 0:
             return val
-    # Prioridad 2: listas en raíz solo si cadena_v12 no trae datos
     for k in keys_out:
         val = out.get(k)
         if isinstance(val, list) and len(val) > 0:
@@ -213,12 +211,14 @@ def sanear_pase_trader_json(
     v12 = out.get("cadena_v12") if isinstance(out.get("cadena_v12"), dict) else {}
     excl_ganadoras = _extraer_ganadoras_excluidas(out)
 
+    estado_prev = str(out.get("estado_frescura") or "").strip().upper()
+    degradado_prev = estado_prev.startswith("DEGRADED")
+
     relevos_src = _pick_list(out, v12, ("relevos_urgentes_explotar", "relevos"), ("pregatillo_5m",))
     caja_src = _pick_list(out, v12, ("en_caja_vigilancia",), ("armadas_5m",))
     saltos_src = _pick_list(out, v12, ("carril_verde_a_roja_pregatillo",), ("saltos_verde_a_rojo",))
     verdes_src = _pick_list(out, v12, ("pool_verde_carril_lento", "ordenes_verdes"), ("comprimidas",))
 
-    # 1. Precio canónico por ticker
     precio_canon: dict[str, float] = {}
     fuentes_precio: list[Any] = [relevos_src, caja_src, verdes_src]
     if isinstance(v12.get("ganadoras_hoy"), list):
@@ -408,10 +408,10 @@ def sanear_pase_trader_json(
     if dt_datos is not None:
         antig_h = round((ahora_art - dt_datos).total_seconds() / 3600.0, 2)
         out["antiguedad_datos_horas"] = antig_h
-        frescos = antig_h <= max_age_hours
+        frescos = (antig_h <= max_age_hours) and (not degradado_prev)
         out["datos_frescos"] = frescos
         if not frescos:
-            out["estado_frescura"] = "STALE"
+            out["estado_frescura"] = estado_prev if degradado_prev else "STALE"
     else:
         out["antiguedad_datos_horas"] = None
         out["datos_frescos"] = False
