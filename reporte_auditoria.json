@@ -6,19 +6,19 @@
   "manifest": {
     "schema_version": "1.8",
     "version_contrato": "1.1",
-    "id_ciclo": "PE-20261230-161307",
+    "id_ciclo": "PE-20261230-162024",
     "fecha_corte_art": "2026-12-30",
-    "timestamp_art": "2026-12-30T16:20:13.998928-03:00",
-    "timestamp_utc": "2026-12-30T19:20:13.998928+00:00",
+    "timestamp_art": "2026-12-30T16:21:06.094378-03:00",
+    "timestamp_utc": "2026-12-30T19:21:06.094378+00:00",
     "fuente_usada": "MATRIZ_CENTRAL",
     "hashes_16": {
       "cazador_excel": "d6b5b467596ee4b6",
-      "pre_explosion_excel": "c3f78aef3aaf8729",
+      "pre_explosion_excel": "728c838b08c0e735",
       "ganadoras_excel": "0cf0338c53948650",
       "matriz_excel": "31b4089845a13154",
-      "estado_alertas": "6f2868bc6639bfcc",
+      "estado_alertas": "d0ef24cd95e9cc4f",
       "estado_matriz": "53c06d4e20e40e6e",
-      "pase_trader": "f2959b9e72b63164",
+      "pase_trader": "191dd68a368e957e",
       "historial_ganadoras": "542c9ace2f88c478",
       "reporte_tactico": "f7b536fba3537346"
     },
@@ -37,14 +37,14 @@
     }
   },
   "sync_audit": {
-    "manifest_id_ciclo": "PE-20261230-161307",
+    "manifest_id_ciclo": "PE-20261230-162024",
     "json_id_ciclos": {
-      "estado_alertas": "PE-20261230-161307",
+      "estado_alertas": "PE-20261230-162024",
       "estado_matriz": "MC-20261230-161624",
-      "pase_trader": "PE-20261230-161307"
+      "pase_trader": "PE-20261230-162024"
     },
     "mismatches": [
-      "estado_matriz:MC-20261230-161624 != manifest:PE-20261230-161307"
+      "estado_matriz:MC-20261230-161624 != manifest:PE-20261230-162024"
     ],
     "stale_sources": [],
     "status": "FAIL"
@@ -94,7 +94,7 @@
     "pre_explosion_excel": {
       "file": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
       "exists": true,
-      "sha256_16": "c3f78aef3aaf8729",
+      "sha256_16": "728c838b08c0e735",
       "sheets_count": 18,
       "sheets": [
         "0_DASHBOARD_EJECUTIVO",
@@ -204,21 +204,21 @@
       "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
       "estado": "WARN_SIN_DATOS",
-      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-30T16:20:13.998928-03:00)"
+      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-30T16:21:06.094378-03:00)"
     },
     {
       "id": 4,
       "pregunta": "Ruido actual de Binance en vivo vs. informacion del sistema",
       "fuente_primaria": "estado_alertas_cripto.json + snapshot Binance Spot",
       "estado": "OK",
-      "respuesta": "BTC=48299.5 | radar_vivo=0 | saltos_VR=0 | http_451=0 | taker0=0"
+      "respuesta": "BTC=48334.68 | radar_vivo=0 | saltos_VR=0 | http_451=0 | taker0=0"
     },
     {
       "id": 5,
       "pregunta": "Pre-Gatillo con patron de ganadoras listas para entrar",
       "fuente_primaria": "pase_trader_ia.json + 7_AUTOPSIA_GANADORAS",
       "estado": "OK",
-      "respuesta": "Pase total=95 (['ADX', 'AERO', 'ALGO', 'ARKM', 'ASTER', 'AT', 'AUCTION', 'AUDIO', 'BANANA', 'BANANAS31', 'BAND', 'BARD'])"
+      "respuesta": "Pase total=96 (['ADX', 'AERO', 'ALGO', 'ARKM', 'ASTER', 'AT', 'AUCTION', 'AUDIO', 'BANANA', 'BANANAS31', 'BAND', 'BARD'])"
     },
     {
       "id": 6,
@@ -232,7 +232,7 @@
       "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA",
       "fuente_primaria": "Todos los .xlsx y .json canonicos",
       "estado": "FAIL",
-      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | mismatches=['estado_matriz:MC-20261230-161624 != manifest:PE-20261230-161307'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
+      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | mismatches=['estado_matriz:MC-20261230-161624 != manifest:PE-20261230-162024'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
     },
     {
       "id": 8,
