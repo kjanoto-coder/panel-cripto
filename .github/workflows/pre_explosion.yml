@@ -1,4 +1,4 @@
-name: Cadena Pre-Explosion Sincronizada (v5.27.2)
+name: Cadena Pre-Explosion Sincronizada (v5.27.3)
 
 on:
   schedule:
@@ -19,7 +19,7 @@ on:
         default: "2464"
 
 concurrency:
-  group: cadena-pre-explosion-sincronizada
+  group: sync-cripto-main
   cancel-in-progress: false
 
 permissions:
@@ -27,7 +27,7 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-  BOT_SCRIPT: bot_pre_explosion_v3.py
+  BOT_SCRIPT: bot_pre_explosion_v3_sincronizado.py
   EXCEL_FILE: AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx
   CAZADOR_FILE: HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx
   GANADORAS_FILE: AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx
@@ -46,7 +46,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
@@ -66,10 +66,7 @@ jobs:
           import json, os, sys
           from pathlib import Path
 
-          required = [
-              os.environ["EXCEL_FILE"],
-              os.environ["BOT_SCRIPT"],
-          ]
+          required = [os.environ["EXCEL_FILE"], os.environ["BOT_SCRIPT"]]
           missing = [p for p in required if not Path(p).exists()]
           if missing:
               print(f"ERROR: faltan archivos críticos: {missing}", file=sys.stderr)
@@ -130,8 +127,7 @@ jobs:
           if isinstance(raw, dict):
               for key in ("monedas", "items", "candidatas", "senales", "activos"):
                   if isinstance(raw.get(key), list):
-                      cleaned = []
-                      seen = set()
+                      cleaned, seen = [], set()
                       for it in raw[key]:
                           if isinstance(it, dict):
                               m = norm(it.get("moneda") or it.get("coin") or it.get("symbol") or it.get("ticker"))
@@ -144,7 +140,7 @@ jobs:
               print("Saneado pase_trader_ia.json OK.")
           PY
 
-      - name: Ejecutar bot_pre_explosion_v3.py
+      - name: Ejecutar bot_pre_explosion_v3_sincronizado.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
@@ -155,6 +151,7 @@ jobs:
           SIGNALS_JSON_PATH: ${{ env.SIGNALS_FILE }}
           REPORTE_IA_TACTICO_PATH: ${{ env.REPORTE_IA_FILE }}
           STATE_JSON_FILE: ${{ env.STATE_JSON_FILE }}
+          PASE_TRADER_JSON_PATH: ${{ env.PASE_TRADER_FILE }}
         run: |
           ARGS=(
             "--once"
@@ -163,7 +160,7 @@ jobs:
             "--ganadoras" "${{ env.GANADORAS_FILE }}"
             "--signals" "${{ env.SIGNALS_FILE }}"
             "--state-json" "${{ env.STATE_JSON_FILE }}"
-            "--extra-json" "${{ env.PASE_TRADER_FILE }}"
+            "--pase-json" "${{ env.PASE_TRADER_FILE }}"
             "--thread-id" "${{ inputs.thread_id || '2464' }}"
           )
           if [ "${{ inputs.tech_scan }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then
@@ -174,7 +171,8 @@ jobs:
           fi
           python "${{ env.BOT_SCRIPT }}" "${ARGS[@]}"
 
-      - name: Validar paridad y frescura de estado_alertas_cripto.json
+      - name: Validar paridad y frescura de JSONs
+        id: check_json
         run: |
           python - <<'PY'
           import json, os, sys
@@ -187,35 +185,45 @@ jobs:
 
           st = json.loads(st_path.read_text(encoding="utf-8"))
           diag = st.get("diagnostico_cadena") or {}
-          print("STATE id_ciclo:", st.get("id_ciclo"))
-          print("STATE id_ciclo_cazador:", st.get("id_ciclo_cazador"))
+          print("STATE id_ciclo:", st.get("id_ciclo"), "| estado_frescura:", st.get("estado_frescura"))
           print("STATE datos_frescos:", st.get("datos_frescos"), "| antiguedad_h:", st.get("antiguedad_datos_horas"))
           print("DIAGNOSTICO:", json.dumps(diag, ensure_ascii=False))
 
-          rep_path = Path(os.environ["REPORTE_IA_FILE"])
-          if rep_path.exists():
-              rep = json.loads(rep_path.read_text(encoding="utf-8"))
-              caz_id = (rep.get("id_ciclo") or "").strip()
-              st_caz_id = (st.get("id_ciclo_cazador") or "").strip()
-              if caz_id and st_caz_id and caz_id != st_caz_id:
-                  print(f"WARN: desfase id_ciclo Cazador ({caz_id}) vs Estado ({st_caz_id})")
+          pase_path = Path(os.environ["PASE_TRADER_FILE"])
+          include_pase = False
+          if pase_path.exists():
+              pase = json.loads(pase_path.read_text(encoding="utf-8"))
+              fresco = bool(pase.get("datos_frescos", False))
+              ant = float(pase.get("antiguedad_datos_horas", 9999))
+              same_cycle = pase.get("id_ciclo") == st.get("id_ciclo")
+              include_pase = fresco and ant <= 24.0 and same_cycle
+              print(f"PASE check: fresco={fresco} ant_h={ant} same_cycle={same_cycle} -> include={include_pase}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"include_pase={'true' if include_pase else 'false'}\n")
           PY
 
       - name: Commit y push de resultados sincronizados
         if: ${{ !inputs.dry_run }}
+        env:
+          INCLUDE_PASE: ${{ steps.check_json.outputs.include_pase }}
         run: |
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           BRANCH="${GITHUB_REF_NAME:-main}"
-
           rm -f ./*.tmp ./*.tmp.xlsx 2>/dev/null || true
 
-          for f in "${{ env.EXCEL_FILE }}" "${{ env.STATE_JSON_FILE }}" "${{ env.PASE_TRADER_FILE }}"; do
-            if [ -f "$f" ]; then
-              git add -f "$f"
-            fi
+          ARCHIVOS=("${{ env.EXCEL_FILE }}" "${{ env.STATE_JSON_FILE }}")
+          if [ "$INCLUDE_PASE" = "true" ]; then
+            ARCHIVOS+=("${{ env.PASE_TRADER_FILE }}")
+          else
+            echo "SKIP_STALE_PASE: no se commitea pase_trader_ia.json desfasado."
+          fi
+
+          for f in "${ARCHIVOS[@]}"; do
+            [ -f "$f" ] && git add -f "$f"
           done
 
           if git diff --cached --quiet; then
@@ -224,34 +232,20 @@ jobs:
           fi
 
           TS="$(date -u +'%Y-%m-%d %H:%M UTC')"
-          git commit -m "chore(pre-explosion): sync v5.27.2 (${TS}) [skip ci]"
+          git commit -m "chore(pre-explosion): sync v5.27.3 (${TS}) [skip ci]"
 
           PUSH_OK=0
           for attempt in 1 2 3; do
             echo "Intento de push ($attempt/3) a origin/$BRANCH..."
-            if timeout 60 git fetch origin "$BRANCH"; then
-              if git rebase --autostash -X theirs "origin/$BRANCH"; then
-                if timeout 60 git push origin "HEAD:refs/heads/$BRANCH"; then
-                  echo "Push OK en intento $attempt."
-                  PUSH_OK=1
-                  break
-                fi
-              else
-                echo "Conflicto en rebase; abortando y priorizando salida del ciclo..."
-                git rebase --abort 2>/dev/null || true
-                git reset --soft "origin/$BRANCH" 2>/dev/null || true
-                for f in "${{ env.EXCEL_FILE }}" "${{ env.STATE_JSON_FILE }}" "${{ env.PASE_TRADER_FILE }}"; do
-                  [ -f "$f" ] && git add -f "$f"
-                done
-                if ! git diff --cached --quiet; then
-                  git commit -m "chore(pre-explosion): sync v5.27.2 (${TS}) [skip ci]"
-                fi
-                if timeout 60 git push origin "HEAD:refs/heads/$BRANCH"; then
-                  echo "Push OK tras resolver conflicto en intento $attempt."
-                  PUSH_OK=1
-                  break
-                fi
+            git fetch origin "$BRANCH"
+            if git pull --rebase --autostash -X theirs origin "$BRANCH"; then
+              if timeout 60 git push origin "HEAD:refs/heads/$BRANCH"; then
+                echo "Push OK en intento $attempt."
+                PUSH_OK=1
+                break
               fi
+            else
+              git rebase --abort 2>/dev/null || true
             fi
             sleep 6
           done
