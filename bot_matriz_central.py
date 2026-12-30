@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_matriz_central.py (v6.6 - SYNC ALINEADO v5.26 + 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
+bot_matriz_central.py (v6.7 - SYNC ALINEADO v5.27 + 17 HOJAS + CRUCE 3.3 / 4 / 6 / 15)
 --------------------------------------------------------------------------------------
 Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 1.  0_RESUMEN_EJECUTIVO
@@ -14,8 +14,8 @@ Sincroniza en vivo las 17 hojas oficiales de MATRIZ_CENTRAL_MAESTRA.xlsx:
 9.  3_ETAPA3_ROJAS_EXPANSION
 10. 3.1_ROJAS_POR_DIA             (espejo de 14_ROJAS_POR_DIA en Cazador V6)
 11. 3.2_ROJAS_Y_COMPRIMIDAS       (espejo de 5_ROJAS_Y_COMPRIMIDAS en Auditoría v13)
-12. 3.3_COMPRIMIDAS_TRADER        (espejo de 5B_COMPRIMIDAS_TRADER deduplicado)
-13. 15_COMPRIMIDAS_SEG_CONTINUO   (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?')
+12. 3.3_COMPRIMIDAS_TRADER        (espejo de 5B_COMPRIMIDAS_TRADER deduplicado + lectura por encabezado)
+13. 15_COMPRIMIDAS_SEG_CONTINUO   (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?' + A2 dinámico real)
 14. 4_ETAPA4_ROJAS_PREGATILLO     (inyecta GATILLO_CONFIRMADO/PROMOVIDO faltantes de 3.3/6 y degrada vencidas)
 15. 6_PRE_EXPLOSION_PROCESO       (unificada por día: 6_PREGATILLO_5M_CARRIL2 A:P sin corrimiento + 5D + 5E)
 16. 7_AUTOPSIA_GANADORAS
@@ -56,7 +56,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "MATRIZ CENTRAL v6.6 SYNC-ALINEADO-v5.26"
+BOT_NAME = "MATRIZ CENTRAL v6.7 SYNC-ALINEADO-v5.27"
 
 # Separación estricta: Matriz Central NUNCA usa AUDIT_EXCEL_PATH como archivo propio
 DEFAULT_EXCEL_FILE = os.getenv("MATRIZ_EXCEL_PATH", "MATRIZ_CENTRAL_MAESTRA.xlsx").strip()
@@ -83,7 +83,7 @@ _raw_tid = os.getenv("TELEGRAM_THREAD_ID", os.getenv("TELEGRAM_TOPIC_ID", "33812
 DEFAULT_THREAD_ID: Optional[int] = int(_raw_tid) if _raw_tid.isdigit() else 33812
 DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://gregarious-frangollo-0346c5.netlify.app/").strip()
 
-# Estados activos compatibles con Pre-Explosión v5.26 (2 escalones) + legacy
+# Estados activos compatibles con Pre-Explosión v5.27 (2 escalones) + legacy
 ESTADOS_GATILLO_ACTIVOS: Set[str] = {"GATILLO_CONFIRMADO", "PROMOVIDO_PRE_GATILLO"}
 ESTADOS_VIGILANCIA: Set[str] = {"ARMADA_VIGILANCIA", "VIGILANCIA_CERCANA"}
 
@@ -520,33 +520,47 @@ def deduplicar_hoja_33(wb: openpyxl.Workbook) -> int:
 
 
 def leer_mapa_pregatillo_desde_33(wb: openpyxl.Workbook) -> Dict[str, Dict[str, Any]]:
-    """Respaldo: lee mapa de monedas activas desde 3.3_COMPRIMIDAS_TRADER."""
+    """Respaldo: lee mapa de monedas activas desde 3.3_COMPRIMIDAS_TRADER por encabezado."""
     out: Dict[str, Dict[str, Any]] = {}
     if SHEET_COMPRIMIDAS_TRADER not in wb.sheetnames:
         return out
     ws = wb[SHEET_COMPRIMIDAS_TRADER]
+    cmap = _mapear_columnas_fila(ws, header_row=4)
+
+    c_rank = _get_col(cmap, ("rank_urgencia", "rank"), 1)
+    c_mon = _get_col(cmap, ("moneda",), 2)
+    c_carril = _get_col(cmap, ("carril_origen", "carril origen"), 3)
+    c_estado = _get_col(cmap, ("estado_pase_pregatillo", "estado_pase", "estado pase"), 5)
+    c_urg = _get_col(cmap, ("urg_efectiva", "urg. efect."), 6)
+    c_bb = _get_col(cmap, ("bb_width_1h_pct", "bb width 1h %", "bb 1h (%)", "bb_width_1h"), 8)
+    c_precio = _get_col(cmap, ("precio_actual", "precio actual", "precio actual ($)"), 10)
+    c_chk15 = _get_col(cmap, ("checks_15m", "checks 15m"), 11)
+    c_ob = _get_col(cmap, ("ob_ratio", "ob ratio"), 12)
+    c_al5m = _get_col(cmap, ("alineacion_5m", "alineación 5m", "alin. 5m"), 13)
+    c_flags = _get_col(cmap, ("flags_calidad", "flags"), 19)
+
     for r in range(5, ws.max_row + 1):
-        mon_raw = ws.cell(r, 2).value
+        mon_raw = ws.cell(r, c_mon).value
         if not mon_raw:
             continue
         mon = normalize_coin(mon_raw)
         if not mon or mon in out:
             continue
-        flags_txt = str(ws.cell(r, 19).value or "").strip().upper()
-        estado_pase = str(ws.cell(r, 5).value or "").strip()
+        flags_txt = str(ws.cell(r, c_flags).value or "").strip().upper()
+        estado_pase = str(ws.cell(r, c_estado).value or "").strip()
         if _es_gatillo_activo(estado_pase) and "SL_TOCADO_HOY" in flags_txt:
             estado_pase = "ARMADA_VIGILANCIA"
         out[mon] = {
-            "Rank": int(safe_float(ws.cell(r, 1).value, len(out) + 1)),
+            "Rank": int(safe_float(ws.cell(r, c_rank).value, len(out) + 1)),
             "Moneda": mon,
-            "Carril_Origen": ws.cell(r, 3).value,
+            "Carril_Origen": ws.cell(r, c_carril).value,
             "Estado_Pase": estado_pase,
-            "Urg_Efectiva": safe_float(ws.cell(r, 6).value, 0.0),
-            "BB_Width_1h": safe_float(ws.cell(r, 8).value, None),
-            "Precio_Actual": safe_float(ws.cell(r, 10).value, 0.0),
-            "Checks_15m": ws.cell(r, 11).value,
-            "OB_Ratio": safe_float(ws.cell(r, 12).value, None),
-            "Alineacion_5m": str(ws.cell(r, 13).value or "").strip(),
+            "Urg_Efectiva": safe_float(ws.cell(r, c_urg).value, 0.0),
+            "BB_Width_1h": safe_float(ws.cell(r, c_bb).value, None),
+            "Precio_Actual": safe_float(ws.cell(r, c_precio).value, 0.0),
+            "Checks_15m": ws.cell(r, c_chk15).value,
+            "OB_Ratio": safe_float(ws.cell(r, c_ob).value, None),
+            "Alineacion_5m": str(ws.cell(r, c_al5m).value or "").strip(),
             "Flags": flags_txt,
         }
     return out
@@ -690,7 +704,7 @@ def construir_hoja_6_unificada_por_dia(
         ws.row_dimensions[2].height = 18
 
         ws.merge_cells("A4:P4")
-        ws["A4"] = f"1. ACTIVAS EN PRE-GATILLO 5M ({len(pregat_rows)} MONEDAS ÚNICAS • SYNC 6_PREGATILLO_5M_CARRIL2 v5.26)"
+        ws["A4"] = f"1. ACTIVAS EN PRE-GATILLO 5M ({len(pregat_rows)} MONEDAS ÚNICAS • SYNC 6_PREGATILLO_5M_CARRIL2 v5.27)"
         ws["A4"].fill = sec_fill
         ws["A4"].font = f_sec
         ws["A4"].alignment = Alignment(vertical="center", indent=1)
@@ -986,7 +1000,7 @@ class BinanceSpotClient:
             url = f"{ep}{path}{query}"
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.6", "Accept": "application/json"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "matriz_central/6.7", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1322,6 +1336,10 @@ def actualizar_seguimiento_continuo_15_vivo(
     current_date = ""
     actualizadas = 0
 
+    fechas_bloques: Set[str] = set()
+    monedas_unicas: Set[str] = set()
+    total_registros = 0
+
     pg_map = pregat_map or {}
     ready_set = e4_ready_set or set()
 
@@ -1337,6 +1355,7 @@ def actualizar_seguimiento_continuo_15_vivo(
         m_dt = date_re.search(c1)
         if m_dt:
             current_date = m_dt.group(1)
+            fechas_bloques.add(current_date)
             continue
 
         # Encabezado de cada bloque diario -> asegurar columna M
@@ -1351,8 +1370,16 @@ def actualizar_seguimiento_continuo_15_vivo(
 
         if not (current_date and c1.isdigit()):
             continue
+
         mon = normalize_coin(ws15.cell(r, 2).value)
-        if not mon or mon not in tickers_24h:
+        if not mon:
+            continue
+
+        # Contabilizar siempre para A2, aunque la moneda no esté hoy en tickers_24h
+        monedas_unicas.add(mon)
+        total_registros += 1
+
+        if mon not in tickers_24h:
             continue
         p_vivo = safe_float(tickers_24h[mon].get("lastPrice"), 0.0)
         base_p = safe_float(ws15.cell(r, 3).value, 0.0)
@@ -1377,7 +1404,7 @@ def actualizar_seguimiento_continuo_15_vivo(
             else "EN SEGUIMIENTO"
         )
 
-        # Cruce directo contra Pre-Gatillo v5.26 (3.3/6 y 4_ETAPA4)
+        # Cruce directo contra Pre-Gatillo v5.27 (3.3/6 y 4_ETAPA4)
         pg_info = pg_map.get(mon)
         if pg_info is not None:
             est_p = str(pg_info.get("Estado_Pase") or "").strip().upper()
@@ -1418,14 +1445,25 @@ def actualizar_seguimiento_continuo_15_vivo(
 
     ws15.column_dimensions["M"].width = 24
 
-    sub_prev = str(ws15.cell(2, 1).value or "").strip()
-    if "Actualizado:" in sub_prev:
+    # Reconstruir A2 dinámicamente (rango real de fechas + Únicas reales)
+    if fechas_bloques:
+        f_min = min(fechas_bloques)
+        f_max = max(fechas_bloques)
+        a2_txt = (
+            f"Rango: {f_min} al {f_max} ({len(fechas_bloques)} días) | "
+            f"Registros: {total_registros} | Únicas: {len(monedas_unicas)} | "
+            f"Actualizado: {ts_art}"
+        )
+        _set_cell_safe(ws15, 2, 1, a2_txt)
+    else:
+        sub_prev = str(ws15.cell(2, 1).value or "").strip()
         sub_base = sub_prev.split("Actualizado:")[0].rstrip(" |")
-        _set_cell_safe(ws15, 2, 1, f"{sub_base} | Actualizado: {ts_art}")
-    elif sub_prev:
-        _set_cell_safe(ws15, 2, 1, f"{sub_prev} | Actualizado: {ts_art}")
+        _set_cell_safe(ws15, 2, 1, f"{sub_base} | Actualizado: {ts_art}" if sub_base else f"Actualizado: {ts_art}")
 
-    logger.info("Actualizadas %d filas vivas (F:M) en %s con cruce Pre-Gatillo.", actualizadas, sheet_name)
+    logger.info(
+        "Actualizadas %d filas vivas (F:M) en %s (%d registros / %d únicas).",
+        actualizadas, sheet_name, total_registros, len(monedas_unicas),
+    )
     return actualizadas
 
 
@@ -1916,7 +1954,7 @@ def actualizar_matriz_central(
             stats["e7_act"] += 1
         stats["hojas_actualizadas"] += 1
 
-    # 15_COMPRIMIDAS_SEG_CONTINUO (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?')
+    # 15_COMPRIMIDAS_SEG_CONTINUO (actualiza F:L vivo + col M '¿En Pre-Gatillo Hoy?' + A2 dinámico)
     stats["seg15_act"] = actualizar_seguimiento_continuo_15_vivo(
         wb, tickers_24h, tech_map, pregat_map=pregat_map, e4_ready_set=e4_ready_set,
     )
@@ -2239,7 +2277,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Matriz Central v6.6 Sync-Alineado-v5.26")
+    parser = argparse.ArgumentParser(description="Matriz Central v6.7 Sync-Alineado-v5.27")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--no-tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
