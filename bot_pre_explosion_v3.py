@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.27.4 - Auditoría Dic 2026: Sync JSONs + Frescura Real + Anti-Spam XLSX)
+bot_pre_explosion_v3_sincronizado.py (v5.27.5 - Auditoría Dic 2026: Sync JSONs + Frescura Real + Anti-Spam XLSX)
 -----------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico y Monedas Ganadoras:
   1) Eslabón 1 (JSONs -> Contexto en vivo con guarda de frescura; Cazador V6 en modo solo lectura como fuente única)
@@ -39,7 +39,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.27.4-SYNC-JSON-FRESHNESS-SAFE)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.27.5-SYNC-JSON-FRESHNESS-SAFE)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
@@ -1538,7 +1538,7 @@ class BinanceSpotClient:
                 continue
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.27.4", "Accept": "application/json"})
+                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.27.5", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1937,10 +1937,15 @@ def sincronizar_y_ordenar_todo_v54(
     return out
 
 
-def _extraer_cadena_v12_desde_libro(wb: openpyxl.Workbook, max_saltos_dias: int = MAX_SALTOS_DIAS) -> Dict[str, Any]:
+def _extraer_cadena_v12_desde_libro(
+    wb: openpyxl.Workbook,
+    tech_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    max_saltos_dias: int = MAX_SALTOS_DIAS,
+) -> Dict[str, Any]:
     now_dt = ahora_art()
     fecha_hoy_art = now_dt.strftime("%Y-%m-%d")
     limite_saltos = (now_dt - timedelta(days=max_saltos_dias)).strftime("%Y-%m-%d")
+    tmap = tech_map or {}
 
     ganadoras_hoy: List[Dict[str, Any]] = []
     if "8_AUTOPSIA_2_GANADORAS_HOY" in wb.sheetnames:
@@ -1976,6 +1981,11 @@ def _extraer_cadena_v12_desde_libro(wb: openpyxl.Workbook, max_saltos_dias: int 
                 continue
             seen_export.add(mon)
             pase = str(ws5b.cell(r, 5).value or "").strip()
+            tm = tmap.get(mon) or {}
+            dato_5m_ok = bool(tm.get("dato_5m_valido", False))
+            al_5m_val = str(tm.get("alineacion_5m") or ws5b.cell(r, 13).value or "N/D")
+            sl_val = safe_float(ws5b.cell(r, 20).value, None)
+            tp1_val = safe_float(ws5b.cell(r, 21).value, None)
             item_5b = {
                 "coin": mon,
                 "carril": str(ws5b.cell(r, 3).value or ""),
@@ -1983,8 +1993,14 @@ def _extraer_cadena_v12_desde_libro(wb: openpyxl.Workbook, max_saltos_dias: int 
                 "urg_efectiva": safe_float(ws5b.cell(r, 6).value, 0.0),
                 "bb_1h": safe_float(ws5b.cell(r, 8).value, None),
                 "precio": safe_float(ws5b.cell(r, 10).value, 0.0),
+                "alineacion_5m": al_5m_val,
+                "vol_5m_mult": safe_float(tm.get("vol_5m_mult"), None) if dato_5m_ok else None,
                 "vol_5m_pico_x": safe_float(ws5b.cell(r, 16).value, 0.0),
+                "taker_buy_pct": safe_float(tm.get("taker_buy_5m_real_pct"), safe_float(tm.get("taker_buy_pct"), None)) if dato_5m_ok else None,
+                "dato_5m_valido": dato_5m_ok,
                 "flags": str(ws5b.cell(r, 19).value or "OK"),
+                "stop_loss": sl_val,
+                "tp1": tp1_val,
             }
             todos_5b.append(item_5b)
             if pase in ESTADOS_ACTIVOS_PREGATILLO:
@@ -2110,7 +2126,7 @@ def construir_resumen_telegram(
                 blk_cnt += 1
     xlsx_tag = "adjunto" if excel_enviado else "omitido por frecuencia"
     lines = [
-        f"⚡ REPORTE BLINDADO v5.27.4 (SYNC JSON + ANTI-SPAM) • {ts}",
+        f"⚡ REPORTE BLINDADO v5.27.5 (SYNC JSON + ANTI-SPAM) • {ts}",
         btc_line,
         f"🛤️ Carriles 5B: C1(V->R)={c1_cnt} | C2(V->A->R)={c2_cnt} | Bloqueadas={blk_cnt}",
         f"🚨 Gatillo Confirmado ({len(gat_list)}): {gat_txt}",
@@ -2137,7 +2153,7 @@ def guardar_estado_json_vivo(
     corte_art = now_art.strftime("%Y-%m-%d %H:%M:%S ART")
     tickers_ok = bool(tickers_24h)
     datos_frescos = bool(tickers_ok and btc_vivo.get("btc_precio_vivo") is not None)
-    cadena_v12 = _extraer_cadena_v12_desde_libro(wb, max_saltos_dias=MAX_SALTOS_DIAS)
+    cadena_v12 = _extraer_cadena_v12_desde_libro(wb, tech_map=tech_map, max_saltos_dias=MAX_SALTOS_DIAS)
     radar_vivo = construir_radar_vivo_binance(tickers_24h, caz_coins, tech_map, top_n=15)
     diag = construir_diagnostico_cadena(caz_coins, cadena_v12, btc_vivo, json_ctx=json_ctx, tickers_ok=tickers_ok)
     id_ciclo = f"PE-{now_art.strftime('%Y%m%d-%H%M%S')}"
@@ -2266,7 +2282,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.27.4)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.27.5)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
