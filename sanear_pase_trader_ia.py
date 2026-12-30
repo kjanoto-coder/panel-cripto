@@ -94,9 +94,10 @@ def _symbol_de(item: dict[str, Any], ticker: str) -> str:
 
 def _extraer_ganadoras_excluidas(data: dict[str, Any]) -> set[str]:
     excl: set[str] = set()
+    v12 = data.get("cadena_v12") if isinstance(data.get("cadena_v12"), dict) else {}
     for fuente in (
         data.get("rojas_hoy_ya_ganadoras"),
-        (data.get("cadena_v12") or {}).get("ganadoras_hoy") if isinstance(data.get("cadena_v12"), dict) else None,
+        v12.get("ganadoras_hoy"),
     ):
         if not isinstance(fuente, list):
             continue
@@ -112,12 +113,16 @@ def _parse_ts_art(ts_str: Any) -> datetime | None:
         return None
     limpio = ts_str.replace(" ART", "").strip()
     try:
-        return datetime.strptime(limpio, "%Y-%m-%d %H:%M:%S").replace(tzinfo=TZ_ART)
+        dt = datetime.fromisoformat(limpio)
+        return dt.astimezone(TZ_ART) if dt.tzinfo else dt.replace(tzinfo=TZ_ART)
     except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
-            return datetime.strptime(limpio, "%Y-%m-%d").replace(tzinfo=TZ_ART)
+            return datetime.strptime(limpio, fmt).replace(tzinfo=TZ_ART)
         except ValueError:
-            return None
+            continue
+    return None
 
 
 def _es_placeholder_5m(item: dict[str, Any]) -> bool:
@@ -211,7 +216,7 @@ def sanear_pase_trader_json(
     saltos_src = _pick_list(out, v12, ("carril_verde_a_roja_pregatillo",), ("saltos_verde_a_rojo",))
     verdes_src = _pick_list(out, v12, ("pool_verde_carril_lento", "ordenes_verdes"), ("comprimidas",))
 
-    # 1. Precio canónico por ticker (relevos -> caja -> verdes -> ganadoras_hoy -> radar_vivo)
+    # 1. Precio canónico por ticker
     precio_canon: dict[str, float] = {}
     fuentes_precio: list[Any] = [relevos_src, caja_src, verdes_src]
     if isinstance(v12.get("ganadoras_hoy"), list):
@@ -233,7 +238,11 @@ def sanear_pase_trader_json(
                 precio_canon[tk] = p
 
     ahora_art = datetime.now(TZ_ART)
-    dt_datos = _parse_ts_art(out.get("actualizado_art"))
+    btc_obj = out.get("btc_vivo") if isinstance(out.get("btc_vivo"), dict) else {}
+    dt_datos = (
+        _parse_ts_art(out.get("actualizado_art"))
+        or _parse_ts_art(btc_obj.get("btc_vela_utc"))
+    )
     ref_tiempo = dt_datos or ahora_art
     limite_saltos = ref_tiempo - timedelta(days=max_saltos_dias)
 
@@ -271,9 +280,10 @@ def sanear_pase_trader_json(
                 val = _to_float(item[nivel], -1.0)
                 item[nivel] = val if val > 0 else None
 
+        urg_ef = _to_float(item.get("urg_efectiva"), 0.0)
         score_val = _to_float(
             item.get("score"),
-            _to_float(item.get("prioridad_pct"), _to_float(item.get("urg_efectiva"), 0.0)),
+            _to_float(item.get("prioridad_pct"), urg_ef),
         )
         item["score"] = score_val
         item["prioridad_pct"] = _to_float(item.get("prioridad_pct"), score_val)
@@ -290,7 +300,6 @@ def sanear_pase_trader_json(
     relevos_limpios = [x for x in (_norm_item(i, "ROJO") for i in relevos_src) if x]
     caja_limpia = [x for x in (_norm_item(i, "ROJO") for i in caja_src) if x]
 
-    # Filtrar saltos históricos fuera de ventana o ya ganadoras
     saltos_recientes: list[Any] = []
     saltos_descartados_fecha = 0
     for i in saltos_src:
@@ -317,7 +326,12 @@ def sanear_pase_trader_json(
             candidatas_activas.append(mp_obj)
 
     candidatas_activas.sort(
-        key=lambda x: (-_to_float(x.get("prioridad_pct"), 0.0), -_to_float(x.get("score"), 0.0), x["moneda"])
+        key=lambda x: (
+            -_to_float(x.get("prioridad_pct"), 0.0),
+            -_to_float(x.get("score"), 0.0),
+            -_to_float(x.get("urg_efectiva"), 0.0),
+            x["moneda"],
+        )
     )
 
     listas_activas: list[dict[str, Any]] = []
@@ -392,10 +406,14 @@ def sanear_pase_trader_json(
     if dt_datos is not None:
         antig_h = round((ahora_art - dt_datos).total_seconds() / 3600.0, 2)
         out["antiguedad_datos_horas"] = antig_h
-        out["datos_frescos"] = antig_h <= max_age_hours
+        frescos = antig_h <= max_age_hours
+        out["datos_frescos"] = frescos
+        if not frescos:
+            out["estado_frescura"] = "STALE"
     else:
         out["antiguedad_datos_horas"] = None
         out["datos_frescos"] = False
+        out["estado_frescura"] = "SIN_TIMESTAMP"
 
     unicas = rojas_ocupadas | verdes_vistos
     out["total_candidatas"] = len(unicas)
