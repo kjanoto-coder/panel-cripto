@@ -124,50 +124,14 @@ jobs:
                   print(f"WARN leyendo reporte_ia_tactico.json: {exc}")
           PY
 
-      - name: Sanear pase_trader_ia.json previo al ciclo
+      - name: Sanear catálogos previos al ciclo
         run: |
-          python - <<'PY'
-          import json, os, re
-          from pathlib import Path
-
-          p = Path(os.environ["PASE_TRADER_FILE"])
-          if not p.exists():
-              print("pase_trader_ia.json no existe; se omite saneo previo.")
-              raise SystemExit(0)
-
-          EXCLUDED = {
-              "BTC", "ETH", "BNB", "SOL", "QNT", "COMP", "XRP", "ADA", "DOGE", "TRX",
-              "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDE", "XUSD", "USDP",
-              "USD1", "AEUR", "EURI", "RLUSD", "RWUSD", "BFUSD", "U", "USDG", "USDS",
-              "PYUSD", "EUR", "GBP", "TRY", "BRL", "ARS", "PAXG", "XAUT", "WBTC",
-              "CBBTC", "WETH", "WBETH", "WSTETH", "STETH", "RETH", "CBETH", "BNSOL",
-              "CLV", "CREAM", "ELF", "ERN", "FLM", "HIFI", "HOOK", "KDA", "REN",
-          }
-
-          def norm(raw):
-              s = str(raw or "").strip().upper()
-              if s.endswith("USDT") and len(s) > 4:
-                  s = s[:-4]
-              if not re.fullmatch(r"[A-Z0-9]+", s) or s.isdigit() or s in EXCLUDED:
-                  return ""
-              return s
-
-          raw = json.loads(p.read_text(encoding="utf-8"))
-          if isinstance(raw, dict):
-              for key in ("monedas", "items", "candidatas", "senales", "activos"):
-                  if isinstance(raw.get(key), list):
-                      cleaned, seen = [], set()
-                      for it in raw[key]:
-                          if isinstance(it, dict):
-                              m = norm(it.get("moneda") or it.get("coin") or it.get("symbol") or it.get("ticker"))
-                              if m and m not in seen:
-                                  seen.add(m)
-                                  it["moneda"] = m
-                                  cleaned.append(it)
-                      raw[key] = cleaned
-              p.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
-              print("Saneado pase_trader_ia.json OK.")
-          PY
+          set -euo pipefail
+          if [ -f saneador_catalogo_json.py ]; then
+            python saneador_catalogo_json.py --max-age-hours 24.0 "${{ env.SIGNALS_FILE }}" "${{ env.REPORTE_IA_FILE }}"
+          else
+            echo "saneador_catalogo_json.py no encontrado; se omite saneo de catálogos."
+          fi
 
       - name: Ejecutar bot de Pre-Explosión
         env:
@@ -200,6 +164,18 @@ jobs:
             ARGS+=("--dry-run" "--no-telegram")
           fi
           python "$RESOLVED_BOT" "${ARGS[@]}"
+
+      - name: Sanear pase_trader_ia.json post-ciclo
+        run: |
+          set -euo pipefail
+          if [ -f saneador_pase_trader.py ] && [ -f "${{ env.PASE_TRADER_FILE }}" ]; then
+            python saneador_pase_trader.py \
+              --input "${{ env.PASE_TRADER_FILE }}" \
+              --output "${{ env.PASE_TRADER_FILE }}" \
+              --max-age-hours 24.0
+          else
+            echo "saneador_pase_trader.py o pase_trader_ia.json no encontrado; se omite saneo post-ciclo."
+          fi
 
       - name: Validar paridad y frescura de JSONs
         id: check_json
