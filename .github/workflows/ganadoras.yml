@@ -38,7 +38,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Instalar dependencias
         run: |
@@ -66,12 +65,14 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
           path: |
+            AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA_CON_ESPEJO_v10_RESUMEN_EJECUTIVO.xlsx
             AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx
             AUDITORIA_VERDE_GANADORAS_UNIFICADA.xlsx
             historial_ganadoras.json
             radar_pre_explosion_historial.json
             radar_pre_explosion_backup.json
             autopsia_ganadoras_cache.json
+            pre_gatillo_historial_log.json
             dashboard_monedas_ganadoras.png
             backups_ganadoras/
 
@@ -81,7 +82,7 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx AUDITORIA_VERDE_GANADORAS_UNIFICADA.xlsx historial_ganadoras.json radar_pre_explosion_historial.json radar_pre_explosion_backup.json autopsia_ganadoras_cache.json dashboard_monedas_ganadoras.png backups_ganadoras"
+          ARCHIVOS="AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA_CON_ESPEJO_v10_RESUMEN_EJECUTIVO.xlsx AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx AUDITORIA_VERDE_GANADORAS_UNIFICADA.xlsx historial_ganadoras.json radar_pre_explosion_historial.json radar_pre_explosion_backup.json autopsia_ganadoras_cache.json pre_gatillo_historial_log.json dashboard_monedas_ganadoras.png backups_ganadoras"
 
           stage_files() {
             for f in $ARCHIVOS; do
