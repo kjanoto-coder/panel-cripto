@@ -41,17 +41,22 @@ jobs:
       STATE_JSON_PATH: "estado_alertas_cripto.json"
       SIGNALS_JSON_PATH: "senales_en_vivo.json"
 
-      # Parámetros operativos v5.25 (Pre-Explosión v3)
+      # Parámetros operativos v5.26 (Calibración Auditoría Dic 2026 - 2 Escalones)
       ORDERBOOK_WALL_MULTIPLIER: "4.0"
       WIN_THRESHOLD_PCT: "8.0"
-      MAX_BB_1H_COMPRESION_PCT: "6.5"
       MAX_BB_WIDTH_OUTLIER_PCT: "50.0"
       MIN_VOL_24H_RADAR_VIVO: "1500000.0"
       MIN_VOL_5M_PREGATILLO: "0.25"
-      MAX_TECH_SCAN_COINS: "24"
+      MAX_TECH_SCAN_COINS: "25"
       TECH_SCAN_WORKERS: "4"
-      PREGATILLO_URG_MIN: "65.0"
-      VIGILANCIA_URG_MIN: "50.0"
+
+      # Regla unificada 2 escalones (sobre 696 filas de AUTOPSIA_VIVA_GANADORAS)
+      MAX_BB_1H_ARMADA_PCT: "10.0"
+      MIN_TAKER_BUY_ARMADA_PCT: "50.0"
+      MIN_VOL_5M_GATILLO: "1.5"
+      RSI_1H_MIN_GATILLO: "50.0"
+      RSI_1H_MAX_GATILLO: "72.0"
+      VOL_5M_VENTANA_VELAS: "6"
 
       # Archivos y caché de Matriz Central
       MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
@@ -101,7 +106,7 @@ jobs:
             python gestor_memoria_blindada.py
           fi
 
-      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.25) -> Telegram Topic 2464"
+      - name: "Paso 1: Pre-Explosión v3 Sincronizado (v5.26) -> Telegram Topic 2464"
         env:
           TELEGRAM_THREAD_ID: "2464"
         run: |
@@ -193,7 +198,7 @@ jobs:
                   if f_val == fecha_8 and m_val:
                       coins_2.add(m_val)
 
-          # Chequeo anti-duplicados y paridad 5B == 6
+          # Chequeo anti-duplicados, paridad 5B == 6 y conteo del log append-only
           ws5b = wb["5B_COMPRIMIDAS_TRADER"]
           list_5b = []
           for r in range(5, ws5b.max_row + 1):
@@ -203,13 +208,20 @@ jobs:
 
           ws6 = wb["6_PREGATILLO_5M_CARRIL2"]
           list_6 = []
+          en_log = False
+          log_rows_6 = 0
           for r in range(6, ws6.max_row + 1):
               c1 = str(ws6.cell(r, 1).value or "").strip()
-              if c1.startswith(("2.", "3.", "CALIBRACIÓN")):
-                  break
-              m = str(ws6.cell(r, 2).value or "").strip().upper()
-              if m:
-                  list_6.append(m)
+              if c1.upper().startswith(("2.", "3.", "CALIBRACIÓN", "HISTORIAL_APPEND_ONLY")):
+                  en_log = "HISTORIAL_APPEND_ONLY" in c1.upper()
+                  continue
+              if not en_log:
+                  m = str(ws6.cell(r, 2).value or "").strip().upper()
+                  if m:
+                      list_6.append(m)
+              else:
+                  if c1 and c1.upper() != "CLAVE_CORTE_MONEDA":
+                      log_rows_6 += 1
 
           wb.close()
 
@@ -227,7 +239,7 @@ jobs:
 
           dup_5b = sorted({m for m in list_5b if list_5b.count(m) > 1})
           dup_6 = sorted({m for m in list_6 if list_6.count(m) > 1})
-          print(f"Paridad 5B/6: 5B={len(list_5b)} (dups={dup_5b}) | 6={len(list_6)} (dups={dup_6})")
+          print(f"Paridad 5B/6: 5B={len(list_5b)} (dups={dup_5b}) | 6={len(list_6)} (dups={dup_6}) | LogAppendOnly_6={log_rows_6}")
           if dup_5b or dup_6 or set(list_5b) != set(list_6):
               print("ERROR: Duplicados o descalce entre 5B_COMPRIMIDAS_TRADER y 6_PREGATILLO_5M_CARRIL2.", file=sys.stderr)
               sys.exit(1)
@@ -258,7 +270,10 @@ jobs:
               f"EstadoCadena={diag.get('estado_cadena')} | "
               f"CadenaCazador={diag.get('estado_cadena_cazador')} | "
               f"Cazador={diag.get('cazador_monedas')} | "
-              f"Ganadoras_8_9={len(gan)}"
+              f"Ganadoras_8_9={len(gan)} | "
+              f"Armadas={diag.get('armadas_vigilancia', 0)} | "
+              f"Gatillos={diag.get('gatillos_confirmados', 0)} | "
+              f"LogAppendOnly_6={log_rows_6}"
           )
           PY
 
@@ -315,7 +330,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.25 + matriz central [skip ci]"
+          git commit -m "chore(cadena): boveda blindada + pre-explosion v5.26 + matriz central [skip ci]"
           CURRENT_BRANCH="${GITHUB_REF_NAME:-main}"
 
           PUSH_OK=0
