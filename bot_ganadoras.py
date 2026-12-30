@@ -45,6 +45,7 @@ HOJAS_UNIFICADAS = [
     "RESUMEN_EJECUTIVO",
     "NOVIEMBRE 2026",
     "DICIEMBRE 2026",
+    "DICIEMBRE 2026_ESPEJO",
     "COMPARATIVA_MENSUAL",
     "ASISTENTE_IA_GANADORAS",
     "PARAMETROS_RADAR",
@@ -1405,6 +1406,251 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             ws_vh.row_dimensions[fila_h].height = 46
             fila_h += 1
 
+    # FIX: Reconstruir VINETAS_PERFIL_MONEDA sincronizado con VINETAS_HISTORIAL_GANADORAS
+    ws_vp = wb["VINETAS_PERFIL_MONEDA"]
+    ws_vp.delete_rows(1, ws_vp.max_row + 5)
+    ws_vp.cell(1, 1, "PERFIL POR MONEDA EN VIÑETAS (HISTORIAL + PRE-EXPLOSIÓN + REBOTE)").font = Font(name="Arial", size=11, bold=True)
+    for c_i, h in enumerate([
+        "N°", "MONEDA", "TIPO", "TOTAL WINS", "ÚLT. WIN",
+        "RESUMEN HISTORIAL (VIÑETAS)", "CRUCE PRE-EXPLOSIÓN Y ZONA DE COMPRA (VIÑETAS)"
+    ], 1):
+        ws_vp.cell(3, c_i, h).font = Font(name="Arial", size=10, bold=True)
+
+    perfiles = []
+    for m, hist_m in apariciones_mon.items():
+        hist_ord = sorted(hist_m, key=lambda x: x[0])
+        f_1ra, f_ult = hist_ord[0][0], hist_ord[-1][0]
+        pcts = [float(it.get("pct", 0) or 0) for _, it in hist_ord]
+        bases = [float(it.get("base", 0) or 0) for _, it in hist_ord if float(it.get("base", 0) or 0) > 0]
+        actuals = [float(it.get("actual", 0) or 0) for _, it in hist_ord if float(it.get("actual", 0) or 0) > 0]
+        precios_ref = bases + actuals
+        p_min = min(precios_ref) if precios_ref else 0.0
+        prom_pct = statistics.mean(pcts) if pcts else 0.0
+        perfiles.append((len(hist_ord), f_ult, m, f_1ra, prom_pct, p_min))
+
+    perfiles.sort(key=lambda x: (-x[0], x[1], x[2]))
+    for idx_p, (tot_w, f_ult, m, f_1ra, prom_pct, p_min) in enumerate(perfiles, start=1):
+        rr = 3 + idx_p
+        r_info = radar_map.get(m)
+        res_hist = (
+            f"• Wins: {tot_w} | Rango: {f_1ra} -> {f_ult}\n"
+            f"• Suba promedio: +{prom_pct:.2f}% | Mínimo ref.: {fmt_precio(p_min)}"
+        )
+        if r_info:
+            f_rad = str(r_info.get("fecha_radar") or "-")[:10]
+            p_rad = r_info.get("precio_radar") or 0
+            res_cruce = (
+                f"• Radar Pre-Explosión: ✅ SÍ ({f_rad} @ {fmt_precio(p_rad)})\n"
+                f"• Rebote / Compra: Vigilar apoyo cerca de {fmt_precio(p_min)} tras retroceso y confirmar volumen en 5m/15m"
+            )
+        else:
+            res_cruce = (
+                f"• Radar Pre-Explosión: ➖ NO\n"
+                f"• Rebote / Compra: Vigilar apoyo cerca de {fmt_precio(p_min)} tras retroceso y confirmar volumen en 5m/15m"
+            )
+
+        vals = [idx_p, m, "SPOT_PURO" if es_spot_puro(m) else "NO_SPOT", tot_w, f_ult, res_hist, res_cruce]
+        for c_i, val in enumerate(vals, 1):
+            cell = ws_vp.cell(rr, c_i, val)
+            if c_i in (6, 7):
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        ws_vp.row_dimensions[rr].height = 38
+
+
+def actualizar_espejo_mensual(
+    wb: openpyxl.Workbook,
+    dias_dict: dict,
+    radar_hist: list,
+    autopsia_cache: dict,
+    log_entries: list,
+    ahora_dt: datetime,
+):
+    """Regenera dinámicamente DICIEMBRE 2026_ESPEJO desde el día 1 hasta el último día disponible (incl. hoy)."""
+    sheet_name = f"{MESES_ES[ahora_dt.month]} {ahora_dt.year}_ESPEJO"
+    if sheet_name not in wb.sheetnames:
+        if "DICIEMBRE 2026_ESPEJO" in wb.sheetnames and ahora_dt.month == 12 and ahora_dt.year == 2026:
+            sheet_name = "DICIEMBRE 2026_ESPEJO"
+        else:
+            wb.create_sheet(title=sheet_name)
+    ws = wb[sheet_name]
+    ws.delete_rows(1, ws.max_row + 5)
+
+    prefijo_mes = f"{ahora_dt.year}-{ahora_dt.month:02d}-"
+    fechas_mes = sorted([f for f in dias_dict.keys() if f.startswith(prefijo_mes) and dias_dict.get(f)])
+    if not fechas_mes:
+        return
+    ultimo_dia_num = max(int(f.split("-")[2]) for f in fechas_mes)
+
+    # Indexar radar y pre-gatillo por moneda
+    radar_por_mon = {}
+    for r in (radar_hist or []):
+        m = normalizar_simbolo(r.get("moneda") or "")
+        if m:
+            radar_por_mon.setdefault(m, []).append(r)
+
+    pg_por_fecha_mon = {}
+    for e in (log_entries or []):
+        fc = str(e.get("fecha_corte") or "")[:10]
+        m = normalizar_simbolo(e.get("moneda") or "")
+        if fc and m:
+            pg_por_fecha_mon[(fc, m)] = e
+
+    acache = autopsia_cache if isinstance(autopsia_cache, dict) else {}
+
+    navy = PatternFill("solid", fgColor="0F172A")
+    slate_hdr = PatternFill("solid", fgColor="1E3A5F")
+    teal = PatternFill("solid", fgColor="0F766E")
+    sub_fill = PatternFill("solid", fgColor="F1F5F9")
+    ok_fill = PatternFill("solid", fgColor="DCFCE7")
+    white = PatternFill("solid", fgColor="FFFFFF")
+    thin = Side(border_style="thin", color="CBD5E1")
+    bdr = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    f_title = Font(name="Arial", size=11, bold=True, color="FFFFFF")
+    f_sub = Font(name="Arial", size=9, italic=True, color="475569")
+    f_th = Font(name="Arial", size=8.5, bold=True, color="FFFFFF")
+    f_td = Font(name="Arial", size=8.5, color="0F172A")
+    f_td_b = Font(name="Arial", size=8.5, bold=True, color="0F172A")
+
+    ws.merge_cells("A1:T1")
+    c1 = ws.cell(1, 1, f"ESPEJO {MESES_ES[ahora_dt.month]} {ahora_dt.year} • COMPLETO POR DÍA (1 AL {ultimo_dia_num}) • ETAPAS 0 A 6 + % DE CERTEZA DIARIO")
+    c1.font = f_title
+    c1.fill = navy
+    c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 26
+
+    ws.merge_cells("A2:T2")
+    c2 = ws.cell(2, 1, f"Actualizado: {ahora_dt.strftime('%Y-%m-%d %H:%M ART')} • Tabla derecha (Q:T) con fórmulas dinámicas de TOTAL y % DE CERTEZA.")
+    c2.font = f_sub
+    c2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+
+    headers_esp = [
+        "N°", "NOMBRE", "Base 0%", "$ Actual", "% subida", "Caz", "Comp",
+        "BB 1H", "Autopsia (C→I→P)", "0. Etapa", "1. Caz-Tac (Reg/Fecha)",
+        "2. Pre-Exp (SÍ/NO + Tray)", "3. Roja/Comp (Fecha)", "5. Pre-Gatillo (Detalle)",
+        "6. Autopsia / Cazador (Detalle)"
+    ]
+
+    cur_r = 4
+    for f_str in fechas_mes:
+        dt = datetime.strptime(f_str, "%Y-%m-%d")
+        items = sorted(dias_dict[f_str], key=lambda x: float(x.get("pct", 0) or 0), reverse=True)
+        n_items = len(items)
+
+        ws.merge_cells(start_row=cur_r, start_column=1, end_row=cur_r, end_column=15)
+        b_dia = ws.cell(cur_r, 1, f"{dt.day} {MESES_ES[dt.month]} - {DIAS_SEMANA_ES[dt.weekday()]}  ({n_items} monedas)")
+        b_dia.font = Font(name="Arial", size=9.5, bold=True, color="FFFFFF")
+        b_dia.fill = slate_hdr
+        b_dia.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws.row_dimensions[cur_r].height = 20
+
+        # Título tabla derecha Q:T
+        ws.merge_cells(start_row=cur_r, start_column=17, end_row=cur_r, end_column=20)
+        b_res = ws.cell(cur_r, 17, "RESUMEN DE CERTEZA DEL DÍA")
+        b_res.font = Font(name="Arial", size=8.5, bold=True, color="FFFFFF")
+        b_res.fill = teal
+        b_res.alignment = Alignment(horizontal="center", vertical="center")
+
+        hdr_r = cur_r + 1
+        for ci, h in enumerate(headers_esp, 1):
+            ch = ws.cell(hdr_r, ci, h)
+            ch.font = f_th
+            ch.fill = slate_hdr
+            ch.border = bdr
+            ch.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+        for ci_r, hr in enumerate(["CONCEPTO", "TOTAL", "ACIERTO", "% CERTEZA"], 17):
+            chr_c = ws.cell(hdr_r, ci_r, hr)
+            chr_c.font = f_th
+            chr_c.fill = teal
+            chr_c.border = bdr
+            chr_c.alignment = Alignment(horizontal="center", vertical="center")
+
+        data_start = hdr_r + 1
+        for i_it, it in enumerate(items, 1):
+            rr = data_start + i_it - 1
+            mon = normalizar_simbolo(it.get("nombre", ""))
+            base_v = float(it.get("base", 0) or 0)
+            act_v = float(it.get("actual", 0) or 0)
+            pct_dec = float(it.get("pct", 0) or 0) / 100.0
+
+            r_list = radar_por_mon.get(mon, [])
+            r_prev = [x for x in r_list if str(x.get("fecha_radar", ""))[:10] <= f_str]
+            en_caz = bool(r_prev)
+            f_rad_1 = min(str(x.get("fecha_radar", ""))[:10] for x in r_prev) if r_prev else ""
+            roja_list = [
+                x for x in r_prev
+                if ("ROJO" in f"{x.get('estado','')} {x.get('categoria','')}".upper() or "COMP" in f"{x.get('estado','')} {x.get('categoria','')}".upper())
+            ]
+            en_comp = bool(roja_list)
+
+            a_info = acache.get(f"{f_str}|{mon}", {})
+            bb_txt = f"{a_info['bb_1h_pre']}%" if a_info.get("bb_1h_pre") is not None else "-"
+            aut_cip = f"{a_info.get('hora_quiebre_5','-')} → {a_info.get('hora_quiebre_8','-')} → {a_info.get('hora_pico','-')}" if a_info else "—"
+            aut_det = f"{a_info.get('hora_quiebre_5','-')} | {a_info.get('diagnostico','-')}" if a_info else "—"
+
+            pg_info = pg_por_fecha_mon.get((f_str, mon))
+            pg_txt = f"SÍ ({pg_info.get('estado_pase')})" if pg_info else "NO (sin gatillo 5m)"
+
+            etapa_ok = "SÍ" if (en_caz or en_comp or bool(a_info)) else "NO"
+            caz_txt = f"SÍ ({len(r_prev)}x) {f_rad_1}" if en_caz else "NO"
+            pre_txt = f"SÍ ({f_rad_1})" if en_caz else "NO"
+            roja_txt = f"SÍ ({min(str(x.get('fecha_radar',''))[:10] for x in roja_list)})" if en_comp else "NO"
+
+            vals = [
+                i_it, mon, base_v, act_v, pct_dec,
+                1 if en_caz else 0, 1 if en_comp else 0,
+                bb_txt, aut_cip, etapa_ok, caz_txt, pre_txt, roja_txt, pg_txt, aut_det
+            ]
+            for ci, v in enumerate(vals, 1):
+                c = ws.cell(rr, ci, v)
+                c.font = f_td
+                c.border = bdr
+                c.fill = ok_fill if (ci in (10, 11, 12, 13) and str(v).startswith("SÍ")) else white
+                if ci in (3, 4):
+                    c.number_format = "0.000000" if float(v or 0) < 0.01 else "0.0000"
+                elif ci == 5:
+                    c.number_format = "0.0%"
+                if ci in (1, 6, 7, 8, 10):
+                    c.alignment = Alignment(horizontal="center", vertical="center")
+                else:
+                    c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=(ci in (11, 12, 13, 14, 15)))
+
+        data_end = data_start + n_items - 1
+        # Tabla resumen de certeza con fórmulas dinámicas
+        conceptos = [
+            ("1. Caz-Tac (SÍ)", f'=COUNTIF(K{data_start}:K{data_end},"SÍ*")'),
+            ("Caz Espejo (=1)", f'=COUNTIF(F{data_start}:F{data_end},1)'),
+            ("2. Pre-Exp (SÍ)", f'=COUNTIF(L{data_start}:L{data_end},"SÍ*")'),
+            ("3. Rojo / Comp", f'=COUNTIF(M{data_start}:M{data_end},"SÍ*")'),
+            ("5. Pre-Gatillo", f'=COUNTIF(N{data_start}:N{data_end},"SÍ*")'),
+            ("No detectadas", f'=COUNTIF(K{data_start}:K{data_end},"NO*")'),
+        ]
+        for idx_c, (lbl, formula_ac) in enumerate(conceptos):
+            rr_c = data_start + idx_c
+            c_lbl = ws.cell(rr_c, 17, lbl)
+            c_tot = ws.cell(rr_c, 18, f"=COUNTA(B{data_start}:B{data_end})")
+            c_ac = ws.cell(rr_c, 19, formula_ac)
+            c_pct = ws.cell(rr_c, 20, f"=IFERROR(S{rr_c}/R{rr_c},0)")
+            for cc in (c_lbl, c_tot, c_ac, c_pct):
+                cc.border = bdr
+                cc.font = f_td_b if idx_c == 0 else f_td
+                cc.fill = sub_fill if idx_c == 5 else white
+            c_tot.alignment = Alignment(horizontal="center", vertical="center")
+            c_ac.alignment = Alignment(horizontal="center", vertical="center")
+            c_pct.alignment = Alignment(horizontal="center", vertical="center")
+            c_pct.number_format = "0.0%"
+
+        cur_r = data_end + 3
+
+    widths = {
+        1: 5, 2: 11, 3: 11, 4: 11, 5: 9, 6: 5, 7: 6, 8: 8, 9: 20,
+        10: 8, 11: 20, 12: 18, 13: 20, 14: 20, 15: 42, 16: 3,
+        17: 18, 18: 8, 19: 9, 20: 11
+    }
+    for ci, w in widths.items():
+        ws.column_dimensions[get_column_letter(ci)].width = w
+
 
 def guardar_espejo_preexplosion(wb_origen: openpyxl.Workbook):
     if "VINETAS_HISTORIAL_GANADORAS" not in wb_origen.sheetnames:
@@ -1615,9 +1861,8 @@ def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_h
         if m:
             radar_por_mon.setdefault(m, []).append(r)
 
-    total_reg = sum(len(v) for v in dias_mes.values())
     unicas_mes = len({normalizar_simbolo(it.get("nombre", "")) for v in dias_mes.values() for it in v if normalizar_simbolo(it.get("nombre", ""))})
-    caz_ok = pre_ok = comp_ok = pg_ok = auto_ok = 0
+    auto_ok = 0
 
     filas_diarias = []
     for f_str in sorted(dias_mes.keys()):
@@ -1642,11 +1887,11 @@ def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_h
                 auto_ok += 1
                 if (autopsia_cache.get(f"{f_str}|{m}", {}).get("vol_5m_mult_t0") or 0) >= PREGATILLO_VOL_5M_MIN:
                     d_pg += 1
-        caz_ok += d_caz
-        pre_ok += d_pre
-        comp_ok += d_comp
-        pg_ok += d_pg
         filas_diarias.append((f_str, DIAS_SEMANA_ES[dt.weekday()], tot_d, d_caz, d_pre, d_comp, d_pg))
+
+    d_start = 18
+    h_row = d_start + 1
+    t_row = h_row + 1 + len(filas_diarias)
 
     ws.merge_cells("A4:E4")
     s1 = ws.cell(4, 1, f"1. RESUMEN MENSUAL — {mes_actual_key}")
@@ -1663,13 +1908,14 @@ def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_h
         cell.border = bdr
     ws.row_dimensions[5].height = 24
 
+    # FIX: Fórmulas dinámicas enlazadas a la fila TOTAL MES de la tabla 3
     res_rows = [
-        ("Total registros ganadoras", total_reg, "BASE", f"{len(dias_mes)} días auditados"),
+        ("Total registros ganadoras", f"=C{t_row}", "BASE", f"{len(dias_mes)} días auditados"),
         ("Monedas únicas ganadoras", unicas_mes, "INFO", "Tickers distintos en el mes"),
-        ("1. Caz-Tac (con respaldo)", caz_ok, "OK", "Detección temprana"),
-        ("2. Pre-Explosión (flujo)", pre_ok, "OK", "Anticipación previa"),
-        ("3. Rojo / Compresión", comp_ok, "MED", "Pasan a caja / seguimiento"),
-        ("5. Pre-Gatillo 5m (calibrado)", pg_ok, "CRIT", "Log append-only activo"),
+        ("1. Caz-Tac (con respaldo)", f"=D{t_row}", "OK", "Detección temprana"),
+        ("2. Pre-Explosión (flujo)", f"=F{t_row}", "OK", "Anticipación previa"),
+        ("3. Rojo / Compresión", f"=H{t_row}", "MED", "Pasan a caja / seguimiento"),
+        ("5. Pre-Gatillo 5m (calibrado)", f"=J{t_row}", "CRIT", "Log append-only activo"),
         ("6. Autopsia / Cazador (con dato)", auto_ok, "OK", "Trazabilidad 5m/1H"),
     ]
     for idx_r, (lbl, val, est, note) in enumerate(res_rows):
@@ -1724,7 +1970,6 @@ def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             elif i_v == 4:
                 cell.number_format = "0.0%"
 
-    d_start = 18
     ws.merge_cells(start_row=d_start, start_column=1, end_row=d_start, end_column=11)
     s3 = ws.cell(d_start, 1, f"3. EFECTIVIDAD DIARIA — {mes_actual_key}")
     s3.font = font_sec
@@ -1732,7 +1977,6 @@ def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_h
     s3.alignment = Alignment(horizontal="left", vertical="center", indent=1)
     ws.row_dimensions[d_start].height = 22
 
-    h_row = d_start + 1
     hdrs_3 = [
         "Fecha", "Día", "Total", "Caz-Tac", "% Caz-Tac",
         "Pre-Exp", "% Pre-Exp", "Rojo/Comp", "% Rojo/Comp",
@@ -1771,7 +2015,6 @@ def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             elif ci_c in (5, 7, 9, 11):
                 cc.number_format = "0.0%"
 
-    t_row = h_row + 1 + len(filas_diarias)
     ws.row_dimensions[t_row].height = 22
     ws.cell(t_row, 1, "TOTAL MES")
     ws.cell(t_row, 2, f"{len(filas_diarias)} DÍAS")
@@ -1948,9 +2191,10 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist, autopsia_cache)
     actualizar_cruce_cazador_diario(wb, dias_combinados, radar_hist, fecha_hoy_str)
 
-    # Nuevas integraciones: Pre-Gatillo append-only + Portada RESUMEN_EJECUTIVO
+    # Pre-Gatillo append-only + Espejo diario completo (1 al último día) + Portada RESUMEN_EJECUTIVO
     log_entries = registrar_pre_gatillo_append_only(radar_hist, autopsia_cache, fecha_hoy_str)
     actualizar_hoja_pre_gatillo_log(wb, log_entries, ahora_dt)
+    actualizar_espejo_mensual(wb, dias_combinados, radar_hist, autopsia_cache, log_entries, ahora_dt)
     actualizar_resumen_ejecutivo(wb, dias_combinados, radar_hist, autopsia_cache, ahora_dt)
 
     if os.path.exists(EXCEL_UNIFICADO_FILE):
