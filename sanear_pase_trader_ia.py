@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
+from pathlib import Path
 import re
 import tempfile
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 TZ_ART = timezone(timedelta(hours=-3))
@@ -98,10 +98,7 @@ def _extraer_ganadoras_excluidas(data: dict[str, Any]) -> set[str]:
     if not isinstance(raw_list, list):
         return excl
     for entry in raw_list:
-        if isinstance(entry, dict):
-            tk = _ticker_de(entry)
-        else:
-            tk = _ticker_de({"ticker": entry})
+        tk = _ticker_de(entry) if isinstance(entry, dict) else _ticker_de({"ticker": entry})
         if tk:
             excl.add(tk)
     return excl
@@ -115,6 +112,40 @@ def _parse_ts_art(ts_str: Any) -> datetime | None:
         return datetime.strptime(limpio, "%Y-%m-%d %H:%M:%S").replace(tzinfo=TZ_ART)
     except ValueError:
         return None
+
+
+def _es_placeholder_5m(item: dict[str, Any]) -> bool:
+    vol = item.get("vol_5m_mult")
+    taker = item.get("taker_buy_pct")
+    bb1h = item.get("bb_1h")
+    if vol is None or taker is None:
+        return True
+    vol_f = _to_float(vol, -1.0)
+    taker_f = _to_float(taker, -1.0)
+    bb_f = _to_float(bb1h, 0.0) if bb1h is not None else 0.0
+    return vol_f == 1.0 and taker_f == 50.0 and bb_f == 0.0
+
+
+def _detectar_anomalia(item: dict[str, Any]) -> str | None:
+    bb1h = item.get("bb_1h")
+    vol = item.get("vol_5m_mult")
+    taker = item.get("taker_buy_pct")
+    chg24 = item.get("cambio_24h_pct", item.get("var_24h_pct"))
+
+    bb_f = _to_float(bb1h, 0.0) if bb1h is not None else 0.0
+    vol_f = _to_float(vol, 0.0) if vol is not None else 0.0
+    taker_f = _to_float(taker, -1.0) if taker is not None else -1.0
+    chg_f = _to_float(chg24, 0.0) if chg24 is not None else 0.0
+
+    if bb1h is not None and bb_f > 25.0:
+        return f"outlier_bb1h:{bb_f}"
+    if vol is not None and vol_f >= 5.0 and taker_f == 100.0 and chg_f == 0.0:
+        return "falso_positivo_baja_liquidez"
+    if vol is not None and vol_f >= 25.0 and 48.0 <= taker_f <= 52.0:
+        return "pico_extremo_neutro"
+    if vol is not None and vol_f >= 10.0 and 0.0 <= taker_f <= 35.0:
+        return "presion_vendedora"
+    return None
 
 
 def _cumple_gatillo_5m(item: dict[str, Any]) -> bool:
@@ -140,37 +171,36 @@ def _cumple_gatillo_5m(item: dict[str, Any]) -> bool:
     return alin_ok and vol_m >= vol_min and taker >= taker_min
 
 
-def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(data, dict):
-        data = {}
+def _pick_list(
+    out: dict[str, Any],
+    v12: dict[str, Any],
+    keys_out: tuple[str, ...],
+    keys_v12: tuple[str, ...],
+) -> list[Any]:
+    for k in keys_out:
+        val = out.get(k)
+        if isinstance(val, list) and len(val) > 0:
+            return val
+    for k in keys_v12:
+        val = v12.get(k)
+        if isinstance(val, list) and len(val) > 0:
+            return val
+    for k in keys_out:
+        val = out.get(k)
+        if isinstance(val, list):
+            return val
+    return []
 
-    out: dict[str, Any] = dict(data)
+
+def sanear_pase_trader_json(data: dict[str, Any], max_age_hours: float = 24.0) -> dict[str, Any]:
+    out: dict[str, Any] = dict(data) if isinstance(data, dict) else {}
+    v12 = out.get("cadena_v12") if isinstance(out.get("cadena_v12"), dict) else {}
     excl_ganadoras = _extraer_ganadoras_excluidas(out)
 
-    relevos_src = (
-        out.get("relevos_urgentes_explotar")
-        if isinstance(out.get("relevos_urgentes_explotar"), list)
-        else (out.get("relevos") if isinstance(out.get("relevos"), list) else [])
-    )
-    caja_src = (
-        out.get("en_caja_vigilancia")
-        if isinstance(out.get("en_caja_vigilancia"), list)
-        else []
-    )
-    saltos_src = (
-        out.get("carril_verde_a_roja_pregatillo")
-        if isinstance(out.get("carril_verde_a_roja_pregatillo"), list)
-        else []
-    )
-    verdes_src = (
-        out.get("pool_verde_carril_lento")
-        if isinstance(out.get("pool_verde_carril_lento"), list)
-        else (
-            out.get("ordenes_verdes")
-            if isinstance(out.get("ordenes_verdes"), list)
-            else []
-        )
-    )
+    relevos_src = _pick_list(out, v12, ("relevos_urgentes_explotar", "relevos"), ("pregatillo_5m",))
+    caja_src = _pick_list(out, v12, ("en_caja_vigilancia",), ("armadas_5m",))
+    saltos_src = _pick_list(out, v12, ("carril_verde_a_roja_pregatillo",), ("saltos_verde_a_rojo",))
+    verdes_src = _pick_list(out, v12, ("pool_verde_carril_lento", "ordenes_verdes"), ("comprimidas",))
 
     # 1. Precio canónico por ticker (prioriza relevos -> caja -> saltos -> verdes)
     precio_canon: dict[str, float] = {}
@@ -198,9 +228,7 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
         item["moneda"] = tk
         item["symbol"] = _symbol_de(item, tk)
         item["carril"] = str(item.get("carril") or carril_default).strip() or carril_default
-
-        precio_final = precio_canon.get(tk, _to_float(item.get("precio"), 0.0))
-        item["precio"] = precio_final
+        item["precio"] = precio_canon.get(tk, _to_float(item.get("precio"), 0.0))
 
         var_24h = _to_float(
             item.get("var_24h") if item.get("var_24h") is not None else item.get("var_24h_pct"),
@@ -214,11 +242,17 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
                 val = _to_float(item[nivel], -1.0)
                 item[nivel] = val if val > 0 else None
 
-        score_val = _to_float(item.get("score"), _to_float(item.get("prioridad_pct"), 0.0))
-        prio_val = _to_float(item.get("prioridad_pct"), score_val)
+        score_val = _to_float(
+            item.get("score"),
+            _to_float(item.get("prioridad_pct"), _to_float(item.get("urg_efectiva"), 0.0)),
+        )
         item["score"] = score_val
-        item["prioridad_pct"] = prio_val
+        item["prioridad_pct"] = _to_float(item.get("prioridad_pct"), score_val)
 
+        if _es_placeholder_5m(item):
+            item["dato_5m_valido"] = False
+            item["motivo_dato_invalido"] = "placeholder_o_nulo"
+        item["anomalia_detectada"] = _detectar_anomalia(item)
         return item
 
     relevos_limpios = [x for x in (_norm_item(i, "ROJO") for i in relevos_src) if x]
@@ -233,9 +267,7 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
             out["moneda_principal"] = mp
 
     # 3. Separar gatillos 5m reales (listas_trader_activas) de relevos en espera
-    candidatas_activas = [
-        x for x in relevos_limpios if x["moneda"] not in excl_ganadoras
-    ]
+    candidatas_activas = [x for x in relevos_limpios if x["moneda"] not in excl_ganadoras]
     mp_obj = out.get("moneda_principal")
     if isinstance(mp_obj, dict) and mp_obj.get("moneda") and mp_obj["moneda"] not in excl_ganadoras:
         if all(x["moneda"] != mp_obj["moneda"] for x in candidatas_activas):
@@ -253,11 +285,10 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
         tk = x["moneda"]
         if tk in vistos_activas:
             continue
-        taker_raw = x.get("taker_buy_pct")
-        taker = _to_float(taker_raw, -1.0)
+        taker = _to_float(x.get("taker_buy_pct"), -1.0)
         vol_m = _to_float(x.get("vol_5m_mult"), 0.0)
         if taker >= 0.0 and vol_m >= 2.0 and taker < 45.0:
-            continue  # trampa de venta
+            continue
 
         if not _cumple_gatillo_5m(x):
             relevos_espera.append(x)
@@ -278,53 +309,31 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
             "tp1": x.get("tp1"),
         }
         for k_extra in (
-            "bb_1h",
-            "BB_Width_1H_Pct",
-            "indice_compresion",
-            "Indice_Compresion",
-            "condicion_entrada",
-            "precio_gatillo",
-            "vol_min_relevo",
-            "taker_min_relevo",
-            "vol_5m_mult",
-            "taker_buy_pct",
-            "alineacion_5m",
-            "expira_en",
-            "senales",
-            "motivo",
+            "bb_1h", "BB_Width_1H_Pct", "indice_compresion", "Indice_Compresion",
+            "condicion_entrada", "precio_gatillo", "vol_min_relevo", "taker_min_relevo",
+            "vol_5m_mult", "taker_buy_pct", "alineacion_5m", "expira_en", "senales", "motivo",
         ):
             if k_extra in x and x[k_extra] is not None:
                 activa[k_extra] = x[k_extra]
         listas_activas.append(activa)
 
-    # 3b. Deduplicación estricta entre carriles (prioridad: ROJO activa -> ROJO espera -> ROJO caja -> SALTO -> VERDE)
+    # 3b. Deduplicación estricta entre carriles
     rojas_ocupadas: set[str] = {x["moneda"] for x in listas_activas}
 
-    relevos_dedup: list[dict[str, Any]] = []
-    for x in relevos_espera:
-        tk = x["moneda"]
-        if tk in rojas_ocupadas:
-            continue
-        rojas_ocupadas.add(tk)
-        relevos_dedup.append(x)
+    def _dedup(items: list[dict[str, Any]], check_excl: bool = False) -> list[dict[str, Any]]:
+        res: list[dict[str, Any]] = []
+        for x in items:
+            tk = x["moneda"]
+            if tk in rojas_ocupadas or (check_excl and tk in excl_ganadoras):
+                continue
+            rojas_ocupadas.add(tk)
+            res.append(x)
+        return res
 
-    caja_dedup: list[dict[str, Any]] = []
-    for x in caja_limpia:
-        tk = x["moneda"]
-        if tk in rojas_ocupadas:
-            continue
-        rojas_ocupadas.add(tk)
-        caja_dedup.append(x)
+    relevos_dedup = _dedup(relevos_espera)
+    caja_dedup = _dedup(caja_limpia)
+    saltos_dedup = _dedup(saltos_limpios, check_excl=True)
 
-    saltos_dedup: list[dict[str, Any]] = []
-    for x in saltos_limpios:
-        tk = x["moneda"]
-        if tk in rojas_ocupadas or tk in excl_ganadoras:
-            continue
-        rojas_ocupadas.add(tk)
-        saltos_dedup.append(x)
-
-    # Cualquier moneda ya en carril ROJO/SALTO o ganadora se excluye de ordenes_verdes (deja pase_overlap_vr = 0)
     verdes_vistos: set[str] = set()
     verdes_dedup: list[dict[str, Any]] = []
     for x in verdes_limpios:
@@ -342,7 +351,6 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
     out["ordenes_verdes_count"] = len(verdes_dedup)
 
     # Eliminar aliases duplicados que inflan el JSON
-    # (Si tu dashboard en Netlify todavía lee "relevos" o "pool_verde_carril_lento", comenta estas dos líneas)
     out.pop("relevos", None)
     out.pop("pool_verde_carril_lento", None)
 
@@ -352,7 +360,7 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
     if dt_datos is not None:
         antig_h = round((ahora_art - dt_datos).total_seconds() / 3600.0, 2)
         out["antiguedad_datos_horas"] = antig_h
-        out["datos_frescos"] = antig_h <= 2.0
+        out["datos_frescos"] = antig_h <= max_age_hours
     else:
         out["antiguedad_datos_horas"] = None
         out["datos_frescos"] = False
@@ -361,13 +369,13 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
     out["total_candidatas"] = len(unicas)
     out["overlap_vr_eliminados"] = len(verdes_limpios) - len(verdes_dedup)
     out["saneado_en_art"] = ahora_art.strftime("%Y-%m-%d %H:%M:%S ART")
-    out["saneador_version"] = "v2.4"
+    out["saneador_version"] = "v2.6"
     return out
 
 
 def escribir_json_atomico(ruta: Path, payload: dict[str, Any]) -> None:
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=str(ruta.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_pase_", suffix=".json", dir=str(ruta.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
@@ -391,6 +399,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Sanea pase_trader_ia.json de forma atómica.")
     parser.add_argument("--input", default="pase_trader_ia.json", help="Ruta del JSON de entrada")
     parser.add_argument("--output", default="pase_trader_ia.json", help="Ruta del JSON de salida")
+    parser.add_argument("--max-age-hours", type=float, default=24.0, help="Umbral de frescura en horas")
     args = parser.parse_args()
 
     src_path = Path(args.input)
@@ -410,11 +419,12 @@ def main() -> int:
         print(f"[SANEADOR] JSON inválido en {src_path} (se esperaba objeto).")
         return 1
 
-    saneado = sanear_pase_trader_json(raw)
+    saneado = sanear_pase_trader_json(raw, max_age_hours=args.max_age_hours)
     escribir_json_atomico(dst_path, saneado)
     print(
         f"[SANEADOR] OK -> {dst_path} | activas={len(saneado['listas_trader_activas'])} "
         f"| espera={len(saneado['relevos_urgentes_explotar'])} "
+        f"| caja={len(saneado['en_caja_vigilancia'])} "
         f"| verdes={saneado['ordenes_verdes_count']} "
         f"| overlap_elim={saneado['overlap_vr_eliminados']} "
         f"| frescos={saneado['datos_frescos']} "
