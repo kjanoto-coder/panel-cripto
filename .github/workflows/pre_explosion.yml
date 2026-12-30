@@ -26,6 +26,7 @@ permissions:
   contents: write
 
 env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
   BOT_SCRIPT: bot_pre_explosion_v3.py
   EXCEL_FILE: AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx
   CAZADOR_FILE: HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx
@@ -44,6 +45,7 @@ jobs:
       - name: Checkout repositorio
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 1
 
       - name: Configurar Python 3.11
@@ -54,8 +56,8 @@ jobs:
 
       - name: Instalar dependencias mínimas
         run: |
-          python -m pip install --upgrade pip
-          pip install openpyxl pandas
+          python -m pip install --disable-pip-version-check --quiet --upgrade pip
+          pip install --disable-pip-version-check --quiet openpyxl pandas
 
       - name: Verificar insumos críticos y frescura del Cazador
         id: check_inputs
@@ -202,13 +204,19 @@ jobs:
       - name: Commit y push de resultados sincronizados
         if: ${{ !inputs.dry_run }}
         run: |
+          set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add \
-            "${{ env.EXCEL_FILE }}" \
-            "${{ env.STATE_JSON_FILE }}" \
-            "${{ env.PASE_TRADER_FILE }}" 2>/dev/null || true
+          BRANCH="${GITHUB_REF_NAME:-main}"
+
+          rm -f ./*.tmp ./*.tmp.xlsx 2>/dev/null || true
+
+          for f in "${{ env.EXCEL_FILE }}" "${{ env.STATE_JSON_FILE }}" "${{ env.PASE_TRADER_FILE }}"; do
+            if [ -f "$f" ]; then
+              git add -f "$f"
+            fi
+          done
 
           if git diff --cached --quiet; then
             echo "Sin cambios en archivos rastreados para commitear."
@@ -216,6 +224,39 @@ jobs:
           fi
 
           TS="$(date -u +'%Y-%m-%d %H:%M UTC')"
-          git commit -m "chore(pre-explosion): sync v5.27.2 (${TS})"
-          git pull --rebase --autostash origin HEAD || true
-          git push origin HEAD
+          git commit -m "chore(pre-explosion): sync v5.27.2 (${TS}) [skip ci]"
+
+          PUSH_OK=0
+          for attempt in 1 2 3; do
+            echo "Intento de push ($attempt/3) a origin/$BRANCH..."
+            if timeout 60 git fetch origin "$BRANCH"; then
+              if git rebase --autostash -X theirs "origin/$BRANCH"; then
+                if timeout 60 git push origin "HEAD:refs/heads/$BRANCH"; then
+                  echo "Push OK en intento $attempt."
+                  PUSH_OK=1
+                  break
+                fi
+              else
+                echo "Conflicto en rebase; abortando y priorizando salida del ciclo..."
+                git rebase --abort 2>/dev/null || true
+                git reset --soft "origin/$BRANCH" 2>/dev/null || true
+                for f in "${{ env.EXCEL_FILE }}" "${{ env.STATE_JSON_FILE }}" "${{ env.PASE_TRADER_FILE }}"; do
+                  [ -f "$f" ] && git add -f "$f"
+                done
+                if ! git diff --cached --quiet; then
+                  git commit -m "chore(pre-explosion): sync v5.27.2 (${TS}) [skip ci]"
+                fi
+                if timeout 60 git push origin "HEAD:refs/heads/$BRANCH"; then
+                  echo "Push OK tras resolver conflicto en intento $attempt."
+                  PUSH_OK=1
+                  break
+                fi
+              fi
+            fi
+            sleep 6
+          done
+
+          if [ "$PUSH_OK" -ne 1 ]; then
+            echo "ERROR: No se pudo hacer push tras 3 intentos."
+            exit 1
+          fi
