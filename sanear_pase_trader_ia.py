@@ -297,12 +297,49 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
                 activa[k_extra] = x[k_extra]
         listas_activas.append(activa)
 
+    # 3b. Deduplicación estricta entre carriles (prioridad: ROJO activa -> ROJO espera -> ROJO caja -> SALTO -> VERDE)
+    rojas_ocupadas: set[str] = {x["moneda"] for x in listas_activas}
+
+    relevos_dedup: list[dict[str, Any]] = []
+    for x in relevos_espera:
+        tk = x["moneda"]
+        if tk in rojas_ocupadas:
+            continue
+        rojas_ocupadas.add(tk)
+        relevos_dedup.append(x)
+
+    caja_dedup: list[dict[str, Any]] = []
+    for x in caja_limpia:
+        tk = x["moneda"]
+        if tk in rojas_ocupadas:
+            continue
+        rojas_ocupadas.add(tk)
+        caja_dedup.append(x)
+
+    saltos_dedup: list[dict[str, Any]] = []
+    for x in saltos_limpios:
+        tk = x["moneda"]
+        if tk in rojas_ocupadas or tk in excl_ganadoras:
+            continue
+        rojas_ocupadas.add(tk)
+        saltos_dedup.append(x)
+
+    # Cualquier moneda ya en carril ROJO/SALTO o ganadora se excluye de ordenes_verdes (deja pase_overlap_vr = 0)
+    verdes_vistos: set[str] = set()
+    verdes_dedup: list[dict[str, Any]] = []
+    for x in verdes_limpios:
+        tk = x["moneda"]
+        if tk in rojas_ocupadas or tk in excl_ganadoras or tk in verdes_vistos:
+            continue
+        verdes_vistos.add(tk)
+        verdes_dedup.append(x)
+
     out["listas_trader_activas"] = listas_activas
-    out["relevos_urgentes_explotar"] = relevos_espera
-    out["en_caja_vigilancia"] = caja_limpia
-    out["carril_verde_a_roja_pregatillo"] = saltos_limpios
-    out["ordenes_verdes"] = verdes_limpios
-    out["ordenes_verdes_count"] = len(verdes_limpios)
+    out["relevos_urgentes_explotar"] = relevos_dedup
+    out["en_caja_vigilancia"] = caja_dedup
+    out["carril_verde_a_roja_pregatillo"] = saltos_dedup
+    out["ordenes_verdes"] = verdes_dedup
+    out["ordenes_verdes_count"] = len(verdes_dedup)
 
     # Eliminar aliases duplicados que inflan el JSON
     # (Si tu dashboard en Netlify todavía lee "relevos" o "pool_verde_carril_lento", comenta estas dos líneas)
@@ -320,14 +357,11 @@ def sanear_pase_trader_json(data: dict[str, Any]) -> dict[str, Any]:
         out["antiguedad_datos_horas"] = None
         out["datos_frescos"] = False
 
-    unicas = {
-        x["moneda"]
-        for x in (listas_activas + relevos_espera + caja_limpia + saltos_limpios + verdes_limpios)
-        if x.get("moneda")
-    }
+    unicas = rojas_ocupadas | verdes_vistos
     out["total_candidatas"] = len(unicas)
+    out["overlap_vr_eliminados"] = len(verdes_limpios) - len(verdes_dedup)
     out["saneado_en_art"] = ahora_art.strftime("%Y-%m-%d %H:%M:%S ART")
-    out["saneador_version"] = "v2.3"
+    out["saneador_version"] = "v2.4"
     return out
 
 
@@ -382,6 +416,7 @@ def main() -> int:
         f"[SANEADOR] OK -> {dst_path} | activas={len(saneado['listas_trader_activas'])} "
         f"| espera={len(saneado['relevos_urgentes_explotar'])} "
         f"| verdes={saneado['ordenes_verdes_count']} "
+        f"| overlap_elim={saneado['overlap_vr_eliminados']} "
         f"| frescos={saneado['datos_frescos']} "
         f"| unicas={saneado['total_candidatas']}"
     )
