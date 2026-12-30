@@ -29,9 +29,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
-        run: pip install --disable-pip-version-check --quiet openpyxl pandas tzdata
+        run: |
+          if [ -f "requirements.txt" ]; then
+            pip install --disable-pip-version-check --quiet -r requirements.txt
+          fi
+          pip install --disable-pip-version-check --quiet numpy openpyxl pandas pytz tzdata requests
 
       - name: Ejecutar Matriz Central -> Topic 33812
         env:
@@ -42,6 +47,7 @@ jobs:
           TELEGRAM_THREAD_ID: "33812"
           DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL || 'https://gregarious-frangollo-0346c5.netlify.app/' }}
           STATE_JSON_PATH: "estado_matriz_central.json"
+          PASE_TRADER_IA_PATH: "pase_trader_ia.json"
           SIGNALS_JSON_PATH: "senales_en_vivo.json"
           REPORTE_IA_TACTICO_PATH: "reporte_ia_tactico.json"
           MATRIZ_EXCEL_PATH: "MATRIZ_CENTRAL_MAESTRA.xlsx"
@@ -65,7 +71,20 @@ jobs:
             --thread-id 33812 \
             --excel "$MATRIZ_EXCEL_PATH" \
             --cazador "$CAZADOR_EXCEL_PATH" \
-            --auditoria "$AUDIT_EXCEL_PATH"
+            --auditoria "$AUDIT_EXCEL_PATH" \
+            --state-json "$STATE_JSON_PATH"
+
+      - name: Sanear pase_trader_ia.json (v2.4)
+        env:
+          PASE_TRADER_IA_PATH: "pase_trader_ia.json"
+        run: |
+          if [ -f "sanear_pase_trader.py" ] && [ -f "$PASE_TRADER_IA_PATH" ]; then
+            python sanear_pase_trader.py \
+              --input "$PASE_TRADER_IA_PATH" \
+              --output "$PASE_TRADER_IA_PATH"
+          else
+            echo "Aviso: sanear_pase_trader.py o $PASE_TRADER_IA_PATH no encontrados; se omite."
+          fi
 
       - name: Validar integridad de Matriz Central y estado JSON
         run: |
@@ -74,6 +93,7 @@ jobs:
 
           excel_path = "MATRIZ_CENTRAL_MAESTRA.xlsx"
           state_path = "estado_matriz_central.json"
+          pase_path = "pase_trader_ia.json"
 
           assert os.path.exists(excel_path) and os.path.getsize(excel_path) > 10000, f"{excel_path} faltante o vacío"
           assert os.path.exists(state_path) and os.path.getsize(state_path) > 100, f"{state_path} faltante o vacío"
@@ -96,6 +116,17 @@ jobs:
               f"corte_cazador={st.get('corte_rojas_cazador')}"
           )
 
+          if os.path.exists(pase_path) and os.path.getsize(pase_path) > 100:
+              with open(pase_path, "r", encoding="utf-8") as f:
+                  pase = json.load(f)
+              auto = pase.get("autopsia_stats") or {}
+              print(
+                  f"PASE_IA | actualizado={pase.get('actualizado_art')} | "
+                  f"fresco={pase.get('datos_frescos')} | "
+                  f"muestra={auto.get('muestra_autopsia', 0)} | "
+                  f"wins_8={auto.get('wins_8pct_vr', 0)}"
+              )
+
           assert len(hojas) >= 17, f"Se esperaban 17 hojas y hay {len(hojas)}: {hojas}"
           EOF
 
@@ -108,6 +139,7 @@ jobs:
           ARCHIVOS=(
             "MATRIZ_CENTRAL_MAESTRA.xlsx"
             "estado_matriz_central.json"
+            "pase_trader_ia.json"
           )
           for f in "${ARCHIVOS[@]}"; do
             if [ -f "$f" ]; then
