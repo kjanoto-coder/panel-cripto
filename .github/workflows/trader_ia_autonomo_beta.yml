@@ -1,19 +1,36 @@
-name: Carril Rapido Relevo 3x3
+name: Carril Rapido Beta (V8.0.0-BLINDADA)
 
 on:
   workflow_dispatch:
+    inputs:
+      modo:
+        description: "Modo de ejecución"
+        required: true
+        default: "SHADOW"
+        type: choice
+        options:
+          - SHADOW
+          - LIVE
+      pausado:
+        description: "Kill-switch (1 = congelar nuevas entradas)"
+        required: true
+        default: "0"
+        type: choice
+        options:
+          - "0"
+          - "1"
   schedule:
     - cron: "*/15 * * * *"
 
 concurrency:
-  group: carril-rapido-${{ github.ref }}
+  group: carril-rapido-beta-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  ejecutar-carril-rapido:
+  ejecutar-carril-rapido-beta:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -37,45 +54,37 @@ jobs:
             pip install requests openpyxl urllib3
           fi
 
-      - name: Ubicar raiz del proyecto y sanear pase del jefe
-        id: locate
+      - name: Verificar archivos del flujo beta
         shell: bash
         run: |
           set -euo pipefail
           REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
           cd "$REPO_ROOT"
+          test -f "trader_ia_autonomo_beta.py" || { echo "ERROR: Falta trader_ia_autonomo_beta.py"; exit 1; }
+          test -f "RESPALDO_TRADER_IA.xlsx" || { echo "ERROR: Falta RESPALDO_TRADER_IA.xlsx"; exit 1; }
 
-          if [ -f "sanear_pase_trader_ia.py" ]; then
-            python -u sanear_pase_trader_ia.py || true
-          fi
-
-          if [ -f "trader_ia_autonomo.py" ]; then
-            SCRIPT_OBJ="trader_ia_autonomo.py"
-          elif [ -f "trader_ia_autonomo_beta.py" ]; then
-            SCRIPT_OBJ="trader_ia_autonomo_beta.py"
-          else
-            echo "ERROR: No se encontro trader_ia_autonomo.py ni trader_ia_autonomo_beta.py"
-            exit 1
-          fi
-
-          echo "SCRIPT_OBJ=$SCRIPT_OBJ" >> "$GITHUB_OUTPUT"
-          echo "Usando script: $SCRIPT_OBJ"
-
-      - name: Ejecutar trader autonomo
+      - name: Ejecutar trader autonomo beta
         shell: bash
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '-1003937091631' }}
-          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || '18574' }}
+          # Fijo en el tópico nuevo para NO pisar el bot viejo (18574)
+          TELEGRAM_TOPIC_ID: "201126"
+          ARCHIVO_EXCEL_RESPALDO: "RESPALDO_TRADER_IA.xlsx"
+          PASE_JEFE_JSON: "orden_paquete_trader.json"
+          TRADER_STATE_JSON: "trader_state.json"
+          TRADER_LOG_JSONL: "trader_decisions_log.jsonl"
+          MODO_OPERACION: ${{ github.event.inputs.modo || 'SHADOW' }}
+          TRADER_PAUSADO: ${{ github.event.inputs.pausado || '0' }}
           ENVIAR_TELEGRAM_CADA_CICLO: "true"
           PYTHONUNBUFFERED: "1"
         run: |
           set -euo pipefail
           REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
           cd "$REPO_ROOT"
-          python -u "${{ steps.locate.outputs.SCRIPT_OBJ }}"
+          python -u trader_ia_autonomo_beta.py --once
 
-      - name: Commit y push de artefactos actualizados
+      - name: Commit y push de artefactos beta
         shell: bash
         run: |
           set -euo pipefail
@@ -84,12 +93,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A
+          git add orden_paquete_trader.json trader_state.json trader_decisions_log.jsonl || true
           if git diff --staged --quiet; then
             echo "Sin cambios para commitear."
             exit 0
           fi
-          git commit -m "chore(carril-rapido): actualizar estado y reportes"
+          git commit -m "chore(beta): actualizar estado y reportes [skip ci]"
 
           RAMA="$(git rev-parse --abbrev-ref HEAD)"
           for intento in 1 2 3 4; do
