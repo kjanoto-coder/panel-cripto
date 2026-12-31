@@ -8,19 +8,19 @@
     "version_contrato": "1.1",
     "id_ciclo": "PE-20261231-044656",
     "fecha_corte_art": "2026-12-31",
-    "timestamp_art": "2026-12-31T04:53:43.864501-03:00",
-    "timestamp_utc": "2026-12-31T07:53:43.864501+00:00",
+    "timestamp_art": "2026-12-31T05:05:14.813338-03:00",
+    "timestamp_utc": "2026-12-31T08:05:14.813338+00:00",
     "fuente_usada": "MATRIZ_CENTRAL",
     "hashes_16": {
-      "cazador_excel": "74133c767520e413",
+      "cazador_excel": "4b8fb2ff2d2d1b4a",
       "pre_explosion_excel": "77d1955b59b0af51",
       "ganadoras_excel": "0cf0338c53948650",
       "matriz_excel": "4f412848975d2fe8",
       "estado_alertas": "aa7ec51a08b401a3",
       "estado_matriz": "8faeb799ee865aff",
-      "pase_trader": "18497640da2465d5",
-      "historial_ganadoras": "8339438bfe6d0208",
-      "reporte_tactico": "6aa09b0734c3f9ab"
+      "pase_trader": "8e57b73a49166870",
+      "historial_ganadoras": "ad0b0b3f66282d8c",
+      "reporte_tactico": "2bbae8405bcae1d6"
     },
     "salud": {
       "errores_excel": 0,
@@ -69,7 +69,7 @@
     "cazador_excel": {
       "file": "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
       "exists": true,
-      "sha256_16": "74133c767520e413",
+      "sha256_16": "4b8fb2ff2d2d1b4a",
       "sheets_count": 14,
       "sheets": [
         "1_RESUMEN_MENSUAL_IA",
@@ -204,7 +204,7 @@
       "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
       "estado": "WARN_SIN_DATOS",
-      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-31T04:53:43.864501-03:00)"
+      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-31T05:05:14.813338-03:00)"
     },
     {
       "id": 4,
@@ -239,14 +239,14 @@
       "pregunta": "Ranking por prioridad para Trader Verde / Trader Rojo y relevos",
       "fuente_primaria": "pase_trader_ia.json + MATRIZ_CENTRAL_MAESTRA.xlsx",
       "estado": "OK",
-      "respuesta": "Verde=[] | Rojo=[] | General=['ADX', 'AERO', 'ALGO', 'ARKM', 'AT', 'BANANA', 'BANANAS31', 'BAND'] | overlap_VR=[]"
+      "respuesta": "Verde=[] | Rojo=['ADX'] | General=['ADX', 'AERO', 'ALGO', 'ARKM', 'AT', 'BANANA', 'BANANAS31', 'BAND'] | overlap_VR=[]"
     },
     {
       "id": 9,
       "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes",
       "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
       "estado": "OK",
-      "respuesta": "Excel_filas=42 (muestra=['1000CHEEMS', 'ACT', 'ALLO', 'AT', 'BANK', 'BARD', 'BEAMX', 'BIGTIME']) | hist_json_coins=309"
+      "respuesta": "Excel_filas=42 (muestra=['1000CHEEMS', 'ACT', 'ALLO', 'AT', 'BANK', 'BARD', 'BEAMX', 'BIGTIME']) | hist_json_coins=310"
     },
     {
       "id": 10,
