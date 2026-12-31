@@ -6,21 +6,21 @@
   "manifest": {
     "schema_version": "1.8",
     "version_contrato": "1.1",
-    "id_ciclo": "PE-20261230-211650",
+    "id_ciclo": "PE-20261230-214654",
     "fecha_corte_art": "2026-12-30",
-    "timestamp_art": "2026-12-30T21:37:34.415497-03:00",
-    "timestamp_utc": "2026-12-31T00:37:34.415497+00:00",
+    "timestamp_art": "2026-12-30T21:52:33.890864-03:00",
+    "timestamp_utc": "2026-12-31T00:52:33.890864+00:00",
     "fuente_usada": "MATRIZ_CENTRAL",
     "hashes_16": {
-      "cazador_excel": "cc30e5f44f820122",
-      "pre_explosion_excel": "42ff832e5c1cab81",
+      "cazador_excel": "f837afcd3c8623dc",
+      "pre_explosion_excel": "6702a0f91521733a",
       "ganadoras_excel": "0cf0338c53948650",
-      "matriz_excel": "74ade481de88e622",
-      "estado_alertas": "3309f0a07c1abcd7",
-      "estado_matriz": "6ca30f92acda4a4c",
-      "pase_trader": "84157008b2a086d8",
-      "historial_ganadoras": "d4ddaacacfaa7816",
-      "reporte_tactico": "c942124fadf94389"
+      "matriz_excel": "2cacfafa94d669f0",
+      "estado_alertas": "9406f291eb72b014",
+      "estado_matriz": "376cd66e1030093e",
+      "pase_trader": "55e8073686b7bc8c",
+      "historial_ganadoras": "672d0550caae2d24",
+      "reporte_tactico": "c339613ed1b0b569"
     },
     "salud": {
       "errores_excel": 0,
@@ -37,14 +37,14 @@
     }
   },
   "sync_audit": {
-    "manifest_id_ciclo": "PE-20261230-211650",
+    "manifest_id_ciclo": "PE-20261230-214654",
     "json_id_ciclos": {
-      "estado_alertas": "PE-20261230-211650",
-      "estado_matriz": "MC-20261230-213132",
-      "pase_trader": "PE-20261230-211650"
+      "estado_alertas": "PE-20261230-214654",
+      "estado_matriz": "MC-20261230-214622",
+      "pase_trader": "PE-20261230-214654"
     },
     "mismatches": [
-      "estado_matriz:MC-20261230-213132 != manifest:PE-20261230-211650"
+      "estado_matriz:MC-20261230-214622 != manifest:PE-20261230-214654"
     ],
     "stale_sources": [],
     "status": "FAIL"
@@ -69,7 +69,7 @@
     "cazador_excel": {
       "file": "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
       "exists": true,
-      "sha256_16": "cc30e5f44f820122",
+      "sha256_16": "f837afcd3c8623dc",
       "sheets_count": 14,
       "sheets": [
         "1_RESUMEN_MENSUAL_IA",
@@ -94,7 +94,7 @@
     "pre_explosion_excel": {
       "file": "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
       "exists": true,
-      "sha256_16": "42ff832e5c1cab81",
+      "sha256_16": "6702a0f91521733a",
       "sheets_count": 18,
       "sheets": [
         "0_DASHBOARD_EJECUTIVO",
@@ -151,7 +151,7 @@
     "matriz_excel": {
       "file": "MATRIZ_CENTRAL_MAESTRA.xlsx",
       "exists": true,
-      "sha256_16": "74ade481de88e622",
+      "sha256_16": "2cacfafa94d669f0",
       "sheets_count": 17,
       "sheets": [
         "0_RESUMEN_EJECUTIVO",
@@ -204,14 +204,14 @@
       "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
       "estado": "WARN_SIN_DATOS",
-      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-30T21:37:34.415497-03:00)"
+      "respuesta": "0 casos verificados (sin filas activas @ 2026-12-30T21:52:33.890864-03:00)"
     },
     {
       "id": 4,
       "pregunta": "Ruido actual de Binance en vivo vs. informacion del sistema",
       "fuente_primaria": "estado_alertas_cripto.json + snapshot Binance Spot",
       "estado": "OK",
-      "respuesta": "BTC=50065.92 | radar_vivo=0 | saltos_VR=0 | http_451=0 | taker0=0"
+      "respuesta": "BTC=50902.11 | radar_vivo=0 | saltos_VR=0 | http_451=0 | taker0=0"
     },
     {
       "id": 5,
@@ -232,7 +232,7 @@
       "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA",
       "fuente_primaria": "Todos los .xlsx y .json canonicos",
       "estado": "FAIL",
-      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | mismatches=['estado_matriz:MC-20261230-213132 != manifest:PE-20261230-211650'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
+      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | mismatches=['estado_matriz:MC-20261230-214622 != manifest:PE-20261230-214654'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
     },
     {
       "id": 8,
@@ -246,7 +246,7 @@
       "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes",
       "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
       "estado": "OK",
-      "respuesta": "Excel_filas=42 (muestra=['1000CHEEMS', 'ACT', 'ALLO', 'AT', 'BANK', 'BARD', 'BEAMX', 'BIGTIME']) | hist_json_coins=307"
+      "respuesta": "Excel_filas=42 (muestra=['1000CHEEMS', 'ACT', 'ALLO', 'AT', 'BANK', 'BARD', 'BEAMX', 'BIGTIME']) | hist_json_coins=308"
     },
     {
       "id": 10,
