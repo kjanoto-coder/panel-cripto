@@ -1,19 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA • V8.0.0-ARQUITECTURA-BLINDADA
+TRADER IA AUTÓNOMO BETA • V8.0.1-ARQUITECTURA-BLINDADA
 Separación estricta: ASISTENTE/JEFE (Audita y Firma) -> orden_paquete_trader.json -> TRADER IA (Ejecuta Spot)
 
-Cambios críticos respecto a V7.6.2-BLINDADO:
-- Fuente única Excel: SOLO RESPALDO_TRADER_IA.xlsx (elimina Matriz Central / v12 / v13).
-- Destino Telegram exclusivo: Topic 201126 (Respaldo trader ia beta).
-- Frescura por id_ciclo y timestamp interno (elimina os.path.getmtime()).
-- Lectura estricta por pestaña (no mezcla VERDE/AMARILLO en ROJO).
-- Vela 5m CERRADA (closes[-2]) + microestructura movida al Jefe + cero defaults neutros.
-- Stop Loss estructural / volatilidad (elimina corte por ruido de -0.45%) + filtro R:R >= 2.0.
-- Idempotencia real en trader_state.json + Kill-switch (TRADER_PAUSADO=1 o archivo .stop).
-- PnL == 0 se clasifica como EMPATE_NEUTRO (no suma cortes_contra ni veta la moneda).
-- Shadow Mode por defecto (MODO_OPERACION=SHADOW) + autopsia en trader_decisions_log.jsonl.
+Cambios en V8.0.1:
+- Agrega envío automático de RESPALDO_TRADER_IA.xlsx por Telegram (sendDocument) al Topic 201126.
 """
 
 import argparse
@@ -42,7 +34,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V8.0.0-BLINDADA"
+VERSION_BOT = "V8.0.1-BLINDADA"
 DEFAULT_TELEGRAM_CHAT_ID = "-1003937091631"
 DEFAULT_TELEGRAM_TOPIC_ID = 201126  # Respaldo trader ia beta
 
@@ -238,6 +230,7 @@ class ConfigBeta:
         )
     )
     enviar_telegram_cada_ciclo: bool = field(default_factory=lambda: a_bool(os.getenv("ENVIAR_TELEGRAM_CADA_CICLO"), False))
+    enviar_excel_telegram: bool = field(default_factory=lambda: a_bool(os.getenv("ENVIAR_EXCEL_TELEGRAM"), True))
 
     @property
     def asignacion_por_slot_usd(self) -> float:
@@ -697,10 +690,17 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta) -> dict:
 # ============================================================
 # TELEGRAM EXCLUSIVO TOPIC 201126 (Respaldo trader ia beta)
 # ============================================================
-def enviar_telegram(session: requests.Session, cfg: ConfigBeta, texto_html: str) -> bool:
+def enviar_telegram(
+    session: requests.Session,
+    cfg: ConfigBeta,
+    texto_html: str,
+    ruta_excel: str = "",
+) -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
         print("[TG] Omitido: falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID", flush=True)
         return False
+
+    ok_msg = False
     payload = {
         "chat_id": cfg.telegram_chat_id,
         "message_thread_id": cfg.telegram_topic_id,
@@ -710,13 +710,32 @@ def enviar_telegram(session: requests.Session, cfg: ConfigBeta, texto_html: str)
     }
     try:
         r = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage", json=payload, timeout=12)
-        if r.status_code != 200:
-            print(f"[TG] status={r.status_code} topic={cfg.telegram_topic_id} resp={r.text[:250]}", flush=True)
-            return False
-        return True
+        ok_msg = r.status_code == 200
+        if not ok_msg:
+            print(f"[TG] sendMessage status={r.status_code} topic={cfg.telegram_topic_id} resp={r.text[:250]}", flush=True)
     except Exception as exc:
-        print(f"[TG] Error: {exc}", flush=True)
-        return False
+        print(f"[TG] Error sendMessage: {exc}", flush=True)
+
+    if cfg.enviar_excel_telegram and ruta_excel and os.path.isfile(ruta_excel):
+        try:
+            data = {
+                "chat_id": cfg.telegram_chat_id,
+                "message_thread_id": str(cfg.telegram_topic_id),
+            }
+            with open(ruta_excel, "rb") as fh:
+                r_doc = session.post(
+                    f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument",
+                    data=data,
+                    files={"document": (os.path.basename(ruta_excel), fh)},
+                    timeout=25,
+                )
+            if r_doc.status_code != 200:
+                print(f"[TG] sendDocument status={r_doc.status_code} topic={cfg.telegram_topic_id} resp={r_doc.text[:250]}", flush=True)
+            return ok_msg or (r_doc.status_code == 200)
+        except Exception as exc:
+            print(f"[TG] Error sendDocument: {exc}", flush=True)
+
+    return ok_msg
 
 
 def construir_mensaje_html(paquete: dict, res_trader: dict, cfg: ConfigBeta) -> str:
@@ -771,7 +790,12 @@ def main():
                 flush=True,
             )
             if not args.no_telegram and (ciclo == 1 or cfg.enviar_telegram_cada_ciclo or res_trader.get("accion") != "SIN_OPERACIONES"):
-                enviar_telegram(session, cfg, construir_mensaje_html(paquete, res_trader, cfg))
+                enviar_telegram(
+                    session,
+                    cfg,
+                    construir_mensaje_html(paquete, res_trader, cfg),
+                    ruta_excel=cfg.archivo_excel_respaldo,
+                )
             if max_ciclos > 0 and ciclo >= max_ciclos:
                 break
             time.sleep(cfg.intervalo_loop_seg)
