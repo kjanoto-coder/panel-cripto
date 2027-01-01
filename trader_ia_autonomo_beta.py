@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA • V8.0.1-ARQUITECTURA-BLINDADA
-Separación estricta: ASISTENTE/JEFE (Audita y Firma) -> orden_paquete_trader.json -> TRADER IA (Ejecuta Spot)
-
-Cambios en V8.0.1:
-- Agrega envío automático de RESPALDO_TRADER_IA.xlsx por Telegram (sendDocument) al Topic 201126.
+TRADER IA AUTÓNOMO BETA • V8.1.0-ARQUITECTURA-BLINDADA (JSON-FIRST)
+Separación estricta:
+  Telegram (ej: "600" o "/meta 600") -> estado_metas.json (Fuente de verdad)
+  ASISTENTE / JEFE (Audita y Firma)  -> orden_paquete_trader.json + cola_relevos.json
+  TRADER IA (3 Slots en relevo)      -> traders_vivo.json + trader_state.json
+  SUPERVISOR (Control P1-P10 / Veto) -> supervisor_control.jsonl
+  ESPEJO UNIDIRECCIONAL (JSON->XLSX) -> RESPALDO_TRADER_IA-v8.xlsx (sin pisar fórmulas)
 """
 
 import argparse
@@ -34,7 +36,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 TZ_ART = timezone(timedelta(hours=-3))
-VERSION_BOT = "V8.0.1-BLINDADA"
+VERSION_BOT = "V8.1.0-BLINDADA"
 DEFAULT_TELEGRAM_CHAT_ID = "-1003937091631"
 DEFAULT_TELEGRAM_TOPIC_ID = 201126  # Respaldo trader ia beta
 
@@ -52,9 +54,12 @@ BINANCE_BASE_URLS = [
     "https://api.binance.com",
 ]
 
+SLOTS_FIJOS = ["TRADER_1", "TRADER_2", "TRADER_3"]
+DIAS_SEMANA_FILA = {0: 34, 1: 35, 2: 36, 3: 37, 4: 38, 5: 39, 6: 40}  # Lun..Dom -> C34:C40
+
 
 # ============================================================
-# UTILIDADES BASE (conservadas y saneadas desde V7.6.2)
+# UTILIDADES BASE
 # ============================================================
 def crear_sesion_resiliente(user_agent: str) -> requests.Session:
     s = requests.Session()
@@ -76,7 +81,6 @@ def ahora_art() -> datetime:
 
 
 def a_float(val, default=None):
-    """Convierte strings US/EU a float. Devuelve default (None por defecto para no enmascarar vacíos)."""
     if val is None or isinstance(val, bool):
         return default
     if isinstance(val, (int, float)):
@@ -163,6 +167,25 @@ def append_jsonl(ruta: str, registro: dict) -> None:
         f.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
 
+def leer_ultimas_lineas_jsonl(ruta: str, n: int = 15) -> list:
+    if not ruta or not os.path.isfile(ruta):
+        return []
+    salida = []
+    try:
+        with open(ruta, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    salida.append(json.loads(line))
+                except Exception:
+                    continue
+    except Exception:
+        return []
+    return salida[-n:]
+
+
 def cargar_json(ruta: str, default: dict) -> dict:
     if not ruta or not os.path.isfile(ruta):
         return dict(default)
@@ -174,16 +197,37 @@ def cargar_json(ruta: str, default: dict) -> dict:
         return dict(default)
 
 
+def contar_nulls_json(obj) -> int:
+    if obj is None:
+        return 1
+    if isinstance(obj, dict):
+        return sum(contar_nulls_json(v) for v in obj.values())
+    if isinstance(obj, list):
+        return sum(contar_nulls_json(v) for v in obj)
+    return 0
+
+
 # ============================================================
-# CONFIGURACIÓN ÚNICA BETA
+# CONFIGURACIÓN ÚNICA BETA V8.1
 # ============================================================
 @dataclass
 class ConfigBeta:
-    # Único Excel operativo (reemplaza a Matriz Central)
     archivo_excel_respaldo: str = field(
-        default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_RESPALDO") or "RESPALDO_TRADER_IA.xlsx").strip()
+        default_factory=lambda: (os.getenv("ARCHIVO_EXCEL_RESPALDO") or "RESPALDO_TRADER_IA-v8.xlsx").strip()
     )
-    # Archivos de contrato y persistencia
+    # 4 JSON en vivo (fuente de verdad) + contrato existente
+    archivo_estado_metas: str = field(
+        default_factory=lambda: (os.getenv("ESTADO_METAS_JSON") or "estado_metas.json").strip()
+    )
+    archivo_cola_relevos: str = field(
+        default_factory=lambda: (os.getenv("COLA_RELEVOS_JSON") or "cola_relevos.json").strip()
+    )
+    archivo_traders_vivo: str = field(
+        default_factory=lambda: (os.getenv("TRADERS_VIVO_JSON") or "traders_vivo.json").strip()
+    )
+    archivo_supervisor_jsonl: str = field(
+        default_factory=lambda: (os.getenv("SUPERVISOR_JSONL") or "supervisor_control.jsonl").strip()
+    )
     archivo_orden_jefe: str = field(
         default_factory=lambda: (os.getenv("PASE_JEFE_JSON") or "orden_paquete_trader.json").strip()
     )
@@ -201,10 +245,13 @@ class ConfigBeta:
     modo_operacion: str = field(default_factory=lambda: (os.getenv("MODO_OPERACION") or "SHADOW").strip().upper())
     trader_pausado: bool = field(default_factory=lambda: a_bool(os.getenv("TRADER_PAUSADO"), False))
     max_posiciones_abiertas: int = field(default_factory=lambda: int(float(os.getenv("MAX_POSICIONES_ABIERTAS") or 3)))
-    capital_total_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_TOTAL_USD") or 1800.0))
+    capital_total_usd: float = field(default_factory=lambda: float(os.getenv("CAPITAL_TOTAL_USD") or 2000.0))
     reserva_usdt_pct: float = field(default_factory=lambda: float(os.getenv("RESERVA_USDT_PCT") or 15.0))
+    meta_semanal_default_usd: float = field(default_factory=lambda: float(os.getenv("META_SEMANAL_USD") or 400.0))
+    dias_operativos_semana: int = field(default_factory=lambda: int(float(os.getenv("DIAS_OPERATIVOS_SEMANA") or 7)))
+    accion_al_cumplir_meta: str = field(default_factory=lambda: (os.getenv("ACCION_AL_CUMPLIR_META") or "PAUSAR_ENTRADAS").strip().upper())
 
-    # Candados de Jefe (Microestructura, 5m cerrado, BTC, R:R)
+    # Candados de Jefe
     max_spread_pct: float = field(default_factory=lambda: float(os.getenv("MAX_SPREAD_PCT") or 0.15))
     min_taker_60s_pct: float = field(default_factory=lambda: float(os.getenv("MIN_TAKER_60S_PCT") or 58.0))
     min_bid_ask_ratio: float = field(default_factory=lambda: float(os.getenv("MIN_BID_ASK_RATIO") or 1.20))
@@ -229,13 +276,177 @@ class ConfigBeta:
             DEFAULT_TELEGRAM_TOPIC_ID,
         )
     )
+    telegram_allowed_user_id: str = field(default_factory=lambda: (os.getenv("TELEGRAM_ALLOWED_USER_ID") or "").strip())
     enviar_telegram_cada_ciclo: bool = field(default_factory=lambda: a_bool(os.getenv("ENVIAR_TELEGRAM_CADA_CICLO"), False))
     enviar_excel_telegram: bool = field(default_factory=lambda: a_bool(os.getenv("ENVIAR_EXCEL_TELEGRAM"), True))
 
     @property
+    def capital_operable_usd(self) -> float:
+        return round(self.capital_total_usd * (1.0 - self.reserva_usdt_pct / 100.0), 2)
+
+    @property
     def asignacion_por_slot_usd(self) -> float:
-        operable = self.capital_total_usd * (1.0 - self.reserva_usdt_pct / 100.0)
-        return round(operable / max(1, self.max_posiciones_abiertas), 2)
+        return round(self.capital_operable_usd / max(1, self.max_posiciones_abiertas), 2)
+
+
+# ============================================================
+# GESTIÓN DE ESTADO_METAS.JSON + CAMBIO DE META POR TELEGRAM
+# ============================================================
+def _estado_metas_default(cfg: ConfigBeta) -> dict:
+    return {
+        "id_ciclo": "",
+        "updated_at_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+        "Meta_Semanal_USD": round(cfg.meta_semanal_default_usd, 2),
+        "Capital_Total_USD": round(cfg.capital_total_usd, 2),
+        "Reserva_USDT_Pct": round(cfg.reserva_usdt_pct / 100.0, 4),
+        "Slots_Activos": int(cfg.max_posiciones_abiertas),
+        "Dias_Operativos_Semana": int(cfg.dias_operativos_semana),
+        "Accion_Al_Cumplir_Meta": cfg.accion_al_cumplir_meta,
+        "pnl_diario_usd": {"0": 0.0, "1": 0.0, "2": 0.0, "3": 0.0, "4": 0.0, "5": 0.0, "6": 0.0},
+        "last_update_id": 0,
+        "origen_cambio": "INIT",
+        "escritura_atomica": "SI",
+    }
+
+
+def cargar_estado_metas(cfg: ConfigBeta) -> dict:
+    default = _estado_metas_default(cfg)
+    estado = cargar_json(cfg.archivo_estado_metas, default)
+    for k, v in default.items():
+        if k not in estado:
+            estado[k] = v
+    if not isinstance(estado.get("pnl_diario_usd"), dict):
+        estado["pnl_diario_usd"] = default["pnl_diario_usd"]
+    # Sincronizar cfg en memoria desde el JSON (fuente de verdad)
+    cfg.capital_total_usd = float(estado.get("Capital_Total_USD", cfg.capital_total_usd))
+    cfg.reserva_usdt_pct = float(estado.get("Reserva_USDT_Pct", cfg.reserva_usdt_pct / 100.0)) * 100.0
+    cfg.max_posiciones_abiertas = int(estado.get("Slots_Activos", cfg.max_posiciones_abiertas))
+    cfg.dias_operativos_semana = int(estado.get("Dias_Operativos_Semana", cfg.dias_operativos_semana))
+    cfg.accion_al_cumplir_meta = str(estado.get("Accion_Al_Cumplir_Meta", cfg.accion_al_cumplir_meta)).upper()
+    return estado
+
+
+def revisar_comandos_telegram(session: requests.Session, cfg: ConfigBeta, estado_metas: dict) -> tuple:
+    """
+    Lee mensajes nuevos del topic configurado:
+    - "600" o "/meta 600" -> actualiza Meta_Semanal_USD automáticamente
+    - "/dias 5" o "/dias 7" -> actualiza Dias_Operativos_Semana
+    - "/accion PAUSAR_ENTRADAS" o "/accion SOLO_AVISAR"
+    """
+    if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
+        return estado_metas, ""
+
+    last_id = int(estado_metas.get("last_update_id", 0) or 0)
+    url = f"https://api.telegram.org/bot{cfg.telegram_bot_token}/getUpdates"
+    try:
+        r = session.get(url, params={"offset": last_id + 1, "timeout": 1}, timeout=6)
+        if r.status_code != 200:
+            return estado_metas, ""
+        resp = r.json()
+    except Exception:
+        return estado_metas, ""
+
+    if not resp.get("ok"):
+        return estado_metas, ""
+
+    max_uid = last_id
+    cambios = []
+    allowed_uid = int(cfg.telegram_allowed_user_id) if cfg.telegram_allowed_user_id.isdigit() else None
+    ahora_str = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+
+    for upd in resp.get("result", []):
+        max_uid = max(max_uid, int(upd.get("update_id", 0)))
+        msg = upd.get("message") or upd.get("edited_message") or {}
+        chat_id = str((msg.get("chat") or {}).get("id") or "")
+        thread_id = msg.get("message_thread_id")
+        user_id = (msg.get("from") or {}).get("id")
+        texto = (msg.get("text") or "").strip()
+
+        if chat_id != str(cfg.telegram_chat_id):
+            continue
+        if cfg.telegram_topic_id and thread_id != cfg.telegram_topic_id:
+            continue
+        if allowed_uid is not None and user_id != allowed_uid:
+            continue
+
+        # 1) "600" / "600.50" / "600,50" / "/meta 600"
+        m_meta = re.fullmatch(r"(?:/meta\s+)?(\d+(?:[.,]\d{1,2})?)", texto, flags=re.IGNORECASE)
+        if m_meta:
+            val = float(m_meta.group(1).replace(",", "."))
+            if val > 0:
+                ant = float(estado_metas.get("Meta_Semanal_USD", 0.0))
+                estado_metas["Meta_Semanal_USD"] = round(val, 2)
+                estado_metas["updated_at_art"] = ahora_str
+                estado_metas["origen_cambio"] = "TELEGRAM"
+                cambios.append(f"Meta semanal: ${ant:,.2f} -> ${val:,.2f}")
+                append_jsonl(cfg.archivo_supervisor_jsonl, {
+                    "fecha_hora_art": ahora_str,
+                    "id_ciclo": estado_metas.get("id_ciclo") or "",
+                    "modulo": "ESTADO_METAS",
+                    "pregunta_id": "P10",
+                    "evidencia": f"Meta semanal cambiada por Telegram: ${ant:,.2f} -> ${val:,.2f}",
+                    "dictamen": "OK",
+                    "alerta_enviada": "SI",
+                    "accion": "SYNC_EXCEL",
+                })
+                continue
+
+        # 2) "/dias 5" o "/dias 7"
+        m_dias = re.fullmatch(r"/dias\s+(5|7)", texto, flags=re.IGNORECASE)
+        if m_dias:
+            d = int(m_dias.group(1))
+            estado_metas["Dias_Operativos_Semana"] = d
+            estado_metas["updated_at_art"] = ahora_str
+            estado_metas["origen_cambio"] = "TELEGRAM"
+            cfg.dias_operativos_semana = d
+            cambios.append(f"Días operativos: {d}d")
+            continue
+
+        # 3) "/accion PAUSAR_ENTRADAS" o "/accion SOLO_AVISAR"
+        m_acc = re.fullmatch(r"/accion\s+(PAUSAR_ENTRADAS|SOLO_AVISAR)", texto, flags=re.IGNORECASE)
+        if m_acc:
+            ac = m_acc.group(1).upper()
+            estado_metas["Accion_Al_Cumplir_Meta"] = ac
+            estado_metas["updated_at_art"] = ahora_str
+            estado_metas["origen_cambio"] = "TELEGRAM"
+            cfg.accion_al_cumplir_meta = ac
+            cambios.append(f"Acción meta: {ac}")
+            continue
+
+    if max_uid > last_id:
+        estado_metas["last_update_id"] = max_uid
+
+    if cambios or max_uid > last_id:
+        estado_metas["escritura_atomica"] = "SI"
+        escribir_json_atomico(cfg.archivo_estado_metas, estado_metas)
+
+    if cambios:
+        meta = float(estado_metas["Meta_Semanal_USD"])
+        d_op = max(1, int(estado_metas.get("Dias_Operativos_Semana", 7)))
+        pnl_sem = sum(float(v or 0.0) for v in (estado_metas.get("pnl_diario_usd") or {}).values())
+        falta = max(0.0, meta - pnl_sem)
+        msg_ok = (
+            f"✅ <b>CONFIG ACTUALIZADA POR TELEGRAM</b>\n"
+            + "\n".join(f"• {html.escape(c)}" for c in cambios)
+            + f"\n📅 Diario ({d_op}d): <b>${meta / d_op:,.2f}</b> | 7d: ${meta / 7:,.2f} | 5d: ${meta / 5:,.2f}"
+            + f"\n💰 Acumulado sem: <b>${pnl_sem:+.2f}</b> | Falta: <b>${falta:,.2f}</b>"
+            + f"\n🔄 Guardado en <code>{html.escape(cfg.archivo_estado_metas)}</code>"
+        )
+        try:
+            session.post(
+                f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage",
+                json={
+                    "chat_id": cfg.telegram_chat_id,
+                    "message_thread_id": cfg.telegram_topic_id,
+                    "text": msg_ok,
+                    "parse_mode": "HTML",
+                },
+                timeout=10,
+            )
+        except Exception as exc:
+            print(f"[TG] Error confirmando /meta: {exc}", flush=True)
+
+    return estado_metas, " | ".join(cambios)
 
 
 # ============================================================
@@ -287,7 +498,6 @@ def evaluar_btc_vivo(session: requests.Session, base: str, mapa: dict, cfg: Conf
     kl = _get_json(session, f"{base}/api/v3/klines", params={"symbol": "BTCUSDT", "interval": "5m", "limit": 4}, timeout=4.0)
     if not isinstance(kl, list) or len(kl) < 3:
         return {"btc_live_ok": False, "btc_var_5m": None, "btc_var_24h": mapa["BTC"]["var_24h"], "btc_shock": True, "motivo": "SIN_BTC_KLINES_5M"}
-    # Vela cerrada [-2] vs [-3]
     c_cerrada = a_float(kl[-2][4], None)
     c_prev = a_float(kl[-3][4], None)
     if not c_cerrada or not c_prev or c_prev <= 0:
@@ -302,7 +512,6 @@ def evaluar_vela_5m_cerrada(session: requests.Session, base: str, symbol: str, c
     kl = _get_json(session, f"{base}/api/v3/klines", params={"symbol": symbol, "interval": "5m", "limit": 40}, timeout=4.5)
     if not isinstance(kl, list) or len(kl) < 28:
         return {"dato_5m_ok": False, "motivo": "SIN_5M_VALIDO"}
-    # Usamos estrictamente hasta -2 (última vela 5m CERRADA)
     cerradas = kl[:-1]
     opens = [a_float(k[1], 0.0) for k in cerradas]
     highs = [a_float(k[2], 0.0) for k in cerradas]
@@ -310,7 +519,6 @@ def evaluar_vela_5m_cerrada(session: requests.Session, base: str, symbol: str, c
     closes = [a_float(k[4], 0.0) for k in cerradas]
     vols = [a_float(k[5], 0.0) for k in cerradas]
     takers = [a_float(k[9], 0.0) for k in cerradas]
-
     if vols[-1] <= 0 or closes[-1] <= 0:
         return {"dato_5m_ok": False, "motivo": "VELA_5M_VACIA"}
 
@@ -325,7 +533,6 @@ def evaluar_vela_5m_cerrada(session: requests.Session, base: str, symbol: str, c
     alcista = closes[-1] > opens[-1] and closes[-1] > ema7 and ema7 >= ema25 * 0.998
     flujo_ok = vol_mult >= cfg.min_vol_surge_5m and taker_pct >= cfg.min_taker_buy_5m_pct
     sin_rechazo = mecha_sup < 0.45
-
     ok = alcista and flujo_ok and sin_rechazo
     motivo = "OK" if ok else (
         "RECHAZO_MECHA" if not sin_rechazo else ("FLUJO_5M_DEBIL" if not flujo_ok else "SIN_QUIEBRE_EMA7")
@@ -387,10 +594,9 @@ def evaluar_microestructura_vivo(session: requests.Session, base: str, symbol: s
 
 
 # ============================================================
-# ROL 1 & 2: ASISTENTE + JEFE (Lee SOLO RESPALDO_TRADER_IA.xlsx)
+# ASISTENTE + JEFE -> orden_paquete_trader.json + cola_relevos.json
 # ============================================================
 def _leer_metadata_excel(ws) -> tuple:
-    """Extrae id_ciclo y actualizado desde la fila 2 (sin usar os.path.getmtime)."""
     id_ciclo = ""
     actualizado = ""
     for c in range(1, ws.max_column + 1):
@@ -421,16 +627,23 @@ def _leer_tabla_hoja(wb, nombre_hoja: str) -> list:
 def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
     t0 = time.time()
     ruta = cfg.archivo_excel_respaldo
+    ahora_str = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     if not os.path.isfile(ruta):
         paquete = {
             "version": VERSION_BOT,
             "id_ciclo": f"ERR-{ahora_art().strftime('%Y%m%d-%H%M%S')}",
-            "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+            "actualizado_art": ahora_str,
             "autorizado_global": False,
             "motivo_bloqueo": f"NO_EXISTE_{os.path.basename(ruta)}",
             "ordenes": [],
         }
         escribir_json_atomico(cfg.archivo_orden_jefe, paquete)
+        escribir_json_atomico(cfg.archivo_cola_relevos, {
+            "id_ciclo": paquete["id_ciclo"],
+            "timestamp_art": ahora_str,
+            "escritura_atomica": "SI",
+            "candidatos": [],
+        })
         return paquete
 
     wb = load_workbook(ruta, data_only=True)
@@ -446,7 +659,7 @@ def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
         paquete = {
             "version": VERSION_BOT,
             "id_ciclo": "",
-            "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+            "actualizado_art": ahora_str,
             "autorizado_global": False,
             "motivo_bloqueo": "EXCEL_SIN_ID_CICLO",
             "ordenes": [],
@@ -472,13 +685,12 @@ def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
             "estado_jefe_xl": str(row.get("Estado_Jefe") or "").strip().upper(),
         })
 
-    # Consultar precios reales en batch
     mapa, base_activa = obtener_precios_batch(session, [c["ticker"] for c in candidatas])
     if not mapa:
         paquete = {
             "version": VERSION_BOT,
             "id_ciclo": id_ciclo,
-            "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+            "actualizado_art": ahora_str,
             "autorizado_global": False,
             "motivo_bloqueo": "SIN_BINANCE_LIVE",
             "ordenes": [],
@@ -499,7 +711,6 @@ def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
         if c["estado_jefe_xl"].startswith("VETO"):
             vetos.append(c["estado_jefe_xl"])
 
-        # Calcular Stop/TP coherente y R:R >= 2.0
         sl_min = px * (1.0 - cfg.stop_min_estructural_pct / 100.0) if px else None
         sl = min(c["stop_excel"], sl_min) if (c["stop_excel"] and sl_min) else sl_min
         tp1 = c["tp1_excel"] if (c["tp1_excel"] and px and c["tp1_excel"] > px) else (px * 1.155 if px else None)
@@ -520,12 +731,12 @@ def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
             "ticker": tk,
             "symbol": sym,
             "rank": c["rank"],
+            "prioridad_pct": c["prioridad_pct"],
+            "urgencia_pct": c["urgencia_pct"],
             "precio_vivo": px,
             "stop_loss": round(sl, 8) if sl else None,
             "tp1": round(tp1, 8) if tp1 else None,
             "rr_tp1": rr,
-            "cebo_1": round(px * 0.995, 8) if px else None,
-            "cebo_2": round(px * 0.985, 8) if px else None,
             "autorizado": autorizado,
             "motivo_veto": "" if autorizado else " | ".join(vetos),
             "metricas_5m": info_5m,
@@ -540,7 +751,7 @@ def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
         "version": VERSION_BOT,
         "id_ciclo": id_ciclo,
         "excel_actualizado": actualizado_xl,
-        "actualizado_art": ahora_art().strftime("%Y-%m-%d %H:%M:%S ART"),
+        "actualizado_art": ahora_str,
         "feed_hash": firma,
         "latencia_jefe_ms": int((time.time() - t0) * 1000),
         "btc": btc,
@@ -549,11 +760,22 @@ def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
         "ordenes": ordenes,
     }
     escribir_json_atomico(cfg.archivo_orden_jefe, paquete)
+
+    # Guardar cola_relevos.json (fuente viva de relevos)
+    cola = {
+        "id_ciclo": id_ciclo,
+        "timestamp_art": ahora_str,
+        "escritura_atomica": "SI",
+        "total_candidatos": len(ordenes),
+        "autorizados": [o["ticker"] for o in ordenes if o.get("autorizado")],
+        "candidatos": ordenes,
+    }
+    escribir_json_atomico(cfg.archivo_cola_relevos, cola)
     return paquete
 
 
 # ============================================================
-# ROL 3: TRADER IA (Solo lee orden_paquete_trader.json + ledger)
+# TRADER IA (3 SLOTS FIJOS EN RELEVO CONTINUO) -> traders_vivo.json
 # ============================================================
 def _kill_switch_activo(cfg: ConfigBeta) -> bool:
     return cfg.trader_pausado or os.path.isfile(cfg.archivo_killswitch)
@@ -569,14 +791,26 @@ def _en_cooldown_o_veto(state: dict, tk: str, cfg: ConfigBeta, ahora_ts: float) 
     return False, ""
 
 
-def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta) -> dict:
+def _asignar_slot_libre(pos: dict) -> str:
+    ocupados = {str(v.get("slot") or "") for v in pos.values()}
+    for sl in SLOTS_FIJOS:
+        if sl not in ocupados:
+            return sl
+    return "TRADER_1"
+
+
+def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> dict:
     ahora_ts = time.time()
-    ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+    ahora_dt = ahora_art()
+    ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
+    dia_idx = str(ahora_dt.weekday())  # 0=Lunes .. 6=Domingo
+
     state = cargar_json(cfg.archivo_state_trader, {
         "modo": cfg.modo_operacion,
         "posiciones_abiertas": {},
         "ejecuciones_id_ciclo": [],
         "historial_monedas": {},
+        "cierres_recientes": [],
         "stats": {"ganadoras": 0, "perdedoras": 0, "empates_neutros": 0, "pnl_usd": 0.0},
     })
 
@@ -587,12 +821,23 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta) -> dict:
         })
         return {"accion": "PAUSADO_KILLSWITCH", "state": state}
 
+    # Verificar si ya se cumplió la meta semanal
+    meta_sem = float(estado_metas.get("Meta_Semanal_USD", cfg.meta_semanal_default_usd))
+    pnl_sem_actual = sum(float(v or 0.0) for v in (estado_metas.get("pnl_diario_usd") or {}).values())
+    meta_cumplida = meta_sem > 0 and pnl_sem_actual >= meta_sem
+    pausar_por_meta = meta_cumplida and estado_metas.get("Accion_Al_Cumplir_Meta", "PAUSAR_ENTRADAS") == "PAUSAR_ENTRADAS"
+
     id_ciclo = str(paquete.get("id_ciclo") or "")
     pos = state.setdefault("posiciones_abiertas", {})
+    # Asegurar slot asignado en posiciones heredadas
+    for tk_old, p_old in pos.items():
+        if not p_old.get("slot"):
+            p_old["slot"] = _asignar_slot_libre({k: v for k, v in pos.items() if k != tk_old})
+
     precios_map = {o["ticker"]: o.get("precio_vivo") for o in paquete.get("ordenes", []) if o.get("precio_vivo")}
     acciones = []
 
-    # 1. Gestión de posiciones abiertas (SL estructural / TP1)
+    # 1. Gestión de posiciones abiertas
     for tk in list(pos.keys()):
         p_info = pos[tk]
         px = precios_map.get(tk)
@@ -604,6 +849,8 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta) -> dict:
         asig = float(p_info["asignacion_usd"])
         rend_neto = (((px - p_ent) / p_ent) * 100.0) - cfg.comision_ida_vuelta_pct
         pnl_usd = round(asig * (rend_neto / 100.0), 2)
+        p_info["precio_actual"] = px
+        p_info["pnl_abierto_usd"] = pnl_usd
 
         cierre_tipo = ""
         if px <= sl:
@@ -612,90 +859,270 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta) -> dict:
             cierre_tipo = "TP1_ALCANZADO"
 
         if cierre_tipo:
+            slot_usado = p_info.get("slot", "TRADER_1")
             del pos[tk]
             st = state.setdefault("stats", {"ganadoras": 0, "perdedoras": 0, "empates_neutros": 0, "pnl_usd": 0.0})
             st["pnl_usd"] = round(float(st.get("pnl_usd", 0.0)) + pnl_usd, 2)
-            # Regla corregida: PnL == 0 es EMPATE_NEUTRO (NO veta ni suma cortes_contra)
+
+            # Sumar al día actual en estado_metas.json
+            pnl_dias = estado_metas.setdefault("pnl_diario_usd", {})
+            pnl_dias[dia_idx] = round(float(pnl_dias.get(dia_idx, 0.0)) + pnl_usd, 2)
+            estado_metas["updated_at_art"] = ts_art
+
             if pnl_usd > 0:
                 st["ganadoras"] = int(st.get("ganadoras", 0)) + 1
                 resultado = "GANADORA"
+                mejora = "Ejecución alineada; validar si trailing captura más recorrido."
             elif pnl_usd < 0:
                 st["perdedoras"] = int(st.get("perdedoras", 0)) + 1
                 resultado = "PERDEDORA"
                 hm = state.setdefault("historial_monedas", {}).setdefault(tk, {"cortes_contra": 0})
                 hm["cortes_contra"] = int(hm.get("cortes_contra", 0)) + 1
                 hm["ultimo_sl_epoch"] = ahora_ts
+                mejora = "Revisar entrada en 5m / volumen previo al stop para evitar falsos quiebres."
             else:
                 st["empates_neutros"] = int(st.get("empates_neutros", 0)) + 1
                 resultado = "EMPATE_NEUTRO"
+                mejora = "Salida neutra; sin deterioro de capital."
 
-            ev = {
-                "ts": ts_art, "id_ciclo": id_ciclo, "modo": cfg.modo_operacion,
-                "ticker": tk, "evento": cierre_tipo, "resultado": resultado, "pnl_usd": pnl_usd,
+            cierre_rec = {
+                "slot": slot_usado,
+                "moneda": tk,
+                "par_spot": p_info.get("symbol", f"{tk}USDT"),
+                "fecha_entrada": p_info.get("abierta_art", ""),
+                "precio_entrada": p_ent,
+                "fecha_salida": ts_art,
+                "precio_salida": px,
+                "capital_usd": asig,
+                "pnl_neto_usd": pnl_usd,
+                "motivo_salida": cierre_tipo,
+                "detalle_operacion": f"{resultado} | Rnd neto {rend_neto:+.2f}%",
+                "analisis_mejora": mejora,
             }
-            append_jsonl(cfg.archivo_log_jsonl, ev)
-            acciones.append(f"CIERRE {tk} ({cierre_tipo}: ${pnl_usd:+.2f})")
+            state.setdefault("cierres_recientes", []).append(cierre_rec)
+            state["cierres_recientes"] = state["cierres_recientes"][-50:]
 
-    # 2. Nuevas entradas idempotentes (solo si el Jefe autorizó global y por moneda)
-    if paquete.get("autorizado_global") and id_ciclo:
+            append_jsonl(cfg.archivo_log_jsonl, {
+                "ts": ts_art, "id_ciclo": id_ciclo, "modo": cfg.modo_operacion,
+                "ticker": tk, "slot": slot_usado, "evento": cierre_tipo, "resultado": resultado, "pnl_usd": pnl_usd,
+            })
+            append_jsonl(cfg.archivo_supervisor_jsonl, {
+                "fecha_hora_art": ts_art,
+                "id_ciclo": id_ciclo,
+                "modulo": f"TRADER_VIVO ({slot_usado})",
+                "pregunta_id": "P8 / P9",
+                "evidencia": f"Cierre {tk}: {cierre_tipo} | PnL=${pnl_usd:+.2f}",
+                "dictamen": "OK",
+                "alerta_enviada": "NO",
+                "accion": mejora,
+            })
+            acciones.append(f"CIERRE {slot_usado}/{tk} ({cierre_tipo}: ${pnl_usd:+.2f})")
+
+    # 2. Nuevas entradas idempotentes (respetando meta semanal)
+    if pausar_por_meta:
+        acciones.append(f"PAUSA_META_CUMPLIDA (${pnl_sem_actual:.2f}/${meta_sem:.2f})")
+    elif paquete.get("autorizado_global") and id_ciclo:
         ej_keys = set(state.setdefault("ejecuciones_id_ciclo", []))
         for o in paquete.get("ordenes", []):
             tk = o["ticker"]
             if len(pos) >= cfg.max_posiciones_abiertas:
                 break
             if not o.get("autorizado"):
-                append_jsonl(cfg.archivo_log_jsonl, {
-                    "ts": ts_art, "id_ciclo": id_ciclo, "modo": cfg.modo_operacion,
-                    "ticker": tk, "evento": "VETO", "motivo_veto": o.get("motivo_veto", ""),
-                })
                 continue
             idem_key = f"{id_ciclo}|{tk}|TRAMO1"
             if idem_key in ej_keys or tk in pos:
                 continue
             bloq, mot = _en_cooldown_o_veto(state, tk, cfg, ahora_ts)
             if bloq:
-                append_jsonl(cfg.archivo_log_jsonl, {
-                    "ts": ts_art, "id_ciclo": id_ciclo, "modo": cfg.modo_operacion,
-                    "ticker": tk, "evento": "VETO", "motivo_veto": mot,
-                })
                 continue
 
+            slot_libre = _asignar_slot_libre(pos)
             asig = cfg.asignacion_por_slot_usd
             pos[tk] = {
+                "slot": slot_libre,
                 "id_ciclo": id_ciclo,
                 "symbol": o["symbol"],
                 "modo": cfg.modo_operacion,
                 "precio_entrada": o["precio_vivo"],
+                "precio_actual": o["precio_vivo"],
                 "stop_loss": o["stop_loss"],
                 "tp1": o["tp1"],
                 "asignacion_usd": asig,
                 "abierta_art": ts_art,
+                "motivo_entrada": f"Autorizado Jefe | R:R {o.get('rr_tp1', 0):.2f}",
             }
             state["ejecuciones_id_ciclo"].append(idem_key)
             ej_keys.add(idem_key)
             append_jsonl(cfg.archivo_log_jsonl, {
                 "ts": ts_art, "id_ciclo": id_ciclo, "modo": cfg.modo_operacion,
-                "ticker": tk, "evento": "ENTRADA_SPOT", "precio": o["precio_vivo"],
+                "ticker": tk, "slot": slot_libre, "evento": "ENTRADA_SPOT", "precio": o["precio_vivo"],
                 "stop_loss": o["stop_loss"], "tp1": o["tp1"], "rr_tp1": o["rr_tp1"],
             })
-            acciones.append(f"ENTRADA [{cfg.modo_operacion}] {tk} @ {o['precio_vivo']}")
+            acciones.append(f"ENTRADA [{cfg.modo_operacion}] {slot_libre}/{tk} @ {o['precio_vivo']}")
 
-        # Limitar tamaño del historial de idempotencia
         state["ejecuciones_id_ciclo"] = state["ejecuciones_id_ciclo"][-500:]
 
+    # Actualizar estado_metas.json
+    estado_metas["id_ciclo"] = id_ciclo
+    estado_metas["updated_at_art"] = ts_art
+    estado_metas["escritura_atomica"] = "SI"
+    escribir_json_atomico(cfg.archivo_estado_metas, estado_metas)
+
+    # Construir traders_vivo.json (3 slots fijos)
+    slots_payload = {}
+    for sl in SLOTS_FIJOS:
+        encontrado = next(((tk, info) for tk, info in pos.items() if info.get("slot") == sl), None)
+        if encontrado:
+            tk_a, inf = encontrado
+            slots_payload[sl] = {
+                "estado": "ACTIVO",
+                "moneda_par": inf.get("symbol", f"{tk_a}USDT"),
+                "capital_asignado": inf.get("asignacion_usd", cfg.asignacion_por_slot_usd),
+                "fecha_entrada": inf.get("abierta_art", ""),
+                "precio_entrada": inf.get("precio_entrada"),
+                "precio_actual": inf.get("precio_actual", inf.get("precio_entrada")),
+                "stop_loss": inf.get("stop_loss"),
+                "tp1": inf.get("tp1"),
+                "trailing": "OFF",
+                "motivo_entrada": inf.get("motivo_entrada", "EN OPERACIÓN"),
+            }
+        else:
+            slots_payload[sl] = {
+                "estado": "PAUSADO" if pausar_por_meta else "EN ESPERA",
+                "moneda_par": "",
+                "capital_asignado": cfg.asignacion_por_slot_usd,
+                "fecha_entrada": "",
+                "precio_entrada": "",
+                "precio_actual": "",
+                "stop_loss": "",
+                "tp1": "",
+                "trailing": "OFF",
+                "motivo_entrada": "META SEMANAL CUMPLIDA" if pausar_por_meta else "Sin posición abierta • listo p/ relevo",
+            }
+
+    traders_vivo = {
+        "id_ciclo": id_ciclo,
+        "timestamp_art": ts_art,
+        "escritura_atomica": "SI",
+        "slots": slots_payload,
+        "cierres_recientes": state.get("cierres_recientes", []),
+        "stats": state.get("stats", {}),
+    }
+    escribir_json_atomico(cfg.archivo_traders_vivo, traders_vivo)
     escribir_json_atomico(cfg.archivo_state_trader, state)
-    return {"accion": " | ".join(acciones) if acciones else "SIN_OPERACIONES", "state": state}
+    return {"accion": " | ".join(acciones) if acciones else "SIN_OPERACIONES", "state": state, "traders_vivo": traders_vivo}
 
 
 # ============================================================
-# TELEGRAM EXCLUSIVO TOPIC 201126 (Respaldo trader ia beta)
+# ESPEJO UNIDIRECCIONAL: JSON -> RESPALDO_TRADER_IA-v8.xlsx
 # ============================================================
-def enviar_telegram(
-    session: requests.Session,
-    cfg: ConfigBeta,
-    texto_html: str,
-    ruta_excel: str = "",
-) -> bool:
+def sincronizar_excel_desde_json(cfg: ConfigBeta, estado_metas: dict, paquete: dict, traders_vivo: dict) -> bool:
+    ruta = cfg.archivo_excel_respaldo
+    if not os.path.isfile(ruta):
+        print(f"[SYNC] Omitido: no existe {ruta}", flush=True)
+        return False
+
+    try:
+        wb = load_workbook(ruta, data_only=False)
+    except Exception as exc:
+        print(f"[SYNC] Error abriendo {ruta}: {exc}", flush=True)
+        return False
+
+    ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+    id_ciclo = str(paquete.get("id_ciclo") or estado_metas.get("id_ciclo") or "")
+
+    # 1) 0_CALCULADORA_METAS (solo celdas de entrada, jamás tocar fórmulas)
+    if "0_CALCULADORA_METAS" in wb.sheetnames:
+        ws0 = wb["0_CALCULADORA_METAS"]
+        ws0["B3"] = float(estado_metas.get("Meta_Semanal_USD", cfg.meta_semanal_default_usd))
+        ws0["B7"] = float(estado_metas.get("Capital_Total_USD", cfg.capital_total_usd))
+        ws0["B8"] = float(estado_metas.get("Reserva_USDT_Pct", cfg.reserva_usdt_pct / 100.0))
+        ws0["B9"] = int(estado_metas.get("Slots_Activos", cfg.max_posiciones_abiertas))
+        ws0["B10"] = int(estado_metas.get("Dias_Operativos_Semana", cfg.dias_operativos_semana))
+        ws0["B21"] = str(estado_metas.get("Accion_Al_Cumplir_Meta", cfg.accion_al_cumplir_meta))
+        if id_ciclo:
+            ws0["F2"] = id_ciclo
+        ws0["G2"] = ts_art
+
+        pnl_dias = estado_metas.get("pnl_diario_usd") or {}
+        for d_idx, fila in DIAS_SEMANA_FILA.items():
+            ws0.cell(fila, 3, round(float(pnl_dias.get(str(d_idx), 0.0)), 2))
+
+    # 2) 8_TRADER_VIVO (3 slots + historial de cierres)
+    if "8_TRADER_VIVO" in wb.sheetnames:
+        ws8 = wb["8_TRADER_VIVO"]
+        slots_data = (traders_vivo or {}).get("slots") or {}
+        for i, sl in enumerate(SLOTS_FIJOS):
+            r = 6 + i
+            sd = slots_data.get(sl) or {}
+            ws8.cell(r, 2, sd.get("estado", "EN ESPERA"))
+            ws8.cell(r, 3, sd.get("moneda_par", ""))
+            ws8.cell(r, 5, sd.get("fecha_entrada", ""))
+            ws8.cell(r, 6, sd.get("precio_entrada", ""))
+            ws8.cell(r, 7, sd.get("precio_actual", ""))
+            ws8.cell(r, 8, sd.get("stop_loss", ""))
+            ws8.cell(r, 9, sd.get("tp1", ""))
+            ws8.cell(r, 10, sd.get("trailing", "OFF"))
+            ws8.cell(r, 13, sd.get("motivo_entrada", ""))
+
+        cierres = (traders_vivo or {}).get("cierres_recientes") or []
+        for idx, c in enumerate(cierres[-20:]):
+            r = 25 + idx
+            ws8.cell(r, 2, c.get("slot", ""))
+            ws8.cell(r, 3, c.get("moneda", ""))
+            ws8.cell(r, 4, c.get("par_spot", ""))
+            ws8.cell(r, 5, c.get("fecha_entrada", ""))
+            ws8.cell(r, 6, c.get("precio_entrada", ""))
+            ws8.cell(r, 7, c.get("fecha_salida", ""))
+            ws8.cell(r, 8, c.get("precio_salida", ""))
+            ws8.cell(r, 9, c.get("capital_usd", ""))
+            ws8.cell(r, 14, c.get("motivo_salida", ""))
+            ws8.cell(r, 15, c.get("detalle_operacion", ""))
+            ws8.cell(r, 16, c.get("analisis_mejora", ""))
+
+    # 3) 7_SUPERVISOR_CONTROL (Bloque 3 JSON + Bloque 5 log append-only)
+    if "7_SUPERVISOR_CONTROL" in wb.sheetnames:
+        ws7 = wb["7_SUPERVISOR_CONTROL"]
+        cola_obj = cargar_json(cfg.archivo_cola_relevos, {})
+        meta_json_rows = [
+            (17, estado_metas),
+            (18, cola_obj),
+            (19, traders_vivo),
+            (20, {"id_ciclo": id_ciclo, "timestamp_art": ts_art, "escritura_atomica": "SI"}),
+        ]
+        for r, obj in meta_json_rows:
+            ws7.cell(r, 3, str(obj.get("id_ciclo") or id_ciclo))
+            ws7.cell(r, 4, str(obj.get("timestamp_art") or obj.get("updated_at_art") or ts_art))
+            ws7.cell(r, 5, "SI")
+            ws7.cell(r, 6, contar_nulls_json(obj))
+
+        ultimos_logs = leer_ultimas_lineas_jsonl(cfg.archivo_supervisor_jsonl, n=15)
+        for idx, ev in enumerate(ultimos_logs):
+            r = 37 + idx
+            ws7.cell(r, 1, str(ev.get("fecha_hora_art") or ""))
+            ws7.cell(r, 2, str(ev.get("id_ciclo") or ""))
+            ws7.cell(r, 3, str(ev.get("modulo") or ""))
+            ws7.cell(r, 4, str(ev.get("pregunta_id") or ""))
+            ws7.cell(r, 5, str(ev.get("evidencia") or ""))
+            ws7.cell(r, 6, str(ev.get("dictamen") or "OK"))
+            ws7.cell(r, 7, str(ev.get("alerta_enviada") or "NO"))
+            ws7.cell(r, 8, str(ev.get("accion") or ""))
+
+    tmp_xlsx = f"{ruta}.tmp.xlsx"
+    try:
+        wb.save(tmp_xlsx)
+        wb.close()
+        os.replace(tmp_xlsx, ruta)
+        return True
+    except Exception as exc:
+        print(f"[SYNC] Error guardando {ruta}: {exc}", flush=True)
+        return False
+
+
+# ============================================================
+# TELEGRAM EXCLUSIVO TOPIC 201126
+# ============================================================
+def enviar_telegram(session: requests.Session, cfg: ConfigBeta, texto_html: str, ruta_excel: str = "") -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
         print("[TG] Omitido: falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID", flush=True)
         return False
@@ -712,40 +1139,38 @@ def enviar_telegram(
         r = session.post(f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage", json=payload, timeout=12)
         ok_msg = r.status_code == 200
         if not ok_msg:
-            print(f"[TG] sendMessage status={r.status_code} topic={cfg.telegram_topic_id} resp={r.text[:250]}", flush=True)
+            print(f"[TG] sendMessage status={r.status_code} resp={r.text[:250]}", flush=True)
     except Exception as exc:
         print(f"[TG] Error sendMessage: {exc}", flush=True)
 
     if cfg.enviar_excel_telegram and ruta_excel and os.path.isfile(ruta_excel):
         try:
-            data = {
-                "chat_id": cfg.telegram_chat_id,
-                "message_thread_id": str(cfg.telegram_topic_id),
-            }
             with open(ruta_excel, "rb") as fh:
                 r_doc = session.post(
                     f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendDocument",
-                    data=data,
+                    data={"chat_id": cfg.telegram_chat_id, "message_thread_id": str(cfg.telegram_topic_id)},
                     files={"document": (os.path.basename(ruta_excel), fh)},
                     timeout=25,
                 )
-            if r_doc.status_code != 200:
-                print(f"[TG] sendDocument status={r_doc.status_code} topic={cfg.telegram_topic_id} resp={r_doc.text[:250]}", flush=True)
             return ok_msg or (r_doc.status_code == 200)
         except Exception as exc:
             print(f"[TG] Error sendDocument: {exc}", flush=True)
-
     return ok_msg
 
 
-def construir_mensaje_html(paquete: dict, res_trader: dict, cfg: ConfigBeta) -> str:
+def construir_mensaje_html(paquete: dict, res_trader: dict, estado_metas: dict, cfg: ConfigBeta, cambio_tg: str = "") -> str:
     btc = paquete.get("btc") or {}
     st = (res_trader.get("state") or {}).get("stats") or {}
     abiertas = list(((res_trader.get("state") or {}).get("posiciones_abiertas") or {}).keys())
     autorizadas = [o["ticker"] for o in (paquete.get("ordenes") or []) if o.get("autorizado")]
+    meta_sem = float(estado_metas.get("Meta_Semanal_USD", 0.0))
+    pnl_sem = sum(float(v or 0.0) for v in (estado_metas.get("pnl_diario_usd") or {}).values())
+    pct_meta = (pnl_sem / meta_sem * 100.0) if meta_sem > 0 else 0.0
+
     lineas = [
         f"🤖 <b>TRADER IA BETA {html.escape(VERSION_BOT)}</b> [{html.escape(cfg.modo_operacion)}]",
         f"Ciclo Excel: <code>{html.escape(str(paquete.get('id_ciclo') or 'SIN_ID'))}</code>",
+        f"Meta sem: <b>${meta_sem:,.2f}</b> | PnL sem: <b>${pnl_sem:+.2f}</b> ({pct_meta:.1f}%)",
         f"BTC 5m cerrado: <b>{btc.get('btc_var_5m')}%</b> | Shock: <b>{btc.get('btc_shock')}</b>",
         f"Jefe global: <b>{'AUTORIZADO' if paquete.get('autorizado_global') else 'BLOQUEADO'}</b> {html.escape(str(paquete.get('motivo_bloqueo') or ''))}",
         f"Señales autorizadas ({len(autorizadas)}): <code>{html.escape(', '.join(autorizadas) or 'Ninguna')}</code>",
@@ -753,6 +1178,8 @@ def construir_mensaje_html(paquete: dict, res_trader: dict, cfg: ConfigBeta) -> 
         f"Stats: G={st.get('ganadoras', 0)} | P={st.get('perdedoras', 0)} | Emp={st.get('empates_neutros', 0)} | PnL=${st.get('pnl_usd', 0.0):+.2f}",
         f"Acción: {html.escape(str(res_trader.get('accion')))}",
     ]
+    if cambio_tg:
+        lineas.append(f"Telegram: {html.escape(cambio_tg)}")
     return "\n".join(lineas)
 
 
@@ -782,18 +1209,31 @@ def main():
     try:
         while True:
             ciclo += 1
+            estado_metas = cargar_estado_metas(cfg)
+            cambio_tg = ""
+            if not args.no_telegram:
+                estado_metas, cambio_tg = revisar_comandos_telegram(session, cfg, estado_metas)
+
             paquete = ejecutar_jefe_auditor(session, cfg)
-            res_trader = ejecutar_trader_ia(paquete, cfg)
+            res_trader = ejecutar_trader_ia(paquete, cfg, estado_metas)
+            sincronizar_excel_desde_json(cfg, estado_metas, paquete, res_trader.get("traders_vivo") or {})
+
             print(
                 f"[{paquete.get('actualizado_art')}] Ciclo={ciclo} ID={paquete.get('id_ciclo')} "
-                f"Topic={cfg.telegram_topic_id} Accion={res_trader.get('accion')}",
+                f"Meta=${estado_metas.get('Meta_Semanal_USD')} Topic={cfg.telegram_topic_id} "
+                f"Accion={res_trader.get('accion')}",
                 flush=True,
             )
-            if not args.no_telegram and (ciclo == 1 or cfg.enviar_telegram_cada_ciclo or res_trader.get("accion") != "SIN_OPERACIONES"):
+            if not args.no_telegram and (
+                ciclo == 1
+                or cfg.enviar_telegram_cada_ciclo
+                or res_trader.get("accion") != "SIN_OPERACIONES"
+                or bool(cambio_tg)
+            ):
                 enviar_telegram(
                     session,
                     cfg,
-                    construir_mensaje_html(paquete, res_trader, cfg),
+                    construir_mensaje_html(paquete, res_trader, estado_metas, cfg, cambio_tg=cambio_tg),
                     ruta_excel=cfg.archivo_excel_respaldo,
                 )
             if max_ciclos > 0 and ciclo >= max_ciclos:
