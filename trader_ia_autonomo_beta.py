@@ -7,7 +7,7 @@ Separación estricta:
   ASISTENTE / JEFE (Audita y Firma)  -> orden_paquete_trader.json + cola_relevos.json
   TRADER IA (3 Slots en relevo)      -> traders_vivo.json + trader_state.json
   SUPERVISOR (Control P1-P10 / Veto) -> supervisor_control.jsonl
-  ESPEJO UNIDIRECCIONAL (JSON->XLSX) -> RESPALDO_TRADER_IA-v8.xlsx (sin pisar fórmulas)
+  ESPEJO UNIDIRECCIONAL (JSON->XLSX) -> RESPALDO_TRADER_IA-v8.xlsx / v7 (sin pisar fórmulas)
 """
 
 import argparse
@@ -32,6 +32,7 @@ for mod, pkg in [("requests", "requests"), ("openpyxl", "openpyxl")]:
 
 import requests
 from openpyxl import load_workbook
+from openpyxl.cell.cell import MergedCell
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -147,6 +148,14 @@ def _parsear_topic_id(raw: str, default: int = DEFAULT_TELEGRAM_TOPIC_ID) -> int
         return default
     val = int(m.group(1))
     return val if val > 0 else default
+
+
+def escribir_celda_segura(ws, fila: int, col: int, valor) -> bool:
+    celda = ws.cell(row=fila, column=col)
+    if isinstance(celda, MergedCell):
+        return False
+    celda.value = valor
+    return True
 
 
 def escribir_json_atomico(ruta: str, payload: dict) -> None:
@@ -317,7 +326,6 @@ def cargar_estado_metas(cfg: ConfigBeta) -> dict:
             estado[k] = v
     if not isinstance(estado.get("pnl_diario_usd"), dict):
         estado["pnl_diario_usd"] = default["pnl_diario_usd"]
-    # Sincronizar cfg en memoria desde el JSON (fuente de verdad)
     cfg.capital_total_usd = float(estado.get("Capital_Total_USD", cfg.capital_total_usd))
     cfg.reserva_usdt_pct = float(estado.get("Reserva_USDT_Pct", cfg.reserva_usdt_pct / 100.0)) * 100.0
     cfg.max_posiciones_abiertas = int(estado.get("Slots_Activos", cfg.max_posiciones_abiertas))
@@ -761,7 +769,6 @@ def ejecutar_jefe_auditor(session: requests.Session, cfg: ConfigBeta) -> dict:
     }
     escribir_json_atomico(cfg.archivo_orden_jefe, paquete)
 
-    # Guardar cola_relevos.json (fuente viva de relevos)
     cola = {
         "id_ciclo": id_ciclo,
         "timestamp_art": ahora_str,
@@ -821,7 +828,6 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
         })
         return {"accion": "PAUSADO_KILLSWITCH", "state": state}
 
-    # Verificar si ya se cumplió la meta semanal
     meta_sem = float(estado_metas.get("Meta_Semanal_USD", cfg.meta_semanal_default_usd))
     pnl_sem_actual = sum(float(v or 0.0) for v in (estado_metas.get("pnl_diario_usd") or {}).values())
     meta_cumplida = meta_sem > 0 and pnl_sem_actual >= meta_sem
@@ -829,7 +835,6 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
 
     id_ciclo = str(paquete.get("id_ciclo") or "")
     pos = state.setdefault("posiciones_abiertas", {})
-    # Asegurar slot asignado en posiciones heredadas
     for tk_old, p_old in pos.items():
         if not p_old.get("slot"):
             p_old["slot"] = _asignar_slot_libre({k: v for k, v in pos.items() if k != tk_old})
@@ -864,7 +869,6 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
             st = state.setdefault("stats", {"ganadoras": 0, "perdedoras": 0, "empates_neutros": 0, "pnl_usd": 0.0})
             st["pnl_usd"] = round(float(st.get("pnl_usd", 0.0)) + pnl_usd, 2)
 
-            # Sumar al día actual en estado_metas.json
             pnl_dias = estado_metas.setdefault("pnl_diario_usd", {})
             pnl_dias[dia_idx] = round(float(pnl_dias.get(dia_idx, 0.0)) + pnl_usd, 2)
             estado_metas["updated_at_art"] = ts_art
@@ -962,13 +966,11 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
 
         state["ejecuciones_id_ciclo"] = state["ejecuciones_id_ciclo"][-500:]
 
-    # Actualizar estado_metas.json
     estado_metas["id_ciclo"] = id_ciclo
     estado_metas["updated_at_art"] = ts_art
     estado_metas["escritura_atomica"] = "SI"
     escribir_json_atomico(cfg.archivo_estado_metas, estado_metas)
 
-    # Construir traders_vivo.json (3 slots fijos)
     slots_payload = {}
     for sl in SLOTS_FIJOS:
         encontrado = next(((tk, info) for tk, info in pos.items() if info.get("slot") == sl), None)
@@ -1014,7 +1016,7 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
 
 
 # ============================================================
-# ESPEJO UNIDIRECCIONAL: JSON -> RESPALDO_TRADER_IA-v8.xlsx
+# ESPEJO UNIDIRECCIONAL: JSON -> XLSX (compatible con v7 y v8)
 # ============================================================
 def sincronizar_excel_desde_json(cfg: ConfigBeta, estado_metas: dict, paquete: dict, traders_vivo: dict) -> bool:
     ruta = cfg.archivo_excel_respaldo
@@ -1031,22 +1033,22 @@ def sincronizar_excel_desde_json(cfg: ConfigBeta, estado_metas: dict, paquete: d
     ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
     id_ciclo = str(paquete.get("id_ciclo") or estado_metas.get("id_ciclo") or "")
 
-    # 1) 0_CALCULADORA_METAS (solo celdas de entrada, jamás tocar fórmulas)
+    # 1) 0_CALCULADORA_METAS (solo celdas de entrada, sin pisar fórmulas ni celdas combinadas)
     if "0_CALCULADORA_METAS" in wb.sheetnames:
         ws0 = wb["0_CALCULADORA_METAS"]
-        ws0["B3"] = float(estado_metas.get("Meta_Semanal_USD", cfg.meta_semanal_default_usd))
-        ws0["B7"] = float(estado_metas.get("Capital_Total_USD", cfg.capital_total_usd))
-        ws0["B8"] = float(estado_metas.get("Reserva_USDT_Pct", cfg.reserva_usdt_pct / 100.0))
-        ws0["B9"] = int(estado_metas.get("Slots_Activos", cfg.max_posiciones_abiertas))
-        ws0["B10"] = int(estado_metas.get("Dias_Operativos_Semana", cfg.dias_operativos_semana))
-        ws0["B21"] = str(estado_metas.get("Accion_Al_Cumplir_Meta", cfg.accion_al_cumplir_meta))
+        escribir_celda_segura(ws0, 3, 2, float(estado_metas.get("Meta_Semanal_USD", cfg.meta_semanal_default_usd)))
+        escribir_celda_segura(ws0, 7, 2, float(estado_metas.get("Capital_Total_USD", cfg.capital_total_usd)))
+        escribir_celda_segura(ws0, 8, 2, float(estado_metas.get("Reserva_USDT_Pct", cfg.reserva_usdt_pct / 100.0)))
+        escribir_celda_segura(ws0, 9, 2, int(estado_metas.get("Slots_Activos", cfg.max_posiciones_abiertas)))
+        escribir_celda_segura(ws0, 10, 2, int(estado_metas.get("Dias_Operativos_Semana", cfg.dias_operativos_semana)))
+        escribir_celda_segura(ws0, 21, 2, str(estado_metas.get("Accion_Al_Cumplir_Meta", cfg.accion_al_cumplir_meta)))
         if id_ciclo:
-            ws0["F2"] = id_ciclo
-        ws0["G2"] = ts_art
+            escribir_celda_segura(ws0, 2, 6, id_ciclo)
+        escribir_celda_segura(ws0, 2, 7, ts_art)
 
         pnl_dias = estado_metas.get("pnl_diario_usd") or {}
         for d_idx, fila in DIAS_SEMANA_FILA.items():
-            ws0.cell(fila, 3, round(float(pnl_dias.get(str(d_idx), 0.0)), 2))
+            escribir_celda_segura(ws0, fila, 3, round(float(pnl_dias.get(str(d_idx), 0.0)), 2))
 
     # 2) 8_TRADER_VIVO (3 slots + historial de cierres)
     if "8_TRADER_VIVO" in wb.sheetnames:
@@ -1055,58 +1057,66 @@ def sincronizar_excel_desde_json(cfg: ConfigBeta, estado_metas: dict, paquete: d
         for i, sl in enumerate(SLOTS_FIJOS):
             r = 6 + i
             sd = slots_data.get(sl) or {}
-            ws8.cell(r, 2, sd.get("estado", "EN ESPERA"))
-            ws8.cell(r, 3, sd.get("moneda_par", ""))
-            ws8.cell(r, 5, sd.get("fecha_entrada", ""))
-            ws8.cell(r, 6, sd.get("precio_entrada", ""))
-            ws8.cell(r, 7, sd.get("precio_actual", ""))
-            ws8.cell(r, 8, sd.get("stop_loss", ""))
-            ws8.cell(r, 9, sd.get("tp1", ""))
-            ws8.cell(r, 10, sd.get("trailing", "OFF"))
-            ws8.cell(r, 13, sd.get("motivo_entrada", ""))
+            escribir_celda_segura(ws8, r, 2, sd.get("estado", "EN ESPERA"))
+            escribir_celda_segura(ws8, r, 3, sd.get("moneda_par", ""))
+            escribir_celda_segura(ws8, r, 5, sd.get("fecha_entrada", ""))
+            escribir_celda_segura(ws8, r, 6, sd.get("precio_entrada", ""))
+            escribir_celda_segura(ws8, r, 7, sd.get("precio_actual", ""))
+            escribir_celda_segura(ws8, r, 8, sd.get("stop_loss", ""))
+            escribir_celda_segura(ws8, r, 9, sd.get("tp1", ""))
+            escribir_celda_segura(ws8, r, 10, sd.get("trailing", "OFF"))
+            escribir_celda_segura(ws8, r, 13, sd.get("motivo_entrada", ""))
 
         cierres = (traders_vivo or {}).get("cierres_recientes") or []
         for idx, c in enumerate(cierres[-20:]):
             r = 25 + idx
-            ws8.cell(r, 2, c.get("slot", ""))
-            ws8.cell(r, 3, c.get("moneda", ""))
-            ws8.cell(r, 4, c.get("par_spot", ""))
-            ws8.cell(r, 5, c.get("fecha_entrada", ""))
-            ws8.cell(r, 6, c.get("precio_entrada", ""))
-            ws8.cell(r, 7, c.get("fecha_salida", ""))
-            ws8.cell(r, 8, c.get("precio_salida", ""))
-            ws8.cell(r, 9, c.get("capital_usd", ""))
-            ws8.cell(r, 14, c.get("motivo_salida", ""))
-            ws8.cell(r, 15, c.get("detalle_operacion", ""))
-            ws8.cell(r, 16, c.get("analisis_mejora", ""))
+            escribir_celda_segura(ws8, r, 2, c.get("slot", ""))
+            escribir_celda_segura(ws8, r, 3, c.get("moneda", ""))
+            escribir_celda_segura(ws8, r, 4, c.get("par_spot", ""))
+            escribir_celda_segura(ws8, r, 5, c.get("fecha_entrada", ""))
+            escribir_celda_segura(ws8, r, 6, c.get("precio_entrada", ""))
+            escribir_celda_segura(ws8, r, 7, c.get("fecha_salida", ""))
+            escribir_celda_segura(ws8, r, 8, c.get("precio_salida", ""))
+            escribir_celda_segura(ws8, r, 9, c.get("capital_usd", ""))
+            escribir_celda_segura(ws8, r, 14, c.get("motivo_salida", ""))
+            escribir_celda_segura(ws8, r, 15, c.get("detalle_operacion", ""))
+            escribir_celda_segura(ws8, r, 16, c.get("analisis_mejora", ""))
 
-    # 3) 7_SUPERVISOR_CONTROL (Bloque 3 JSON + Bloque 5 log append-only)
+    # 3) 7_SUPERVISOR_CONTROL (compatible con v7 y v8, protegido contra MergedCell)
     if "7_SUPERVISOR_CONTROL" in wb.sheetnames:
         ws7 = wb["7_SUPERVISOR_CONTROL"]
-        cola_obj = cargar_json(cfg.archivo_cola_relevos, {})
-        meta_json_rows = [
-            (17, estado_metas),
-            (18, cola_obj),
-            (19, traders_vivo),
-            (20, {"id_ciclo": id_ciclo, "timestamp_art": ts_art, "escritura_atomica": "SI"}),
-        ]
-        for r, obj in meta_json_rows:
-            ws7.cell(r, 3, str(obj.get("id_ciclo") or id_ciclo))
-            ws7.cell(r, 4, str(obj.get("timestamp_art") or obj.get("updated_at_art") or ts_art))
-            ws7.cell(r, 5, "SI")
-            ws7.cell(r, 6, contar_nulls_json(obj))
+        es_v8 = "JSON EN VIVO" in str(ws7["A15"].value or "").upper()
+        if es_v8:
+            cola_obj = cargar_json(cfg.archivo_cola_relevos, {})
+            meta_json_rows = [
+                (17, estado_metas),
+                (18, cola_obj),
+                (19, traders_vivo),
+                (20, {"id_ciclo": id_ciclo, "timestamp_art": ts_art, "escritura_atomica": "SI"}),
+            ]
+            for r, obj in meta_json_rows:
+                escribir_celda_segura(ws7, r, 3, str(obj.get("id_ciclo") or id_ciclo))
+                escribir_celda_segura(ws7, r, 4, str(obj.get("timestamp_art") or obj.get("updated_at_art") or ts_art))
+                escribir_celda_segura(ws7, r, 5, "SI")
+                escribir_celda_segura(ws7, r, 6, contar_nulls_json(obj))
+            fila_log_inicio = 37
+        else:
+            fila_log_inicio = 20
 
         ultimos_logs = leer_ultimas_lineas_jsonl(cfg.archivo_supervisor_jsonl, n=15)
         for idx, ev in enumerate(ultimos_logs):
-            r = 37 + idx
-            ws7.cell(r, 1, str(ev.get("fecha_hora_art") or ""))
-            ws7.cell(r, 2, str(ev.get("id_ciclo") or ""))
-            ws7.cell(r, 3, str(ev.get("modulo") or ""))
-            ws7.cell(r, 4, str(ev.get("pregunta_id") or ""))
-            ws7.cell(r, 5, str(ev.get("evidencia") or ""))
-            ws7.cell(r, 6, str(ev.get("dictamen") or "OK"))
-            ws7.cell(r, 7, str(ev.get("alerta_enviada") or "NO"))
-            ws7.cell(r, 8, str(ev.get("accion") or ""))
+            r = fila_log_inicio + idx
+            escribir_celda_segura(ws7, r, 1, str(ev.get("fecha_hora_art") or ""))
+            escribir_celda_segura(ws7, r, 2, str(ev.get("id_ciclo") or ""))
+            escribir_celda_segura(ws7, r, 3, str(ev.get("modulo") or ""))
+            escribir_celda_segura(ws7, r, 4, str(ev.get("pregunta_id") or ""))
+            escribir_celda_segura(ws7, r, 5, str(ev.get("evidencia") or ""))
+            escribir_celda_segura(ws7, r, 6, str(ev.get("dictamen") or "OK"))
+            if es_v8:
+                escribir_celda_segura(ws7, r, 7, str(ev.get("alerta_enviada") or "NO"))
+                escribir_celda_segura(ws7, r, 8, str(ev.get("accion") or ""))
+            else:
+                escribir_celda_segura(ws7, r, 7, str(ev.get("accion") or ""))
 
     tmp_xlsx = f"{ruta}.tmp.xlsx"
     try:
