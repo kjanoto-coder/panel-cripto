@@ -1,4 +1,4 @@
-name: Supervisor Gatekeeper (Auditoria v1.8)
+name: Supervisor Gatekeeper (Auditoria v1.9)
 
 on:
   workflow_run:
@@ -65,14 +65,14 @@ jobs:
       - name: Instalar dependencias
         run: pip install --disable-pip-version-check --quiet openpyxl
 
-      - name: Ejecutar Supervisor Gatekeeper
+      - name: Ejecutar Supervisor Gatekeeper v1.9
         env:
           FUENTE_USADA: ${{ inputs.fuente_usada || 'MATRIZ_CENTRAL' }}
           WRITE_MANIFEST: ${{ inputs.write_manifest || 'true' }}
           MODO_ESTRICTO: ${{ inputs.modo_estricto || 'false' }}
         run: |
           set -euo pipefail
-          CMD=(python supervisor_pipeline.py --fuente-usada "$FUENTE_USADA" --out reporte_auditoria.json)
+          CMD=(python supervisor_general_v1_9.py --fuente-usada "$FUENTE_USADA" --out reporte_auditoria.json)
           if [ "$WRITE_MANIFEST" = "true" ]; then
             CMD+=(--write-manifest)
           fi
@@ -81,16 +81,21 @@ jobs:
           fi
           "${CMD[@]}"
 
-      - name: Mostrar resumen de auditoria en el log
+      - name: Mostrar resumen de auditoria y orden en el log
         if: always()
         run: |
+          if [ -f supervisor_general_orden.json ]; then
+            echo "=== ORDEN GLOBAL PARA TRADER BETA ==="
+            cat supervisor_general_orden.json
+          fi
           if [ -f reporte_auditoria.json ]; then
-            python -c "import json; d=json.load(open('reporte_auditoria.json', encoding='utf-8')); print(json.dumps(d, ensure_ascii=False, indent=2)[:6000])"
+            echo "=== RESUMEN REPORTE AUDITORIA ==="
+            python -c "import json; d=json.load(open('reporte_auditoria.json', encoding='utf-8')); print(json.dumps({k: d.get(k) for k in ('overall_status','fail_count','warn_count','beta_bridge','orden_general','sync_audit')}, ensure_ascii=False, indent=2))"
           else
             echo "No se generó reporte_auditoria.json"
           fi
 
-      - name: Subir reporte de auditoria como artifact
+      - name: Subir reporte y orden como artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -100,29 +105,35 @@ jobs:
           path: |
             reporte_auditoria.json
             manifest_ciclo.json
+            supervisor_general_orden.json
 
-      - name: Guardar manifest_ciclo.json y reporte_auditoria.json
-        if: success() && (github.event_name != 'workflow_dispatch' || inputs.write_manifest == 'true')
+      - name: Guardar archivos exclusivos del Supervisor General
+        if: always() && steps.auditoria.outcome != 'skipped'
         run: |
           set -euo pipefail
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           ARCHIVOS=()
-          for f in manifest_ciclo.json reporte_auditoria.json; do
+          # Solo archivos cuyo dueño exclusivo es el Supervisor General
+          for f in reporte_auditoria.json supervisor_general_orden.json; do
             if [ -f "$f" ]; then
               git add -f "$f"
               ARCHIVOS+=("$f")
             fi
           done
+          if [ "${{ inputs.write_manifest || 'true' }}" = "true" ] && [ -f manifest_ciclo.json ]; then
+            git add -f manifest_ciclo.json
+            ARCHIVOS+=("manifest_ciclo.json")
+          fi
 
           if git diff --cached --quiet; then
-            echo "Sin cambios en manifest_ciclo.json o reporte_auditoria.json."
+            echo "Sin cambios en archivos del Supervisor General."
             exit 0
           fi
 
           TS="$(date -u +'%Y-%m-%d %H:%M UTC')"
-          git commit -m "chore(supervisor): actualizar manifest y reporte v1.8 (${TS}) [skip ci]"
+          git commit -m "chore(supervisor): actualizar manifest, reporte y orden v1.9 (${TS}) [skip ci]"
 
           PUSH_OK=0
           for attempt in 1 2 3; do
@@ -138,7 +149,7 @@ jobs:
               [ -f "$f" ] && git add -f "$f"
             done
             if ! git diff --cached --quiet; then
-              git commit -m "chore(supervisor): actualizar manifest y reporte v1.8 (${TS}) [skip ci]"
+              git commit -m "chore(supervisor): actualizar manifest, reporte y orden v1.9 (${TS}) [skip ci]"
             fi
             sleep 6
           done
