@@ -61,7 +61,7 @@ jobs:
           REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
           cd "$REPO_ROOT"
           test -f "trader_ia_autonomo_beta.py" || { echo "ERROR: Falta trader_ia_autonomo_beta.py"; exit 1; }
-          test -f "RESPALDO_TRADER_IA-v7_DESCARGA.xlsx" || { echo "ERROR: Falta RESPALDO_TRADER_IA-v7_DESCARGA.xlsx"; exit 1; }
+          test -f "RESPALDO_TRADER_IA-v8.xlsx" || { echo "ERROR: Falta RESPALDO_TRADER_IA-v8.xlsx"; exit 1; }
 
       - name: Ejecutar trader autonomo beta
         shell: bash
@@ -71,7 +71,7 @@ jobs:
           TELEGRAM_ALLOWED_USER_ID: ${{ secrets.TELEGRAM_ALLOWED_USER_ID }}
           # Fijo en el tópico nuevo para NO pisar el bot viejo (18574)
           TELEGRAM_TOPIC_ID: "201126"
-          ARCHIVO_EXCEL_RESPALDO: "RESPALDO_TRADER_IA-v7_DESCARGA.xlsx"
+          ARCHIVO_EXCEL_RESPALDO: "RESPALDO_TRADER_IA-v8.xlsx"
           ESTADO_METAS_JSON: "estado_metas.json"
           COLA_RELEVOS_JSON: "cola_relevos.json"
           TRADERS_VIVO_JSON: "traders_vivo.json"
@@ -79,6 +79,8 @@ jobs:
           PASE_JEFE_JSON: "orden_paquete_trader.json"
           TRADER_STATE_JSON: "trader_state.json"
           TRADER_LOG_JSONL: "trader_decisions_log.jsonl"
+          SUPERVISOR_BETA_STATUS_JSON: "supervisor_beta_status.json"
+          SUPERVISOR_GENERAL_ORDEN_JSON: "supervisor_general_orden.json"
           MODO_OPERACION: ${{ github.event.inputs.modo || 'SHADOW' }}
           TRADER_PAUSADO: ${{ github.event.inputs.pausado || '0' }}
           ENVIAR_TELEGRAM_CADA_CICLO: "true"
@@ -99,7 +101,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add \
+          # Solo archivos cuyo dueño exclusivo es el Carril Rápido Beta
+          # (NO incluye supervisor_general_orden.json ni reporte_auditoria.json)
+          for f in \
+            supervisor_beta_status.json \
             estado_metas.json \
             cola_relevos.json \
             traders_vivo.json \
@@ -107,13 +112,17 @@ jobs:
             orden_paquete_trader.json \
             trader_state.json \
             trader_decisions_log.jsonl \
-            RESPALDO_TRADER_IA-v7_DESCARGA.xlsx || true
+            RESPALDO_TRADER_IA-v8.xlsx; do
+            if [ -f "$f" ]; then
+              git add "$f"
+            fi
+          done
 
           if git diff --staged --quiet; then
             echo "Sin cambios para commitear."
             exit 0
           fi
-          git commit -m "chore(beta): actualizar JSON en vivo y respaldo Excel [skip ci]"
+          git commit -m "chore(beta): actualizar JSON en vivo, estado y respaldo Excel v8 [skip ci]"
 
           RAMA="$(git rev-parse --abbrev-ref HEAD)"
           for intento in 1 2 3 4; do
