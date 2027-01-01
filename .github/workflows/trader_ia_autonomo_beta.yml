@@ -38,7 +38,7 @@ jobs:
       - name: Descargar repositorio actualizado
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configurar Python 3.11
         uses: actions/setup-python@v5
@@ -60,8 +60,8 @@ jobs:
           set -euo pipefail
           REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
           cd "$REPO_ROOT"
-          test -f "trader_ia_autonomo_beta_v8_1.py" || { echo "ERROR: Falta trader_ia_autonomo_beta_v8_1.py"; exit 1; }
-          test -f "RESPALDO_TRADER_IA-v8.xlsx" || { echo "ERROR: Falta RESPALDO_TRADER_IA-v8.xlsx"; exit 1; }
+          test -f "trader_ia_autonomo_beta.py" || { echo "ERROR: Falta trader_ia_autonomo_beta.py"; exit 1; }
+          test -f "RESPALDO_TRADER_IA-v7_DESCARGA.xlsx" || { echo "ERROR: Falta RESPALDO_TRADER_IA-v7_DESCARGA.xlsx"; exit 1; }
 
       - name: Ejecutar trader autonomo beta
         shell: bash
@@ -71,7 +71,7 @@ jobs:
           TELEGRAM_ALLOWED_USER_ID: ${{ secrets.TELEGRAM_ALLOWED_USER_ID }}
           # Fijo en el tópico nuevo para NO pisar el bot viejo (18574)
           TELEGRAM_TOPIC_ID: "201126"
-          ARCHIVO_EXCEL_RESPALDO: "RESPALDO_TRADER_IA-v8.xlsx"
+          ARCHIVO_EXCEL_RESPALDO: "RESPALDO_TRADER_IA-v7_DESCARGA.xlsx"
           ESTADO_METAS_JSON: "estado_metas.json"
           COLA_RELEVOS_JSON: "cola_relevos.json"
           TRADERS_VIVO_JSON: "traders_vivo.json"
@@ -88,7 +88,7 @@ jobs:
           set -euo pipefail
           REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
           cd "$REPO_ROOT"
-          python -u trader_ia_autonomo_beta_v8_1.py --once
+          python -u trader_ia_autonomo_beta.py --once
 
       - name: Commit y push de artefactos beta
         shell: bash
@@ -107,7 +107,7 @@ jobs:
             orden_paquete_trader.json \
             trader_state.json \
             trader_decisions_log.jsonl \
-            RESPALDO_TRADER_IA-v8.xlsx || true
+            RESPALDO_TRADER_IA-v7_DESCARGA.xlsx || true
 
           if git diff --staged --quiet; then
             echo "Sin cambios para commitear."
