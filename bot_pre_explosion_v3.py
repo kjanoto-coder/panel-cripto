@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-bot_pre_explosion_v3_sincronizado.py (v5.27.5 - Auditoría Dic 2026: Sync JSONs + Frescura Real + Anti-Spam XLSX)
+bot_pre_explosion_v3_sincronizado.py (v5.27.6 - Sync JSONs Ganadoras + Cazador + Frescura Real + Anti-Spam XLSX)
 -----------------------------------------------------------------------------------------------------------------
 Ejecución en cadena 100% sincronizada y depurada contra el universo oficial de Cazador Táctico y Monedas Ganadoras:
-  1) Eslabón 1 (JSONs -> Contexto en vivo con guarda de frescura; Cazador V6 en modo solo lectura como fuente única)
+  1) Eslabón 1 (JSONs Cazador + Ganadoras -> Contexto en vivo con guarda de frescura; Cazador V6 solo lectura)
   2) Eslabón 2 (Reparación y Sincronización Hojas 1, 2, 3, 4, 5, 5C y 5D, sin _xlfn.AGGREGATE)
-  3) Eslabón 3 (Binance Spot Vivo + Carriles 5B/6/15 + Pre-Gatillo 2 Escalones + Append-Only Ligero + Dashboard Dinámico)
-  4) Eslabón 4 (BTC Vivo Blindado + JSONs sincronizados estado_alertas_cripto.json & pase_trader_ia.json + Telegram Topic 2464)
+  3) Eslabón 3 (Binance Spot Vivo + Carriles 5B/6/15 + Pre-Gatillo 2 Escalones + Append-Only Ligero + Dashboard)
+  4) Eslabón 4 (BTC Vivo Blindado + estado_alertas_cripto.json & pase_trader_ia.json con traza unificada + Topic 2464)
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ try:
 except Exception:
     ART_TZ = timezone(timedelta(hours=-3))
 
-BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.27.5-SYNC-JSON-FRESHNESS-SAFE)"
+BOT_NAME = "bot_pre_explosion_v3_sincronizado.py (v5.27.6-SYNC-ALL-JSONS)"
 DEFAULT_EXCEL_FILE = os.getenv(
     "AUDIT_EXCEL_PATH",
     "AUDITORIA_MAESTRA_UNIFICADA_OCT_DIC_2026_v13_MATRIZ_CENTRAL.xlsx",
@@ -1224,7 +1224,12 @@ def calcular_alineacion_5m(precio: float, cambio_24h: float, tf_data: Dict[str, 
     return puntos, f"{puntos}/4"
 
 
-def descubrir_archivos_json(primary_signals: Path, state_json: Path, pase_json: Optional[Path] = None, extra_jsons: Optional[List[Path]] = None) -> List[Path]:
+def descubrir_archivos_json(
+    primary_signals: Path,
+    state_json: Path,
+    pase_json: Optional[Path] = None,
+    extra_jsons: Optional[List[Path]] = None,
+) -> List[Path]:
     exclude_self = {
         state_json.name.lower(),
         (pase_json.name.lower() if pase_json else "pase_trader_ia.json"),
@@ -1237,7 +1242,12 @@ def descubrir_archivos_json(primary_signals: Path, state_json: Path, pase_json: 
     ]
     for p in sorted(Path(".").glob("*.json")):
         name_l = p.name.lower()
-        if name_l not in exclude_self and any(k in name_l for k in ("senal", "señal", "alerta", "estado", "cripto", "crypto", "cazador", "pre_explosion", "explosion", "matriz", "aprendizaje", "tactico")):
+        if name_l not in exclude_self and any(k in name_l for k in (
+            "senal", "señal", "alerta", "estado", "cripto", "crypto",
+            "cazador", "pre_explosion", "explosion", "matriz", "aprendizaje", "tactico",
+            # Enlace directo a Ganadoras y Radar
+            "ganadora", "pre_gatillo", "autopsia", "radar",
+        )):
             candidates.append(p)
     seen, ordered = set(), []
     for c in candidates:
@@ -1257,6 +1267,7 @@ def _extraer_items_desde_json(obj: Any, source_name: str) -> List[Dict[str, Any]
             "activos", "senales", "señales", "senales_activas_evaluadas",
             "rojas_pase_preexplosion", "alertas", "items", "data",
             "monedas", "resultados", "candidatas", "saltos_verde_a_rojo", "top_candidatas",
+            "registros", "historial", "log",
         ):
             if isinstance(obj.get(key), list):
                 raw_list.extend(obj[key])
@@ -1276,7 +1287,7 @@ def _extraer_items_desde_json(obj: Any, source_name: str) -> List[Dict[str, Any]
         cat_raw = str(item.get("catalogacion") or item.get("catalogación") or item.get("color") or "").strip().upper()
         if cat_raw in ("ROJO", "AMARILLO"):
             cat_raw = cat_raw + "A"
-        ts_raw = str(item.get("timestamp_utc") or item.get("fecha") or "")
+        ts_raw = str(item.get("timestamp_utc") or item.get("fecha") or item.get("fecha_corte") or "")
         fecha_s = ts_raw[:10] if len(ts_raw) >= 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", ts_raw[:10]) else ahora_art().strftime("%Y-%m-%d")
         p_ini = safe_float(item.get("precio_inicial") if item.get("precio_inicial") is not None else item.get("precio_actual") or item.get("precio"), 0.0)
         var24 = safe_float(item.get("var_24h") if item.get("var_24h") is not None else item.get("cambio_24h_pct"), 0.0)
@@ -1311,12 +1322,16 @@ def cargar_y_sincronizar_jsons(
     corte_cazador_art = ""
     id_ciclo_cazador = ""
     estado_cadena_cazador = ""
+    id_ciclo_ganadoras = ""
+    fecha_corte_ganadoras = ""
+    pregatillo_log_map: Dict[str, Dict[str, Any]] = {}
     dias_desfase_ganadoras: Optional[int] = None
     now_dt = ahora_art()
 
     for jf in json_files:
         try:
             parsed = json.loads(jf.read_text(encoding="utf-8"))
+            name_low = jf.name.lower()
             if isinstance(parsed, dict):
                 ts_raw = parsed.get("corte_vivo_art") or parsed.get("fecha_actualizacion") or parsed.get("actualizado_art")
                 dt_json = _parse_ts_art(ts_raw)
@@ -1330,10 +1345,31 @@ def cargar_y_sincronizar_jsons(
                     if isinstance(parsed.get("dias_desfase_ganadoras"), (int, float)):
                         dias_desfase_ganadoras = int(parsed["dias_desfase_ganadoras"])
 
+                if any(k in name_low for k in ("pre_gatillo_historial_log", "historial_ganadoras", "autopsia_ganadoras_cache")):
+                    id_ciclo_ganadoras = id_ciclo_ganadoras or str(parsed.get("id_ciclo") or "").strip()
+                    fecha_corte_ganadoras = fecha_corte_ganadoras or str(
+                        parsed.get("fecha_corte") or parsed.get("corte_vivo_art") or ""
+                    )[:10]
+
                 if is_stale:
                     stale_names.append(jf.name)
                     logger.warning("JSON %s marcado como STALE (antiguedad_h=%.1f); se excluye de por_moneda.", jf.name, age_h or -1.0)
                     continue
+
+            if "pre_gatillo_historial_log" in name_low:
+                raw_pg = parsed if isinstance(parsed, list) else (
+                    parsed.get("registros") or parsed.get("historial") or parsed.get("log") or []
+                )
+                for it_raw in raw_pg:
+                    if not isinstance(it_raw, dict):
+                        continue
+                    m_pg = normalize_coin(it_raw.get("moneda") or it_raw.get("coin") or it_raw.get("symbol"))
+                    if not m_pg:
+                        continue
+                    f_pg = _fmt_fecha_10(it_raw.get("fecha_corte") or it_raw.get("fecha"))
+                    prev_pg = pregatillo_log_map.get(m_pg)
+                    if prev_pg is None or f_pg >= _fmt_fecha_10(prev_pg.get("fecha_corte")):
+                        pregatillo_log_map[m_pg] = {**it_raw, "moneda": m_pg, "fecha_corte": f_pg}
 
             items = _extraer_items_desde_json(parsed, jf.name)
             collected_items.extend(items)
@@ -1351,6 +1387,9 @@ def cargar_y_sincronizar_jsons(
         "corte_cazador_art": corte_cazador_art,
         "id_ciclo_cazador": id_ciclo_cazador,
         "estado_cadena_cazador": estado_cadena_cazador,
+        "id_ciclo_ganadoras": id_ciclo_ganadoras,
+        "fecha_corte_ganadoras": fecha_corte_ganadoras,
+        "pregatillo_log": pregatillo_log_map,
         "dias_desfase_ganadoras": dias_desfase_ganadoras,
         "por_moneda": json_by_coin,
     }
@@ -1538,7 +1577,7 @@ class BinanceSpotClient:
                 continue
             for attempt in range(1, self.retries + 1):
                 try:
-                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.27.5", "Accept": "application/json"})
+                    req = urllib.request.Request(f"{ep}{path}{query}", headers={"User-Agent": "bot_pre_explosion_v3_sync/5.27.6", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except HTTPError as exc:
@@ -1911,7 +1950,8 @@ def actualizar_libro_en_vivo(
         ws0 = wb["0_DASHBOARD_EJECUTIVO"]
         btc_tag = f" • BTC: ${float(btc_vivo['btc_precio_vivo']):,.0f} ({btc_vivo.get('btc_status')})" if (btc_vivo and btc_vivo.get("btc_precio_vivo")) else ""
         ciclo_tag = f" • CT: {json_ctx['id_ciclo_cazador']}" if json_ctx.get("id_ciclo_cazador") else ""
-        ws0["A2"] = f"Motor {BOT_NAME} • Vivo: {ts_art}{btc_tag}{ciclo_tag} • JSONs: {len(json_ctx.get('archivos_json', []))} • Cazador: {len(caz_coins)}"
+        gan_tag = f" • GAN: {json_ctx['id_ciclo_ganadoras']}" if json_ctx.get("id_ciclo_ganadoras") else ""
+        ws0["A2"] = f"Motor {BOT_NAME} • Vivo: {ts_art}{btc_tag}{ciclo_tag}{gan_tag} • JSONs: {len(json_ctx.get('archivos_json', []))} • Cazador: {len(caz_coins)}"
     return metrics
 
 
@@ -2076,6 +2116,8 @@ def construir_diagnostico_cadena(
     return {
         "id_ciclo_cazador": jctx.get("id_ciclo_cazador") or "",
         "estado_cadena_cazador": est_caz,
+        "id_ciclo_ganadoras": jctx.get("id_ciclo_ganadoras") or "",
+        "fecha_corte_ganadoras": jctx.get("fecha_corte_ganadoras") or "",
         "dias_desfase_ganadoras": jctx.get("dias_desfase_ganadoras"),
         "cazador_monedas": len(caz_coins),
         "ganadoras_hoy_8_9": len(gan),
@@ -2127,7 +2169,7 @@ def construir_resumen_telegram(
                 blk_cnt += 1
     xlsx_tag = "adjunto" if excel_enviado else "omitido por frecuencia"
     lines = [
-        f"⚡ REPORTE BLINDADO v5.27.5 (SYNC JSON + ANTI-SPAM) • {ts}",
+        f"⚡ REPORTE BLINDADO v5.27.6 (SYNC ALL JSONs + ANTI-SPAM) • {ts}",
         btc_line,
         f"🛤️ Carriles 5B: C1(V->R)={c1_cnt} | C2(V->A->R)={c2_cnt} | Bloqueadas={blk_cnt}",
         f"🚨 Gatillo Confirmado ({len(gat_list)}): {gat_txt}",
@@ -2136,6 +2178,8 @@ def construir_resumen_telegram(
     ]
     if jctx.get("id_ciclo_cazador"):
         lines.append(f"🔗 Ciclo Cazador: {jctx['id_ciclo_cazador']} ({jctx.get('estado_cadena_cazador') or 'N/D'})")
+    if jctx.get("id_ciclo_ganadoras") or jctx.get("fecha_corte_ganadoras"):
+        lines.append(f"🏆 Ganadoras: {jctx.get('id_ciclo_ganadoras') or 'OK'} (corte {jctx.get('fecha_corte_ganadoras') or 'N/D'})")
     return "\n".join(lines)
 
 
@@ -2162,6 +2206,8 @@ def guardar_estado_json_vivo(
     payload = {
         "id_ciclo": id_ciclo,
         "id_ciclo_cazador": (json_ctx or {}).get("id_ciclo_cazador") or "",
+        "id_ciclo_ganadoras": (json_ctx or {}).get("id_ciclo_ganadoras") or "",
+        "fecha_corte_ganadoras": (json_ctx or {}).get("fecha_corte_ganadoras") or "",
         "motor": BOT_NAME,
         "actualizado_art": corte_art,
         "datos_frescos": datos_frescos,
@@ -2289,7 +2335,7 @@ def ejecutar_ciclo(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.27.5)")
+    parser = argparse.ArgumentParser(description="Bot Pre-Explosión v3 Sincronizado (v5.27.6)")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--tech-scan", action="store_true")
     parser.add_argument("--thread-id", type=int, default=DEFAULT_THREAD_ID)
