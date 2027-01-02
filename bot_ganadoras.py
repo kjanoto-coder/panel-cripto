@@ -1000,10 +1000,6 @@ def poblar_hojas_mensuales_dinamicas(wb: openpyxl.Workbook, dias_dict: dict, fec
         nombre_hoja = f"{MESES_ES[mes]} {anio}"
         if nombre_hoja not in wb.sheetnames:
             ws = wb.create_sheet(title=nombre_hoja)
-            espejo_name = f"{nombre_hoja}_ESPEJO"
-            if espejo_name in wb.sheetnames:
-                wb._sheets.remove(ws)
-                wb._sheets.insert(wb.sheetnames.index(espejo_name), ws)
         else:
             ws = wb[nombre_hoja]
 
@@ -1707,7 +1703,7 @@ def actualizar_espejos_mensuales_dinamicos(
     log_entries: list,
     ahora_dt: datetime,
 ):
-    """Genera/actualiza <MES> <AÑO>_ESPEJO para cada mes con datos (incluye ENERO 2027 y futuros)."""
+    """Genera/actualiza <MES> <AÑO>_ESPEJO para cada mes desde DICIEMBRE 2026 en adelante."""
     meses_presentes = {(ahora_dt.year, ahora_dt.month)}
     for f_str in dias_dict.keys():
         if re.match(r"^\d{4}-\d{2}-\d{2}$", f_str):
@@ -1725,7 +1721,7 @@ def actualizar_autopsia_forense_desde_espejos(
     autopsia_cache: dict,
     ahora_dt: datetime,
 ):
-    """Crea/actualiza AUTOPSIA_FORENSE_ESPEJO leyendo siempre todas las hojas *_ESPEJO."""
+    """Crea/actualiza AUTOPSIA_FORENSE_ESPEJO analizando completo desde DICIEMBRE 2026_ESPEJO en adelante."""
     sheet_name = "AUTOPSIA_FORENSE_ESPEJO"
     if sheet_name not in wb.sheetnames:
         ws = wb.create_sheet(title=sheet_name)
@@ -1742,7 +1738,9 @@ def actualizar_autopsia_forense_desde_espejos(
     for name in wb.sheetnames:
         m = re.match(r"^([A-ZÁÉÍÓÚÑ]+)\s+(\d{4})_ESPEJO$", name.strip().upper())
         if m and m.group(1) in mes_a_num:
-            hojas_espejo.append(((int(m.group(2)), mes_a_num[m.group(1)]), name))
+            anio, mes = int(m.group(2)), mes_a_num[m.group(1)]
+            if (anio, mes) >= (2026, 12):
+                hojas_espejo.append(((anio, mes), name))
     hojas_espejo.sort(key=lambda x: x[0], reverse=True)
 
     acache = autopsia_cache if isinstance(autopsia_cache, dict) else {}
@@ -1812,14 +1810,14 @@ def actualizar_autopsia_forense_desde_espejos(
     bdr = Border(left=thin, right=thin, top=thin, bottom=thin)
 
     ws.merge_cells("A1:N1")
-    c1 = ws.cell(1, 1, "AUTOPSIA FORENSE DESDE ESPEJOS (*_ESPEJO) • MONEDAS NO CAPTADAS POR EL SISTEMA")
+    c1 = ws.cell(1, 1, "AUTOPSIA FORENSE DESDE ESPEJOS (*_ESPEJO) • MONEDAS NO CAPTADAS POR EL SISTEMA (DESDE DIC 2026)")
     c1.font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
     c1.fill = navy
     c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
     ws.row_dimensions[1].height = 24
 
     ws.merge_cells("A2:N2")
-    c2 = ws.cell(2, 1, f"Actualizado: {ahora_dt.strftime('%Y-%m-%d %H:%M ART')} | Fuente: todas las hojas *_ESPEJO | Total escapes listados: {len(filas_no_detectadas)}")
+    c2 = ws.cell(2, 1, f"Actualizado: {ahora_dt.strftime('%Y-%m-%d %H:%M ART')} | Fuente: DICIEMBRE 2026_ESPEJO en adelante | Total escapes listados: {len(filas_no_detectadas)}")
     c2.font = Font(name="Arial", size=9, italic=True, color="475569")
 
     for ci, h in enumerate(["MES ESPEJO", "TOTAL MONEDAS", "CAPTADAS (SÍ)", "NO CAPTADAS (NO)", "% CAPTURA", "ALTCOINS REALES NO CAPTADAS"], 1):
@@ -1872,6 +1870,34 @@ def actualizar_autopsia_forense_desde_espejos(
     widths = {1: 15, 2: 12, 3: 13, 4: 24, 5: 10, 6: 9, 7: 13, 8: 12, 9: 11, 10: 12, 11: 12, 12: 14, 13: 16, 14: 48}
     for ci, w in widths.items():
         ws.column_dimensions[get_column_letter(ci)].width = w
+
+
+def ordenar_pestanas_libro(wb: openpyxl.Workbook):
+    """Ordena: RESUMEN_EJECUTIVO -> meses cronológicos (con su _ESPEJO al lado) -> resto de hojas."""
+    mes_a_num = {v: k for k, v in MESES_ES.items()}
+
+    primera = []
+    mensuales = []
+    resto = []
+
+    for name in wb.sheetnames:
+        up = name.strip().upper()
+        if up == "RESUMEN_EJECUTIVO":
+            primera.append(name)
+            continue
+
+        m = re.match(r"^([A-ZÁÉÍÓÚÑ]+)\s+(\d{4})(_ESPEJO)?$", up)
+        if m and m.group(1) in mes_a_num:
+            anio = int(m.group(2))
+            mes = mes_a_num[m.group(1)]
+            es_espejo = 1 if m.group(3) else 0
+            mensuales.append(((anio, mes, es_espejo), name))
+        else:
+            resto.append(name)
+
+    mensuales.sort(key=lambda x: x[0])
+    nuevo_orden = primera + [name for _, name in mensuales] + resto
+    wb._sheets = [wb[name] for name in nuevo_orden]
 
 
 def guardar_espejo_preexplosion(wb_origen: openpyxl.Workbook):
@@ -2380,8 +2406,11 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         if validos and (f_str not in dias_combinados or len(validos) > len(dias_combinados[f_str])):
             dias_combinados[f_str] = validos
 
+    # Limpia el registro fantasma de ENERO 2026 generado por el cruce de año anterior
+    removed_ghost = dias_combinados.pop("2026-01-01", None) is not None
+
     dias_combinados, n_purgadas = purgar_congeladas_historico(dias_combinados, min_reps=3)
-    hubo_cambios_json = n_purgadas > 0
+    hubo_cambios_json = (n_purgadas > 0) or removed_ghost
 
     if datos_hoy:
         limpios = []
@@ -2417,6 +2446,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     actualizar_espejos_mensuales_dinamicos(wb, dias_combinados, radar_hist, autopsia_cache, log_entries, ahora_dt)
     actualizar_autopsia_forense_desde_espejos(wb, autopsia_cache, ahora_dt)
     actualizar_resumen_ejecutivo(wb, dias_combinados, radar_hist, autopsia_cache, ahora_dt)
+    ordenar_pestanas_libro(wb)
 
     if os.path.exists(EXCEL_UNIFICADO_FILE):
         crear_backup_archivo(EXCEL_UNIFICADO_FILE)
