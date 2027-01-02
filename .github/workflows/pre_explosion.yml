@@ -1,4 +1,4 @@
-name: Cadena Pre-Explosion Sincronizada (v5.27.5)
+name: Cadena Pre-Explosion Sincronizada (v5.27.6)
 
 on:
   schedule:
@@ -35,6 +35,9 @@ env:
   REPORTE_IA_FILE: reporte_ia_tactico.json
   STATE_JSON_FILE: estado_alertas_cripto.json
   PASE_TRADER_FILE: pase_trader_ia.json
+  PREGATILLO_LOG_JSON: pre_gatillo_historial_log.json
+  HISTORIAL_GANADORAS_JSON: historial_ganadoras.json
+  AUTOPSIA_GANADORAS_JSON: autopsia_ganadoras_cache.json
   PYTHONUTF8: "1"
 
 jobs:
@@ -107,6 +110,9 @@ jobs:
               os.environ["SIGNALS_FILE"],
               os.environ["REPORTE_IA_FILE"],
               os.environ["PASE_TRADER_FILE"],
+              os.environ["PREGATILLO_LOG_JSON"],
+              os.environ["HISTORIAL_GANADORAS_JSON"],
+              os.environ["AUTOPSIA_GANADORAS_JSON"],
           ]:
               p = Path(opt)
               print(f"INSUMO {opt}: {'OK (' + str(p.stat().st_size) + ' bytes)' if p.exists() else 'AUSENTE'}")
@@ -144,7 +150,7 @@ jobs:
           GANADORAS_EXCEL_PATH: ${{ env.GANADORAS_FILE }}
           SIGNALS_JSON_PATH: ${{ env.SIGNALS_FILE }}
           REPORTE_IA_TACTICO_PATH: ${{ env.REPORTE_IA_FILE }}
-          STATE_JSON_FILE: ${{ env.STATE_JSON_FILE }}
+          STATE_JSON_PATH: ${{ env.STATE_JSON_FILE }}
           PASE_TRADER_JSON_PATH: ${{ env.PASE_TRADER_FILE }}
         run: |
           ARGS=(
@@ -195,7 +201,13 @@ jobs:
 
           st = json.loads(st_path.read_text(encoding="utf-8"))
           diag = st.get("diagnostico_cadena") or {}
-          print("STATE id_ciclo:", st.get("id_ciclo"), "| estado_frescura:", st.get("estado_frescura"))
+          print(
+              "STATE id_ciclo:", st.get("id_ciclo"),
+              "| cazador:", st.get("id_ciclo_cazador"),
+              "| ganadoras:", st.get("id_ciclo_ganadoras"),
+              "| corte_gan:", st.get("fecha_corte_ganadoras"),
+              "| estado_frescura:", st.get("estado_frescura"),
+          )
           print("STATE datos_frescos:", st.get("datos_frescos"), "| antiguedad_h:", st.get("antiguedad_datos_horas"))
           print("DIAGNOSTICO:", json.dumps(diag, ensure_ascii=False))
 
@@ -248,7 +260,7 @@ jobs:
           fi
 
           TS="$(date -u +'%Y-%m-%d %H:%M UTC')"
-          git commit -m "chore(pre-explosion): sync v5.27.5 (${TS}) [skip ci]"
+          git commit -m "chore(pre-explosion): sync v5.27.6 (${TS}) [skip ci]"
 
           PUSH_OK=0
           for attempt in 1 2 3; do
