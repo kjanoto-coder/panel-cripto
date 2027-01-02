@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.8
-Audita cadenas Excel/JSON/manifest con parseo real de etapas sin modificar archivos.
+Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.9
+Audita cadenas Excel/JSON/manifest con parseo real de etapas + Puente en doble via con Carril Rapido Beta.
 Incluye:
 - F-33: base de comparacion en autopsia_rojas_mensual
 - F-34 / F-36: duplicados entre carriles, listas espejo y coherencia de muestra
@@ -10,6 +10,9 @@ Incluye:
 - F-38: deteccion de solapamiento Verde/Rojo en pase_trader_ia.json
 - F-40: bloqueo de tokens descriptivos residuales (BLOQUEORIGEN, AHOY, BLOQUE, CARRILVR, PRECIO)
 - F-41: deteccion dinamica de encabezado (primeras 6 filas) y soporte de columna NOMBRE para Q09
+- Puente v1.9 (doble via):
+    LEE     -> supervisor_beta_status.json (telemetria exclusiva de Carril Rapido Beta)
+    ESCRIBE -> supervisor_general_orden.json (veto global de nuevas entradas para Beta)
 """
 
 from __future__ import annotations
@@ -17,8 +20,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,6 +35,7 @@ except ImportError:  # pragma: no cover
     openpyxl = None
 
 ART_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
+SCHEMA_VERSION = "1.9"
 
 EXCEL_ERRORS = {
     "#REF!",
@@ -52,6 +58,9 @@ CANONICAL_FILES = {
     "historial_ganadoras": "historial_ganadoras.json",
     "reporte_tactico": "reporte_ia_tactico.json",
     "manifest": "manifest_ciclo.json",
+    # Puente en doble via v1.9
+    "beta_status": "supervisor_beta_status.json",
+    "orden_general": "supervisor_general_orden.json",
 }
 
 PRE_EXPLOSION_CORE_SHEETS = {
@@ -130,6 +139,13 @@ NOISE_SUBSTRINGS = (
 )
 
 
+def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def normalize_coin(ticker: Any) -> str:
     """Ley 2: normalizacion universal de tickers."""
     if not ticker:
@@ -153,7 +169,7 @@ def load_json_safe(path: Path) -> tuple[dict[str, Any] | list[Any] | None, str |
     if not path.exists():
         return None, "missing"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         return data, None
     except Exception as exc:
         return None, f"json_error:{exc}"
@@ -173,8 +189,9 @@ def parse_timestamp_safe(value: Any) -> datetime | None:
     s = str(value).strip()
     if not s:
         return None
+    s_clean = re.sub(r"\s+ART$", "", s, flags=re.IGNORECASE).strip()
     try:
-        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(s_clean.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=ART_TZ)
         return dt.astimezone(ART_TZ)
@@ -182,7 +199,7 @@ def parse_timestamp_safe(value: Any) -> datetime | None:
         pass
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
-            return datetime.strptime(s, fmt).replace(tzinfo=ART_TZ)
+            return datetime.strptime(s_clean, fmt).replace(tzinfo=ART_TZ)
         except Exception:
             continue
     return None
@@ -529,12 +546,128 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def audit_beta_bridge(now_art: datetime, repo_dir: Path) -> dict[str, Any]:
+    """
+    Puente v1.9 (lectura): inspecciona supervisor_beta_status.json escrito por
+    el workflow Carril Rapido Beta sin modificar ningun archivo de Beta.
+    """
+    path = repo_dir / CANONICAL_FILES["beta_status"]
+    data, err = load_json_safe(path)
+    if err == "missing":
+        return {
+            "exists": False,
+            "status": "WARN_MISSING",
+            "id_ciclo": "",
+            "timestamp_art": "",
+            "age_min": None,
+            "modo_operacion": "",
+            "kill_switch_activo": None,
+            "excel_sync_ok": None,
+            "last_update_id": None,
+            "posiciones_abiertas_count": None,
+            "excel_archivo": "",
+            "motivos": ["NO_EXISTE_SUPERVISOR_BETA_STATUS_JSON"],
+        }
+    if err or not isinstance(data, dict):
+        return {
+            "exists": True,
+            "status": "WARN_CORRUPT",
+            "id_ciclo": "",
+            "timestamp_art": "",
+            "age_min": None,
+            "modo_operacion": "",
+            "kill_switch_activo": None,
+            "excel_sync_ok": None,
+            "last_update_id": None,
+            "posiciones_abiertas_count": None,
+            "excel_archivo": "",
+            "motivos": [str(err or "JSON_INVALIDO")],
+        }
+
+    ts_raw = str(data.get("timestamp_art") or "")
+    dt = parse_timestamp_safe(ts_raw)
+    age_min = round((now_art - dt).total_seconds() / 60.0, 1) if dt is not None else None
+    motivos: list[str] = []
+    if age_min is not None and age_min > 45:
+        motivos.append(f"BETA_STALE_{int(age_min)}m")
+    if data.get("excel_sync_ok") is False:
+        motivos.append("BETA_EXCEL_SYNC_FAIL")
+    if str(data.get("excel_archivo") or "").lower().find("v7") >= 0:
+        motivos.append("BETA_USANDO_EXCEL_V7")
+    if data.get("kill_switch_activo") is True:
+        motivos.append("BETA_KILL_SWITCH_ACTIVO")
+
+    return {
+        "exists": True,
+        "status": "WARN" if motivos else "OK",
+        "version": str(data.get("version") or ""),
+        "id_ciclo": str(data.get("id_ciclo") or ""),
+        "timestamp_art": ts_raw,
+        "age_min": age_min,
+        "modo_operacion": str(data.get("modo_operacion") or ""),
+        "kill_switch_activo": data.get("kill_switch_activo"),
+        "autorizado_global_jefe": data.get("autorizado_global_jefe"),
+        "excel_sync_ok": data.get("excel_sync_ok"),
+        "excel_archivo": str(data.get("excel_archivo") or ""),
+        "last_update_id": data.get("last_update_id"),
+        "posiciones_abiertas_count": data.get("posiciones_abiertas_count"),
+        "posiciones_abiertas": data.get("posiciones_abiertas") or [],
+        "meta_semanal_usd": data.get("meta_semanal_usd"),
+        "pnl_semanal_usd": data.get("pnl_semanal_usd"),
+        "accion": str(data.get("accion") or ""),
+        "motivos": motivos,
+    }
+
+
+def build_orden_general(
+    now_art: datetime,
+    id_ciclo: str,
+    overall_status: str,
+    fail_count: int,
+    warn_count: int,
+    sync_audit: dict[str, Any],
+    json_salud: dict[str, Any],
+    beta_bridge: dict[str, Any],
+    source_used: str,
+) -> dict[str, Any]:
+    """
+    Puente v1.9 (escritura): emite supervisor_general_orden.json.
+    Si hay FAIL global (overall_status == 'FAIL'), bloquea SOLO nuevas entradas
+    en Carril Rapido Beta (permitir_nuevas_entradas = False).
+    """
+    veto_motivos: list[str] = []
+    if overall_status == "FAIL":
+        if sync_audit.get("status") == "FAIL":
+            veto_motivos.append("SYNC_FAIL")
+        if json_salud.get("status") == "FAIL":
+            veto_motivos.append("JSON_SALUD_FAIL")
+        if not veto_motivos:
+            veto_motivos.append(f"AUDITORIA_FAIL({fail_count})")
+
+    permitir = len(veto_motivos) == 0
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id_ciclo": id_ciclo,
+        "updated_at_art": now_art.strftime("%Y-%m-%d %H:%M:%S ART"),
+        "timestamp_utc": now_art.astimezone(timezone.utc).isoformat(),
+        "fuente_usada": source_used,
+        "overall_status": overall_status,
+        "fail_count": fail_count,
+        "warn_count": warn_count,
+        "permitir_nuevas_entradas": permitir,
+        "estado": "AUTORIZADO" if permitir else "VETO_GLOBAL",
+        "motivo": "" if permitir else " | ".join(veto_motivos),
+        "beta_status_observado": beta_bridge.get("status"),
+    }
+
+
 def build_manifest(
     repo_dir: Path,
     now_art: datetime,
     source_used: str,
     json_payloads: dict[str, Any],
     json_salud: dict[str, Any],
+    beta_bridge: dict[str, Any],
 ) -> dict[str, Any]:
     existing, _ = load_json_safe(repo_dir / CANONICAL_FILES["manifest"])
     estado_alertas = json_payloads.get("estado_alertas")
@@ -553,12 +686,12 @@ def build_manifest(
     hashes = {
         key: sha256_file(repo_dir / fname)
         for key, fname in CANONICAL_FILES.items()
-        if key != "manifest"
+        if key not in ("manifest", "orden_general")
     }
 
     return {
-        "schema_version": "1.8",
-        "version_contrato": "1.1",
+        "schema_version": SCHEMA_VERSION,
+        "version_contrato": "1.2",
         "id_ciclo": id_ciclo,
         "fecha_corte_art": now_art.strftime("%Y-%m-%d"),
         "timestamp_art": now_art.isoformat(),
@@ -576,6 +709,7 @@ def build_manifest(
             "pase_overlap_vr": json_salud["pase_overlap_vr"],
             "autopsia_base_unificada": json_salud["autopsia_base_unificada"],
             "muestra_autopsia_ok": json_salud["muestra_autopsia_ok"],
+            "beta_bridge_status": beta_bridge["status"],
             "veredicto_supervisor": "PENDIENTE",
         },
     }
@@ -589,6 +723,7 @@ def build_eleven_questions(
     json_payloads: dict[str, Any],
     sync_audit: dict[str, Any],
     json_salud: dict[str, Any],
+    beta_bridge: dict[str, Any],
     source_used: str,
 ) -> list[dict[str, Any]]:
     empty_note = f"0 casos verificados (sin filas activas @ {now_iso})"
@@ -642,12 +777,17 @@ def build_eleven_questions(
     q7_json_errs = {k: err for k, err in json_statuses.items() if err and err != "missing"}
     if q7_fails or q7_json_errs or sync_audit["status"] == "FAIL" or json_salud["status"] == "FAIL":
         q7_state = "FAIL"
-    elif sync_audit["status"] == "WARN" or json_salud["status"] == "WARN":
+    elif (
+        sync_audit["status"] == "WARN"
+        or json_salud["status"] == "WARN"
+        or beta_bridge["status"] != "OK"
+    ):
         q7_state = "WARN_SYNC"
     else:
         q7_state = "OK"
     q7_text = (
         f"FUENTE_USADA={source_used} | sync={sync_audit['status']} | json_salud={json_salud['status']} "
+        f"| beta_bridge={beta_bridge['status']}({beta_bridge['motivos']}) "
         f"| mismatches={sync_audit['mismatches']} | stale={sync_audit['stale_sources']} "
         f"| dup_carril={json_salud['duplicados_carril']} | pase_overlap_vr={json_salud['pase_overlap_vr']} "
         f"| autopsia_ok={json_salud['autopsia_base_unificada']} | muestra_ok={json_salud['muestra_autopsia_ok']} "
@@ -664,7 +804,7 @@ def build_eleven_questions(
         q8_state = "WARN_SIN_PASE"
         q8_text = empty_note
 
-    # F-41: Q09 lee DICIEMBRE 2026 (columna NOMBRE en fila 4) y hace fallback a ASISTENTE_IA_GANADORAS y AUTOPSIA_VIVA_GANADORAS
+    # F-41: Q09 lee DICIEMBRE 2026 (columna NOMBRE en fila 4) y hace fallback
     g_coins: list[str] = []
     g_rows = 0
     for g_sheet in ("DICIEMBRE 2026", "ASISTENTE_IA_GANADORAS", "AUTOPSIA_VIVA_GANADORAS"):
@@ -754,8 +894,8 @@ def build_eleven_questions(
         },
         {
             "id": 7,
-            "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA",
-            "fuente_primaria": "Todos los .xlsx y .json canonicos",
+            "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA + puente Beta",
+            "fuente_primaria": "Todos los .xlsx y .json canonicos + supervisor_beta_status.json",
             "estado": q7_state,
             "respuesta": q7_text,
         },
@@ -791,7 +931,7 @@ def build_eleven_questions(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Supervisor Gatekeeper Trader IA Beta v1.8")
+    parser = argparse.ArgumentParser(description=f"Supervisor Gatekeeper Trader IA Beta v{SCHEMA_VERSION}")
     parser.add_argument("--repo-dir", default=".", help="Ruta raiz del repositorio")
     parser.add_argument("--out", default="reporte_auditoria.json", help="Archivo de salida JSON")
     parser.add_argument("--write-manifest", action="store_true", help="Actualiza manifest_ciclo.json")
@@ -822,7 +962,8 @@ def main() -> int:
         json_payloads[k] = data
 
     json_salud = audit_json_salud(json_payloads)
-    manifest = build_manifest(repo_dir, now_art, args.fuente_usada, json_payloads, json_salud)
+    beta_bridge = audit_beta_bridge(now_art, repo_dir)
+    manifest = build_manifest(repo_dir, now_art, args.fuente_usada, json_payloads, json_salud, beta_bridge)
 
     excel_keys = [
         "cazador_excel",
@@ -852,6 +993,7 @@ def main() -> int:
         json_payloads,
         sync_audit,
         json_salud,
+        beta_bridge,
         args.fuente_usada,
     )
 
@@ -860,40 +1002,56 @@ def main() -> int:
     overall_status = "FAIL" if fail_count > 0 else ("WARN" if warn_count > 0 else "OK")
     manifest["salud"]["veredicto_supervisor"] = overall_status
 
+    orden_general = build_orden_general(
+        now_art,
+        manifest["id_ciclo"],
+        overall_status,
+        fail_count,
+        warn_count,
+        sync_audit,
+        json_salud,
+        beta_bridge,
+        args.fuente_usada,
+    )
+
+    # Escritura atomica de archivos exclusivos del Supervisor General
+    write_json_atomic(repo_dir / CANONICAL_FILES["orden_general"], orden_general)
     if args.write_manifest:
-        (repo_dir / CANONICAL_FILES["manifest"]).write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        write_json_atomic(repo_dir / CANONICAL_FILES["manifest"], manifest)
 
     report = {
-        "schema_version": "1.8",
+        "schema_version": SCHEMA_VERSION,
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
         "manifest": manifest,
         "sync_audit": sync_audit,
         "json_salud": json_salud,
+        "beta_bridge": beta_bridge,
+        "orden_general": orden_general,
         "excel_audits": excel_audits,
         "json_statuses": json_statuses,
         "preguntas_11": preguntas,
     }
 
-    (repo_dir / args.out).write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    write_json_atomic(repo_dir / args.out, report)
 
     print(
-        f"[SUPERVISOR v1.8] status={overall_status} | ciclo={manifest['id_ciclo']} "
+        f"[SUPERVISOR v{SCHEMA_VERSION}] status={overall_status} | ciclo={manifest['id_ciclo']} "
         f"| fuente={args.fuente_usada} | sync={sync_audit['status']} "
-        f"| json_salud={json_salud['status']} | fails={fail_count} | warns={warn_count}"
+        f"| json_salud={json_salud['status']} | beta={beta_bridge['status']} "
+        f"| orden={orden_general['estado']} | fails={fail_count} | warns={warn_count}"
     )
     print(
         f"  - JSON salud: {json_salud['status']} | http_451={json_salud['http_451_count']} "
         f"| taker0={json_salud['taker_cero_count']} | dup_carril={json_salud['duplicados_carril']} "
         f"| pase_overlap_vr={json_salud['pase_overlap_vr']} | autopsia_ok={json_salud['autopsia_base_unificada']} "
         f"| muestra_ok={json_salud['muestra_autopsia_ok']}"
+    )
+    print(
+        f"  - Beta bridge: {beta_bridge['status']} | excel={beta_bridge.get('excel_archivo')} "
+        f"| sync_ok={beta_bridge.get('excel_sync_ok')} | last_uid={beta_bridge.get('last_update_id')} "
+        f"| abiertas={beta_bridge.get('posiciones_abiertas_count')} | motivos={beta_bridge.get('motivos')}"
     )
     for k, info in excel_audits.items():
         print(
