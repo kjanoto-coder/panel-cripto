@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TRADER IA AUTÓNOMO BETA • V8.1.0-ARQUITECTURA-BLINDADA (JSON-FIRST)
+TRADER IA AUTÓNOMO BETA • V8.1.0-ARQUITECTURA-BLINDADA (JSON-FIRST + PUENTE v1.9)
 Separación estricta:
-  Telegram (ej: "600" o "/meta 600") -> estado_metas.json (Fuente de verdad)
-  ASISTENTE / JEFE (Audita y Firma)  -> orden_paquete_trader.json + cola_relevos.json
-  TRADER IA (3 Slots en relevo)      -> traders_vivo.json + trader_state.json
-  SUPERVISOR (Control P1-P10 / Veto) -> supervisor_control.jsonl
-  ESPEJO UNIDIRECCIONAL (JSON->XLSX) -> RESPALDO_TRADER_IA-v8.xlsx / v7 (sin pisar fórmulas)
+  Telegram (ej: "600" o "/meta 600")  -> estado_metas.json (Fuente de verdad)
+  ASISTENTE / JEFE (Audita y Firma)   -> orden_paquete_trader.json + cola_relevos.json
+  TRADER IA (3 Slots en relevo)       -> traders_vivo.json + trader_state.json
+  SUPERVISOR LOCAL (Control P1-P10)   -> supervisor_control.jsonl
+  PUENTE EN DOBLE VÍA CON v1.9:
+    LEE     -> supervisor_general_orden.json (veto global de nuevas entradas)
+    ESCRIBE -> supervisor_beta_status.json (telemetría exclusiva de Beta)
+  ESPEJO UNIDIRECCIONAL (JSON->XLSX)  -> RESPALDO_TRADER_IA-v8.xlsx (sin pisar fórmulas)
 """
 
 import argparse
@@ -246,6 +249,13 @@ class ConfigBeta:
     archivo_log_jsonl: str = field(
         default_factory=lambda: (os.getenv("TRADER_LOG_JSONL") or "trader_decisions_log.jsonl").strip()
     )
+    # Puente en doble vía con Supervisor Gatekeeper v1.9
+    archivo_supervisor_beta_status: str = field(
+        default_factory=lambda: (os.getenv("SUPERVISOR_BETA_STATUS_JSON") or "supervisor_beta_status.json").strip()
+    )
+    archivo_supervisor_general_orden: str = field(
+        default_factory=lambda: (os.getenv("SUPERVISOR_GENERAL_ORDEN_JSON") or "supervisor_general_orden.json").strip()
+    )
     archivo_killswitch: str = field(
         default_factory=lambda: (os.getenv("KILLSWITCH_FILE") or ".stop").strip()
     )
@@ -296,6 +306,105 @@ class ConfigBeta:
     @property
     def asignacion_por_slot_usd(self) -> float:
         return round(self.capital_operable_usd / max(1, self.max_posiciones_abiertas), 2)
+
+
+# ============================================================
+# PUENTE EN DOBLE VÍA CON SUPERVISOR GATEKEEPER v1.9
+# ============================================================
+def leer_orden_supervisor_general(cfg: ConfigBeta) -> dict:
+    """
+    Lee supervisor_general_orden.json (propiedad exclusiva del Supervisor Gatekeeper).
+    Si no existe todavía, permite operar con marca SIN_ORDEN_PREVIA.
+    Si existe y trae permitir_nuevas_entradas=False, veta SOLO nuevas entradas
+    (las posiciones abiertas se siguen gestionando normalmente).
+    """
+    ruta = cfg.archivo_supervisor_general_orden
+    if not ruta or not os.path.isfile(ruta):
+        return {
+            "existe": False,
+            "permitir_nuevas_entradas": True,
+            "estado": "SIN_ORDEN_PREVIA",
+            "motivo": "",
+            "updated_at": "",
+            "overall_status": "",
+        }
+    try:
+        with open(ruta, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {
+                "existe": True,
+                "permitir_nuevas_entradas": False,
+                "estado": "ORDEN_INVALIDA",
+                "motivo": "JSON_NO_ES_OBJETO",
+                "updated_at": "",
+                "overall_status": "FAIL",
+            }
+        permitir = data.get("permitir_nuevas_entradas")
+        if permitir is None:
+            permitir = True
+        else:
+            permitir = a_bool(permitir, False)
+        return {
+            "existe": True,
+            "permitir_nuevas_entradas": permitir,
+            "estado": "AUTORIZADO" if permitir else "VETO_GLOBAL",
+            "motivo": str(data.get("motivo") or data.get("motivo_veto") or ""),
+            "updated_at": str(data.get("updated_at_art") or data.get("timestamp_art") or data.get("generated_at") or ""),
+            "overall_status": str(data.get("overall_status") or ""),
+        }
+    except Exception as exc:
+        return {
+            "existe": True,
+            "permitir_nuevas_entradas": False,
+            "estado": "ERROR_LECTURA_ORDEN",
+            "motivo": f"ERR_{type(exc).__name__}",
+            "updated_at": "",
+            "overall_status": "FAIL",
+        }
+
+
+def escribir_supervisor_beta_status(
+    cfg: ConfigBeta,
+    estado_metas: dict,
+    paquete: dict,
+    res_trader: dict,
+    orden_general: dict,
+    excel_sync_ok: bool,
+) -> dict:
+    """
+    Escribe supervisor_beta_status.json (propiedad exclusiva de Carril Rápido Beta)
+    para que el Supervisor Gatekeeper v1.9 audite el estado vivo sin pisar archivos.
+    """
+    ts_art = ahora_art().strftime("%Y-%m-%d %H:%M:%S ART")
+    state = res_trader.get("state") or {}
+    pos = state.get("posiciones_abiertas") or {}
+    stats = state.get("stats") or {}
+    meta_sem = float(estado_metas.get("Meta_Semanal_USD", cfg.meta_semanal_default_usd))
+    pnl_sem = round(sum(float(v or 0.0) for v in (estado_metas.get("pnl_diario_usd") or {}).values()), 2)
+
+    payload = {
+        "version": VERSION_BOT,
+        "timestamp_art": ts_art,
+        "id_ciclo": str(paquete.get("id_ciclo") or estado_metas.get("id_ciclo") or ""),
+        "modo_operacion": cfg.modo_operacion,
+        "kill_switch_activo": _kill_switch_activo(cfg),
+        "autorizado_global_jefe": bool(paquete.get("autorizado_global")),
+        "motivo_bloqueo_jefe": str(paquete.get("motivo_bloqueo") or ""),
+        "orden_general_leida": orden_general,
+        "meta_semanal_usd": round(meta_sem, 2),
+        "pnl_semanal_usd": pnl_sem,
+        "last_update_id": int(estado_metas.get("last_update_id", 0) or 0),
+        "posiciones_abiertas_count": len(pos),
+        "posiciones_abiertas": sorted(list(pos.keys())),
+        "stats": stats,
+        "accion": str(res_trader.get("accion") or "SIN_OPERACIONES"),
+        "excel_archivo": os.path.basename(cfg.archivo_excel_respaldo),
+        "excel_sync_ok": bool(excel_sync_ok),
+        "escritura_atomica": "SI",
+    }
+    escribir_json_atomico(cfg.archivo_supervisor_beta_status, payload)
+    return payload
 
 
 # ============================================================
@@ -806,7 +915,7 @@ def _asignar_slot_libre(pos: dict) -> str:
     return "TRADER_1"
 
 
-def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> dict:
+def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict, orden_general: dict) -> dict:
     ahora_ts = time.time()
     ahora_dt = ahora_art()
     ts_art = ahora_dt.strftime("%Y-%m-%d %H:%M:%S ART")
@@ -826,12 +935,13 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
             "ts": ts_art, "id_ciclo": paquete.get("id_ciclo"), "modo": cfg.modo_operacion,
             "evento": "KILL_SWITCH_ACTIVO", "detalle": "Nuevas entradas congeladas",
         })
-        return {"accion": "PAUSADO_KILLSWITCH", "state": state}
+        return {"accion": "PAUSADO_KILLSWITCH", "state": state, "traders_vivo": cargar_json(cfg.archivo_traders_vivo, {})}
 
     meta_sem = float(estado_metas.get("Meta_Semanal_USD", cfg.meta_semanal_default_usd))
     pnl_sem_actual = sum(float(v or 0.0) for v in (estado_metas.get("pnl_diario_usd") or {}).values())
     meta_cumplida = meta_sem > 0 and pnl_sem_actual >= meta_sem
     pausar_por_meta = meta_cumplida and estado_metas.get("Accion_Al_Cumplir_Meta", "PAUSAR_ENTRADAS") == "PAUSAR_ENTRADAS"
+    veto_supervisor = not bool(orden_general.get("permitir_nuevas_entradas", True))
 
     id_ciclo = str(paquete.get("id_ciclo") or "")
     pos = state.setdefault("posiciones_abiertas", {})
@@ -842,7 +952,7 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
     precios_map = {o["ticker"]: o.get("precio_vivo") for o in paquete.get("ordenes", []) if o.get("precio_vivo")}
     acciones = []
 
-    # 1. Gestión de posiciones abiertas
+    # 1. Gestión de posiciones abiertas (siempre activa aunque haya veto de nuevas entradas)
     for tk in list(pos.keys()):
         p_info = pos[tk]
         px = precios_map.get(tk)
@@ -922,8 +1032,15 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
             })
             acciones.append(f"CIERRE {slot_usado}/{tk} ({cierre_tipo}: ${pnl_usd:+.2f})")
 
-    # 2. Nuevas entradas idempotentes (respetando meta semanal)
-    if pausar_por_meta:
+    # 2. Nuevas entradas idempotentes (respetando veto Supervisor v1.9 + meta semanal)
+    if veto_supervisor:
+        mot_sup = orden_general.get("motivo") or orden_general.get("estado") or "VETO_GLOBAL"
+        append_jsonl(cfg.archivo_log_jsonl, {
+            "ts": ts_art, "id_ciclo": id_ciclo, "modo": cfg.modo_operacion,
+            "evento": "VETO_SUPERVISOR_GENERAL", "detalle": mot_sup,
+        })
+        acciones.append(f"VETO_SUPERVISOR_V1.9 ({mot_sup})")
+    elif pausar_por_meta:
         acciones.append(f"PAUSA_META_CUMPLIDA (${pnl_sem_actual:.2f}/${meta_sem:.2f})")
     elif paquete.get("autorizado_global") and id_ciclo:
         ej_keys = set(state.setdefault("ejecuciones_id_ciclo", []))
@@ -989,8 +1106,9 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
                 "motivo_entrada": inf.get("motivo_entrada", "EN OPERACIÓN"),
             }
         else:
+            motivo_libre = "VETO SUPERVISOR v1.9" if veto_supervisor else ("META SEMANAL CUMPLIDA" if pausar_por_meta else "Sin posición abierta • listo p/ relevo")
             slots_payload[sl] = {
-                "estado": "PAUSADO" if pausar_por_meta else "EN ESPERA",
+                "estado": "PAUSADO" if (veto_supervisor or pausar_por_meta) else "EN ESPERA",
                 "moneda_par": "",
                 "capital_asignado": cfg.asignacion_por_slot_usd,
                 "fecha_entrada": "",
@@ -999,7 +1117,7 @@ def ejecutar_trader_ia(paquete: dict, cfg: ConfigBeta, estado_metas: dict) -> di
                 "stop_loss": "",
                 "tp1": "",
                 "trailing": "OFF",
-                "motivo_entrada": "META SEMANAL CUMPLIDA" if pausar_por_meta else "Sin posición abierta • listo p/ relevo",
+                "motivo_entrada": motivo_libre,
             }
 
     traders_vivo = {
@@ -1168,7 +1286,14 @@ def enviar_telegram(session: requests.Session, cfg: ConfigBeta, texto_html: str,
     return ok_msg
 
 
-def construir_mensaje_html(paquete: dict, res_trader: dict, estado_metas: dict, cfg: ConfigBeta, cambio_tg: str = "") -> str:
+def construir_mensaje_html(
+    paquete: dict,
+    res_trader: dict,
+    estado_metas: dict,
+    orden_general: dict,
+    cfg: ConfigBeta,
+    cambio_tg: str = "",
+) -> str:
     btc = paquete.get("btc") or {}
     st = (res_trader.get("state") or {}).get("stats") or {}
     abiertas = list(((res_trader.get("state") or {}).get("posiciones_abiertas") or {}).keys())
@@ -1177,9 +1302,13 @@ def construir_mensaje_html(paquete: dict, res_trader: dict, estado_metas: dict, 
     pnl_sem = sum(float(v or 0.0) for v in (estado_metas.get("pnl_diario_usd") or {}).values())
     pct_meta = (pnl_sem / meta_sem * 100.0) if meta_sem > 0 else 0.0
 
+    sup_estado = orden_general.get("estado") or "SIN_ORDEN_PREVIA"
+    sup_mot = f" ({orden_general.get('motivo')})" if orden_general.get("motivo") else ""
+
     lineas = [
         f"🤖 <b>TRADER IA BETA {html.escape(VERSION_BOT)}</b> [{html.escape(cfg.modo_operacion)}]",
         f"Ciclo Excel: <code>{html.escape(str(paquete.get('id_ciclo') or 'SIN_ID'))}</code>",
+        f"Supervisor v1.9: <b>{html.escape(sup_estado)}</b>{html.escape(sup_mot)}",
         f"Meta sem: <b>${meta_sem:,.2f}</b> | PnL sem: <b>${pnl_sem:+.2f}</b> ({pct_meta:.1f}%)",
         f"BTC 5m cerrado: <b>{btc.get('btc_var_5m')}%</b> | Shock: <b>{btc.get('btc_shock')}</b>",
         f"Jefe global: <b>{'AUTORIZADO' if paquete.get('autorizado_global') else 'BLOQUEADO'}</b> {html.escape(str(paquete.get('motivo_bloqueo') or ''))}",
@@ -1224,14 +1353,16 @@ def main():
             if not args.no_telegram:
                 estado_metas, cambio_tg = revisar_comandos_telegram(session, cfg, estado_metas)
 
+            orden_general = leer_orden_supervisor_general(cfg)
             paquete = ejecutar_jefe_auditor(session, cfg)
-            res_trader = ejecutar_trader_ia(paquete, cfg, estado_metas)
-            sincronizar_excel_desde_json(cfg, estado_metas, paquete, res_trader.get("traders_vivo") or {})
+            res_trader = ejecutar_trader_ia(paquete, cfg, estado_metas, orden_general)
+            excel_sync_ok = sincronizar_excel_desde_json(cfg, estado_metas, paquete, res_trader.get("traders_vivo") or {})
+            escribir_supervisor_beta_status(cfg, estado_metas, paquete, res_trader, orden_general, excel_sync_ok)
 
             print(
                 f"[{paquete.get('actualizado_art')}] Ciclo={ciclo} ID={paquete.get('id_ciclo')} "
-                f"Meta=${estado_metas.get('Meta_Semanal_USD')} Topic={cfg.telegram_topic_id} "
-                f"Accion={res_trader.get('accion')}",
+                f"Sup={orden_general.get('estado')} Meta=${estado_metas.get('Meta_Semanal_USD')} "
+                f"Topic={cfg.telegram_topic_id} Accion={res_trader.get('accion')}",
                 flush=True,
             )
             if not args.no_telegram and (
@@ -1243,7 +1374,7 @@ def main():
                 enviar_telegram(
                     session,
                     cfg,
-                    construir_mensaje_html(paquete, res_trader, estado_metas, cfg, cambio_tg=cambio_tg),
+                    construir_mensaje_html(paquete, res_trader, estado_metas, orden_general, cfg, cambio_tg=cambio_tg),
                     ruta_excel=cfg.archivo_excel_respaldo,
                 )
             if max_ciclos > 0 and ciclo >= max_ciclos:
