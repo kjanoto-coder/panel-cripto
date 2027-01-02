@@ -8,19 +8,19 @@
     "version_contrato": "1.2",
     "id_ciclo": "PE-20270101-211701",
     "fecha_corte_art": "2027-01-01",
-    "timestamp_art": "2027-01-01T21:32:30.597526-03:00",
-    "timestamp_utc": "2027-01-02T00:32:30.597526+00:00",
+    "timestamp_art": "2027-01-01T21:34:27.810961-03:00",
+    "timestamp_utc": "2027-01-02T00:34:27.810961+00:00",
     "fuente_usada": "MATRIZ_CENTRAL",
     "hashes_16": {
-      "cazador_excel": "6de13742bc424bd1",
+      "cazador_excel": "a4617aa29a5608cd",
       "pre_explosion_excel": "f3ef17ee6fe786df",
       "ganadoras_excel": "0cf0338c53948650",
-      "matriz_excel": "3f9bf6e766608d2e",
+      "matriz_excel": "26193be04cdf4593",
       "estado_alertas": "0ee57806b3a00aae",
-      "estado_matriz": "d4e5db17141d22d7",
+      "estado_matriz": "5f52f2309a6354b5",
       "pase_trader": "b21e0f94d8aef448",
       "historial_ganadoras": "9c8a4e50bfc5a787",
-      "reporte_tactico": "efaf3a65408b0b4c",
+      "reporte_tactico": "c7d36990052bf316",
       "beta_status": "ce787d791e139468"
     },
     "salud": {
@@ -42,11 +42,11 @@
     "manifest_id_ciclo": "PE-20270101-211701",
     "json_id_ciclos": {
       "estado_alertas": "PE-20270101-211701",
-      "estado_matriz": "MC-20270101-211614",
+      "estado_matriz": "MC-20270101-213143",
       "pase_trader": "PE-20270101-211701"
     },
     "mismatches": [
-      "estado_matriz:MC-20270101-211614 != manifest:PE-20270101-211701"
+      "estado_matriz:MC-20270101-213143 != manifest:PE-20270101-211701"
     ],
     "stale_sources": [],
     "status": "FAIL"
@@ -73,7 +73,7 @@
     "version": "V8.1.0-BLINDADA",
     "id_ciclo": "MC-20261231-174621",
     "timestamp_art": "2027-01-01 21:31:45 ART",
-    "age_min": 0.8,
+    "age_min": 2.7,
     "modo_operacion": "SHADOW",
     "kill_switch_activo": false,
     "autorizado_global_jefe": false,
@@ -90,8 +90,8 @@
   "orden_general": {
     "schema_version": "1.9",
     "id_ciclo": "PE-20270101-211701",
-    "updated_at_art": "2027-01-01 21:32:30 ART",
-    "timestamp_utc": "2027-01-02T00:32:30.597526+00:00",
+    "updated_at_art": "2027-01-01 21:34:27 ART",
+    "timestamp_utc": "2027-01-02T00:34:27.810961+00:00",
     "fuente_usada": "MATRIZ_CENTRAL",
     "overall_status": "FAIL",
     "fail_count": 1,
@@ -105,7 +105,7 @@
     "cazador_excel": {
       "file": "HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
       "exists": true,
-      "sha256_16": "6de13742bc424bd1",
+      "sha256_16": "a4617aa29a5608cd",
       "sheets_count": 14,
       "sheets": [
         "1_RESUMEN_MENSUAL_IA",
@@ -187,7 +187,7 @@
     "matriz_excel": {
       "file": "MATRIZ_CENTRAL_MAESTRA.xlsx",
       "exists": true,
-      "sha256_16": "3f9bf6e766608d2e",
+      "sha256_16": "26193be04cdf4593",
       "sheets_count": 17,
       "sheets": [
         "0_RESUMEN_EJECUTIVO",
@@ -240,7 +240,7 @@
       "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
       "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
       "estado": "WARN_SIN_DATOS",
-      "respuesta": "0 casos verificados (sin filas activas @ 2027-01-01T21:32:30.597526-03:00)"
+      "respuesta": "0 casos verificados (sin filas activas @ 2027-01-01T21:34:27.810961-03:00)"
     },
     {
       "id": 4,
@@ -268,7 +268,7 @@
       "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA + puente Beta",
       "fuente_primaria": "Todos los .xlsx y .json canonicos + supervisor_beta_status.json",
       "estado": "FAIL",
-      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | beta_bridge=OK([]) | mismatches=['estado_matriz:MC-20270101-211614 != manifest:PE-20270101-211701'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
+      "respuesta": "FUENTE_USADA=MATRIZ_CENTRAL | sync=FAIL | json_salud=OK | beta_bridge=OK([]) | mismatches=['estado_matriz:MC-20270101-213143 != manifest:PE-20270101-211701'] | stale=[] | dup_carril=0 | pase_overlap_vr=0 | autopsia_ok=True | muestra_ok=True | http_451=0 | excel_fails=[] | json_errs={}"
     },
     {
       "id": 8,
