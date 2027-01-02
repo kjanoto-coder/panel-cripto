@@ -2,18 +2,18 @@
   "version": "V8.1.0-BLINDADA",
   "id_ciclo": "MC-20261231-174621",
   "excel_actualizado": "2026-12-31 17:46:21 ART",
-  "actualizado_art": "2027-01-01 21:11:24 ART",
+  "actualizado_art": "2027-01-01 21:21:20 ART",
   "feed_hash": "acba64b911df7465",
-  "latencia_jefe_ms": 1992,
+  "latencia_jefe_ms": 930,
   "btc": {
     "btc_live_ok": true,
-    "btc_var_5m": -0.2,
-    "btc_var_24h": -4.45,
-    "btc_shock": false,
-    "motivo": "OK"
+    "btc_var_5m": -0.0,
+    "btc_var_24h": -5.18,
+    "btc_shock": true,
+    "motivo": "BTC_SHOCK"
   },
-  "autorizado_global": true,
-  "motivo_bloqueo": "",
+  "autorizado_global": false,
+  "motivo_bloqueo": "BTC_SHOCK",
   "ordenes": [
     {
       "ticker": "NXPC",
@@ -21,21 +21,13 @@
       "rank": 1,
       "prioridad_pct": 73.0,
       "urgencia_pct": 66.6,
-      "precio_vivo": 0.0993,
+      "precio_vivo": 0.0986,
       "stop_loss": 0.095535,
       "tp1": 0.114345,
-      "rr_tp1": 4.0,
+      "rr_tp1": 5.14,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.38,
-        "taker_buy_pct": 8.5,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.0994,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -49,16 +41,8 @@
       "tp1": 0.0091476,
       "rr_tp1": 6.97,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.64,
-        "taker_buy_pct": 5.2,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.00782,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -67,21 +51,13 @@
       "rank": 3,
       "prioridad_pct": 77.1,
       "urgencia_pct": 76.1,
-      "precio_vivo": 0.1962,
+      "precio_vivo": 0.1944,
       "stop_loss": 0.1888505,
       "tp1": 0.2260335,
-      "rr_tp1": 4.06,
+      "rr_tp1": 5.7,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.82,
-        "taker_buy_pct": 0.0,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.1962,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -90,21 +66,13 @@
       "rank": 4,
       "prioridad_pct": 73.3,
       "urgencia_pct": 70.7,
-      "precio_vivo": 0.01307,
+      "precio_vivo": 0.01302,
       "stop_loss": 0.0126608,
       "tp1": 0.0151536,
-      "rr_tp1": 5.09,
+      "rr_tp1": 5.94,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 3.14,
-        "taker_buy_pct": 17.5,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.01307,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -113,21 +81,13 @@
       "rank": 5,
       "prioridad_pct": 71.6,
       "urgencia_pct": 65.8,
-      "precio_vivo": 3.914,
-      "stop_loss": 3.81615,
+      "precio_vivo": 3.877,
+      "stop_loss": 3.780075,
       "tp1": 4.71933,
-      "rr_tp1": 8.23,
+      "rr_tp1": 8.69,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.22,
-        "taker_buy_pct": 89.3,
-        "mecha_sup_ratio": 0.25,
-        "cierre_5m": 3.914,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -136,21 +96,13 @@
       "rank": 6,
       "prioridad_pct": 68.1,
       "urgencia_pct": 60.0,
-      "precio_vivo": 0.282,
+      "precio_vivo": 0.281,
       "stop_loss": 0.269235,
       "tp1": 0.322245,
-      "rr_tp1": 3.15,
+      "rr_tp1": 3.51,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.06,
-        "taker_buy_pct": 0.0,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.282,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -159,21 +111,13 @@
       "rank": 7,
       "prioridad_pct": 66.1,
       "urgencia_pct": 63.4,
-      "precio_vivo": 0.01411,
-      "stop_loss": 0.01375725,
+      "precio_vivo": 0.01392,
+      "stop_loss": 0.013572,
       "tp1": 0.01703625,
-      "rr_tp1": 8.3,
+      "rr_tp1": 8.95,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.27,
-        "taker_buy_pct": 42.3,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.01411,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -182,16 +126,13 @@
       "rank": 8,
       "prioridad_pct": 65.7,
       "urgencia_pct": 64.3,
-      "precio_vivo": 0.00806,
+      "precio_vivo": 0.00805,
       "stop_loss": 0.00782615,
       "tp1": 0.00936705,
-      "rr_tp1": 5.59,
+      "rr_tp1": 5.88,
       "autorizado": false,
-      "motivo_veto": "VELA_5M_VACIA",
-      "metricas_5m": {
-        "dato_5m_ok": false,
-        "motivo": "VELA_5M_VACIA"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -200,21 +141,13 @@
       "rank": 9,
       "prioridad_pct": 63.0,
       "urgencia_pct": 56.7,
-      "precio_vivo": 0.644,
-      "stop_loss": 0.6279,
+      "precio_vivo": 0.638,
+      "stop_loss": 0.62205,
       "tp1": 0.761145,
-      "rr_tp1": 7.28,
+      "rr_tp1": 7.72,
       "autorizado": false,
-      "motivo_veto": "RECHAZO_MECHA",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.63,
-        "taker_buy_pct": 5.9,
-        "mecha_sup_ratio": 1.0,
-        "cierre_5m": 0.644,
-        "motivo": "RECHAZO_MECHA"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -223,21 +156,13 @@
       "rank": 10,
       "prioridad_pct": 62.2,
       "urgencia_pct": 58.9,
-      "precio_vivo": 0.00265,
-      "stop_loss": 0.00258375,
+      "precio_vivo": 0.00264,
+      "stop_loss": 0.002574,
       "tp1": 0.0032802,
-      "rr_tp1": 9.51,
+      "rr_tp1": 9.7,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 0.02,
-        "taker_buy_pct": 39.9,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.00266,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -246,21 +171,13 @@
       "rank": 11,
       "prioridad_pct": 62.1,
       "urgencia_pct": 62.3,
-      "precio_vivo": 0.01046,
-      "stop_loss": 0.0101985,
+      "precio_vivo": 0.01032,
+      "stop_loss": 0.010062,
       "tp1": 0.0125895,
-      "rr_tp1": 8.14,
+      "rr_tp1": 8.8,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 1.0,
-        "taker_buy_pct": 35.8,
-        "mecha_sup_ratio": 0.0,
-        "cierre_5m": 0.01046,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     },
     {
@@ -269,21 +186,13 @@
       "rank": 12,
       "prioridad_pct": 62.1,
       "urgencia_pct": 60.7,
-      "precio_vivo": 7.532e-05,
-      "stop_loss": 7.344e-05,
+      "precio_vivo": 7.506e-05,
+      "stop_loss": 7.318e-05,
       "tp1": 9.61e-05,
-      "rr_tp1": 11.04,
+      "rr_tp1": 11.21,
       "autorizado": false,
-      "motivo_veto": "FLUJO_5M_DEBIL",
-      "metricas_5m": {
-        "dato_5m_ok": true,
-        "vela_cerrada_ok": false,
-        "vol_5m_mult": 2.68,
-        "taker_buy_pct": 44.6,
-        "mecha_sup_ratio": 0.15,
-        "cierre_5m": 7.526e-05,
-        "motivo": "FLUJO_5M_DEBIL"
-      },
+      "motivo_veto": "BTC_SHOCK",
+      "metricas_5m": {},
       "micro": {}
     }
   ]
