@@ -313,6 +313,7 @@ def guardar_historial_ganadoras_sincronizado(dias_combinados: dict, hacer_backup
                 }
 
     payload = dict(dias_combinados)
+    payload["id_ciclo"] = f"GAN-{now.strftime('%Y%m%d-%H%M')}"
     payload["registro_verdes"] = registro_verdes
     payload["fecha_corte_art"] = now.strftime("%Y-%m-%d")
     payload["ts_epoch"] = int(now.timestamp())
@@ -323,7 +324,7 @@ def guardar_historial_ganadoras_sincronizado(dias_combinados: dict, hacer_backup
 def extraer_dias_desde_historial_ganadoras(raw_data) -> dict:
     if not isinstance(raw_data, dict):
         return {}
-    meta_keys = {"registro_verdes", "fecha_corte_art", "ts_epoch", "corte_vivo_art"}
+    meta_keys = {"id_ciclo", "registro_verdes", "fecha_corte_art", "ts_epoch", "corte_vivo_art"}
     out = {}
     for k, v in raw_data.items():
         if k in meta_keys or not re.match(r"^\d{4}-\d{2}-\d{2}$", str(k)):
@@ -1780,6 +1781,10 @@ def actualizar_autopsia_forense_desde_espejos(
                 alt_reales_no += 1
 
             pct_sub = ws_e.cell(r, 5).value
+            try:
+                pct_num = float(pct_sub or 0)
+            except (TypeError, ValueError):
+                pct_num = 0.0
             bb_1h = ws_e.cell(r, 8).value
             pre_exp = str(ws_e.cell(r, 12).value or "NO").strip()
             roja_comp = str(ws_e.cell(r, 13).value or "NO").strip()
@@ -1795,7 +1800,7 @@ def actualizar_autopsia_forense_desde_espejos(
 
             filas_no_detectadas.append([
                 h_name.replace("_ESPEJO", ""), cur_fecha_str, mon, cat_escape,
-                float(pct_sub or 0), bb_1h or "-", hora_q5, vol_5m, taker_t0,
+                pct_num, bb_1h or "-", hora_q5, vol_5m, taker_t0,
                 pre_exp, roja_comp, pre_gat, origen, diag,
             ])
 
@@ -2428,7 +2433,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
             dias_combinados[fecha_hoy_str] = limpios[:20]
             hubo_cambios_json = True
 
-    if hubo_cambios_json or not isinstance(historial_raw, dict) or not historial_raw.get("ts_epoch"):
+    if hubo_cambios_json or not isinstance(historial_raw, dict) or not historial_raw.get("ts_epoch") or not historial_raw.get("id_ciclo"):
         guardar_historial_ganadoras_sincronizado(dias_combinados, hacer_backup=hubo_cambios_json)
 
     poblar_hojas_mensuales_dinamicas(wb, dias_combinados, ahora_dt)
@@ -2460,6 +2465,12 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     finally:
         if os.path.exists(tmp_xlsx):
             os.remove(tmp_xlsx)
+
+    # Mantiene sincronizado el nombre legacy para compatibilidad con workflows existentes
+    try:
+        shutil.copy2(EXCEL_UNIFICADO_FILE, EXCEL_UNIFICADO_LEGACY_SPACE)
+    except Exception as e:
+        print(f"[WARN] No se pudo actualizar espejo legacy {EXCEL_UNIFICADO_LEGACY_SPACE}: {e}")
 
     guardar_espejo_preexplosion(wb)
 
