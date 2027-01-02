@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v1.9
+Supervisor / Auditor Independiente (Gatekeeper) - Trader IA Beta v2.0
 Audita cadenas Excel/JSON/manifest con parseo real de etapas + Puente en doble via con Carril Rapido Beta.
 Incluye:
 - F-33: base de comparacion en autopsia_rojas_mensual
@@ -10,9 +10,11 @@ Incluye:
 - F-38: deteccion de solapamiento Verde/Rojo en pase_trader_ia.json
 - F-40: bloqueo de tokens descriptivos residuales (BLOQUEORIGEN, AHOY, BLOQUE, CARRILVR, PRECIO)
 - F-41: deteccion dinamica de encabezado (primeras 6 filas) y soporte de columna NOMBRE para Q09
-- Puente v1.9 (doble via):
-    LEE     -> supervisor_beta_status.json (telemetria exclusiva de Carril Rapido Beta)
-    ESCRIBE -> supervisor_general_orden.json (veto global de nuevas entradas para Beta)
+- v2.0:
+    - Doble pasada Excel (formulas _XLFN + errores cacheados data_only=True)
+    - Guardia dura de frescura (TTL configurable) para evitar operar snapshots viejos
+    - Separacion de dictamen_general vs dictamen_trader_ia sin cortar relevos ni escritura
+    - Lectura opcional fail-safe de estado_metas.json
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ except ImportError:  # pragma: no cover
     openpyxl = None
 
 ART_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
-SCHEMA_VERSION = "1.9"
+SCHEMA_VERSION = "2.0"
 
 EXCEL_ERRORS = {
     "#REF!",
@@ -58,7 +60,8 @@ CANONICAL_FILES = {
     "historial_ganadoras": "historial_ganadoras.json",
     "reporte_tactico": "reporte_ia_tactico.json",
     "manifest": "manifest_ciclo.json",
-    # Puente en doble via v1.9
+    "estado_metas": "estado_metas.json",
+    # Puente en doble via
     "beta_status": "supervisor_beta_status.json",
     "orden_general": "supervisor_general_orden.json",
 }
@@ -147,7 +150,6 @@ def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
 
 
 def normalize_coin(ticker: Any) -> str:
-    """Ley 2: normalizacion universal de tickers."""
     if not ticker:
         return ""
     s = str(ticker).strip().upper()
@@ -244,7 +246,6 @@ def extract_coins_from_json(data: Any, depth: int = 0) -> list[str]:
 
 
 def _find_header_row_index(rows: list[list[Any]], max_probe: int = 6) -> int:
-    """F-41: detecta la fila de encabezado real si la fila 1 es un banner/titulo."""
     probe_len = min(len(rows), max_probe)
     for idx in range(probe_len):
         normalized = [str(c).strip().lower() for c in rows[idx] if c is not None]
@@ -286,7 +287,6 @@ def read_sheet_rows(
 
 
 def extract_coins_from_rows(headers: list[str], body: list[list[Any]]) -> tuple[list[str], int]:
-    """F-37 / F-39 / F-41: prioriza columnas de ticker (incluyendo NOMBRE) con fallback seguro."""
     coin_cols = [
         i
         for i, h in enumerate(headers)
@@ -302,6 +302,39 @@ def extract_coins_from_rows(headers: list[str], body: list[list[Any]]) -> tuple[
                     found.append(c)
                     break
     return found, len(body)
+
+
+def _scan_workbook_errors(path: Path, data_only: bool, max_cells_per_sheet: int) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]], str | None]:
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=data_only)
+    errors: list[dict[str, Any]] = []
+    xlfn: list[dict[str, Any]] = []
+    try:
+        sheets = list(wb.sheetnames)
+        for name in sheets:
+            ws = wb[name]
+            scanned = 0
+            for r_idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
+                for c_idx, val in enumerate(row, start=1):
+                    scanned += 1
+                    if scanned > max_cells_per_sheet:
+                        break
+                    if isinstance(val, str):
+                        upper = val.strip().upper()
+                        if upper in EXCEL_ERRORS and len(errors) < 50:
+                            errors.append(
+                                {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "value": val, "mode": "val" if data_only else "lit"}
+                            )
+                        if (not data_only) and "_XLFN." in upper and len(xlfn) < 50:
+                            xlfn.append(
+                                {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "formula": val[:120]}
+                            )
+                if scanned > max_cells_per_sheet:
+                    break
+        return sheets, errors, xlfn, None
+    except Exception as exc:
+        return [], errors, xlfn, str(exc)
+    finally:
+        wb.close()
 
 
 def audit_excel(path: Path, max_cells_per_sheet: int = 25000) -> dict[str, Any]:
@@ -321,41 +354,26 @@ def audit_excel(path: Path, max_cells_per_sheet: int = 25000) -> dict[str, Any]:
         info["status"] = "WARN_NO_OPENPYXL"
         return info
 
-    try:
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=False)
-    except Exception as exc:
+    sheets_f, err_f, xlfn_f, open_err = _scan_workbook_errors(path, False, max_cells_per_sheet)
+    if open_err:
         info["status"] = "FAIL_OPEN"
-        info["open_error"] = str(exc)
+        info["open_error"] = open_err
         return info
 
-    try:
-        info["sheets_count"] = len(wb.sheetnames)
-        info["sheets"] = list(wb.sheetnames)
+    _, err_v, _, _ = _scan_workbook_errors(path, True, max_cells_per_sheet)
 
-        for name in wb.sheetnames:
-            ws = wb[name]
-            scanned = 0
-            for r_idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                for c_idx, val in enumerate(row, start=1):
-                    scanned += 1
-                    if scanned > max_cells_per_sheet:
-                        break
-                    if isinstance(val, str):
-                        upper = val.strip().upper()
-                        if upper in EXCEL_ERRORS and len(info["error_cells"]) < 50:
-                            info["error_cells"].append(
-                                {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "value": val}
-                            )
-                        if "_XLFN." in upper and len(info["xlfn_formulas"]) < 50:
-                            info["xlfn_formulas"].append(
-                                {"sheet": name, "cell": f"R{r_idx}C{c_idx}", "formula": val[:120]}
-                            )
-                if scanned > max_cells_per_sheet:
-                    break
-    finally:
-        wb.close()
+    seen_err = {(e["sheet"], e["cell"], e["value"]) for e in err_f}
+    merged_errors = list(err_f)
+    for e in err_v:
+        key = (e["sheet"], e["cell"], e["value"])
+        if key not in seen_err and len(merged_errors) < 50:
+            merged_errors.append(e)
 
-    info["status"] = "FAIL_INTEGRITY" if (info["error_cells"] or info["xlfn_formulas"]) else "OK"
+    info["sheets_count"] = len(sheets_f)
+    info["sheets"] = sheets_f
+    info["error_cells"] = merged_errors
+    info["xlfn_formulas"] = xlfn_f
+    info["status"] = "FAIL_INTEGRITY" if (merged_errors or xlfn_f) else "OK"
     return info
 
 
@@ -363,11 +381,14 @@ def audit_cycle_sync(
     now_art: datetime,
     manifest: dict[str, Any],
     json_payloads: dict[str, Any],
+    max_age_min: int = 30,
 ) -> dict[str, Any]:
     manifest_id = str(manifest.get("id_ciclo") or "")
     mismatches: list[str] = []
     stale_sources: list[str] = []
+    expired_sources: list[str] = []
     seen_ids: dict[str, str] = {}
+    ages_min: dict[str, float] = {}
 
     for key in ("estado_alertas", "estado_matriz", "pase_trader"):
         payload = json_payloads.get(key)
@@ -387,38 +408,36 @@ def audit_cycle_sync(
         )
         dt = parse_timestamp_safe(ts_raw)
         if dt is not None:
-            age_min = (now_art - dt).total_seconds() / 60.0
+            age_min = round((now_art - dt).total_seconds() / 60.0, 1)
+            ages_min[key] = age_min
+            if age_min > max_age_min:
+                expired_sources.append(f"{key}({int(age_min)}m>{max_age_min}m)")
             if age_min > 180:
                 stale_sources.append(f"{key}({int(age_min)}m)")
 
+    status = "FAIL" if mismatches else ("WARN" if (expired_sources or stale_sources) else "OK")
     return {
         "manifest_id_ciclo": manifest_id,
         "json_id_ciclos": seen_ids,
+        "ages_min": ages_min,
+        "max_age_min": max_age_min,
         "mismatches": mismatches,
+        "expired_sources": expired_sources,
         "stale_sources": stale_sources,
-        "status": "FAIL" if mismatches else ("WARN" if stale_sources else "OK"),
+        "status": status,
     }
 
 
 def split_trader_lanes(pase_data: Any) -> tuple[list[str], list[str], list[str]]:
-    verde: list[str] = []
-    rojo: list[str] = []
-    general: list[str] = []
+    verde: set[str] = set()
+    rojo: set[str] = set()
+    general: set[str] = set()
 
     if isinstance(pase_data, dict):
-        for lane_key, target in (
-            ("trader_verde", verde),
-            ("carril_rapido", verde),
-            ("rapido", verde),
-        ):
-            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
-        for lane_key, target in (
-            ("trader_rojo", rojo),
-            ("carril_lento", rojo),
-            ("lento", rojo),
-            ("swing", rojo),
-        ):
-            target.extend(extract_coins_from_json(pase_data.get(lane_key)))
+        for lane_key in ("trader_verde", "carril_rapido", "rapido"):
+            verde.update(extract_coins_from_json(pase_data.get(lane_key)))
+        for lane_key in ("trader_rojo", "carril_lento", "lento", "swing"):
+            rojo.update(extract_coins_from_json(pase_data.get(lane_key)))
 
         def walk_lanes(node: Any) -> None:
             if isinstance(node, list):
@@ -431,26 +450,21 @@ def split_trader_lanes(pase_data: Any) -> tuple[list[str], list[str], list[str]]
                 )
                 if coin:
                     if "lento" in lane or "rojo" in lane or "swing" in lane:
-                        rojo.append(coin)
+                        rojo.add(coin)
                     elif "rapido" in lane or "verde" in lane or "beta" in lane:
-                        verde.append(coin)
+                        verde.add(coin)
                     else:
-                        general.append(coin)
+                        general.add(coin)
                 for v in node.values():
                     if isinstance(v, (list, dict)):
                         walk_lanes(v)
 
         walk_lanes(pase_data)
 
-    return (
-        sorted(set(verde)),
-        sorted(set(rojo)),
-        sorted(set(general)),
-    )
+    return sorted(verde), sorted(rojo), sorted(general - verde - rojo)
 
 
 def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
-    """Audita F-33 (autopsia), F-34/F-36 (carriles/espejo/muestra), F-35 (HTTP 451/taker 0) y F-38 (pase VR)."""
     ea = json_payloads.get("estado_alertas")
     ea = ea if isinstance(ea, dict) else {}
 
@@ -503,11 +517,10 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
     autopsia = ea.get("autopsia_rojas_mensual")
     autopsia_base_unificada = True
     if isinstance(autopsia, list) and autopsia:
-        tiene_corte = all(
+        autopsia_base_unificada = all(
             isinstance(x, dict) and ("pct_vs_corte_ciclo" in x or "id_ciclo" in x)
             for x in autopsia[:20]
         )
-        autopsia_base_unificada = tiene_corte
 
     stats = ea.get("autopsia_stats") or {}
     muestra_n = int(stats.get("muestra_autopsia") or 0)
@@ -546,11 +559,7 @@ def audit_json_salud(json_payloads: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def audit_beta_bridge(now_art: datetime, repo_dir: Path) -> dict[str, Any]:
-    """
-    Puente v1.9 (lectura): inspecciona supervisor_beta_status.json escrito por
-    el workflow Carril Rapido Beta sin modificar ningun archivo de Beta.
-    """
+def audit_beta_bridge(now_art: datetime, repo_dir: Path, max_age_min: int = 45) -> dict[str, Any]:
     path = repo_dir / CANONICAL_FILES["beta_status"]
     data, err = load_json_safe(path)
     if err == "missing":
@@ -588,7 +597,7 @@ def audit_beta_bridge(now_art: datetime, repo_dir: Path) -> dict[str, Any]:
     dt = parse_timestamp_safe(ts_raw)
     age_min = round((now_art - dt).total_seconds() / 60.0, 1) if dt is not None else None
     motivos: list[str] = []
-    if age_min is not None and age_min > 45:
+    if age_min is not None and age_min > max_age_min:
         motivos.append(f"BETA_STALE_{int(age_min)}m")
     if data.get("excel_sync_ok") is False:
         motivos.append("BETA_EXCEL_SYNC_FAIL")
@@ -629,11 +638,11 @@ def build_orden_general(
     json_salud: dict[str, Any],
     beta_bridge: dict[str, Any],
     source_used: str,
+    meta_usd: float | None = None,
 ) -> dict[str, Any]:
     """
-    Puente v1.9 (escritura): emite supervisor_general_orden.json.
-    Si hay FAIL global (overall_status == 'FAIL'), bloquea SOLO nuevas entradas
-    en Carril Rapido Beta (permitir_nuevas_entradas = False).
+    Puente v2.0 (escritura): separa dictamen_general vs dictamen_trader_ia
+    para que un veto de nuevas entradas NO corte el seguimiento de relevos/snapshot.
     """
     veto_motivos: list[str] = []
     if overall_status == "FAIL":
@@ -644,7 +653,23 @@ def build_orden_general(
         if not veto_motivos:
             veto_motivos.append(f"AUDITORIA_FAIL({fail_count})")
 
-    permitir = len(veto_motivos) == 0
+    expired_sources = sync_audit.get("expired_sources") or []
+    datos_frescos = len(expired_sources) == 0
+
+    permitir_entradas = (len(veto_motivos) == 0) and datos_frescos
+    if not datos_frescos:
+        dictamen_trader = "STALE_DATA_BLOQUEO"
+    elif veto_motivos:
+        dictamen_trader = "VETO_GLOBAL"
+    else:
+        dictamen_trader = "AUTORIZADO"
+
+    dictamen_general = "OK_SEGUIMIENTO" if json_salud.get("status") != "FAIL" else "REVISION_GENERAL"
+
+    motivos_finales = list(veto_motivos)
+    if not datos_frescos:
+        motivos_finales.append("DATOS_DESFASADOS:" + ",".join(expired_sources))
+
     return {
         "schema_version": SCHEMA_VERSION,
         "id_ciclo": id_ciclo,
@@ -654,9 +679,14 @@ def build_orden_general(
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
-        "permitir_nuevas_entradas": permitir,
-        "estado": "AUTORIZADO" if permitir else "VETO_GLOBAL",
-        "motivo": "" if permitir else " | ".join(veto_motivos),
+        "datos_frescos": datos_frescos,
+        "meta_usd_activa": meta_usd,
+        "dictamen_general": dictamen_general,
+        "dictamen_trader_ia": dictamen_trader,
+        "estado_relevos": "ACTIVO_SOLO_LECTURA",
+        "permitir_nuevas_entradas": permitir_entradas,
+        "estado": dictamen_trader,
+        "motivo": " | ".join(motivos_finales),
         "beta_status_observado": beta_bridge.get("status"),
     }
 
@@ -691,7 +721,7 @@ def build_manifest(
 
     return {
         "schema_version": SCHEMA_VERSION,
-        "version_contrato": "1.2",
+        "version_contrato": "2.0",
         "id_ciclo": id_ciclo,
         "fecha_corte_art": now_art.strftime("%Y-%m-%d"),
         "timestamp_art": now_art.isoformat(),
@@ -786,11 +816,11 @@ def build_eleven_questions(
     else:
         q7_state = "OK"
     q7_text = (
-        f"FUENTE_USADA={source_used} | sync={sync_audit['status']} | json_salud={json_salud['status']} "
+        f"FUENTE_USADA={source_used} | sync={sync_audit['status']} | ages={sync_audit.get('ages_min')} "
+        f"| expired={sync_audit.get('expired_sources')} | json_salud={json_salud['status']} "
         f"| beta_bridge={beta_bridge['status']}({beta_bridge['motivos']}) "
         f"| mismatches={sync_audit['mismatches']} | stale={sync_audit['stale_sources']} "
         f"| dup_carril={json_salud['duplicados_carril']} | pase_overlap_vr={json_salud['pase_overlap_vr']} "
-        f"| autopsia_ok={json_salud['autopsia_base_unificada']} | muestra_ok={json_salud['muestra_autopsia_ok']} "
         f"| http_451={json_salud['http_451_count']} | excel_fails={q7_fails} | json_errs={q7_json_errs}"
     )
 
@@ -804,7 +834,6 @@ def build_eleven_questions(
         q8_state = "WARN_SIN_PASE"
         q8_text = empty_note
 
-    # F-41: Q09 lee DICIEMBRE 2026 (columna NOMBRE en fila 4) y hace fallback
     g_coins: list[str] = []
     g_rows = 0
     for g_sheet in ("DICIEMBRE 2026", "ASISTENTE_IA_GANADORAS", "AUTOPSIA_VIVA_GANADORAS"):
@@ -823,8 +852,7 @@ def build_eleven_questions(
     hist_g_coins = sorted(set(extract_coins_from_json(hist_g)))
     q9_state = "OK" if (g_rows > 0 or hist_g_coins) else "WARN_SIN_DATOS"
     q9_text = (
-        f"Excel_filas={g_rows} (muestra={sorted(set(g_coins))[:8]}) "
-        f"| hist_json_coins={len(hist_g_coins)}"
+        f"Excel_filas={g_rows} (muestra={sorted(set(g_coins))[:8]}) | hist_json_coins={len(hist_g_coins)}"
         if (g_rows > 0 or hist_g_coins)
         else empty_note
     )
@@ -850,83 +878,17 @@ def build_eleven_questions(
     )
 
     return [
-        {
-            "id": 1,
-            "pregunta": "Rojas comprimidas de hoy y cuales estan en PRE-GATILLO",
-            "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (4_ETAPA4_ROJAS_PREGATILLO, 15_COMPRIMIDAS_SEG_CONTINUO)",
-            "estado": "FAIL" if q1_err == "open_error" else ("OK" if q1_rows > 0 else "WARN_SIN_DATOS"),
-            "respuesta": f"filas_4={q1_rows}, filas_15={q15_rows}, coins={q1_all[:12]}" if (q1_rows or q15_rows) else empty_note,
-        },
-        {
-            "id": 2,
-            "pregunta": "Pre-Explosion de dias anteriores evolucionadas hacia Pre-Gatillo",
-            "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (6_PRE_EXPLOSION_PROCESO)",
-            "estado": "OK" if q2_rows > 0 else "WARN_SIN_DATOS",
-            "respuesta": f"filas={q2_rows}, coins={q2_coins}" if q2_rows > 0 else empty_note,
-        },
-        {
-            "id": 3,
-            "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion",
-            "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)",
-            "estado": "OK" if q3_rows > 0 else "WARN_SIN_DATOS",
-            "respuesta": f"filas={q3_rows}, coins={q3_coins}" if q3_rows > 0 else empty_note,
-        },
-        {
-            "id": 4,
-            "pregunta": "Ruido actual de Binance en vivo vs. informacion del sistema",
-            "fuente_primaria": "estado_alertas_cripto.json + snapshot Binance Spot",
-            "estado": q4_state,
-            "respuesta": q4_text,
-        },
-        {
-            "id": 5,
-            "pregunta": "Pre-Gatillo con patron de ganadoras listas para entrar",
-            "fuente_primaria": "pase_trader_ia.json + 7_AUTOPSIA_GANADORAS",
-            "estado": q5_state,
-            "respuesta": q5_text,
-        },
-        {
-            "id": 6,
-            "pregunta": "Monedas caidas con rebote / re-compresion",
-            "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (2_ETAPA2_AMARILLAS_SEGUIMIENTO)",
-            "estado": "OK" if q6_rows > 0 else "WARN_SIN_DATOS",
-            "respuesta": f"filas={q6_rows}, coins={q6_coins}" if q6_rows > 0 else empty_note,
-        },
-        {
-            "id": 7,
-            "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA + puente Beta",
-            "fuente_primaria": "Todos los .xlsx y .json canonicos + supervisor_beta_status.json",
-            "estado": q7_state,
-            "respuesta": q7_text,
-        },
-        {
-            "id": 8,
-            "pregunta": "Ranking por prioridad para Trader Verde / Trader Rojo y relevos",
-            "fuente_primaria": "pase_trader_ia.json + MATRIZ_CENTRAL_MAESTRA.xlsx",
-            "estado": q8_state,
-            "respuesta": q8_text,
-        },
-        {
-            "id": 9,
-            "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes",
-            "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx",
-            "estado": q9_state,
-            "respuesta": q9_text,
-        },
-        {
-            "id": 10,
-            "pregunta": "Ganadoras recientes que vuelven a Pre-Explosion (re-compresion)",
-            "fuente_primaria": "8_AUTOPSIA_ROJAS_MENSUAL + 5E_TESOROS_CICLO_COMPLETO",
-            "estado": q10_state,
-            "respuesta": q10_text,
-        },
-        {
-            "id": 11,
-            "pregunta": "Explosiones externas fuera del radar y catalogacion",
-            "fuente_primaria": "Top 24h Binance vs. HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx",
-            "estado": q11_state,
-            "respuesta": q11_text,
-        },
+        {"id": 1, "pregunta": "Rojas comprimidas de hoy y cuales estan en PRE-GATILLO", "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx", "estado": "FAIL" if q1_err == "open_error" else ("OK" if q1_rows > 0 else "WARN_SIN_DATOS"), "respuesta": f"filas_4={q1_rows}, filas_15={q15_rows}, coins={q1_all[:12]}" if (q1_rows or q15_rows) else empty_note},
+        {"id": 2, "pregunta": "Pre-Explosion de dias anteriores evolucionadas hacia Pre-Gatillo", "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (6_PRE_EXPLOSION_PROCESO)", "estado": "OK" if q2_rows > 0 else "WARN_SIN_DATOS", "respuesta": f"filas={q2_rows}, coins={q2_coins}" if q2_rows > 0 else empty_note},
+        {"id": 3, "pregunta": "Conteo y nomina de monedas V->R hoy en Pre-Explosion", "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (5_CARRIL_VERDE_A_ROJA)", "estado": "OK" if q3_rows > 0 else "WARN_SIN_DATOS", "respuesta": f"filas={q3_rows}, coins={q3_coins}" if q3_rows > 0 else empty_note},
+        {"id": 4, "pregunta": "Ruido actual de Binance en vivo vs. informacion del sistema", "fuente_primaria": "estado_alertas_cripto.json + snapshot Binance Spot", "estado": q4_state, "respuesta": q4_text},
+        {"id": 5, "pregunta": "Pre-Gatillo con patron de ganadoras listas para entrar", "fuente_primaria": "pase_trader_ia.json + 7_AUTOPSIA_GANADORAS", "estado": q5_state, "respuesta": q5_text},
+        {"id": 6, "pregunta": "Monedas caidas con rebote / re-compresion", "fuente_primaria": "MATRIZ_CENTRAL_MAESTRA.xlsx (2_ETAPA2_AMARILLAS_SEGUIMIENTO)", "estado": "OK" if q6_rows > 0 else "WARN_SIN_DATOS", "respuesta": f"filas={q6_rows}, coins={q6_coins}" if q6_rows > 0 else empty_note},
+        {"id": 7, "pregunta": "Integridad de 3 Excel + JSON + corte + FUENTE_USADA + puente Beta", "fuente_primaria": "Todos los .xlsx y .json canonicos + supervisor_beta_status.json", "estado": q7_state, "respuesta": q7_text},
+        {"id": 8, "pregunta": "Ranking por prioridad para Trader Verde / Trader Rojo y relevos", "fuente_primaria": "pase_trader_ia.json + MATRIZ_CENTRAL_MAESTRA.xlsx", "estado": q8_state, "respuesta": q8_text},
+        {"id": 9, "pregunta": "Ganadoras de hoy y ayer + datos reales de piso y ajustes", "fuente_primaria": "AUDITORIA_VERDE_GANADORAS_UNIFICADA_COMPLETA.xlsx", "estado": q9_state, "respuesta": q9_text},
+        {"id": 10, "pregunta": "Ganadoras recientes que vuelven a Pre-Explosion (re-compresion)", "fuente_primaria": "8_AUTOPSIA_ROJAS_MENSUAL + 5E_TESOROS_CICLO_COMPLETO", "estado": q10_state, "respuesta": q10_text},
+        {"id": 11, "pregunta": "Explosiones externas fuera del radar y catalogacion", "fuente_primaria": "Top 24h Binance vs. HISTORICO_CAZADOR_TACTICO_MAESTRO_V6.xlsx", "estado": q11_state, "respuesta": q11_text},
     ]
 
 
@@ -935,6 +897,7 @@ def main() -> int:
     parser.add_argument("--repo-dir", default=".", help="Ruta raiz del repositorio")
     parser.add_argument("--out", default="reporte_auditoria.json", help="Archivo de salida JSON")
     parser.add_argument("--write-manifest", action="store_true", help="Actualiza manifest_ciclo.json")
+    parser.add_argument("--max-age-min", type=int, default=30, help="TTL maximo en minutos para datos en vivo")
     parser.add_argument(
         "--fuente-usada",
         default="MATRIZ_CENTRAL",
@@ -961,8 +924,16 @@ def main() -> int:
         json_statuses[k] = err
         json_payloads[k] = data
 
+    metas_data, metas_err = load_json_safe(repo_dir / CANONICAL_FILES["estado_metas"])
+    meta_usd: float | None = None
+    if isinstance(metas_data, dict) and metas_data.get("meta_usd") is not None:
+        try:
+            meta_usd = float(metas_data["meta_usd"])
+        except (TypeError, ValueError):
+            meta_usd = None
+
     json_salud = audit_json_salud(json_payloads)
-    beta_bridge = audit_beta_bridge(now_art, repo_dir)
+    beta_bridge = audit_beta_bridge(now_art, repo_dir, max_age_min=max(args.max_age_min, 45))
     manifest = build_manifest(repo_dir, now_art, args.fuente_usada, json_payloads, json_salud, beta_bridge)
 
     excel_keys = [
@@ -982,8 +953,10 @@ def main() -> int:
     manifest["salud"]["errores_excel"] = total_excel_errors
     manifest["salud"]["formulas_xlfn"] = total_xlfn
 
-    sync_audit = audit_cycle_sync(now_art, manifest, json_payloads)
-    manifest["salud"]["desfase_fechas"] = bool(sync_audit["mismatches"] or sync_audit["stale_sources"])
+    sync_audit = audit_cycle_sync(now_art, manifest, json_payloads, max_age_min=args.max_age_min)
+    manifest["salud"]["desfase_fechas"] = bool(
+        sync_audit["mismatches"] or sync_audit["stale_sources"] or sync_audit["expired_sources"]
+    )
 
     preguntas = build_eleven_questions(
         now_art.isoformat(),
@@ -1012,9 +985,9 @@ def main() -> int:
         json_salud,
         beta_bridge,
         args.fuente_usada,
+        meta_usd=meta_usd,
     )
 
-    # Escritura atomica de archivos exclusivos del Supervisor General
     write_json_atomic(repo_dir / CANONICAL_FILES["orden_general"], orden_general)
     if args.write_manifest:
         write_json_atomic(repo_dir / CANONICAL_FILES["manifest"], manifest)
@@ -1024,6 +997,7 @@ def main() -> int:
         "overall_status": overall_status,
         "fail_count": fail_count,
         "warn_count": warn_count,
+        "estado_metas_status": metas_err or "OK",
         "manifest": manifest,
         "sync_audit": sync_audit,
         "json_salud": json_salud,
@@ -1038,29 +1012,10 @@ def main() -> int:
 
     print(
         f"[SUPERVISOR v{SCHEMA_VERSION}] status={overall_status} | ciclo={manifest['id_ciclo']} "
-        f"| fuente={args.fuente_usada} | sync={sync_audit['status']} "
+        f"| fuente={args.fuente_usada} | sync={sync_audit['status']} | frescos={orden_general['datos_frescos']} "
         f"| json_salud={json_salud['status']} | beta={beta_bridge['status']} "
         f"| orden={orden_general['estado']} | fails={fail_count} | warns={warn_count}"
     )
-    print(
-        f"  - JSON salud: {json_salud['status']} | http_451={json_salud['http_451_count']} "
-        f"| taker0={json_salud['taker_cero_count']} | dup_carril={json_salud['duplicados_carril']} "
-        f"| pase_overlap_vr={json_salud['pase_overlap_vr']} | autopsia_ok={json_salud['autopsia_base_unificada']} "
-        f"| muestra_ok={json_salud['muestra_autopsia_ok']}"
-    )
-    print(
-        f"  - Beta bridge: {beta_bridge['status']} | excel={beta_bridge.get('excel_archivo')} "
-        f"| sync_ok={beta_bridge.get('excel_sync_ok')} | last_uid={beta_bridge.get('last_update_id')} "
-        f"| abiertas={beta_bridge.get('posiciones_abiertas_count')} | motivos={beta_bridge.get('motivos')}"
-    )
-    for k, info in excel_audits.items():
-        print(
-            f"  - {info['file']}: {info['status']} (hojas={info['sheets_count']}, "
-            f"err={len(info['error_cells'])}, xlfn={len(info['xlfn_formulas'])})"
-        )
-    for q in preguntas:
-        if q["estado"] != "OK":
-            print(f"  [Q{q['id']:02d} {q['estado']}] {q['respuesta']}")
 
     if args.strict and fail_count > 0:
         return 1
