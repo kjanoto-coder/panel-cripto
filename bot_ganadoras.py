@@ -4,6 +4,7 @@ import json
 import math
 import time
 import shutil
+import calendar
 import tempfile
 import statistics
 from datetime import datetime, timedelta, timezone
@@ -55,6 +56,7 @@ HOJAS_UNIFICADAS = [
     "VINETAS_HISTORIAL_GANADORAS",
     "VINETAS_PERFIL_MONEDA",
     "PRE_GATILLO_LOG",
+    "AUTOPSIA_FORENSE_ESPEJO",
 ]
 
 # Parámetros calibrados sobre AUTOPSIA_VIVA_GANADORAS
@@ -770,12 +772,17 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
 
 
 def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
+    """Lee cualquier hoja <MES> <AÑO> y rescata bloques que hayan cruzado de año (ej. 1 ENERO en DICIEMBRE 2026)."""
     dias_extraidos = {}
     mes_a_num = {v: k for k, v in MESES_ES.items()}
 
-    for nombre_hoja in ["NOVIEMBRE 2026", "DICIEMBRE 2026"]:
-        if nombre_hoja not in wb.sheetnames:
-            continue
+    hojas_mensuales = []
+    for nombre_hoja in wb.sheetnames:
+        m = re.match(r"^([A-ZÁÉÍÓÚÑ]+)\s+(\d{4})$", nombre_hoja.strip().upper())
+        if m and m.group(1) in mes_a_num:
+            hojas_mensuales.append((nombre_hoja, mes_a_num[m.group(1)], int(m.group(2))))
+
+    for nombre_hoja, mes_hoja_num, anio_hoja in hojas_mensuales:
         ws = wb[nombre_hoja]
         for r in range(1, ws.max_row + 1):
             for c in range(1, ws.max_column + 1):
@@ -789,7 +796,14 @@ def extraer_dias_desde_hojas_mensuales(wb: openpyxl.Workbook) -> dict:
                 dia_num_raw = ws.cell(r, c - 1).value if c > 1 else None
                 try:
                     dia_num = int(dia_num_raw)
-                    fecha_dt = datetime(2026, mes_a_num[mes_txt], dia_num)
+                    mes_bloque = mes_a_num[mes_txt]
+                    if mes_hoja_num == 12 and mes_bloque == 1:
+                        anio_bloque = anio_hoja + 1
+                    elif mes_hoja_num == 1 and mes_bloque == 12:
+                        anio_bloque = anio_hoja - 1
+                    else:
+                        anio_bloque = anio_hoja
+                    fecha_dt = datetime(anio_bloque, mes_bloque, dia_num)
                 except Exception:
                     continue
                 f_str = fecha_dt.strftime("%Y-%m-%d")
@@ -970,36 +984,70 @@ def escribir_resumen_semanal(ws, start_row: int, start_col: int, items_semana: l
         c5.number_format = "0.0%"
 
 
-def poblar_hoja_diciembre_2026(ws, dias_dict: dict, fecha_corte: datetime):
-    ultimo_dia = max(fecha_corte.replace(tzinfo=None), datetime(2026, 12, 27))
-    total_regs_dic = sum(len(v) for k, v in dias_dict.items() if k.startswith("2026-12-"))
-    ws.cell(
-        1, 1,
-        f"MONEDAS GANADORAS • DICIEMBRE 2026 (CIERRES DIARIOS: BASE 0% VS ACTUAL + RESUMEN SEMANAL • CORTE {total_regs_dic} / {ultimo_dia.strftime('%Y-%m-%d')})"
-    ).font = Font(name="Arial", size=11, bold=True)
+def poblar_hojas_mensuales_dinamicas(wb: openpyxl.Workbook, dias_dict: dict, fecha_corte: datetime):
+    """Separa estrictamente cada día en su pestaña <MES> <AÑO> (crea ENERO 2027, FEBRERO 2027, etc.)."""
+    hoy_naive = fecha_corte.replace(tzinfo=None)
 
-    lunes_inicio = datetime(2026, 11, 30)
-    fin_grilla = ultimo_dia + timedelta(days=(6 - ultimo_dia.weekday()))
+    meses_a_generar = {(hoy_naive.year, hoy_naive.month)}
+    for f_str in dias_dict.keys():
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", f_str):
+            continue
+        dt = datetime.strptime(f_str, "%Y-%m-%d")
+        if (dt.year, dt.month) >= (2026, 12):
+            meses_a_generar.add((dt.year, dt.month))
 
-    semana_idx = 0
-    cur_lunes = lunes_inicio
-    while cur_lunes <= fin_grilla:
-        start_row = 3 + (semana_idx * 24)
-        items_semana = []
-        for d_off in range(7):
-            f_dt = cur_lunes + timedelta(days=d_off)
-            f_str = f_dt.strftime("%Y-%m-%d")
-            start_col = 1 + (d_off * 6)
-            if f_str in dias_dict and dias_dict[f_str]:
-                escribir_bloque_diario(ws, start_row, start_col, f_dt, dias_dict[f_str])
-                items_semana.extend(dias_dict[f_str])
-            elif f_dt <= ultimo_dia:
-                ws.cell(start_row, start_col, f_dt.day).font = Font(name="Arial", size=10, bold=True)
-                ws.cell(start_row, start_col + 1, f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}").font = Font(name="Arial", size=10, bold=True)
-        if items_semana:
-            escribir_resumen_semanal(ws, start_row, 43, items_semana)
-        semana_idx += 1
-        cur_lunes += timedelta(days=7)
+    for anio, mes in sorted(meses_a_generar):
+        nombre_hoja = f"{MESES_ES[mes]} {anio}"
+        if nombre_hoja not in wb.sheetnames:
+            ws = wb.create_sheet(title=nombre_hoja)
+            espejo_name = f"{nombre_hoja}_ESPEJO"
+            if espejo_name in wb.sheetnames:
+                wb._sheets.remove(ws)
+                wb._sheets.insert(wb.sheetnames.index(espejo_name), ws)
+        else:
+            ws = wb[nombre_hoja]
+
+        for rng in list(ws.merged_cells.ranges):
+            ws.unmerge_cells(str(rng))
+        if ws.max_row > 0:
+            ws.delete_rows(1, ws.max_row + 5)
+
+        primer_dia = datetime(anio, mes, 1)
+        ultimo_num = calendar.monthrange(anio, mes)[1]
+        ultimo_dia_mes = datetime(anio, mes, ultimo_num)
+        ultimo_visible = min(hoy_naive, ultimo_dia_mes) if (anio, mes) == (hoy_naive.year, hoy_naive.month) else ultimo_dia_mes
+
+        prefijo_mes = f"{anio}-{mes:02d}-"
+        total_regs_mes = sum(len(v) for k, v in dias_dict.items() if k.startswith(prefijo_mes))
+        ws.cell(
+            1, 1,
+            f"MONEDAS GANADORAS • {nombre_hoja} (CIERRES DIARIOS: BASE 0% VS ACTUAL + RESUMEN SEMANAL • CORTE {total_regs_mes} / {ultimo_visible.strftime('%Y-%m-%d')})"
+        ).font = Font(name="Arial", size=11, bold=True)
+
+        lunes_inicio = primer_dia - timedelta(days=primer_dia.weekday())
+        fin_grilla = ultimo_visible + timedelta(days=(6 - ultimo_visible.weekday()))
+
+        semana_idx = 0
+        cur_lunes = lunes_inicio
+        while cur_lunes <= fin_grilla:
+            start_row = 3 + (semana_idx * 24)
+            items_semana = []
+            for d_off in range(7):
+                f_dt = cur_lunes + timedelta(days=d_off)
+                if f_dt.month != mes or f_dt.year != anio:
+                    continue
+                f_str = f_dt.strftime("%Y-%m-%d")
+                start_col = 1 + (d_off * 6)
+                if f_str in dias_dict and dias_dict[f_str]:
+                    escribir_bloque_diario(ws, start_row, start_col, f_dt, dias_dict[f_str])
+                    items_semana.extend(dias_dict[f_str])
+                elif f_dt <= ultimo_visible:
+                    ws.cell(start_row, start_col, f_dt.day).font = Font(name="Arial", size=10, bold=True)
+                    ws.cell(start_row, start_col + 1, f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}").font = Font(name="Arial", size=10, bold=True)
+            if items_semana:
+                escribir_resumen_semanal(ws, start_row, 43, items_semana)
+            semana_idx += 1
+            cur_lunes += timedelta(days=7)
 
 
 def recalcular_hojas_analiticas(wb: openpyxl.Workbook, dias_dict: dict, radar_hist: list, ahora_dt: datetime):
@@ -1406,7 +1454,6 @@ def actualizar_vinetas_continuas(wb: openpyxl.Workbook, dias_dict: dict, radar_h
             ws_vh.row_dimensions[fila_h].height = 46
             fila_h += 1
 
-    # FIX: Reconstruir VINETAS_PERFIL_MONEDA sincronizado con VINETAS_HISTORIAL_GANADORAS
     ws_vp = wb["VINETAS_PERFIL_MONEDA"]
     ws_vp.delete_rows(1, ws_vp.max_row + 5)
     ws_vp.cell(1, 1, "PERFIL POR MONEDA EN VIÑETAS (HISTORIAL + PRE-EXPLOSIÓN + REBOTE)").font = Font(name="Arial", size=11, bold=True)
@@ -1465,7 +1512,7 @@ def actualizar_espejo_mensual(
     log_entries: list,
     ahora_dt: datetime,
 ):
-    """Regenera dinámicamente DICIEMBRE 2026_ESPEJO desde el día 1 hasta el último día disponible (incl. hoy)."""
+    """Regenera dinámicamente <MES> <AÑO>_ESPEJO desde el día 1 hasta el último día disponible."""
     sheet_name = f"{MESES_ES[ahora_dt.month]} {ahora_dt.year}_ESPEJO"
     if sheet_name not in wb.sheetnames:
         if "DICIEMBRE 2026_ESPEJO" in wb.sheetnames and ahora_dt.month == 12 and ahora_dt.year == 2026:
@@ -1473,7 +1520,10 @@ def actualizar_espejo_mensual(
         else:
             wb.create_sheet(title=sheet_name)
     ws = wb[sheet_name]
-    ws.delete_rows(1, ws.max_row + 5)
+    for rng in list(ws.merged_cells.ranges):
+        ws.unmerge_cells(str(rng))
+    if ws.max_row > 0:
+        ws.delete_rows(1, ws.max_row + 5)
 
     prefijo_mes = f"{ahora_dt.year}-{ahora_dt.month:02d}-"
     fechas_mes = sorted([f for f in dias_dict.keys() if f.startswith(prefijo_mes) and dias_dict.get(f)])
@@ -1481,7 +1531,6 @@ def actualizar_espejo_mensual(
         return
     ultimo_dia_num = max(int(f.split("-")[2]) for f in fechas_mes)
 
-    # Indexar radar y pre-gatillo por moneda
     radar_por_mon = {}
     for r in (radar_hist or []):
         m = normalizar_simbolo(r.get("moneda") or "")
@@ -1544,7 +1593,6 @@ def actualizar_espejo_mensual(
         b_dia.alignment = Alignment(horizontal="left", vertical="center", indent=1)
         ws.row_dimensions[cur_r].height = 20
 
-        # Título tabla derecha Q:T
         ws.merge_cells(start_row=cur_r, start_column=17, end_row=cur_r, end_column=20)
         b_res = ws.cell(cur_r, 17, "RESUMEN DE CERTEZA DEL DÍA")
         b_res.font = Font(name="Arial", size=8.5, bold=True, color="FFFFFF")
@@ -1617,7 +1665,6 @@ def actualizar_espejo_mensual(
                     c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=(ci in (11, 12, 13, 14, 15)))
 
         data_end = data_start + n_items - 1
-        # Tabla resumen de certeza con fórmulas dinámicas
         conceptos = [
             ("1. Caz-Tac (SÍ)", f'=COUNTIF(K{data_start}:K{data_end},"SÍ*")'),
             ("Caz Espejo (=1)", f'=COUNTIF(F{data_start}:F{data_end},1)'),
@@ -1648,6 +1695,181 @@ def actualizar_espejo_mensual(
         10: 8, 11: 20, 12: 18, 13: 20, 14: 20, 15: 42, 16: 3,
         17: 18, 18: 8, 19: 9, 20: 11
     }
+    for ci, w in widths.items():
+        ws.column_dimensions[get_column_letter(ci)].width = w
+
+
+def actualizar_espejos_mensuales_dinamicos(
+    wb: openpyxl.Workbook,
+    dias_dict: dict,
+    radar_hist: list,
+    autopsia_cache: dict,
+    log_entries: list,
+    ahora_dt: datetime,
+):
+    """Genera/actualiza <MES> <AÑO>_ESPEJO para cada mes con datos (incluye ENERO 2027 y futuros)."""
+    meses_presentes = {(ahora_dt.year, ahora_dt.month)}
+    for f_str in dias_dict.keys():
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", f_str):
+            dt_f = datetime.strptime(f_str, "%Y-%m-%d")
+            if (dt_f.year, dt_f.month) >= (2026, 12):
+                meses_presentes.add((dt_f.year, dt_f.month))
+
+    for anio, mes in sorted(meses_presentes):
+        dt_ref = ahora_dt.replace(year=anio, month=mes, day=1)
+        actualizar_espejo_mensual(wb, dias_dict, radar_hist, autopsia_cache, log_entries, dt_ref)
+
+
+def actualizar_autopsia_forense_desde_espejos(
+    wb: openpyxl.Workbook,
+    autopsia_cache: dict,
+    ahora_dt: datetime,
+):
+    """Crea/actualiza AUTOPSIA_FORENSE_ESPEJO leyendo siempre todas las hojas *_ESPEJO."""
+    sheet_name = "AUTOPSIA_FORENSE_ESPEJO"
+    if sheet_name not in wb.sheetnames:
+        ws = wb.create_sheet(title=sheet_name)
+    else:
+        ws = wb[sheet_name]
+
+    for rng in list(ws.merged_cells.ranges):
+        ws.unmerge_cells(str(rng))
+    if ws.max_row > 0:
+        ws.delete_rows(1, ws.max_row + 5)
+
+    mes_a_num = {v: k for k, v in MESES_ES.items()}
+    hojas_espejo = []
+    for name in wb.sheetnames:
+        m = re.match(r"^([A-ZÁÉÍÓÚÑ]+)\s+(\d{4})_ESPEJO$", name.strip().upper())
+        if m and m.group(1) in mes_a_num:
+            hojas_espejo.append(((int(m.group(2)), mes_a_num[m.group(1)]), name))
+    hojas_espejo.sort(key=lambda x: x[0], reverse=True)
+
+    acache = autopsia_cache if isinstance(autopsia_cache, dict) else {}
+    filas_no_detectadas = []
+    resumen_por_mes = {}
+
+    for (anio, mes), h_name in hojas_espejo:
+        ws_e = wb[h_name]
+        cur_dia_num = None
+        cur_fecha_str = ""
+        tot_mes = si_mes = no_mes = alt_reales_no = 0
+
+        for r in range(1, ws_e.max_row + 1):
+            a_val = str(ws_e.cell(r, 1).value or "").strip()
+            m_dia = re.match(r"^(\d{1,2})\s+([A-ZÁÉÍÓÚÑ]+)\s*-\s*[A-ZÁÉÍÓÚÑ]+", a_val.upper())
+            if m_dia and m_dia.group(2) in mes_a_num:
+                cur_dia_num = int(m_dia.group(1))
+                cur_fecha_str = f"{anio}-{mes_a_num[m_dia.group(2)]:02d}-{cur_dia_num:02d}"
+                continue
+
+            mon_raw = ws_e.cell(r, 2).value
+            if not mon_raw or str(mon_raw).strip().upper() == "NOMBRE":
+                continue
+            k_caz = str(ws_e.cell(r, 11).value or "").strip().upper()
+            if not k_caz:
+                continue
+
+            tot_mes += 1
+            if k_caz.startswith("SÍ") or k_caz.startswith("SI"):
+                si_mes += 1
+                continue
+
+            no_mes += 1
+            mon = normalizar_simbolo(mon_raw)
+            cat_escape = clasificar_categoria_escape(mon)
+            if cat_escape == "Altcoin Real — Filtro/Cupo":
+                alt_reales_no += 1
+
+            pct_sub = ws_e.cell(r, 5).value
+            bb_1h = ws_e.cell(r, 8).value
+            pre_exp = str(ws_e.cell(r, 12).value or "NO").strip()
+            roja_comp = str(ws_e.cell(r, 13).value or "NO").strip()
+            pre_gat = str(ws_e.cell(r, 14).value or "NO").strip()
+            aut_det = str(ws_e.cell(r, 15).value or "—").strip()
+
+            a_info = acache.get(f"{cur_fecha_str}|{mon}", {})
+            origen = "VIVO" if a_info else "RECONSTRUIDA_T0"
+            hora_q5 = a_info.get("hora_quiebre_5", "-")
+            vol_5m = a_info.get("vol_5m_mult_t0", "-")
+            taker_t0 = a_info.get("taker_buy_t0", "-")
+            diag = a_info.get("diagnostico", aut_det)
+
+            filas_no_detectadas.append([
+                h_name.replace("_ESPEJO", ""), cur_fecha_str, mon, cat_escape,
+                float(pct_sub or 0), bb_1h or "-", hora_q5, vol_5m, taker_t0,
+                pre_exp, roja_comp, pre_gat, origen, diag,
+            ])
+
+        resumen_por_mes[h_name.replace("_ESPEJO", "")] = (tot_mes, si_mes, no_mes, alt_reales_no)
+
+    navy = PatternFill("solid", fgColor="0F172A")
+    teal = PatternFill("solid", fgColor="0F766E")
+    slate = PatternFill("solid", fgColor="1E3A5F")
+    warn_fill = PatternFill("solid", fgColor="FEF3C7")
+    red_fill = PatternFill("solid", fgColor="FEE2E2")
+    thin = Side(border_style="thin", color="CBD5E1")
+    bdr = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    ws.merge_cells("A1:N1")
+    c1 = ws.cell(1, 1, "AUTOPSIA FORENSE DESDE ESPEJOS (*_ESPEJO) • MONEDAS NO CAPTADAS POR EL SISTEMA")
+    c1.font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
+    c1.fill = navy
+    c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 24
+
+    ws.merge_cells("A2:N2")
+    c2 = ws.cell(2, 1, f"Actualizado: {ahora_dt.strftime('%Y-%m-%d %H:%M ART')} | Fuente: todas las hojas *_ESPEJO | Total escapes listados: {len(filas_no_detectadas)}")
+    c2.font = Font(name="Arial", size=9, italic=True, color="475569")
+
+    for ci, h in enumerate(["MES ESPEJO", "TOTAL MONEDAS", "CAPTADAS (SÍ)", "NO CAPTADAS (NO)", "% CAPTURA", "ALTCOINS REALES NO CAPTADAS"], 1):
+        ch = ws.cell(4, ci, h)
+        ch.font = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+        ch.fill = teal
+        ch.border = bdr
+        ch.alignment = Alignment(horizontal="center", vertical="center")
+
+    r_res = 5
+    for m_lbl, (tot_m, si_m, no_m, alt_no) in resumen_por_mes.items():
+        ws.cell(r_res, 1, m_lbl)
+        ws.cell(r_res, 2, tot_m)
+        ws.cell(r_res, 3, si_m)
+        ws.cell(r_res, 4, no_m)
+        ws.cell(r_res, 5, (si_m / tot_m) if tot_m > 0 else 0.0).number_format = "0.0%"
+        ws.cell(r_res, 6, alt_no)
+        for ci in range(1, 7):
+            cc = ws.cell(r_res, ci)
+            cc.border = bdr
+            cc.font = Font(name="Arial", size=9, bold=(ci == 1))
+            cc.alignment = Alignment(horizontal="left" if ci == 1 else "center", vertical="center")
+        r_res += 1
+
+    hdr_row = r_res + 2
+    headers = [
+        "MES", "FECHA", "MONEDA", "CATEGORÍA ESCAPE", "% SUBIDA", "BB 1H",
+        "HORA +5% (ART)", "VOL 5M T0 (x)", "TAKER T0 %", "2. PRE-EXP",
+        "3. ROJA/COMP", "5. PRE-GATILLO", "ORIGEN", "DIAGNÓSTICO AUTOPSIA"
+    ]
+    for ci, h in enumerate(headers, 1):
+        ch = ws.cell(hdr_row, ci, h)
+        ch.font = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+        ch.fill = slate
+        ch.border = bdr
+        ch.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    for idx, vals in enumerate(filas_no_detectadas, start=hdr_row + 1):
+        for ci, v in enumerate(vals, 1):
+            cc = ws.cell(idx, ci, v)
+            cc.border = bdr
+            cc.font = Font(name="Arial", size=8.5)
+            if ci == 5:
+                cc.number_format = "0.0%"
+            if ci == 4:
+                cc.fill = red_fill if v == "Altcoin Real — Filtro/Cupo" else warn_fill
+            cc.alignment = Alignment(horizontal="left" if ci in (1, 3, 4, 14) else "center", vertical="center", wrap_text=(ci == 14))
+
+    ws.freeze_panes = f"A{hdr_row + 1}"
+    widths = {1: 15, 2: 12, 3: 13, 4: 24, 5: 10, 6: 9, 7: 13, 8: 12, 9: 11, 10: 12, 11: 12, 12: 14, 13: 16, 14: 48}
     for ci, w in widths.items():
         ws.column_dimensions[get_column_letter(ci)].width = w
 
@@ -1908,7 +2130,6 @@ def actualizar_resumen_ejecutivo(wb: openpyxl.Workbook, dias_dict: dict, radar_h
         cell.border = bdr
     ws.row_dimensions[5].height = 24
 
-    # FIX: Fórmulas dinámicas enlazadas a la fila TOTAL MES de la tabla 3
     res_rows = [
         ("Total registros ganadoras", f"=C{t_row}", "BASE", f"{len(dias_mes)} días auditados"),
         ("Monedas únicas ganadoras", unicas_mes, "INFO", "Tickers distintos en el mes"),
@@ -2181,7 +2402,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     if hubo_cambios_json or not isinstance(historial_raw, dict) or not historial_raw.get("ts_epoch"):
         guardar_historial_ganadoras_sincronizado(dias_combinados, hacer_backup=hubo_cambios_json)
 
-    poblar_hoja_diciembre_2026(wb["DICIEMBRE 2026"], dias_combinados, ahora_dt)
+    poblar_hojas_mensuales_dinamicas(wb, dias_combinados, ahora_dt)
 
     radar_hist = fusionar_y_deduplicar_radar([leer_detalle_operaciones_desde_wb(wb), cargar_semilla_backup_excel()])
     radar_hist = sincronizar_radar_con_pre_explosion(radar_hist)
@@ -2191,10 +2412,10 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
     actualizar_vinetas_continuas(wb, dias_combinados, radar_hist, autopsia_cache)
     actualizar_cruce_cazador_diario(wb, dias_combinados, radar_hist, fecha_hoy_str)
 
-    # Pre-Gatillo append-only + Espejo diario completo (1 al último día) + Portada RESUMEN_EJECUTIVO
     log_entries = registrar_pre_gatillo_append_only(radar_hist, autopsia_cache, fecha_hoy_str)
     actualizar_hoja_pre_gatillo_log(wb, log_entries, ahora_dt)
-    actualizar_espejo_mensual(wb, dias_combinados, radar_hist, autopsia_cache, log_entries, ahora_dt)
+    actualizar_espejos_mensuales_dinamicos(wb, dias_combinados, radar_hist, autopsia_cache, log_entries, ahora_dt)
+    actualizar_autopsia_forense_desde_espejos(wb, autopsia_cache, ahora_dt)
     actualizar_resumen_ejecutivo(wb, dias_combinados, radar_hist, autopsia_cache, ahora_dt)
 
     if os.path.exists(EXCEL_UNIFICADO_FILE):
