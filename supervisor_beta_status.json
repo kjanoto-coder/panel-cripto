@@ -1,18 +1,18 @@
 {
   "version": "V8.1.0-BLINDADA",
-  "timestamp_art": "2027-01-01 21:21:21 ART",
+  "timestamp_art": "2027-01-01 21:31:45 ART",
   "id_ciclo": "MC-20261231-174621",
   "modo_operacion": "SHADOW",
   "kill_switch_activo": false,
   "autorizado_global_jefe": false,
   "motivo_bloqueo_jefe": "BTC_SHOCK",
   "orden_general_leida": {
-    "existe": false,
-    "permitir_nuevas_entradas": true,
-    "estado": "SIN_ORDEN_PREVIA",
-    "motivo": "",
-    "updated_at": "",
-    "overall_status": ""
+    "existe": true,
+    "permitir_nuevas_entradas": false,
+    "estado": "VETO_GLOBAL",
+    "motivo": "SYNC_FAIL",
+    "updated_at": "2027-01-01 21:21:51 ART",
+    "overall_status": "FAIL"
   },
   "meta_semanal_usd": 600.0,
   "pnl_semanal_usd": -25.68,
@@ -25,7 +25,7 @@
     "empates_neutros": 0,
     "pnl_usd": -25.68
   },
-  "accion": "SIN_OPERACIONES",
+  "accion": "VETO_SUPERVISOR_V1.9 (SYNC_FAIL)",
   "excel_archivo": "RESPALDO_TRADER_IA-v8.xlsx",
   "excel_sync_ok": true,
   "escritura_atomica": "SI"
