@@ -95,7 +95,7 @@ SPOT_WHITELIST_CONTAINS_UP = {"JUP", "SUPER", "SYRUP", "PUP"}
 SPOT_WHITELIST_B_SUFFIX = {"BNB", "BOB", "YB", "USARB"}
 
 ZONA_ART = timezone(timedelta(hours=-3))
-UMBRAL_GANADORA_PCT = 5.0
+UMBRAL_GANADORA_PCT = 0.0  # Espejo completo Binance: todas las positivas (> 0%)
 UMBRAL_RECLASIFICACION_TARDIA_PCT = 8.0
 VENTANA_MADURACION_RADAR_DIAS = 10
 VENTANA_COMPRIMIDA_RECIENTE_DIAS = 14
@@ -300,7 +300,7 @@ def guardar_historial_ganadoras_sincronizado(dias_combinados: dict, hacer_backup
             if not isinstance(it, dict):
                 continue
             tk = normalizar_simbolo(it.get("nombre") or it.get("simbolo") or "")
-            if not tk or not es_spot_puro(tk):
+            if not tk or es_ticker_basura(tk):
                 continue
             sym = f"{tk}USDT"
             pct_v = float(it.get("pct", 0) or 0)
@@ -336,7 +336,7 @@ def extraer_dias_desde_historial_ganadoras(raw_data) -> dict:
 
 def filtrar_congeladas(limpios: list, dias_combinados: dict, fecha_hoy_str: str) -> list:
     fechas_previas = sorted([f for f in dias_combinados.keys() if f < fecha_hoy_str], reverse=True)[:3]
-    if len(fechas_previas) < 2:
+    if not fechas_previas:
         return limpios
 
     vistos_identicos = {}
@@ -349,7 +349,7 @@ def filtrar_congeladas(limpios: list, dias_combinados: dict, fecha_hoy_str: str)
     filtrados = []
     for it in limpios:
         key = (it["nombre"], round(it["base"], 6), round(it["actual"], 6))
-        if vistos_identicos.get(key, 0) >= 2:
+        if vistos_identicos.get(key, 0) >= 1:
             print(f"[GUARD] Ticker congelado omitido hoy: {it['nombre']} ({it['base']} -> {it['actual']})")
             continue
         filtrados.append(it)
@@ -427,7 +427,7 @@ def obtener_tickers_binance() -> dict:
                 if not sym.endswith("USDT"):
                     continue
                 base = sym[:-4]
-                if not es_spot_puro(base):
+                if not base or es_ticker_basura(base):
                     continue
                 try:
                     precio = float(item.get("lastPrice", 0) or 0)
@@ -718,9 +718,9 @@ def actualizar_autopsia_viva(wb: openpyxl.Workbook, datos_hoy: list, fecha_hoy_s
     btc_kl5 = _binance_klines("BTCUSDT", "5m", limit=288) if datos_hoy else []
     btc_map_5m = {int(k[0]): float(k[4]) for k in btc_kl5} if btc_kl5 else {}
 
-    for item in (datos_hoy or [])[:20]:
+    for item in (datos_hoy or []):
         mon = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
-        if not mon or not es_spot_puro(mon):
+        if not mon or es_ticker_basura(mon):
             continue
         key = f"{fecha_hoy_str}|{mon}"
         if key not in cache:
@@ -900,14 +900,7 @@ def escribir_bloque_diario(ws, start_row: int, start_col: int, fecha_dt: datetim
         cell.border = borde
         cell.alignment = Alignment(horizontal="center" if idx in (0, 4) else "left")
 
-    for offset in range(20):
-        rr_clr = start_row + 2 + offset
-        for cc_off in range(5):
-            c_clr = ws.cell(rr_clr, start_col + cc_off)
-            c_clr.value = None
-            c_clr.border = Border()
-
-    for i, item in enumerate(lista_monedas[:20], start=1):
+    for i, item in enumerate(lista_monedas, start=1):
         rr = start_row + 1 + i
         nom = normalizar_simbolo(item.get("nombre", ""))
         base = float(item.get("base", 0) or 0)
@@ -956,7 +949,7 @@ def escribir_resumen_semanal(ws, start_row: int, start_col: int, items_semana: l
     mejores_por_moneda = {}
     for it in items_semana:
         nom = normalizar_simbolo(it.get("nombre", ""))
-        if not nom or not es_spot_puro(nom):
+        if not nom or es_ticker_basura(nom):
             continue
         pct_v = float(it.get("pct", 0) or 0)
         if nom not in mejores_por_moneda or pct_v > float(mejores_por_moneda[nom].get("pct", -9999)):
@@ -986,7 +979,7 @@ def escribir_resumen_semanal(ws, start_row: int, start_col: int, items_semana: l
 
 
 def poblar_hojas_mensuales_dinamicas(wb: openpyxl.Workbook, dias_dict: dict, fecha_corte: datetime):
-    """Separa estrictamente cada día en su pestaña <MES> <AÑO> (crea ENERO 2027, FEBRERO 2027, etc.)."""
+    """Separa estrictamente cada día en su pestaña <MES> <AÑO> con altura dinámica por semana."""
     hoy_naive = fecha_corte.replace(tzinfo=None)
 
     meses_a_generar = {(hoy_naive.year, hoy_naive.month)}
@@ -1018,17 +1011,17 @@ def poblar_hojas_mensuales_dinamicas(wb: openpyxl.Workbook, dias_dict: dict, fec
         total_regs_mes = sum(len(v) for k, v in dias_dict.items() if k.startswith(prefijo_mes))
         ws.cell(
             1, 1,
-            f"MONEDAS GANADORAS • {nombre_hoja} (CIERRES DIARIOS: BASE 0% VS ACTUAL + RESUMEN SEMANAL • CORTE {total_regs_mes} / {ultimo_visible.strftime('%Y-%m-%d')})"
+            f"MONEDAS GANADORAS • {nombre_hoja} (ESPEJO BINANCE COMPLETO: BASE 0% VS ACTUAL + RESUMEN SEMANAL • CORTE {total_regs_mes} / {ultimo_visible.strftime('%Y-%m-%d')})"
         ).font = Font(name="Arial", size=11, bold=True)
 
         lunes_inicio = primer_dia - timedelta(days=primer_dia.weekday())
         fin_grilla = ultimo_visible + timedelta(days=(6 - ultimo_visible.weekday()))
 
-        semana_idx = 0
+        current_row = 3
         cur_lunes = lunes_inicio
         while cur_lunes <= fin_grilla:
-            start_row = 3 + (semana_idx * 24)
             items_semana = []
+            max_items_semana = 20
             for d_off in range(7):
                 f_dt = cur_lunes + timedelta(days=d_off)
                 if f_dt.month != mes or f_dt.year != anio:
@@ -1036,14 +1029,16 @@ def poblar_hojas_mensuales_dinamicas(wb: openpyxl.Workbook, dias_dict: dict, fec
                 f_str = f_dt.strftime("%Y-%m-%d")
                 start_col = 1 + (d_off * 6)
                 if f_str in dias_dict and dias_dict[f_str]:
-                    escribir_bloque_diario(ws, start_row, start_col, f_dt, dias_dict[f_str])
-                    items_semana.extend(dias_dict[f_str])
+                    lista_dia = dias_dict[f_str]
+                    max_items_semana = max(max_items_semana, len(lista_dia))
+                    escribir_bloque_diario(ws, current_row, start_col, f_dt, lista_dia)
+                    items_semana.extend(lista_dia)
                 elif f_dt <= ultimo_visible:
-                    ws.cell(start_row, start_col, f_dt.day).font = Font(name="Arial", size=10, bold=True)
-                    ws.cell(start_row, start_col + 1, f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}").font = Font(name="Arial", size=10, bold=True)
+                    ws.cell(current_row, start_col, f_dt.day).font = Font(name="Arial", size=10, bold=True)
+                    ws.cell(current_row, start_col + 1, f"{MESES_ES[f_dt.month]} - {DIAS_SEMANA_ES[f_dt.weekday()]}").font = Font(name="Arial", size=10, bold=True)
             if items_semana:
-                escribir_resumen_semanal(ws, start_row, 43, items_semana)
-            semana_idx += 1
+                escribir_resumen_semanal(ws, current_row, 43, items_semana)
+            current_row += max_items_semana + 4
             cur_lunes += timedelta(days=7)
 
 
@@ -1508,11 +1503,13 @@ def actualizar_espejo_mensual(
     autopsia_cache: dict,
     log_entries: list,
     ahora_dt: datetime,
+    anio_mes: tuple = None,
 ):
     """Regenera dinámicamente <MES> <AÑO>_ESPEJO desde el día 1 hasta el último día disponible."""
-    sheet_name = f"{MESES_ES[ahora_dt.month]} {ahora_dt.year}_ESPEJO"
+    anio_obj, mes_obj = anio_mes if anio_mes else (ahora_dt.year, ahora_dt.month)
+    sheet_name = f"{MESES_ES[mes_obj]} {anio_obj}_ESPEJO"
     if sheet_name not in wb.sheetnames:
-        if "DICIEMBRE 2026_ESPEJO" in wb.sheetnames and ahora_dt.month == 12 and ahora_dt.year == 2026:
+        if "DICIEMBRE 2026_ESPEJO" in wb.sheetnames and mes_obj == 12 and anio_obj == 2026:
             sheet_name = "DICIEMBRE 2026_ESPEJO"
         else:
             wb.create_sheet(title=sheet_name)
@@ -1522,7 +1519,7 @@ def actualizar_espejo_mensual(
     if ws.max_row > 0:
         ws.delete_rows(1, ws.max_row + 5)
 
-    prefijo_mes = f"{ahora_dt.year}-{ahora_dt.month:02d}-"
+    prefijo_mes = f"{anio_obj}-{mes_obj:02d}-"
     fechas_mes = sorted([f for f in dias_dict.keys() if f.startswith(prefijo_mes) and dias_dict.get(f)])
     if not fechas_mes:
         return
@@ -1559,7 +1556,7 @@ def actualizar_espejo_mensual(
     f_td_b = Font(name="Arial", size=8.5, bold=True, color="0F172A")
 
     ws.merge_cells("A1:T1")
-    c1 = ws.cell(1, 1, f"ESPEJO {MESES_ES[ahora_dt.month]} {ahora_dt.year} • COMPLETO POR DÍA (1 AL {ultimo_dia_num}) • ETAPAS 0 A 6 + % DE CERTEZA DIARIO")
+    c1 = ws.cell(1, 1, f"ESPEJO {MESES_ES[mes_obj]} {anio_obj} • COMPLETO POR DÍA (1 AL {ultimo_dia_num}) • ETAPAS 0 A 6 + % DE CERTEZA DIARIO")
     c1.font = f_title
     c1.fill = navy
     c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -1713,8 +1710,9 @@ def actualizar_espejos_mensuales_dinamicos(
                 meses_presentes.add((dt_f.year, dt_f.month))
 
     for anio, mes in sorted(meses_presentes):
-        dt_ref = ahora_dt.replace(year=anio, month=mes, day=1)
-        actualizar_espejo_mensual(wb, dias_dict, radar_hist, autopsia_cache, log_entries, dt_ref)
+        actualizar_espejo_mensual(
+            wb, dias_dict, radar_hist, autopsia_cache, log_entries, ahora_dt, anio_mes=(anio, mes)
+        )
 
 
 def actualizar_autopsia_forense_desde_espejos(
@@ -2407,7 +2405,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
 
     dias_combinados = dict(dias_excel)
     for f_str, lista in historial_dias.items():
-        validos = [it for it in lista if isinstance(it, dict) and es_spot_puro(normalizar_simbolo(it.get("nombre") or it.get("simbolo") or ""))]
+        validos = [it for it in lista if isinstance(it, dict) and not es_ticker_basura(normalizar_simbolo(it.get("nombre") or it.get("simbolo") or ""))]
         if validos and (f_str not in dias_combinados or len(validos) > len(dias_combinados[f_str])):
             dias_combinados[f_str] = validos
 
@@ -2421,7 +2419,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         limpios = []
         for item in datos_hoy:
             nom = normalizar_simbolo(item.get("simbolo") or item.get("nombre") or "")
-            if not nom or not es_spot_puro(nom):
+            if not nom or es_ticker_basura(nom):
                 continue
             pct_v = float(item.get("pct_24h") if item.get("pct_24h") is not None else item.get("pct", 0))
             act_v = float(item.get("precio") if item.get("precio") is not None else item.get("actual", 0))
@@ -2430,7 +2428,7 @@ def generar_excel_auditoria(datos_hoy: list = None, fecha_hoy_str: str = None) -
         limpios = filtrar_congeladas(limpios, dias_combinados, fecha_hoy_str)
         if limpios:
             limpios.sort(key=lambda x: x["pct"], reverse=True)
-            dias_combinados[fecha_hoy_str] = limpios[:20]
+            dias_combinados[fecha_hoy_str] = limpios
             hubo_cambios_json = True
 
     if hubo_cambios_json or not isinstance(historial_raw, dict) or not historial_raw.get("ts_epoch") or not historial_raw.get("id_ciclo"):
@@ -2614,12 +2612,9 @@ def main():
     datos_hoy = []
     try:
         tickers = obtener_tickers_binance()
-        ganadoras = [
-            v for v in tickers.values()
-            if es_spot_puro(v["simbolo"]) and v["pct_24h"] >= UMBRAL_GANADORA_PCT and v["volumen_usdt"] >= 100_000
-        ]
+        ganadoras = [v for v in tickers.values() if v["pct_24h"] > UMBRAL_GANADORA_PCT]
         ganadoras.sort(key=lambda x: x["pct_24h"], reverse=True)
-        datos_hoy = ganadoras[:20]
+        datos_hoy = ganadoras
     except Exception as e:
         print(f"[WARN] No se pudieron consultar tickers en vivo ({e}).")
 
