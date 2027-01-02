@@ -3,7 +3,7 @@ name: Bot Monedas Ganadoras
 on:
   schedule:
     - cron: "45 2 * * *"   # 23:45 ART (cierre del día)
-    - cron: "15 3 * * *"   # 00:15 ART (apertura del día siguiente)
+    - cron: "15 3 * * *"   # 00:15 ART (día siguiente UTC-3)
   workflow_dispatch:
     inputs:
       forzar_semanal:
